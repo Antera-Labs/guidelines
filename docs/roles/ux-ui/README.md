@@ -5,8 +5,6 @@
 > **Cliente**: Cooperativa de Ahorro y Crédito "Padre Julián Lorente" Ltda. (COAC PJL)  
 > **Rama Git**: `ux-ui` · **Estándares**: ISO/IEC/IEEE 42010:2022 (4+1 Vistas) · ISO/IEC 25010 · WCAG 2.2 AA · LOPDP
 
-Este documento reúne, con evidencia directa del repositorio y de la Wiki del proyecto, **todo lo que un ingeniero con rol UX/UI diseña, gobierna, implementa y documenta** en `Antera-Labs/guidelines`, así como **la forma exacta en que se conecta con los otros 5 roles del equipo** (Arquitecto de Software, Base de Datos, Frontend, Backend y Seguridad).
-
 ---
 
 ## 1. ¿Qué hace un Ingeniero UX/UI en este proyecto?
