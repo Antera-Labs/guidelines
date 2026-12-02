@@ -43,4 +43,4 @@ Informes individuales según la plantilla «Informe Individual por Rol» (modelo
 
 | Rol | Integrante | Archivo(s) |
 | :--- | :--- | :--- |
-| Front-end | Josue Xavier Pardo Chamba | [Informe_Individual_Rol_Frontend_Josue_Pardo.pdf](<InformesIndividuales/Informe_Individual_Rol_Frontend_Josue_Pardo.pdf>)<br>[Informe_Individual_Rol_Frontend_Josue_Pardo.docx](<InformesIndividuales/Informe_Individual_Rol_Frontend_Josue_Pardo.docx>) |
+| Front-end | Josue Xavier Pardo Chamba | <br>[Informe_Individual_Rol_Frontend_Josue_Pardo.docx](<InformesIndividuales/Informe_Individual_Rol_Frontend_Josue_Pardo.docx>) |
