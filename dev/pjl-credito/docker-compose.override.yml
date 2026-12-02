@@ -1,0 +1,12 @@
+# Ajuste LOCAL (no se sube al repositorio): en esta máquina el 8081 lo usa otro proyecto
+# (phpmyadmin_dev), así que la Web Trx se publica en http://localhost:8083.
+# docker compose lo aplica solo encima de docker-compose.yml. Para volver al 8081, borra este archivo.
+services:
+  web:
+    ports: !override ["8083:80"]
+
+  core-api:
+    environment:
+      PJL_CORS: http://localhost:8083,http://localhost:8082
+      # Enlace del correo «¿Olvidaste tu clave?»
+      PJL_WEB_URL: http://localhost:8083
