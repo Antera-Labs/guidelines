@@ -35,3 +35,12 @@ _Última actualización: 25/11/2026_
 | V3 | SAD v3, robustez v3 (coherente), mapa de capacidades v3 |
 | V4 | SAD v4, mapa de capacidades v4 |
 | V5 | SAD v5 |
+
+
+## Informes individuales por rol (primer bimestre)
+
+Informes individuales según la plantilla «Informe Individual por Rol» (modelo 4+1 de Kruchten), en `InformesIndividuales/`.
+
+| Rol | Integrante | Archivo(s) |
+| :--- | :--- | :--- |
+| Front-end | Josue Xavier Pardo Chamba | [Informe_Individual_Rol_Frontend_Josue_Pardo.pdf](<InformesIndividuales/Informe_Individual_Rol_Frontend_Josue_Pardo.pdf>)<br>[Informe_Individual_Rol_Frontend_Josue_Pardo.docx](<InformesIndividuales/Informe_Individual_Rol_Frontend_Josue_Pardo.docx>) |
