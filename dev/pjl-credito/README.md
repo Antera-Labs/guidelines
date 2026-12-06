@@ -9,7 +9,7 @@ Sistema de crédito que digitaliza el **Value Stream de 6 etapas** del SAD de An
 | **core-api** | Groovy 4 + Spring Boot 3.5 | API REST para las dos apps | `src/Services/core-api` |
 | **Base de datos** | Oracle (relacional): vistas `V_*` + paquete `PKG_CREDITO` | Transacciones del crédito | `src/Database/oracle` |
 
-Las dos apps son responsivas en teléfono, tablet y PC y usan la paleta del logo (`#16588E`, `#F5B500`, `#0E3A60`, `#1A212D`) con Manrope. El sistema visual está en [DESIGN.md](DESIGN.md).
+Las dos apps son responsivas en teléfono, tablet y PC y usan una paleta neutra (`#2563EB`, `#64748B`, `#1E293B`, `#111827`) con fuentes del sistema. El sistema visual está en [DESIGN.md](DESIGN.md).
 
 ## Inicio rápido
 

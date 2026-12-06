@@ -198,9 +198,9 @@ Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.""".toString()
     private String htmlEnlace(String nombre, String enlace) {
         plantilla("Hola, ${esc(nombre)}:", """
           <p style="margin:0 0 16px">Recibimos un pedido para restablecer tu clave de <strong>LorenteScore</strong>, el sistema de crédito de la cooperativa.</p>
-          <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="display:inline-block;background:#f5b500;color:#1a212d;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:12px">Crear mi nueva clave</a></p>
-          <p style="margin:0 0 16px;color:#4a5668">El enlace vence en ${minutos} minutos y sirve una sola vez. Si el botón no funciona, copia esta dirección en el navegador:<br><span style="word-break:break-all;color:#16588e">${esc(enlace)}</span></p>
-          <p style="margin:0;color:#4a5668">Si no lo pediste, ignora este correo: tu clave actual sigue igual.</p>""")
+          <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="display:inline-block;background:#64748b;color:#111827;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:12px">Crear mi nueva clave</a></p>
+          <p style="margin:0 0 16px;color:#4b5563">El enlace vence en ${minutos} minutos y sirve una sola vez. Si el botón no funciona, copia esta dirección en el navegador:<br><span style="word-break:break-all;color:#2563eb">${esc(enlace)}</span></p>
+          <p style="margin:0;color:#4b5563">Si no lo pediste, ignora este correo: tu clave actual sigue igual.</p>""")
     }
 
     private String textoAviso(String nombre) {
@@ -216,19 +216,19 @@ Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.""".toString()
     private String htmlAviso(String nombre) {
         plantilla("Hola, ${esc(nombre)}:", """
           <p style="margin:0 0 16px">La clave de tu cuenta de <strong>LorenteScore</strong> se cambió hace un momento.</p>
-          <p style="margin:0;color:#4a5668">Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la cooperativa.</p>""")
+          <p style="margin:0;color:#4b5563">Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la cooperativa.</p>""")
     }
 
     private static String plantilla(String saludo, String cuerpo) {
-        """<!doctype html><html lang="es"><body style="margin:0;background:#f2f6fb;font-family:Manrope,Segoe UI,Arial,sans-serif;color:#1a212d">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f6fb;padding:32px 12px"><tr><td align="center">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #dde4ed">
-    <tr><td style="background:#0e3a60;padding:22px 28px;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px">Lorente<span style="color:#f5b500">Score</span>
-      <div style="font-size:13px;font-weight:600;color:#c9dcee;letter-spacing:0;margin-top:4px">Cooperativa de Ahorro y Crédito Padre Julián Lorente</div></td></tr>
+        """<!doctype html><html lang="es"><body style="margin:0;background:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111827">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 12px"><tr><td align="center">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb">
+    <tr><td style="background:#1e293b;padding:22px 28px;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px">Lorente<span style="color:#64748b">Score</span>
+      <div style="font-size:13px;font-weight:600;color:#bfdbfe;letter-spacing:0;margin-top:4px">Cooperativa de Ahorro y Crédito Padre Julián Lorente</div></td></tr>
     <tr><td style="padding:28px;font-size:15px;line-height:1.55">
       <p style="margin:0 0 16px;font-weight:700">${saludo}</p>${cuerpo}
     </td></tr>
-    <tr><td style="padding:16px 28px;border-top:1px solid #dde4ed;font-size:12px;color:#5f6b7e">Correo automático: no respondas a este mensaje.</td></tr>
+    <tr><td style="padding:16px 28px;border-top:1px solid #e5e7eb;font-size:12px;color:#6b7280">Correo automático: no respondas a este mensaje.</td></tr>
   </table>
 </td></tr></table></body></html>""".toString()
     }

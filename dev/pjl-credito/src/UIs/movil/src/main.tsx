@@ -2,7 +2,6 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, ScrollRestoration, Outlet } from 'react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import '@fontsource-variable/manrope';
 import './estilos/tokens.css';
 import './estilos/app.css';
 import { Marco, ProveedorAvisos, RequiereSesion } from './componentes/Base';

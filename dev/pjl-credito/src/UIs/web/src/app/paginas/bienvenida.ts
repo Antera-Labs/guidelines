@@ -20,7 +20,7 @@ import { Icono } from '../ui/icono';
         </h1>
         <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
         <div class="acciones">
-          <a class="btn btn-ambar btn-grande" routerLink="/ingreso">
+          <a class="btn btn-acento btn-grande" routerLink="/ingreso">
             Ingresar <pjl-icono nombre="flecha-derecha" [tam]="18" />
           </a>
         </div>
@@ -52,7 +52,7 @@ import { Icono } from '../ui/icono';
       height: auto;
       aspect-ratio: 1;
       border-radius: 50%;
-      box-shadow: 0 26px 60px -24px rgba(5, 22, 38, 0.7);
+      box-shadow: 0 26px 60px -24px rgba(2, 6, 23, 0.7);
     }
     h1 {
       margin-top: clamp(20px, 3dvh, 32px);
@@ -76,7 +76,7 @@ import { Icono } from '../ui/icono';
       line-height: 1;
     }
     .nombre span {
-      color: var(--ambar-500);
+      color: var(--acento-300);
     }
     .cooperativa {
       margin-top: 16px;
@@ -100,10 +100,10 @@ import { Icono } from '../ui/icono';
     .btn:focus-visible {
       box-shadow:
         0 0 0 2px var(--azul-900),
-        0 0 0 4px var(--ambar-300);
+        0 0 0 4px var(--acento-300);
     }
     @media (hover: hover) and (pointer: fine) {
-      .btn-ambar:hover pjl-icono {
+      .btn-acento:hover pjl-icono {
         translate: 3px 0;
       }
     }

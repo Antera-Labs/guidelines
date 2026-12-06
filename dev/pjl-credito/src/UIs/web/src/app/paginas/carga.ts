@@ -56,7 +56,7 @@ const MINIMO_MS = 1400;
               <p class="aviso" role="status">{{ aviso() }}</p>
             }
             <div class="acciones">
-              <a id="ir-panel" class="btn btn-ambar btn-grande" routerLink="/panel"
+              <a id="ir-panel" class="btn btn-acento btn-grande" routerLink="/panel"
                 >Ir al panel <pjl-icono nombre="flecha-derecha" [tam]="18"
               /></a>
               <button type="button" class="btn btn-claro btn-grande" (click)="cambiarUsuario()">
@@ -94,7 +94,7 @@ const MINIMO_MS = 1400;
       height: auto;
       aspect-ratio: 1;
       border-radius: 50%;
-      box-shadow: 0 26px 60px -24px rgba(5, 22, 38, 0.7);
+      box-shadow: 0 26px 60px -24px rgba(2, 6, 23, 0.7);
     }
     h1 {
       margin-top: clamp(18px, 2.6dvh, 30px);
@@ -118,7 +118,7 @@ const MINIMO_MS = 1400;
       line-height: 1;
     }
     .nombre span {
-      color: var(--ambar-500);
+      color: var(--acento-300);
     }
     .cooperativa {
       margin-top: 14px;
@@ -165,7 +165,7 @@ const MINIMO_MS = 1400;
       display: block;
       height: 100%;
       border-radius: inherit;
-      background: var(--ambar-500);
+      background: var(--acento-500);
       transform-origin: left center;
       transition: transform 420ms var(--ease-out);
     }
@@ -177,7 +177,7 @@ const MINIMO_MS = 1400;
     .aviso {
       font-size: var(--t-13);
       font-weight: 600;
-      color: var(--ambar-300);
+      color: var(--acento-300);
     }
     .acciones {
       justify-content: center;
@@ -193,10 +193,10 @@ const MINIMO_MS = 1400;
     .btn:focus-visible {
       box-shadow:
         0 0 0 2px var(--azul-900),
-        0 0 0 4px var(--ambar-300);
+        0 0 0 4px var(--acento-300);
     }
     @media (hover: hover) and (pointer: fine) {
-      .btn-ambar:hover pjl-icono {
+      .btn-acento:hover pjl-icono {
         translate: 3px 0;
       }
     }

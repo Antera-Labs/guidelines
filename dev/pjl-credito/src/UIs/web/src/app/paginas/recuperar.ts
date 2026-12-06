@@ -134,8 +134,8 @@ import { MarcoAcceso } from '../ui/marco-acceso';
       margin-top: 4px;
       padding: 10px 12px;
       border-radius: var(--r-10);
-      background: var(--ambar-100);
-      color: var(--ambar-800);
+      background: var(--acento-100);
+      color: var(--acento-800);
       font-size: var(--t-13);
       font-weight: 600;
     }

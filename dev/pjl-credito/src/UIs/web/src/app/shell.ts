@@ -212,11 +212,11 @@ function leerPlegado(): boolean {
       bottom: 10px;
       width: 4px;
       border-radius: 0 4px 4px 0;
-      background: var(--ambar-500);
+      background: var(--acento-500);
     }
     nav a:focus-visible,
     .plegar:focus-visible {
-      box-shadow: 0 0 0 2px var(--ambar-300);
+      box-shadow: 0 0 0 2px var(--acento-300);
     }
     @media (hover: hover) and (pointer: fine) {
       nav a:not(.activo):hover,
@@ -247,7 +247,7 @@ function leerPlegado(): boolean {
       border-radius: 50%;
       display: grid;
       place-items: center;
-      background: var(--ambar-500);
+      background: var(--acento-500);
       color: var(--tinta-900);
       font-weight: 800;
       font-size: var(--t-13);
@@ -485,7 +485,7 @@ function leerPlegado(): boolean {
         position: fixed;
         inset: 0;
         z-index: 35;
-        background: rgba(10, 42, 71, 0.45);
+        background: rgba(15, 23, 42, 0.45);
         animation: velo 200ms ease both;
       }
       @keyframes velo {

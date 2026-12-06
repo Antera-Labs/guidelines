@@ -69,7 +69,7 @@ svg {
   max-width: 100%;
 }
 ::selection {
-  background: var(--ambar-300);
+  background: var(--acento-300);
   color: var(--tinta-900);
 }
 :focus-visible {
@@ -244,12 +244,12 @@ svg {
   --btn-borde: var(--azul-700);
   box-shadow:
     0 1px 0 rgba(255, 255, 255, 0.12) inset,
-    0 6px 14px -8px rgba(22, 88, 142, 0.7);
+    0 6px 14px -8px rgba(37, 99, 235, 0.7);
 }
-.btn-ambar {
-  --btn-bg: var(--ambar-500);
-  --btn-fg: var(--tinta-900);
-  --btn-borde: var(--ambar-600);
+.btn-acento {
+  --btn-bg: var(--acento-500);
+  --btn-fg: #fff;
+  --btn-borde: var(--acento-600);
 }
 .btn-peligro {
   --btn-bg: var(--superficie);
@@ -287,8 +287,8 @@ svg {
     background: var(--azul-600);
     --btn-borde: var(--azul-600);
   }
-  .btn-ambar:hover:not(:disabled) {
-    background: var(--ambar-300);
+  .btn-acento:hover:not(:disabled) {
+    background: var(--acento-600);
   }
   .btn-peligro:hover:not(:disabled) {
     background: var(--peligro-100);

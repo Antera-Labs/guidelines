@@ -158,7 +158,7 @@ type Mapa = Record<string, any>;
       background: var(--riesgo-b);
     }
     .barra.riesgo-C {
-      background: var(--ambar-600);
+      background: var(--acento-600);
     }
     .barra.riesgo-D {
       background: var(--riesgo-d);

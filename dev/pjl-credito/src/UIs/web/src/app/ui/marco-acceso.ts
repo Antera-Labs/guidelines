@@ -18,11 +18,11 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
         <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
           <path
             d="M0 160V70Q50 52 100 70V88Q150 72 200 88V100Q250 86 300 100V112Q350 100 400 112V124Q450 114 500 124V134Q550 126 600 134V160Z"
-            fill="#f5b500"
+            fill="#64748b"
           />
           <path
             d="M0 160V118Q50 106 100 118V128Q150 118 200 128V136Q250 128 300 136V142Q350 136 400 142V148Q450 142 500 148V152Q550 148 600 152V160Z"
-            fill="#e0a100"
+            fill="#475569"
           />
         </svg>
       </section>
@@ -64,7 +64,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       height: auto;
       aspect-ratio: 1;
       border-radius: 50%;
-      box-shadow: 0 30px 70px -28px rgba(5, 22, 38, 0.7);
+      box-shadow: 0 30px 70px -28px rgba(2, 6, 23, 0.7);
     }
     .nombre {
       margin-top: clamp(20px, 3dvh, 36px);
@@ -74,7 +74,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       line-height: 1;
     }
     .nombre span {
-      color: var(--ambar-500);
+      color: var(--acento-300);
     }
     .cooperativa {
       margin-top: 14px;

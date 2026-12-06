@@ -49,10 +49,10 @@ Una cooperativa regional del sur del Ecuador que combina el buró tradicional co
 
 ## Brand Commitments
 
-- Nombre: Cooperativa de Ahorro y Crédito "Padre Julián Lorente" Ltda. (COAC PJL).
-- Logo: el escudo trapezoidal con el campo azul arriba y los arcos amarillo/ocre abajo (lo proporcionó el usuario).
-- Paleta obligatoria (la del logo): Primary `#16588E`, Secondary `#F5B500`, Tertiary `#0E3A60`, Neutral `#1A212D`.
-- Tipografía obligatoria: Manrope (titulares, cuerpo y etiquetas).
+- Nombre: Sistema de Crédito (marca blanca; el nombre de la institución se configura en cada despliegue).
+- Logo: ícono genérico de la plataforma (`assets/marca/logo.svg`), reemplazable por el de cada institución.
+- Paleta neutra: Primary `#2563EB`, Secondary `#64748B`, Tertiary `#1E293B`, Neutral `#111827`.
+- Tipografía: fuentes del sistema (`system-ui, -apple-system, sans-serif`) en titulares, cuerpo y etiquetas.
 
 ## Evidence on Hand
 

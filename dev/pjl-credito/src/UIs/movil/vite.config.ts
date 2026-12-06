@@ -14,8 +14,8 @@ export default defineConfig({
         short_name: 'PJL Móvil',
         description: 'Solicita y sigue tu crédito con la Cooperativa Padre Julián Lorente.',
         lang: 'es-EC',
-        theme_color: '#0e3a60',
-        background_color: '#f2f6fb',
+        theme_color: '#1e293b',
+        background_color: '#f8fafc',
         display: 'standalone',
         start_url: '/',
         icons: [

@@ -201,7 +201,7 @@ const SIMULADOR = '__simulador';
       text-align: right;
     }
     tr.sel td {
-      background: var(--ambar-100);
+      background: var(--acento-100);
     }
     .grupo td.num {
       white-space: nowrap;

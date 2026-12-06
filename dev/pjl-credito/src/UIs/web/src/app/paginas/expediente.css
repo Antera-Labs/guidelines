@@ -108,10 +108,10 @@
   background: var(--azul-700);
 }
 .ruta li.actual {
-  background: var(--ambar-100);
+  background: var(--acento-100);
 }
 .ruta li.actual::after {
-  background: var(--ambar-500);
+  background: var(--acento-500);
 }
 .ruta li.rechazada {
   background: var(--peligro-100);
@@ -132,11 +132,11 @@
   border-color: var(--azul-700);
 }
 .ruta .actual .m {
-  background: var(--ambar-500);
-  border-color: var(--ambar-600);
+  background: var(--acento-500);
+  border-color: var(--acento-600);
   box-shadow:
-    0 0 0 3px var(--ambar-100),
-    0 0 0 5px var(--ambar-500);
+    0 0 0 3px var(--acento-100),
+    0 0 0 5px var(--acento-500);
   animation: latido 900ms var(--ease-out) 1 both;
 }
 .ruta .rechazada .m {
@@ -175,7 +175,7 @@
 }
 .et-sub {
   font-size: var(--t-12);
-  color: var(--ambar-800);
+  color: var(--acento-800);
   font-weight: 600;
   margin-top: 4px;
 }
@@ -327,7 +327,7 @@
   bottom: -1px;
   height: 3px;
   border-radius: 3px 3px 0 0;
-  background: var(--ambar-500);
+  background: var(--acento-500);
 }
 .pestanas .cuenta {
   margin-left: 4px;
@@ -673,7 +673,7 @@
   text-transform: uppercase;
   letter-spacing: 0.05em;
   padding-bottom: 6px;
-  border-bottom: 2px solid var(--ambar-500);
+  border-bottom: 2px solid var(--acento-500);
   margin-bottom: 4px;
 }
 .balance div {
@@ -818,7 +818,7 @@
   box-shadow: 0 0 0 3px var(--superficie);
 }
 .linea li:last-child .punto {
-  background: var(--ambar-500);
+  background: var(--acento-500);
 }
 .linea li strong {
   font-size: var(--t-14);

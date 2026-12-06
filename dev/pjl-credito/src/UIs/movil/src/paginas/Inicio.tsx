@@ -70,7 +70,7 @@ export function Inicio() {
         <svg className="terrazas-cielo" viewBox="0 0 400 40" preserveAspectRatio="none" aria-hidden>
           <path
             d="M0 40V14Q33 6 66 14V20Q100 13 133 20V25Q166 20 200 25V29Q233 25 266 29V32Q300 29 333 32V34Q366 32 400 34V40Z"
-            fill="#f5b500"
+            fill="#64748b"
           />
         </svg>
       </section>

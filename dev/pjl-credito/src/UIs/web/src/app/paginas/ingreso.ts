@@ -148,7 +148,7 @@ interface Demo {
       font-family: inherit;
       font-weight: 800;
       color: var(--tinta-900);
-      background: var(--ambar-100);
+      background: var(--acento-100);
       padding: 1px 6px;
       border-radius: 4px;
     }

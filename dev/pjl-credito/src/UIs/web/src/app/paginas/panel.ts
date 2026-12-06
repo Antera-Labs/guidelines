@@ -312,8 +312,8 @@ interface DatosPanel {
       box-shadow: 0 0 0 3px var(--peligro-100);
     }
     .sev.MEDIA {
-      background: var(--ambar-600);
-      box-shadow: 0 0 0 3px var(--ambar-100);
+      background: var(--acento-600);
+      box-shadow: 0 0 0 3px var(--acento-100);
     }
     .sev.BAJA {
       background: var(--azul-500);
