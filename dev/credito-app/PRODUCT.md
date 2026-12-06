@@ -17,7 +17,7 @@ web
 
 ## Users
 
-1. **Socio solicitante / deudor** (app React): comerciante o empleado del sur del Ecuador que pide un crédito de consumo o un microcrédito, firma la autorización de consulta al buró (LOPDP), sube sus documentos, sigue el estado de su solicitud, acepta la oferta, ve su tabla de amortización y paga sus cuotas. Lo usa casi siempre desde el teléfono.
+1. **Socio solicitante / deudor** (app React): comerciante o empleado que pide un crédito de consumo o un microcrédito, firma la autorización de consulta al buró (LOPDP), sube sus documentos, sigue el estado de su solicitud, acepta la oferta, ve su tabla de amortización y paga sus cuotas. Lo usa casi siempre desde el teléfono.
 2. **Personal interno** (web Angular), con estos roles del SAD:
    - Asesor de negocios (captación): digitaliza la Solicitud de Crédito en papel (secciones 1 a 10) y hace el KYC.
    - Analista de crédito / datos y analista de riesgo: revisa los datos internos (core) y externos (buró, central de riesgos SB/SEPS) y supervisa el score.
@@ -31,13 +31,13 @@ Digitalizar y automatizar el proceso de crédito de la Institución Financiera s
 
 ## Positioning
 
-Una institución financiera regional del sur del Ecuador que combina el buró tradicional con su propio conocimiento local del socio (historial con la entidad, ahorro, comportamiento de pago) y es transparente con el socio sobre en qué etapa está su crédito y por qué.
+Una institución financiera regional que combina el buró tradicional con su propio conocimiento local del socio (historial con la entidad, ahorro, comportamiento de pago) y es transparente con el socio sobre en qué etapa está su crédito y por qué.
 
 ## Operating Context
 
 - Hoy el proceso es en papel: formulario "Solicitud de Crédito" (tipo de pago, tipo de crédito, deudor/garante, 10 secciones: información personal, actividad económica 1 y 2, cónyuge, referencias bancarias/comerciales/personales, bienes, situación patrimonial e ingresos/gastos, croquis, declaraciones PEP/PLA, verificación de listas UAFE/OFAC/ONU) y la "Autorización de consulta a la central de riesgos y uso de datos personales".
-- Tarifario oficial: "Tasas de interés de productos de crédito" por segmento (Microcrédito minorista, acumulación simple, acumulación ampliada; Consumo), con código de producto, montos mínimos y máximos y tasas con y sin ahorro o certificados de aportación.
-- Arquitectura (boceto de la reunión): las apps leen la información no transaccional desde la **nube privada** y hacen las **transacciones solo contra la base Oracle**. La API consume del **core** de la empresa. Las vistas leen de la base de datos.
+- Tarifario de referencia: "Tasas de interés de productos de crédito" por segmento (Microcrédito minorista, acumulación simple, acumulación ampliada; Consumo), con código de producto, montos mínimos y máximos y tasas con y sin ahorro o certificados de aportación.
+- Arquitectura: las apps leen la información no transaccional desde la **nube privada** y hacen las **transacciones solo contra la base Oracle**. La API consume del **core** de la empresa. Las vistas leen de la base de datos.
 - El personal trabaja en agencia con PC y en territorio con tablet o teléfono.
 
 ## Capabilities and Constraints
@@ -45,7 +45,7 @@ Una institución financiera regional del sur del Ecuador que combina el buró tr
 - Cumplimiento de la LOPDP: sin una autorización de consulta firmada no se consulta el buró. Trazabilidad del consentimiento y bitácora de auditoría.
 - Categorías de riesgo A, B, C, D, E; score de 0 a 1000; PD, LGD, EAD; pérdida esperada = PD × LGD × EAD.
 - Moneda: USD. Documento de identidad: cédula ecuatoriana de 10 dígitos (RUC de 13).
-- Datos de prueba: el tarifario se transcribió de una foto y es aproximado; hay que validarlo con la institución. Socios, solicitudes y créditos de la base son sintéticos.
+- Datos de prueba: el tarifario es de referencia y aproximado; cada institución debe validarlo con sus propias tasas. Socios, solicitudes y créditos de la base son sintéticos.
 
 ## Brand Commitments
 
@@ -58,7 +58,7 @@ Una institución financiera regional del sur del Ecuador que combina el buró tr
 
 - SAD (ISO 42010, 4+1) en `docs/` del repo Antera-Labs/guidelines: casos de uso CU-01 a CU-06, diccionario de clases, diccionario de datos.
 - Diagrama del Value Stream y sus capacidades (PDF del usuario).
-- Fotos del formulario de solicitud, del tarifario y de la autorización LOPDP.
+- Formatos de referencia en papel: solicitud de crédito, tarifario y autorización LOPDP.
 - No hay testimonios, cifras de cartera reales ni fotografías institucionales: no inventarlos.
 
 ## Product Principles

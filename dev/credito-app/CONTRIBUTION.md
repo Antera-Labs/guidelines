@@ -36,3 +36,13 @@ make test
 Corre las pruebas de core-api y compila las dos apps para producción. Si tocaste el despliegue, levanta todo con `make up` y revisa el recorrido de la sección «Recorrido sugerido» del README.
 
 Los mensajes de commit van en español y dicen qué cambia (por ejemplo, «Agrega el simulador de cuota a la app del socio»).
+
+## Subir cambios a staging
+
+El flujo completo está en el [CONTRIBUTING.md del repositorio](../../CONTRIBUTING.md). En resumen:
+
+1. Crea la rama desde `staging` con el formato `<tipo>/<descripcion-en-kebab>` (`feat/`, `fix/`, `docs/`, `refactor/`, `chore/`…). GitHub rechaza ramas con otro nombre.
+2. Abre el PR con base `staging`. El título es un Conventional Commit con el mismo tipo de la rama, por ejemplo `feat(credito-app): simulador de cuota en la app del socio`.
+3. Para fusionar hacen falta los checks `pr-policy` y `ci-ok` en verde y una aprobación de otro integrante. Se fusiona con *Squash and merge*: el título del PR queda como commit en `staging`.
+
+`staging` y `main` no aceptan `push` directo.

@@ -9,7 +9,7 @@ Sistema de crédito que digitaliza el **Value Stream de 6 etapas** del SAD de An
 | **core-api** | Groovy 4 + Spring Boot 3.5 | API REST para las dos apps | `src/Services/core-api` |
 | **Base de datos** | Oracle (relacional): vistas `V_*` + paquete `PKG_CREDITO` | Transacciones del crédito | `src/Database/oracle` |
 
-Las dos apps son responsivas en teléfono, tablet y PC y usan una paleta neutra (`#2563EB`, `#64748B`, `#1E293B`, `#111827`) con fuentes del sistema. El sistema visual está en [DESIGN.md](DESIGN.md).
+Las dos apps son responsivas en teléfono, tablet y PC y usan una paleta neutra (`#2563EB`, `#64748B`, `#1E293B`, `#111827`) con fuentes del sistema. El sistema visual está en [DESIGN.md](DESIGN.md) y el contexto de producto en [PRODUCT.md](PRODUCT.md).
 
 ## Inicio rápido
 
@@ -29,7 +29,7 @@ make up
 
 Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las cuentas demo es `Credito.2026` (ver [Cuentas de demostración](#cuentas-de-demostración-clave-credito2026)). Para contribuir, lee [CONTRIBUTION.md](CONTRIBUTION.md).
 
-## Arquitectura (según el boceto de la reunión)
+## Arquitectura
 
 ```mermaid
 flowchart LR
@@ -48,7 +48,7 @@ flowchart LR
   C -- "con consentimiento LOPDP" --> EXT[Buró · SB/SEPS · Registro Civil\nlistas UAFE/OFAC/ONU]
 ```
 
-Reglas que pidió la institución, y cómo se cumplen:
+Reglas de arquitectura, y cómo se cumplen:
 
 1. **Las vistas consumen de la base de datos.** Toda lectura del proceso sale de vistas Oracle (`V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_KPI_ETAPAS`, `V_INDICADORES`, `V_CARTERA`, `V_TABLA_AMORTIZACION`, `V_PROVISIONES_RESUMEN`, `V_LINEA_TIEMPO`, `V_TARIFARIO`). La base trae datos de prueba.
 2. **La API consume del core de la empresa.** `CoreBancarioCliente` obtiene socios, cuentas, saldos e historial interno (etapa 2.1), acredita los desembolsos (5.2) y debita los pagos hechos desde la app.
@@ -260,13 +260,13 @@ Del árbol de referencia se omiten, a propósito, las piezas propias de .NET o s
 
 ## Datos de prueba
 
-Son **sintéticos**: 60 socios del sur del Ecuador con cédulas válidas, 80 solicitudes repartidas en las 6 etapas, 40 créditos con pagos, mora temprana, judicial y cancelados, alertas, gestiones y provisiones. Se regeneran con:
+Son **sintéticos**: 60 socios ficticios con cédulas ecuatorianas válidas, 80 solicitudes repartidas en las 6 etapas, 40 créditos con pagos, mora temprana, judicial y cancelados, alertas, gestiones y provisiones. Se regeneran con:
 
 ```bash
 make datos      # = python3 -I scripts/generar_datos_prueba.py
 ```
 
-El generador escribe `05_datos_prueba.sql` y, desde la misma semilla, los datos de los simuladores (core, buró y nube privada), para que todo cuadre. **El tarifario se transcribió de la foto de la hoja de tasas**: hay que validar cada cifra con la institución antes de usarlo en producción.
+El generador escribe `05_datos_prueba.sql` y, desde la misma semilla, los datos de los simuladores (core, buró y nube privada), para que todo cuadre. **El tarifario es de referencia y aproximado**: cada institución debe cargar y validar sus propias tasas antes de usarlo en producción.
 
 ## Recuperar la clave (personal)
 
