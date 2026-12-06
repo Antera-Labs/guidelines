@@ -68,13 +68,13 @@ function leerPlegado(): boolean {
       >
         <pjl-icono [nombre]="abierto() ? 'cerrar' : 'menu'" [tam]="22" />
       </button>
-      <img src="logo-pjl.png" alt="" width="32" height="32" />
+      <img src="logo.svg" alt="" width="32" height="32" />
       <span class="barra-titulo">Padre Julián Lorente</span>
     </header>
     <aside id="riel" class="riel" [class.abierto]="abierto()" aria-label="Navegación principal">
       <div class="marca">
         <img
-          src="logo-pjl.png"
+          src="logo.svg"
           alt="Cooperativa de Ahorro y Crédito Padre Julián Lorente"
           width="44"
           height="44"

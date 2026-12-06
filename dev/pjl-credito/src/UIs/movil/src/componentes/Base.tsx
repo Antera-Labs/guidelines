@@ -150,7 +150,7 @@ export function Marco() {
         Saltar al contenido
       </a>
       <header className="barra-sup">
-        <img src="/logo-pjl-192.png" alt="" width={36} height={36} />
+        <img src="/logo.svg" alt="" width={36} height={36} />
         <span>PJL Móvil</span>
         <nav aria-label="Principal" className="nav-sup">
           {NAV.map(({ a, texto, icono: I, fin }) => (

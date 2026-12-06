@@ -13,7 +13,7 @@ import { Icono } from '../ui/icono';
   template: `
     <main class="bienvenida">
       <div class="centro">
-        <img class="logo" src="logo-pjl-512.png" alt="" width="512" height="512" />
+        <img class="logo" src="logo.svg" alt="" width="512" height="512" />
         <h1>
           <span class="bienvenidos">Bienvenidos a</span>
           <span class="nombre">Lorente<span>Score</span></span>

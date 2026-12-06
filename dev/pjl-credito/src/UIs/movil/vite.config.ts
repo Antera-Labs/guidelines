@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.ico', 'logo-pjl-192.png'],
+      includeAssets: ['favicon.ico', 'logo.svg', 'logo-192.png'],
       manifest: {
         name: 'PJL Móvil · Crédito',
         short_name: 'PJL Móvil',
@@ -19,10 +19,10 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: 'logo-pjl-192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'logo-pjl-512.png', sizes: '512x512', type: 'image/png' },
+          { src: 'logo-192.png', sizes: '192x192', type: 'image/png' },
+          { src: 'logo-512.png', sizes: '512x512', type: 'image/png' },
           {
-            src: 'logo-pjl-maskable.png',
+            src: 'logo-maskable.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable',

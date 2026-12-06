@@ -27,7 +27,7 @@ const MINIMO_MS = 1400;
   template: `
     <main class="carga" [attr.aria-busy]="!listo()">
       <div class="centro">
-        <img class="logo" src="logo-pjl-512.png" alt="" width="512" height="512" />
+        <img class="logo" src="logo.svg" alt="" width="512" height="512" />
         <h1>
           <span class="bienvenidos">Bienvenidos a</span>
           <span class="nombre">Lorente<span>Score</span></span>

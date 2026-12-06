@@ -11,7 +11,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     <div class="acceso">
       <section class="campo-azul">
         <div class="marca">
-          <img src="logo-pjl-512.png" alt="" width="512" height="512" />
+          <img src="logo.svg" alt="" width="512" height="512" />
           <p class="nombre">Lorente<span>Score</span></p>
           <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
         </div>

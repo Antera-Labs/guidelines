@@ -237,7 +237,7 @@ pjl-credito/
 | `_httpclients/core-api/` | Peticiones de solo lectura para REST Client: `auth.http`, `web-trx.http`, `movil.http`, `info.http`. |
 | `mise.toml` | Runtimes fijados y tareas `mise run up`, `test`, `datos`, etc. (las mismas del Makefile). |
 | `scripts/instalar-hooks.sh` | `make hooks`: apunta `core.hooksPath` a `.husky/` sin pisar una configuración existente. Se deshace con `git config --unset core.hooksPath`. |
-| `assets/marca/` | Logo y paleta de la cooperativa. |
+| `assets/marca/` | Ícono genérico de la plataforma (`logo.svg`, `logo-maskable.svg`): fuente de los íconos de las dos apps. |
 | `assets/tokens.css` | Fuente única de los tokens de diseño; se copia a `src/UIs/web/src/styles/` y `src/UIs/movil/src/estilos/`. |
 | `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/pjl/sql`. |
 | `deployments/docker-compose/docker-compose.yaml` | Compose base: incluye infraestructura y servicios. Lo usan `make up`, `make down` y `make reset`. |

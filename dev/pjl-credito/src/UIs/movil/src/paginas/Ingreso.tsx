@@ -50,7 +50,7 @@ export function Ingreso() {
   return (
     <div className="ingreso">
       <section className="ingreso-campo" aria-hidden>
-        <img src="/logo-pjl-192.png" alt="" width={64} height={64} />
+        <img src="/logo.svg" alt="" width={64} height={64} />
         <p className="ingreso-marca">
           Cooperativa de Ahorro y Crédito
           <br />
