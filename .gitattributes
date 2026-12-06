@@ -9,3 +9,14 @@
 *.pdf binary
 *.png binary
 *.jpg binary
+
+# "Source code (zip/tar.gz)" de cada Release: GitHub lo genera con git archive,
+# que respeta export-ignore. Solo viaja el producto (dev/); el pipeline, la
+# documentación académica y la configuración del repo se quedan fuera.
+/.github/          export-ignore
+/devops/           export-ignore
+/docs/             export-ignore
+/.editorconfig     export-ignore
+/.gitattributes    export-ignore
+/CONTRIBUTING.md   export-ignore
+/README.md         export-ignore
