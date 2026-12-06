@@ -32,7 +32,7 @@ class MotorScoring {
     final String modelo
 
     MotorScoring(@Value('${credito.motor.umbral-automatico:20000}') BigDecimal umbralAutomatico,
-                 @Value('${credito.motor.modelo:logit-pjl-v1.2}') String modelo) {
+                 @Value('${credito.motor.modelo:logit-credito-v1.2}') String modelo) {
         this.umbralAutomatico = umbralAutomatico
         this.modelo = modelo
     }
@@ -88,10 +88,10 @@ class MotorScoring {
             ['Relación cuota / ingreso', String.format('%.1f %%', rci * 100), 3.2d * rci - 0.96d],
             ['Nivel de endeudamiento', String.format('%.1f %%', endeud * 100), 1.1d * Math.min(endeud, 1.5d) - 0.33d],
             ['Score de buró', String.valueOf(e.scoreBuro), -0.0055d * (e.scoreBuro - 650)],
-            ['Mora histórica en la cooperativa', "${e.moraHistorica} días".toString(), 0.03d * Math.min(e.moraHistorica, 60)],
+            ['Mora histórica en la institución', "${e.moraHistorica} días".toString(), 0.03d * Math.min(e.moraHistorica, 60)],
             ['Antigüedad como socio', "${e.antiguedadMeses} meses".toString(), -0.008d * Math.min(e.antiguedadMeses, 120) + 0.24d],
             ['Estabilidad de la actividad', "${e.tiempoTrabajoMeses} meses".toString(), -0.006d * Math.min(e.tiempoTrabajoMeses, 120) + 0.22d],
-            ['Ahorro en la cooperativa', String.format('$%,.2f', e.ahorro), conAhorro ? -0.45d : 0d],
+            ['Ahorro en la institución', String.format('$%,.2f', e.ahorro), conAhorro ? -0.45d : 0d],
             ['Peor calificación en el sistema', e.peorCalificacion ?: 'Sin registro', (e.peorCalificacion in ['C', 'D', 'E']) ? 0.9d : 0d],
         ]
         double z = -2.10d + 0.96d + 0.33d - 0.24d - 0.22d + (double) aportes.sum { List a -> (double) a[2] }

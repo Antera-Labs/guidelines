@@ -8,7 +8,7 @@ plugins {
 
 group = 'com.plataforma'
 version = '1.0.0'
-description = 'Core API de crédito · COAC Padre Julián Lorente'
+description = 'Core API de crédito · Sistema de Crédito'
 
 java {
     toolchain {

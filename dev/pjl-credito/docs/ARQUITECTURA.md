@@ -1,6 +1,6 @@
-# Arquitectura · PJL Crédito
+# Arquitectura · Sistema de Crédito
 
-Implementa el SAD de Antera Labs (ISO/IEC/IEEE 42010, 4+1 vistas) con el stack que definió la cooperativa: React, Angular, Groovy y Oracle. El backend respeta el patrón **Borde-Control-Entidad** del SAD.
+Implementa el SAD de Antera Labs (ISO/IEC/IEEE 42010, 4+1 vistas) con el stack que definió la institución: React, Angular, Groovy y Oracle. El backend respeta el patrón **Borde-Control-Entidad** del SAD.
 
 ## Vista de despliegue
 
@@ -20,7 +20,7 @@ flowchart TB
   subgraph Datos
     O[(Oracle · CREDITO_APP\ntablas, vistas V_*, PKG_CREDITO)]
   end
-  subgraph Sistemas de la cooperativa
+  subgraph Sistemas de la institución
     C[Core bancario · API]
     P[Nube privada · información y expediente]
   end
@@ -33,7 +33,7 @@ flowchart TB
   A -- REST con LOPDP --> X
 ```
 
-Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la cooperativa y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
+Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la institución y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
 
 ## Value Stream → pantallas → API → base
 
@@ -52,12 +52,12 @@ Cada transición queda registrada con `PKG_CREDITO.AVANZAR_ETAPA` en `tb_histori
 
 - **3.1 Filtros knock-out:** edad y plazo (de 18 a 75 años al vencimiento), flujo disponible positivo, sin deuda vencida en el sistema financiero, cuota/ingreso total ≤ 50 % y listas UAFE/OFAC/ONU satisfactorias.
 - **3.2 Capacidad:** cuota francesa con la tasa del tarifario, relación cuota/ingreso, endeudamiento (pasivos/activos) y flujo disponible.
-- **3.3 Modelo:** regresión logística (`logit-pjl-v1.2`) que da la PD. El score es 500 + 72,13 · ln((1 − PD)/PD), acotado entre 0 y 1000. Cada variable guarda su aporte para explicar el resultado.
+- **3.3 Modelo:** regresión logística (`logit-credito-v1.2`) que da la PD. El score es 500 + 72,13 · ln((1 − PD)/PD), acotado entre 0 y 1000. Cada variable guarda su aporte para explicar el resultado.
 - **3.4 Segmentación:** cortes A ≥ 720, B ≥ 650, C ≥ 580, D ≥ 500, E < 500.
 - **4.1 Matriz:** A o B con monto ≤ $20,000.00 y cuota/ingreso ≤ 40 % → aprobación automática. E o un filtro fallido → rechazo. El resto (zona gris C/D, montos altos o ratio alto) → comité.
 - **4.3 Condiciones:** tasa referencial más un ajuste por riesgo (A −0,50, B 0, C +0,75, D +1,50); cupo recortado para que la cuota/ingreso no pase de 40 %; garantía según el monto, el producto y los bienes declarados.
 
-Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histórica de la cooperativa (SAD, capacidad 7).
+Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histórica de la institución (SAD, capacidad 7).
 
 ## Seguridad
 

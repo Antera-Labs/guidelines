@@ -151,7 +151,7 @@ export function Marco() {
       </a>
       <header className="barra-sup">
         <img src="/logo.svg" alt="" width={36} height={36} />
-        <span>PJL Móvil</span>
+        <span>Crédito Móvil</span>
         <nav aria-label="Principal" className="nav-sup">
           {NAV.map(({ a, texto, icono: I, fin }) => (
             <NavLink key={a} to={a} end={fin}>

@@ -1,4 +1,4 @@
-# PJL Crédito · integración continua
+# Sistema de Crédito · integración continua
 # Instala los runtimes de mise.toml, corre las pruebas de core-api, compila las
 # dos apps y valida el Compose. GitHub solo lee .github/ en la raíz del repositorio:
 # este workflow corre tal cual cuando pjl-credito es la raíz de su propio repo.

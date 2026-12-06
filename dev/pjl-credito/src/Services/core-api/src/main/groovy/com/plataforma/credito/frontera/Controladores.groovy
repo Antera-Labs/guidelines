@@ -71,7 +71,7 @@ class AuthController {
     Map demo() {
         if (!env.matchesProfiles('simulador')) throw ErrorNegocio.noEncontrado('El recurso')
         def socio = socios.porId(1L)
-        [clave: 'Pjl.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
+        [clave: 'Credito.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
          buzon: env.getProperty('credito.recuperacion.buzon-desarrollo')]
     }
 }

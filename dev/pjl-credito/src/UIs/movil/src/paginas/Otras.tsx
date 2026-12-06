@@ -43,7 +43,7 @@ export function Simulador() {
         </Link>
       )}
       <h1>Simula tu crédito</h1>
-      <p className="suave">Con el tarifario vigente publicado por la cooperativa.</p>
+      <p className="suave">Con el tarifario vigente publicado por la institución.</p>
       {productos.isPending ? (
         <Esqueleto />
       ) : productos.isError ? (
@@ -319,7 +319,7 @@ export function Perfil() {
       <Hoja abierta={!!revocar} titulo="Revocar autorización" alCerrar={() => setRevocar(null)}>
         <div className="pila">
           <p>
-            Si revocas tu autorización, la cooperativa no podrá consultar la central de riesgos ni
+            Si revocas tu autorización, la institución no podrá consultar la central de riesgos ni
             evaluar nuevas solicitudes hasta que firmes otra.
           </p>
           {mutacion.isError && <ErrorCaja texto={mensaje(mutacion.error)} />}

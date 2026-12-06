@@ -16,7 +16,7 @@ interface Demo {
   imports: [FormsModule, RouterLink, Icono, MarcoAcceso],
   template: `
     <app-marco-acceso>
-      <h1 class="sr-only">Ingresar a LorenteScore</h1>
+      <h1 class="sr-only">Ingresar a CréditoScore</h1>
       <p class="suave">Plataforma interna para el personal de crédito.</p>
       @if (vencida()) {
         <p class="aviso-sesion" role="status">Tu sesión terminó. Ingresa de nuevo.</p>
@@ -258,7 +258,7 @@ export class Ingreso implements OnInit {
         { usuario: this.usuario, clave: this.clave, app: 'web' },
       );
       this.sesion.iniciar(r.token, r.usuario, r.expiraEn);
-      // Pantalla de carga de LorenteScore: verifica la sesión, precarga el panel y ofrece entrar o cambiar de usuario.
+      // Pantalla de carga de CréditoScore: verifica la sesión, precarga el panel y ofrece entrar o cambiar de usuario.
       await this.router.navigateByUrl('/cargando');
     } catch (e) {
       this.error.set(mensajeError(e));

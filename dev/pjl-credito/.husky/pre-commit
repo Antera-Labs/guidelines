@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PJL Crédito · pre-commit. Hook de Git plano (sin Husky ni npm): se activa con `make hooks`.
+# Sistema de Crédito · pre-commit. Hook de Git plano (sin Husky ni npm): se activa con `make hooks`.
 # Solo actúa si el commit toca archivos del proyecto (el repo Git puede contener otros proyectos).
 set -euo pipefail
 PROY="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,7 +9,7 @@ PRE="$(realpath --relative-to="$TOP" "$PROY")"
 
 mapfile -t cambios < <(git -C "$TOP" diff --cached --name-only --diff-filter=ACMR -- "${PRE:-.}")
 [ "${#cambios[@]}" -eq 0 ] && exit 0
-echo "PJL Crédito · pre-commit (${#cambios[@]} archivos del proyecto)"
+echo "Sistema de Crédito · pre-commit (${#cambios[@]} archivos del proyecto)"
 fallo=0
 
 # 1. Solo se versiona .env.example; los .env reales nunca.

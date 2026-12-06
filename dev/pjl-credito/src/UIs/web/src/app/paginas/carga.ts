@@ -30,9 +30,9 @@ const MINIMO_MS = 1400;
         <img class="logo" src="logo.svg" alt="" width="512" height="512" />
         <h1>
           <span class="bienvenidos">Bienvenidos a</span>
-          <span class="nombre">Lorente<span>Score</span></span>
+          <span class="nombre">Crédito<span>Score</span></span>
         </h1>
-        <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
+        <p class="institucion">Institución Financiera</p>
         <p class="saludo">
           Hola, <strong>{{ sesion.usuario()?.nombre }}</strong>.
         </p>
@@ -43,7 +43,7 @@ const MINIMO_MS = 1400;
             <div
               class="progreso"
               role="progressbar"
-              aria-label="Cargando LorenteScore"
+              aria-label="Cargando CréditoScore"
               aria-valuemin="0"
               aria-valuemax="100"
               [attr.aria-valuenow]="avance()"
@@ -120,7 +120,7 @@ const MINIMO_MS = 1400;
     .nombre span {
       color: var(--acento-300);
     }
-    .cooperativa {
+    .institucion {
       margin-top: 14px;
       font-size: clamp(1.0625rem, 0.5vw + 0.9rem, 1.3125rem);
       font-weight: 700;

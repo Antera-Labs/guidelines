@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PJL Crédito · se ejecuta una vez al crear el Dev Container.
+# Sistema de Crédito · se ejecuta una vez al crear el Dev Container.
 # Deja instaladas las dependencias de las dos apps y descargadas las de core-api.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."

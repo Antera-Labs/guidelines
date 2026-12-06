@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Generador de datos de prueba SINTÉTICOS para PJL Crédito.
+Generador de datos de prueba SINTÉTICOS para el Sistema de Crédito.
 
 Produce, a partir de una sola semilla, datos coherentes entre sí:
   - src/Database/oracle/05_datos_prueba.sql        (base Oracle: transacciones)
-  - src/Services/core-api/src/main/resources/simulador/core-bancario.json   (core de la cooperativa)
+  - src/Services/core-api/src/main/resources/simulador/core-bancario.json   (core de la institución)
   - src/Services/core-api/src/main/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
   - src/Services/core-api/src/main/resources/simulador/nube/*.json          (nube privada: información)
 
@@ -24,7 +24,7 @@ SALIDA_SQL = RAIZ / "src/Database/oracle/05_datos_prueba.sql"
 SIM = RAIZ / "src/Services/core-api/src/main/resources/simulador"
 
 R = random.Random(20261115)
-CLAVE_DEMO = "Pjl.2026"
+CLAVE_DEMO = "Credito.2026"
 
 # ---------------------------------------------------------------- catálogos
 NOMBRES_F = ["Rosa Elvira", "Carmen Lucía", "Ana Belén", "Gloria Esperanza", "Luz Marina", "Diana Carolina",
@@ -75,7 +75,7 @@ ARQUETIPOS = [
     ("EMPLEADO_PUBLICO", "Unidad educativa fiscal", "Docencia", "SERVICIO", (1050, 1650), None, "Arreglos en la vivienda"),
     ("EMPLEADO_PUBLICO", "Hospital general", "Enfermería", "SERVICIO", (1150, 1750), None, "Compra de electrodomésticos"),
     ("EMPLEADO_PRIVADO", "Distribuidora de consumo masivo", "Ventas", "COMERCIO", (650, 1150), None, "Gastos de estudios"),
-    ("NEGOCIO_PROPIO", "Taxi de cooperativa", "Transporte de pasajeros", "SERVICIO", (950, 1850), "Carreras urbanas", "Repuestos y llantas del vehículo"),
+    ("NEGOCIO_PROPIO", "Taxi de compañía", "Transporte de pasajeros", "SERVICIO", (950, 1850), "Carreras urbanas", "Repuestos y llantas del vehículo"),
     ("JUBILADO", "IESS", "Jubilación", "OTROS", (520, 950), None, "Gastos de salud"),
     ("HONORARIOS", "Estudio contable", "Servicios contables", "SERVICIO", (950, 2100), "Declaraciones, contabilidad", "Equipos de cómputo"),
 ]
@@ -225,10 +225,10 @@ def evaluar(c):
         ("Relación cuota / ingreso", f"{rci * 100:.1f} %", 3.2 * rci - 0.96),
         ("Nivel de endeudamiento", f"{endeud * 100:.1f} %", 1.1 * min(endeud, 1.5) - 0.33),
         ("Score de buró", str(c["score_buro"]), -0.0055 * (c["score_buro"] - 650)),
-        ("Mora histórica en la cooperativa", f"{c['mora_hist']} días", 0.03 * min(c["mora_hist"], 60)),
+        ("Mora histórica en la institución", f"{c['mora_hist']} días", 0.03 * min(c["mora_hist"], 60)),
         ("Antigüedad como socio", f"{c['antiguedad']} meses", -0.008 * min(c["antiguedad"], 120) + 0.24),
         ("Estabilidad de la actividad", f"{c['tiempo_trabajo']} meses", -0.006 * min(c["tiempo_trabajo"], 120) + 0.22),
-        ("Ahorro en la cooperativa", f"${c['ahorro']:,.2f}", -0.45 if c["ahorro"] >= 0.10 * c["monto"] else 0.0),
+        ("Ahorro en la institución", f"${c['ahorro']:,.2f}", -0.45 if c["ahorro"] >= 0.10 * c["monto"] else 0.0),
         ("Peor calificación en el sistema", c["peor_calif"] or "Sin registro", 0.9 if c["peor_calif"] in ("C", "D", "E") else 0.0),
     ]
     z = -2.10 + 0.96 + 0.33 - 0.24 - 0.22 + sum(x[2] for x in contrib)
@@ -302,7 +302,7 @@ def main():
     # ---- personal
     for sid, usuario, nombre, rol, agencia in STAFF:
         w(insert("tb_usuario", {"id_usuario": sid, "usuario": usuario, "nombre_completo": nombre, "rol": rol,
-                                "agencia": agencia, "correo": f"{usuario}@pjl-credito.test", "clave_hash": clave_hash(CLAVE_DEMO)}))
+                                "agencia": agencia, "correo": f"{usuario}@credito-app.test", "clave_hash": clave_hash(CLAVE_DEMO)}))
 
     # ---- socios
     socios = []
@@ -323,7 +323,7 @@ def main():
         antig = 64 if i == 1 else R.randint(4, 180)
         user = (sin_tildes(nombres.split()[0][0] + nombres.split()[1][0] if len(nombres.split()) > 1 else nombres[0]) + sin_tildes(ap1)).lower()
         s = {
-            "id": i, "numero": f"PJL-{10200 + i * 7:06d}", "cedula": ced, "nombres": nombres, "ap1": ap1, "ap2": ap2,
+            "id": i, "numero": f"SOC-{10200 + i * 7:06d}", "cedula": ced, "nombres": nombres, "ap1": ap1, "ap2": ap2,
             "sexo": sexo, "edad": edad, "civil": civil, "arq": arq, "ubic": ubic, "antig": antig,
             "celular": "09" + "".join(str(R.randint(0, 9)) for _ in range(8)),
             "correo": f"{user}{R.randint(1, 99)}@correo.example",
@@ -597,7 +597,7 @@ def main():
             id_ref += 1
             fila = {"id_referencia": id_ref, "id_solicitud": sol_id, "tipo": tipo}
             if tipo == "CUENTA_BANCARIA":
-                fila.update({"nombre": R.choice(["Banco de Loja", "Banco Pichincha", "BanEcuador", "Cooperativa JEP"]), "tipo_cuenta": "AHORROS", "numero_cuenta": "****" + str(R.randint(1000, 9999))})
+                fila.update({"nombre": R.choice(["Banco de Loja", "Banco Pichincha", "BanEcuador", "Banco Guayaquil"]), "tipo_cuenta": "AHORROS", "numero_cuenta": "****" + str(R.randint(1000, 9999))})
             elif tipo == "COMERCIAL":
                 fila.update({"nombre": R.choice(["Distribuidora del Sur", "Comercial Loja", "Almacenes Zamora", "Agroinsumos del Valle"]), "direccion": s["ubic"][3], "telefono": "07" + str(R.randint(2500000, 2599999))})
             else:
@@ -712,7 +712,7 @@ def main():
                 "ingreso_mensual": ctx["ingresos"], "gasto_mensual": ctx["egresos"], "cuota_propuesta": ev["cuota"],
                 "cuotas_sfn": ctx["cuota_sfn"], "ratio_cuota_ingreso": round(ev["rci"], 4), "nivel_endeudamiento": round(min(ev["endeud"], 99), 4),
                 "flujo_disponible": round(ev["flujo"], 2), "probabilidad_default": round(ev["pd"], 5), "score": ev["score"],
-                "modelo": "logit-pjl-v1.2", "categoria_riesgo": ev["cat"], "punto_corte": ev["corte"],
+                "modelo": "logit-credito-v1.2", "categoria_riesgo": ev["cat"], "punto_corte": ev["corte"],
                 "factores": json.dumps(ev["factores"], ensure_ascii=False),
                 "fecha_evaluacion": Raw(hace(t_evento(ORDEN.index("3.2")))),
             }))
@@ -848,12 +848,12 @@ END;
                          "beneficios": (["Ahorro programado que crece contigo"] if p["requiereAhorro"] else []) +
                                        ["Tasa preferencial con certificados de aportación"] * (1 if p["tasaConAportacion"] else 0) +
                                        ["Respuesta en línea para montos dentro del umbral automático"]})
-    meta = {"fuente": "Nube privada COAC PJL (simulada)", "nota": "Datos de prueba: el tarifario fue transcrito de la hoja física y debe validarse.", "version": "2026-11"}
+    meta = {"fuente": "Nube privada de la institución (simulada)", "nota": "Datos de prueba: el tarifario fue transcrito de la hoja física y debe validarse.", "version": "2026-11"}
     (SIM / "nube/productos.json").write_text(json.dumps({"meta": meta, "productos": catalogo}, ensure_ascii=False, indent=1), encoding="utf-8")
     (SIM / "nube/agencias.json").write_text(json.dumps({"meta": meta, "agencias": AGENCIAS}, ensure_ascii=False, indent=1), encoding="utf-8")
     avisos = [
         {"id": "av-1", "tipo": "EDUCACION", "titulo": "Tu cuota no debería pasar del 40 % de tus ingresos", "texto": "Antes de pedir un crédito, suma tus gastos del mes y usa el simulador para ver una cuota que puedas pagar sin apuros."},
-        {"id": "av-2", "tipo": "SEGURIDAD", "titulo": "La cooperativa nunca te pedirá tu clave", "texto": "Ningún asesor te pedirá tu clave por teléfono, WhatsApp o correo. Si alguien lo hace, cuelga y llama a tu agencia."},
+        {"id": "av-2", "tipo": "SEGURIDAD", "titulo": "La institución nunca te pedirá tu clave", "texto": "Ningún asesor te pedirá tu clave por teléfono, WhatsApp o correo. Si alguien lo hace, cuelga y llama a tu agencia."},
         {"id": "av-3", "tipo": "PRIVACIDAD", "titulo": "Tus datos, con tu autorización", "texto": "Solo consultamos el buró y la central de riesgos con tu autorización firmada (LOPDP). Puedes revisarla o revocarla desde tu perfil."},
     ]
     (SIM / "nube/avisos.json").write_text(json.dumps({"meta": meta, "avisos": avisos}, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -1,4 +1,4 @@
-# PJL Crédito · imagen del entorno de desarrollo (Dev Container / Codespaces)
+# Sistema de Crédito · imagen del entorno de desarrollo (Dev Container / Codespaces)
 # Base: la misma imagen con la que se compila core-api (JDK 21 Temurin + Gradle 8.14.3).
 # Node 22 se toma de la variante Debian de la imagen oficial (la -alpine de los
 # Dockerfile de las apps es musl y no corre sobre Ubuntu). Python 3 para el generador.

@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan
 
 /**
- * Core API de crédito de la COAC Padre Julián Lorente.
+ * Core API de la plataforma de crédito.
  *
  * Arquitectura (patrón Borde-Control-Entidad del SAD):
  *  - frontera     controladores REST que consumen la Web Trx (Angular) y la App del socio (React)

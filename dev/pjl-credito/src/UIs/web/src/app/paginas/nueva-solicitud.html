@@ -796,7 +796,7 @@
               <div class="campo c6">
                 <label [for]="'rn' + i">{{
                   r['tipo'] === 'CUENTA_BANCARIA'
-                    ? 'Banco o cooperativa'
+                    ? 'Banco u otra institución financiera'
                     : r['tipo'] === 'COMERCIAL'
                       ? 'Empresa comercial'
                       : 'Nombre completo'
@@ -1048,11 +1048,11 @@
                 riesgos y uso de datos personales
               </h3>
               <p>
-                Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián
-                Lorente Ltda.» para que realice las consultas que creyere convenientes y necesarias
-                en la central de riesgo en cualquier tiempo. En cumplimiento de la Ley Orgánica de
-                Protección de Datos Personales, autorizo el tratamiento de mis datos personales,
-                inclusive datos sensibles como biométricos, crediticios y transaccionales.
+                Autorizo de manera expresa a la Institución Financiera para que realice las
+                consultas que creyere convenientes y necesarias en la central de riesgo en cualquier
+                tiempo. En cumplimiento de la Ley Orgánica de Protección de Datos Personales,
+                autorizo el tratamiento de mis datos personales, inclusive datos sensibles como
+                biométricos, crediticios y transaccionales.
               </p>
               @if (socioCore()?.['consentimiento']) {
                 <p class="lopdp-ok">

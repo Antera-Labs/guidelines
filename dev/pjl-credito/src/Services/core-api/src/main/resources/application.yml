@@ -14,7 +14,7 @@ spring:
   datasource:
     url: ${CREDITO_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
     username: ${CREDITO_DB_USER:CREDITO_APP}
-    password: ${CREDITO_DB_PASSWORD:PjlCredito2026}
+    password: ${CREDITO_DB_PASSWORD:CreditoApp2026}
     hikari:
       maximum-pool-size: 10
       connection-timeout: 20000
@@ -58,13 +58,13 @@ credito:
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
     web-url: ${CREDITO_WEB_URL:http://localhost:8081}
-    remitente: ${CREDITO_CORREO_REMITENTE:LorenteScore <no-responder@pjl-credito.test>}
+    remitente: ${CREDITO_CORREO_REMITENTE:CreditoScore <no-responder@credito-app.test>}
     minutos: 30
     # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla
     buzon-desarrollo: ${CREDITO_BUZON_URL:http://localhost:8025}
   motor:
     umbral-automatico: 20000
-    modelo: logit-pjl-v1.2
+    modelo: logit-credito-v1.2
 
 management:
   health:

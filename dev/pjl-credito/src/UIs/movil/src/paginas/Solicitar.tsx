@@ -374,7 +374,7 @@ export function Solicitar() {
               />
               <Numero
                 id="aho"
-                etiqueta="Ahorros en bancos o cooperativas"
+                etiqueta="Ahorros en bancos u otras instituciones financieras"
                 valor={ahorros}
                 alCambiar={setAhorros}
               />
@@ -413,9 +413,8 @@ export function Solicitar() {
               personales
             </h2>
             <p>
-              Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián Lorente
-              Ltda.» para que realice las consultas que creyere convenientes y necesarias en la
-              central de riesgo en cualquier tiempo.
+              Autorizo de manera expresa a la Institución Financiera para que realice las consultas
+              que creyere convenientes y necesarias en la central de riesgo en cualquier tiempo.
             </p>
             <p>
               En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el
@@ -432,7 +431,7 @@ export function Solicitar() {
                 checked={acepta}
                 onChange={(e) => setAcepta(e.target.checked)}
               />{' '}
-              <span>Leí y autorizo. Firmo con mi sesión de PJL Móvil.</span>
+              <span>Leí y autorizo. Firmo con mi sesión de Crédito Móvil.</span>
             </label>
             <label className="check">
               <input type="checkbox" checked={esPep} onChange={(e) => setEsPep(e.target.checked)} />{' '}

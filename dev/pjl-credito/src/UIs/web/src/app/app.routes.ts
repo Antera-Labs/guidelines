@@ -8,29 +8,29 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Bienvenidos a LorenteScore',
+    title: 'Bienvenidos a CréditoScore',
     canActivate: [() => (inject(Sesion).token() ? inject(Router).createUrlTree(['/panel']) : true)],
     loadComponent: () => import('./paginas/bienvenida').then((m) => m.Bienvenida),
   },
   {
     path: 'cargando',
-    title: 'Bienvenidos a LorenteScore',
+    title: 'Bienvenidos a CréditoScore',
     canActivate: [requiereSesion],
     loadComponent: () => import('./paginas/carga').then((m) => m.Carga),
   },
   {
     path: 'ingreso',
-    title: 'Ingreso · LorenteScore',
+    title: 'Ingreso · CréditoScore',
     loadComponent: () => import('./paginas/ingreso').then((m) => m.Ingreso),
   },
   {
     path: 'recuperar',
-    title: 'Recuperar clave · LorenteScore',
+    title: 'Recuperar clave · CréditoScore',
     loadComponent: () => import('./paginas/recuperar').then((m) => m.Recuperar),
   },
   {
     path: 'restablecer',
-    title: 'Nueva clave · LorenteScore',
+    title: 'Nueva clave · CréditoScore',
     loadComponent: () => import('./paginas/restablecer').then((m) => m.Restablecer),
   },
   {
@@ -40,48 +40,48 @@ export const routes: Routes = [
     children: [
       {
         path: 'panel',
-        title: 'Panel · LorenteScore',
+        title: 'Panel · CréditoScore',
         loadComponent: () => import('./paginas/panel').then((m) => m.Panel),
       },
       {
         path: 'solicitudes',
-        title: 'Bandeja · LorenteScore',
+        title: 'Bandeja · CréditoScore',
         loadComponent: () => import('./paginas/bandeja').then((m) => m.Bandeja),
       },
       {
         path: 'comite',
-        title: 'Comité · LorenteScore',
+        title: 'Comité · CréditoScore',
         loadComponent: () => import('./paginas/bandeja').then((m) => m.Bandeja),
         data: { comite: true },
       },
       {
         path: 'solicitudes/nueva',
-        title: 'Nueva solicitud · LorenteScore',
+        title: 'Nueva solicitud · CréditoScore',
         loadComponent: () => import('./paginas/nueva-solicitud').then((m) => m.NuevaSolicitud),
       },
       {
         path: 'solicitudes/:id',
-        title: 'Expediente · LorenteScore',
+        title: 'Expediente · CréditoScore',
         loadComponent: () => import('./paginas/expediente').then((m) => m.Expediente),
       },
       {
         path: 'cartera',
-        title: 'Cartera · LorenteScore',
+        title: 'Cartera · CréditoScore',
         loadComponent: () => import('./paginas/cartera').then((m) => m.Cartera),
       },
       {
         path: 'cartera/:id',
-        title: 'Crédito · LorenteScore',
+        title: 'Crédito · CréditoScore',
         loadComponent: () => import('./paginas/credito').then((m) => m.Credito),
       },
       {
         path: 'provisiones',
-        title: 'Provisiones · LorenteScore',
+        title: 'Provisiones · CréditoScore',
         loadComponent: () => import('./paginas/provisiones').then((m) => m.Provisiones),
       },
       {
         path: 'tarifario',
-        title: 'Tarifario · LorenteScore',
+        title: 'Tarifario · CréditoScore',
         loadComponent: () => import('./paginas/tarifario').then((m) => m.Tarifario),
       },
     ],

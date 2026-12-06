@@ -1,8 +1,8 @@
 {
-  "name": "pjl-movil",
+  "name": "credito-movil",
   "private": true,
   "version": "1.0.0",
-  "description": "App del socio · COAC Padre Julián Lorente (React PWA)",
+  "description": "App del socio · Sistema de Crédito (React PWA)",
   "type": "module",
   "scripts": {
     "dev": "vite",

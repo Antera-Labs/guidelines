@@ -82,7 +82,7 @@ class RecuperacionClaveServicio {
         String enlace = "${webUrl}/restablecer#token=${token}"
         String nombre = fila.nombreCompleto as String, destino = fila.correo as String
         Thread.ofVirtual().name('correo-recuperacion').start {
-            enviar(destino, 'Restablece tu clave de LorenteScore', textoEnlace(nombre, enlace), htmlEnlace(nombre, enlace))
+            enviar(destino, 'Restablece tu clave de CréditoScore', textoEnlace(nombre, enlace), htmlEnlace(nombre, enlace))
         }
     }
 
@@ -110,7 +110,7 @@ class RecuperacionClaveServicio {
         bd.auditar(r.usuario as String, 'RESTABLECER_CLAVE', 'USUARIO', r.idUsuario, null, ip)
         String nombre = r.nombreCompleto as String, destino = r.correo as String
         if (destino) Thread.ofVirtual().name('correo-aviso-clave').start {
-            enviar(destino, 'Tu clave de LorenteScore se cambió', textoAviso(nombre), htmlAviso(nombre))
+            enviar(destino, 'Tu clave de CréditoScore se cambió', textoAviso(nombre), htmlAviso(nombre))
         }
         [usuario: r.usuario]
     }
@@ -185,20 +185,20 @@ class RecuperacionClaveServicio {
     private String textoEnlace(String nombre, String enlace) {
         """Hola, ${nombre}:
 
-Recibimos un pedido para restablecer tu clave de LorenteScore, el sistema de crédito de la Cooperativa de Ahorro y Crédito Padre Julián Lorente.
+Recibimos un pedido para restablecer tu clave de CréditoScore, el sistema de crédito de la institución.
 
 Crea tu nueva clave en este enlace (vence en ${minutos} minutos y sirve una sola vez):
 ${enlace}
 
 Si no lo pediste, ignora este correo: tu clave actual sigue igual.
 
-Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.""".toString()
+Institución Financiera""".toString()
     }
 
     private String htmlEnlace(String nombre, String enlace) {
         plantilla("Hola, ${esc(nombre)}:", """
-          <p style="margin:0 0 16px">Recibimos un pedido para restablecer tu clave de <strong>LorenteScore</strong>, el sistema de crédito de la cooperativa.</p>
-          <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="display:inline-block;background:#64748b;color:#111827;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:12px">Crear mi nueva clave</a></p>
+          <p style="margin:0 0 16px">Recibimos un pedido para restablecer tu clave de <strong>CréditoScore</strong>, el sistema de crédito de la institución.</p>
+          <p style="margin:0 0 24px"><a href="${esc(enlace)}" style="display:inline-block;background:#64748b;color:#ffffff;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:12px">Crear mi nueva clave</a></p>
           <p style="margin:0 0 16px;color:#4b5563">El enlace vence en ${minutos} minutos y sirve una sola vez. Si el botón no funciona, copia esta dirección en el navegador:<br><span style="word-break:break-all;color:#2563eb">${esc(enlace)}</span></p>
           <p style="margin:0;color:#4b5563">Si no lo pediste, ignora este correo: tu clave actual sigue igual.</p>""")
     }
@@ -206,25 +206,25 @@ Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.""".toString()
     private String textoAviso(String nombre) {
         """Hola, ${nombre}:
 
-La clave de tu cuenta de LorenteScore se cambió hace un momento.
+La clave de tu cuenta de CréditoScore se cambió hace un momento.
 
-Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la cooperativa.
+Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la institución.
 
-Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.""".toString()
+Institución Financiera""".toString()
     }
 
     private String htmlAviso(String nombre) {
         plantilla("Hola, ${esc(nombre)}:", """
-          <p style="margin:0 0 16px">La clave de tu cuenta de <strong>LorenteScore</strong> se cambió hace un momento.</p>
-          <p style="margin:0;color:#4b5563">Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la cooperativa.</p>""")
+          <p style="margin:0 0 16px">La clave de tu cuenta de <strong>CréditoScore</strong> se cambió hace un momento.</p>
+          <p style="margin:0;color:#4b5563">Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la institución.</p>""")
     }
 
     private static String plantilla(String saludo, String cuerpo) {
         """<!doctype html><html lang="es"><body style="margin:0;background:#f8fafc;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111827">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 12px"><tr><td align="center">
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb">
-    <tr><td style="background:#1e293b;padding:22px 28px;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px">Lorente<span style="color:#64748b">Score</span>
-      <div style="font-size:13px;font-weight:600;color:#bfdbfe;letter-spacing:0;margin-top:4px">Cooperativa de Ahorro y Crédito Padre Julián Lorente</div></td></tr>
+    <tr><td style="background:#1e293b;padding:22px 28px;color:#ffffff;font-size:24px;font-weight:800;letter-spacing:-0.5px">Crédito<span style="color:#cbd5e1">Score</span>
+      <div style="font-size:13px;font-weight:600;color:#bfdbfe;letter-spacing:0;margin-top:4px">Institución Financiera</div></td></tr>
     <tr><td style="padding:28px;font-size:15px;line-height:1.55">
       <p style="margin:0 0 16px;font-weight:700">${saludo}</p>${cuerpo}
     </td></tr>

@@ -25,7 +25,7 @@ test('validar: build:, secretos con valor por defecto e imágenes faltantes', ()
   core-api:
     build: ../../src/Services/core-api
     environment:
-      CREDITO_DB_PASSWORD: \${CREDITO_DB_PASSWORD:-PjlCredito2026}
+      CREDITO_DB_PASSWORD: \${CREDITO_DB_PASSWORD:-CreditoApp2026}
       CREDITO_JWT_SECRET: \${CREDITO_JWT_SECRET:-desarrollo}
       # CREDITO_API_KEY: \${CREDITO_API_KEY:-en-un-comentario-no-cuenta}
 `;

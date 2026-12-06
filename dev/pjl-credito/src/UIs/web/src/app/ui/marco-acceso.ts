@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 
 /**
  * Marco de las pantallas de acceso (ingreso, recuperar y restablecer la clave):
- * campo azul del escudo con el logo y la cooperativa, y el formulario a la derecha.
+ * campo oscuro con el ícono y la institución, y el formulario a la derecha.
  */
 @Component({
   selector: 'app-marco-acceso',
@@ -12,8 +12,8 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
       <section class="campo-azul">
         <div class="marca">
           <img src="logo.svg" alt="" width="512" height="512" />
-          <p class="nombre">Lorente<span>Score</span></p>
-          <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
+          <p class="nombre">Crédito<span>Score</span></p>
+          <p class="institucion">Institución Financiera</p>
         </div>
         <svg viewBox="0 0 600 160" preserveAspectRatio="none" aria-hidden="true">
           <path
@@ -76,7 +76,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     .nombre span {
       color: var(--acento-300);
     }
-    .cooperativa {
+    .institucion {
       margin-top: 14px;
       max-width: 30ch;
       font-size: clamp(1rem, 0.5vw + 0.85rem, 1.25rem);
@@ -131,7 +131,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
         font-size: var(--t-30);
         align-self: end;
       }
-      .cooperativa {
+      .institucion {
         margin-top: 4px;
         max-width: none;
         font-size: var(--t-13);

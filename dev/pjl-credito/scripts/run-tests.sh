@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  PJL Crédito · pruebas y verificación de compilación del monorepo
+#  Sistema de Crédito · pruebas y verificación de compilación del monorepo
 #    api    → pruebas unitarias de core-api (tests/Services/core-api)
 #    web    → compilación de producción de la Web Trx (src/UIs/web)
 #    movil  → tsc + vite build de la App del socio (src/UIs/movil)

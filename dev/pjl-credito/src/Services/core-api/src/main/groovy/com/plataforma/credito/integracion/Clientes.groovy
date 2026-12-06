@@ -10,7 +10,7 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Core bancario de la cooperativa (API). Fuente de verdad de socios, cuentas y
+ * Core bancario de la institución (API). Fuente de verdad de socios, cuentas y
  * comportamiento interno (CU-2.1). Acredita desembolsos (CU-5.2) y debita pagos.
  */
 @Component
@@ -50,7 +50,7 @@ class ServiciosExternosCliente extends ClienteHttp {
 }
 
 /**
- * Nube privada de la cooperativa: información no transaccional (productos, tarifario
+ * Nube privada de la institución: información no transaccional (productos, tarifario
  * publicado, agencias, avisos) y repositorio del expediente digital (CU-1.3).
  * La información se cachea 5 minutos; las transacciones nunca pasan por aquí.
  */

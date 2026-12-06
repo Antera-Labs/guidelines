@@ -1,4 +1,4 @@
-# PJL Crédito · Cooperativa de Ahorro y Crédito Padre Julián Lorente
+# Sistema de Crédito · Plataforma Financiera
 
 Sistema de crédito que digitaliza el **Value Stream de 6 etapas** del SAD de Antera Labs (CU-01 a CU-06): desde la solicitud hasta la cobranza, con un motor de scoring explicable y la autorización LOPDP.
 
@@ -27,7 +27,7 @@ make up
 | API (estado) | http://localhost:8080/actuator/health |
 | Buzón de correo (Mailpit) | http://localhost:8025 |
 
-Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las cuentas demo es `Pjl.2026` (ver [Cuentas de demostración](#cuentas-de-demostración-clave-pjl2026)). Para contribuir, lee [CONTRIBUTION.md](CONTRIBUTION.md).
+Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las cuentas demo es `Credito.2026` (ver [Cuentas de demostración](#cuentas-de-demostración-clave-credito2026)). Para contribuir, lee [CONTRIBUTION.md](CONTRIBUTION.md).
 
 ## Arquitectura (según el boceto de la reunión)
 
@@ -48,7 +48,7 @@ flowchart LR
   C -- "con consentimiento LOPDP" --> EXT[Buró · SB/SEPS · Registro Civil\nlistas UAFE/OFAC/ONU]
 ```
 
-Reglas que pidió la cooperativa, y cómo se cumplen:
+Reglas que pidió la institución, y cómo se cumplen:
 
 1. **Las vistas consumen de la base de datos.** Toda lectura del proceso sale de vistas Oracle (`V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_KPI_ETAPAS`, `V_INDICADORES`, `V_CARTERA`, `V_TABLA_AMORTIZACION`, `V_PROVISIONES_RESUMEN`, `V_LINEA_TIEMPO`, `V_TARIFARIO`). La base trae datos de prueba.
 2. **La API consume del core de la empresa.** `CoreBancarioCliente` obtiene socios, cuentas, saldos e historial interno (etapa 2.1), acredita los desembolsos (5.2) y debita los pagos hechos desde la app.
@@ -102,7 +102,7 @@ Las variables (claves, secreto JWT, perfil, SMTP) se leen de `deployments/docker
 | `make prepare` | Instala con mise el JDK, Node y Python fijados, y crea el `.env` |
 | `make hooks` | Activa los hooks de Git de `.husky/` |
 
-### Cuentas de demostración (clave `Pjl.2026`)
+### Cuentas de demostración (clave `Credito.2026`)
 
 | Usuario | Rol | Para probar |
 |---|---|---|
@@ -266,13 +266,13 @@ Son **sintéticos**: 60 socios del sur del Ecuador con cédulas válidas, 80 sol
 make datos      # = python3 -I scripts/generar_datos_prueba.py
 ```
 
-El generador escribe `05_datos_prueba.sql` y, desde la misma semilla, los datos de los simuladores (core, buró y nube privada), para que todo cuadre. **El tarifario se transcribió de la foto de la hoja de tasas**: hay que validar cada cifra con la cooperativa antes de usarlo en producción.
+El generador escribe `05_datos_prueba.sql` y, desde la misma semilla, los datos de los simuladores (core, buró y nube privada), para que todo cuadre. **El tarifario se transcribió de la foto de la hoja de tasas**: hay que validar cada cifra con la institución antes de usarlo en producción.
 
 ## Recuperar la clave (personal)
 
 En el ingreso, **¿Olvidaste tu clave?** pide el usuario y envía por SMTP un enlace a `tb_usuario.correo`. El enlace lleva un token de 256 bits en el fragmento (`/restablecer#token=…`), vence en 30 minutos y sirve una sola vez; la base guarda solo su SHA-256 (`tb_recuperacion_clave`). La respuesta es la misma exista o no la cuenta, hay un límite de 3 enlaces por usuario y 10 pedidos por IP cada 15 minutos, la nueva clave pide 10 caracteres con letras y números sin contener el usuario, y al cambiarla llega un aviso al correo. Todo queda en `tb_auditoria`.
 
-En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas demo tienen correos `usuario@pjl-credito.test`.
+En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas demo tienen correos `usuario@credito-app.test`.
 
 ## Seguridad y LOPDP
 
@@ -288,5 +288,5 @@ Las variables siguientes van en `deployments/docker-compose/.env`, o en el gesto
 - `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
 - `CREDITO_JWT_SECRET` propio, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos.
 - Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`.
-- Correo saliente con el SMTP de la cooperativa: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
+- Correo saliente con el SMTP de la institución: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
 - Pendiente de integrar con proveedores reales: biometría, firma electrónica del contrato y el pagaré, y notificaciones al socio.

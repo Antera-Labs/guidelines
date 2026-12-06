@@ -1,4 +1,4 @@
-// Montos como en el tarifario de la cooperativa ($8,500.00); porcentajes con coma (21,80 %).
+// Montos como en el tarifario de la institución ($8,500.00); porcentajes con coma (21,80 %).
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const FECHA = new Intl.DateTimeFormat('es-EC', { day: 'numeric', month: 'long' });
 const FECHA_LARGA = new Intl.DateTimeFormat('es-EC', {

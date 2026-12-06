@@ -69,17 +69,12 @@ function leerPlegado(): boolean {
         <app-icono [nombre]="abierto() ? 'cerrar' : 'menu'" [tam]="22" />
       </button>
       <img src="logo.svg" alt="" width="32" height="32" />
-      <span class="barra-titulo">Padre Julián Lorente</span>
+      <span class="barra-titulo">Sistema de Crédito</span>
     </header>
     <aside id="riel" class="riel" [class.abierto]="abierto()" aria-label="Navegación principal">
       <div class="marca">
-        <img
-          src="logo.svg"
-          alt="Cooperativa de Ahorro y Crédito Padre Julián Lorente"
-          width="44"
-          height="44"
-        />
-        <div><strong>Padre Julián Lorente</strong></div>
+        <img src="logo.svg" alt="Institución Financiera" width="44" height="44" />
+        <div><strong>Sistema de Crédito</strong></div>
       </div>
       <nav>
         @for (item of items(); track item.ruta) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =====================================================================
-#  PJL Crédito · activa los hooks de .husky/ (pre-commit y pre-push)
+#  Sistema de Crédito · activa los hooks de .husky/ (pre-commit y pre-push)
 #  Apunta core.hooksPath del repositorio Git que contiene el proyecto a
 #  .husky/. Es opcional (make hooks) y se deshace con:
 #    git config --unset core.hooksPath

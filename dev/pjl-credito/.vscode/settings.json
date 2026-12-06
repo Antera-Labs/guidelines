@@ -12,9 +12,10 @@
   // Entornos de REST Client para _httpclients/ (selector abajo a la derecha).
   // $shared es el valor por defecto: core-api directo en :8080.
   "rest-client.environmentVariables": {
-    "$shared": { "api": "http://localhost:8080/api/v1", "clave": "Pjl.2026" },
+    "$shared": { "api": "http://localhost:8080/api/v1", "clave": "Credito.2026" },
     "core-api": { "api": "http://localhost:8080/api/v1" },
     "web-nginx": { "api": "http://localhost:8081/api/v1" },
     "movil-nginx": { "api": "http://localhost:8082/api/v1" }
-  }
+  },
+  "java.configuration.updateBuildConfiguration": "automatic"
 }

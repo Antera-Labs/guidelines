@@ -187,7 +187,7 @@ class AutenticacionServicio {
         }
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
-        if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
+        if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la institución. Usa la app del socio.')
         Instant ahora = Instant.now()
         def claims = JwtClaimsSet.builder()
                 .issuer('credito-core-api').subject(u.usuario as String).issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutos)))

@@ -1,5 +1,5 @@
 # =====================================================================
-#  PJL Crédito · tareas del monorepo (ejecutar desde la raíz)
+#  Sistema de Crédito · tareas del monorepo (ejecutar desde la raíz)
 #  make help   → lista de tareas
 # =====================================================================
 COMPOSE_DIR := deployments/docker-compose

@@ -1,8 +1,8 @@
 {
-  // PJL Crédito · Dev Container (VS Code "Reabrir en contenedor" o GitHub Codespaces).
+  // Sistema de Crédito · Dev Container (VS Code "Reabrir en contenedor" o GitHub Codespaces).
   // Levanta Oracle y Mailpit de deployments/docker-compose y un contenedor "dev"
   // con JDK 21, Gradle 8.14.3, Node 22 y Python 3 (las versiones de mise.toml).
-  "name": "PJL Crédito",
+  "name": "Sistema de Crédito",
   "dockerComposeFile": [
     "../deployments/docker-compose/docker-compose.infrastructure.yaml",
     "docker-compose.yaml"

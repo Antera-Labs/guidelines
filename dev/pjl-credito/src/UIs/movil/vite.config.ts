@@ -10,9 +10,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.ico', 'logo.svg', 'logo-192.png'],
       manifest: {
-        name: 'PJL Móvil · Crédito',
-        short_name: 'PJL Móvil',
-        description: 'Solicita y sigue tu crédito con la Cooperativa Padre Julián Lorente.',
+        name: 'Crédito Móvil · App del socio',
+        short_name: 'Crédito Móvil',
+        description: 'Solicita y sigue tu crédito desde tu teléfono.',
         lang: 'es-EC',
         theme_color: '#1e293b',
         background_color: '#f8fafc',

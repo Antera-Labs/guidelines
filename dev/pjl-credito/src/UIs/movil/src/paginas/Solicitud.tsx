@@ -312,7 +312,7 @@ function PasoSiguiente({
     <>
       <Texto
         t="Lista para evaluación"
-        d="Consultaremos tu historial en la cooperativa y la central de riesgos con tu autorización, y te daremos una respuesta."
+        d="Consultaremos tu historial en la institución y la central de riesgos con tu autorización, y te daremos una respuesta."
       />
       <button
         type="button"
@@ -377,7 +377,7 @@ function Documentos({
     <>
       <Texto
         t="Sube tus documentos"
-        d="Toma una foto clara o sube un PDF. Se guardan en tu expediente digital, cifrados en la nube privada de la cooperativa."
+        d="Toma una foto clara o sube un PDF. Se guardan en tu expediente digital, cifrados en la nube privada de la institución."
       />
       <ul className="docs">
         {DOCS.map((d) => (

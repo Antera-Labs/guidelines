@@ -1,5 +1,5 @@
 -- =====================================================================
---  Migración: recuperación de clave del personal (LorenteScore)
+--  Migración: recuperación de clave del personal (CréditoScore)
 --  Para bases creadas antes del 2026-11-15. Las nuevas ya lo traen en 01_esquema.sql.
 --  Ejecutar como CREDITO_APP. Después, registrar el correo de cada usuario del personal:
 --    UPDATE tb_usuario SET correo = 'nombre@dominio' WHERE usuario = '...';

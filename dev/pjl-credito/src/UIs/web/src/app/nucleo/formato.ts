@@ -1,6 +1,6 @@
 import { Injectable, Pipe, PipeTransform, signal } from '@angular/core';
 
-// Montos como en el tarifario de la cooperativa ($80,000.00); porcentajes con coma decimal (24,09 %).
+// Montos como en el tarifario de la institución ($80,000.00); porcentajes con coma decimal (24,09 %).
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const USD0 = new Intl.NumberFormat('en-US', {
   style: 'currency',

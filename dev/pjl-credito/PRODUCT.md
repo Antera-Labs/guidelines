@@ -9,10 +9,10 @@ web
 ## Stack
 
 - **Socios (miembros):** React + Vite + TypeScript, PWA instalable, mobile-first y responsiva (teléfono, tablet, PC). Ruta: `src/UIs/movil`.
-- **Personal de la cooperativa:** Angular, aplicación web transaccional ("Web Trx"), responsiva. Ruta: `src/UIs/web`.
+- **Personal de la institución:** Angular, aplicación web transaccional ("Web Trx"), responsiva. Ruta: `src/UIs/web`.
 - **Backend:** Groovy 4 + Spring Boot 3 + Gradle (`src/Services/core-api`).
 - **Base de datos:** Oracle relacional (vistas `V_*` para lectura, paquete PL/SQL para transacciones). Ruta: `src/Database/oracle`.
-- **Integraciones:** Core bancario de la cooperativa vía API REST; nube privada de la cooperativa para información no transaccional.
+- **Integraciones:** Core bancario de la institución vía API REST; nube privada de la institución para información no transaccional.
 - Confirmado por el usuario (2026-11-15). Toda la UI en español de Ecuador.
 
 ## Users
@@ -27,11 +27,11 @@ web
 
 ## Product Purpose
 
-Digitalizar y automatizar el proceso de crédito de la Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda. siguiendo su Value Stream de 6 etapas (1 Solicitud y captación, 2 Recolección y consolidación de datos, 3 Evaluación y cálculo del score, 4 Decisión crediticia, 5 Formalización y desembolso, 6 Seguimiento y cobranza). Meta del reto (UTPL / Ascendere): reducir en un 40 % el tiempo de colocación de créditos de consumo y microcréditos, con un dictamen automático (Aprobado, Rechazado o Sujeto a verificación) para la mayoría de las solicitudes viables.
+Digitalizar y automatizar el proceso de crédito de la Institución Financiera siguiendo su Value Stream de 6 etapas (1 Solicitud y captación, 2 Recolección y consolidación de datos, 3 Evaluación y cálculo del score, 4 Decisión crediticia, 5 Formalización y desembolso, 6 Seguimiento y cobranza). Meta del reto (UTPL / Ascendere): reducir en un 40 % el tiempo de colocación de créditos de consumo y microcréditos, con un dictamen automático (Aprobado, Rechazado o Sujeto a verificación) para la mayoría de las solicitudes viables.
 
 ## Positioning
 
-Una cooperativa regional del sur del Ecuador que combina el buró tradicional con su propio conocimiento local del socio (historial con la entidad, ahorro, comportamiento de pago) y es transparente con el socio sobre en qué etapa está su crédito y por qué.
+Una institución financiera regional del sur del Ecuador que combina el buró tradicional con su propio conocimiento local del socio (historial con la entidad, ahorro, comportamiento de pago) y es transparente con el socio sobre en qué etapa está su crédito y por qué.
 
 ## Operating Context
 
@@ -45,7 +45,7 @@ Una cooperativa regional del sur del Ecuador que combina el buró tradicional co
 - Cumplimiento de la LOPDP: sin una autorización de consulta firmada no se consulta el buró. Trazabilidad del consentimiento y bitácora de auditoría.
 - Categorías de riesgo A, B, C, D, E; score de 0 a 1000; PD, LGD, EAD; pérdida esperada = PD × LGD × EAD.
 - Moneda: USD. Documento de identidad: cédula ecuatoriana de 10 dígitos (RUC de 13).
-- Datos de prueba: el tarifario se transcribió de una foto y es aproximado; hay que validarlo con la cooperativa. Socios, solicitudes y créditos de la base son sintéticos.
+- Datos de prueba: el tarifario se transcribió de una foto y es aproximado; hay que validarlo con la institución. Socios, solicitudes y créditos de la base son sintéticos.
 
 ## Brand Commitments
 

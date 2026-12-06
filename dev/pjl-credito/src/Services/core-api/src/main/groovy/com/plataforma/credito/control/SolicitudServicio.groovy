@@ -114,7 +114,7 @@ class SolicitudServicio {
 
     private Map registrarSocio(String cedula, Map datos) {
         Map c = core.socio(cedula)
-        if (!c) throw ErrorNegocio.regla('La cédula no corresponde a un socio activo en el core de la cooperativa. Primero registra al socio en el core.')
+        if (!c) throw ErrorNegocio.regla('La cédula no corresponde a un socio activo en el core de la institución. Primero registra al socio en el core.')
         if (!datos?.fechaNacimiento) throw ErrorNegocio.regla('Completa la fecha de nacimiento del socio.')
         def ap = (c.apellidos as String).split(' ', 2)
         Long id = bd.insertar('tb_socio', [

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PJL Crédito · pre-push. Hook de Git plano: se activa con `make hooks`.
+# Sistema de Crédito · pre-push. Hook de Git plano: se activa con `make hooks`.
 # Si los commits que se suben tocan el proyecto, corre las pruebas de core-api.
 set -euo pipefail
 PROY="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,5 +23,5 @@ while read -r _ref_local sha_local _ref_remota sha_remota; do
 done
 
 [ "$toca" -eq 0 ] && exit 0
-echo "PJL Crédito · pre-push: pruebas de core-api"
+echo "Sistema de Crédito · pre-push: pruebas de core-api"
 exec "$PROY/scripts/run-tests.sh" api

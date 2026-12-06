@@ -52,9 +52,9 @@ export function Ingreso() {
       <section className="ingreso-campo" aria-hidden>
         <img src="/logo.svg" alt="" width={64} height={64} />
         <p className="ingreso-marca">
-          Cooperativa de Ahorro y Crédito
+          Plataforma Financiera
           <br />
-          <strong>Padre Julián Lorente</strong>
+          <strong>Sistema de Crédito</strong>
         </p>
         <svg viewBox="0 0 400 90" preserveAspectRatio="none">
           <path
@@ -135,7 +135,7 @@ export function Ingreso() {
           </button>
         )}
         <p className="muted pie-seguridad">
-          La cooperativa nunca te pedirá tu clave por teléfono, mensaje ni correo.
+          La institución nunca te pedirá tu clave por teléfono, mensaje ni correo.
         </p>
       </main>
     </div>

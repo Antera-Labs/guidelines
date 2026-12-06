@@ -1,4 +1,4 @@
-# PJL Crédito · servicios de la aplicación (se construyen desde src/)
+# Sistema de Crédito · servicios de la aplicación (se construyen desde src/)
 #   http://localhost:8081  Web Trx (Angular, personal)
 #   http://localhost:8082  App del socio (React PWA)
 #   http://localhost:8080  core-api (Groovy / Spring Boot)
@@ -13,14 +13,14 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-simulador}
       CREDITO_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
       CREDITO_DB_USER: CREDITO_APP
-      CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:-PjlCredito2026}
+      CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:-CreditoApp2026}
       CREDITO_JWT_SECRET: ${CREDITO_JWT_SECRET:-desarrollo-credito-app-clave-jwt-hs256-solo-local-2026}
       CREDITO_CORS: http://localhost:8081,http://localhost:8082
       # Integraciones: en producción apuntan al core, buró y nube privada reales
       CREDITO_CORE_URL: http://localhost:8080/sim/core
       CREDITO_EXTERNOS_URL: http://localhost:8080/sim/externos
       CREDITO_NUBE_URL: http://localhost:8080/sim/nube
-      # Correo saliente: en desarrollo, Mailpit; en producción, el SMTP de la cooperativa
+      # Correo saliente: en desarrollo, Mailpit; en producción, el SMTP de la institución
       CREDITO_SMTP_HOST: ${CREDITO_SMTP_HOST:-correo}
       CREDITO_SMTP_PORT: ${CREDITO_SMTP_PORT:-1025}
       CREDITO_WEB_URL: ${CREDITO_WEB_URL:-http://localhost:8081}

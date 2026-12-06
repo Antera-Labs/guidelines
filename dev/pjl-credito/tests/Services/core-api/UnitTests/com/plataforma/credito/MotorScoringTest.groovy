@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.*
 
 class MotorScoringTest {
 
-    MotorScoring motor = new MotorScoring(20000.0G, 'logit-pjl-v1.2')
+    MotorScoring motor = new MotorScoring(20000.0G, 'logit-credito-v1.2')
 
     MotorScoring.Entrada base(Map cambios = [:]) {
         def e = new MotorScoring.Entrada(monto: 5000.0G, plazo: 24, tasa: 21.80G, ingresos: 1800.0G, egresos: 900.0G, cuotaSfn: 0.0G,

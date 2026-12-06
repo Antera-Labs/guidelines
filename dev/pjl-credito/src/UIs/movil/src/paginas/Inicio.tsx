@@ -181,7 +181,7 @@ export function Inicio() {
 
             <section aria-labelledby="t-avisos">
               <h2 id="t-avisos" className="titulo-seccion">
-                Avisos de la cooperativa
+                Avisos de la institución
               </h2>
               <div className="avisos-lista">
                 {d.avisos.map((a) => (

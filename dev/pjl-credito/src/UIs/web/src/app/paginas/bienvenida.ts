@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { Icono } from '../ui/icono';
 
 /**
- * Portada pública de LorenteScore: invita a ingresar. Con la sesión abierta, la ruta lleva al panel;
+ * Portada pública de CréditoScore: invita a ingresar. Con la sesión abierta, la ruta lleva al panel;
  * la bienvenida con el nombre del usuario está en la pantalla de carga (paginas/carga.ts).
  */
 @Component({
@@ -16,15 +16,15 @@ import { Icono } from '../ui/icono';
         <img class="logo" src="logo.svg" alt="" width="512" height="512" />
         <h1>
           <span class="bienvenidos">Bienvenidos a</span>
-          <span class="nombre">Lorente<span>Score</span></span>
+          <span class="nombre">Crédito<span>Score</span></span>
         </h1>
-        <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
+        <p class="institucion">Institución Financiera</p>
         <div class="acciones">
           <a class="btn btn-acento btn-grande" routerLink="/ingreso">
             Ingresar <app-icono nombre="flecha-derecha" [tam]="18" />
           </a>
         </div>
-        <p class="nota">Uso exclusivo del personal de la cooperativa.</p>
+        <p class="nota">Uso exclusivo del personal de la institución.</p>
       </div>
     </main>
   `,
@@ -78,7 +78,7 @@ import { Icono } from '../ui/icono';
     .nombre span {
       color: var(--acento-300);
     }
-    .cooperativa {
+    .institucion {
       margin-top: 16px;
       font-size: clamp(1.0625rem, 0.6vw + 0.9rem, 1.3125rem);
       font-weight: 700;

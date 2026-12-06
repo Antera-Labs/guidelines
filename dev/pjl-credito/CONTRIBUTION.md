@@ -1,4 +1,4 @@
-# Cómo contribuir · PJL Crédito
+# Cómo contribuir · Sistema de Crédito
 
 ## Antes de empezar
 

@@ -1,5 +1,5 @@
 -- =====================================================================
---  COAC Padre Julián Lorente · Sistema de Crédito
+--  Sistema de Crédito · Plataforma Financiera
 --  01_esquema.sql — Tablas, restricciones e índices (Oracle 19c+)
 --  Ejecutar conectado como CREDITO_APP (o con CURRENT_SCHEMA = CREDITO_APP)
 --  Etapas del Value Stream: CU-01 ... CU-06 (SAD, ISO/IEC/IEEE 42010)

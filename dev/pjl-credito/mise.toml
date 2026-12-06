@@ -1,5 +1,5 @@
 # =====================================================================
-#  PJL Crédito · runtimes y tareas del monorepo (mise)
+#  Sistema de Crédito · runtimes y tareas del monorepo (mise)
 #  Como el mise.toml del monorepo de referencia: fija los runtimes y
 #  expone las mismas tareas que el Makefile. El manifiesto de herramientas
 #  (imágenes, Gradle, npm, cachés) está en .config/herramientas.json.

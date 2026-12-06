@@ -40,7 +40,7 @@ function segmento(r: number, t0: number, t1: number): string {
 }
 
 /**
- * Firma visual: los arcos del escudo PJL como medidor del Value Stream.
+ * Firma visual: arcos como medidor del Value Stream.
  * Arco exterior: 6 etapas (hecha / actual / pendiente / cerrada). Arco interior ocre: avance por subetapa.
  */
 export function ArcoEtapas({ etapa, subetapa, estado, tam = 220, claro = false }: Props) {

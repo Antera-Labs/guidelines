@@ -34,7 +34,7 @@ import java.nio.charset.StandardCharsets
  * Seguridad: JWT HS256 sin estado, roles por claim "rol", CORS para las dos apps.
  * - /api/v1/movil/**  solo SOCIO
  * - /api/v1/info/**   público (información de la nube privada)
- * - resto de /api/v1  personal de la cooperativa
+ * - resto de /api/v1  personal de la institución
  */
 @Configuration
 @EnableMethodSecurity
