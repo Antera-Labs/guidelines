@@ -1,0 +1,110 @@
+/* =====================================================================
+   Tokens de diseño · sistema neutro
+   Fuente única de verdad. Se copia a:
+     src/UIs/web/src/styles/tokens.css   (Angular · Web Trx)
+     src/UIs/movil/src/estilos/tokens.css (React · App del socio)
+   Paleta: #2563EB (primario) · #64748B (secundario) · #1E293B (terciario) · #111827 / #1F2937 (neutro)
+   ===================================================================== */
+:root {
+  /* Colores base */
+  --color-primario: #2563eb;
+  --color-terciario: #1e293b;
+  --color-secundario: #64748b;
+  --color-secundario-oscuro: #475569;
+  --color-neutro: #111827;
+
+  /* Primario (azul estándar); 900 y 950 son el terciario oscuro */
+  --azul-950: #0f172a;
+  --azul-900: #1e293b;
+  --azul-800: #1e40af;
+  --azul-700: #2563eb;
+  --azul-600: #1d4ed8;
+  --azul-500: #3b82f6;
+  --azul-300: #93c5fd;
+  --azul-200: #bfdbfe;
+  --azul-100: #dbeafe;
+  --azul-50: #f8fafc;
+
+  /* Secundario (acento gris) */
+  --acento-800: #1e293b;
+  --acento-700: #334155;
+  --acento-600: #475569;
+  --acento-500: #64748b;
+  --acento-300: #cbd5e1;
+  --acento-100: #f1f5f9;
+
+  /* Neutros */
+  --tinta-900: #111827;
+  --tinta-700: #1f2937;
+  --tinta-600: #4b5563;
+  --tinta-500: #6b7280;
+  --tinta-300: #9ca3af;
+  --tinta-200: #d1d5db;
+  --tinta-100: #e5e7eb;
+
+  /* Superficies */
+  --fondo: #f8fafc;
+  --superficie: #ffffff;
+  --superficie-2: #f9fafb;
+  --linea: #e5e7eb;
+  --linea-fuerte: #d1d5db;
+
+  /* Estados */
+  --ok-700: #17663a;
+  --ok-500: #2e9e5b;
+  --ok-100: #dcf2e4;
+  --aviso-700: #b45309;
+  --aviso-100: #fef3c7;
+  --peligro-700: #b42318;
+  --peligro-500: #d9443a;
+  --peligro-100: #fde4e1;
+
+  /* Rampa fija de riesgo A–E (igual en todas las pantallas) */
+  --riesgo-a: #17663a;
+  --riesgo-a-fondo: #dcf2e4;
+  --riesgo-b: #1d4ed8;
+  --riesgo-b-fondo: #dbeafe;
+  --riesgo-c: #b45309;
+  --riesgo-c-fondo: #fef3c7;
+  --riesgo-d: #a3470a;
+  --riesgo-d-fondo: #fce6d6;
+  --riesgo-e: #b42318;
+  --riesgo-e-fondo: #fde4e1;
+
+  /* Tipografía: fuentes del sistema, cifras tabulares en datos */
+  --fuente: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --t-11: 0.6875rem;
+  --t-12: 0.75rem;
+  --t-13: 0.8125rem;
+  --t-14: 0.875rem;
+  --t-15: 0.9375rem;
+  --t-16: 1rem;
+  --t-18: 1.125rem;
+  --t-20: 1.25rem;
+  --t-24: 1.5rem;
+  --t-30: 1.875rem;
+  --t-40: 2.5rem;
+  --t-48: 3rem;
+
+  /* Radios */
+  --r-6: 6px;
+  --r-10: 10px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-24: 24px;
+  --r-pill: 999px;
+
+  /* Profundidad (sombras con desplazamiento y desenfoque, tintadas del terciario) */
+  --sombra-1: 0 1px 2px rgba(30, 41, 59, 0.06), 0 1px 1px rgba(30, 41, 59, 0.04);
+  --sombra-2: 0 2px 4px rgba(30, 41, 59, 0.05), 0 12px 28px -12px rgba(30, 41, 59, 0.24);
+  --sombra-3: 0 24px 60px -20px rgba(15, 23, 42, 0.42);
+
+  /* Movimiento */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 140ms;
+  --dur-ui: 200ms;
+
+  --foco: 0 0 0 2px var(--superficie), 0 0 0 4px var(--azul-500);
+}
