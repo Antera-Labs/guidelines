@@ -11,11 +11,11 @@ interface Demo {
 }
 
 @Component({
-  selector: 'pjl-ingreso',
+  selector: 'app-ingreso',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Icono, MarcoAcceso],
   template: `
-    <pjl-marco-acceso>
+    <app-marco-acceso>
       <h1 class="sr-only">Ingresar a LorenteScore</h1>
       <p class="suave">Plataforma interna para el personal de crédito.</p>
       @if (vencida()) {
@@ -76,14 +76,14 @@ interface Demo {
                 <button type="button" (click)="elegir(p.usuario, d.clave)">
                   <span class="rol">{{ rol(p.rol) }}</span>
                   <span class="nombre">{{ p.nombreCompleto }}</span>
-                  <pjl-icono nombre="chevron-right" [tam]="16" />
+                  <app-icono nombre="chevron-right" [tam]="16" />
                 </button>
               </li>
             }
           </ul>
         </section>
       }
-    </pjl-marco-acceso>
+    </app-marco-acceso>
   `,
   styles: `
     .suave {
@@ -197,7 +197,7 @@ interface Demo {
       font-weight: 600;
       font-size: var(--t-13);
     }
-    .demo pjl-icono {
+    .demo app-icono {
       color: var(--tinta-500);
     }
     @media (max-width: 900px) {

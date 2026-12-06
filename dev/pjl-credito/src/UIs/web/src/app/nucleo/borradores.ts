@@ -24,7 +24,7 @@ export class Borradores {
   readonly lista = signal<Borrador[]>([]);
 
   private clave(): string {
-    return `pjl.web.borradores.${this.sesion.usuario()?.usuario ?? 'anonimo'}`;
+    return `credito.web.borradores.${this.sesion.usuario()?.usuario ?? 'anonimo'}`;
   }
 
   cargar(): Borrador[] {

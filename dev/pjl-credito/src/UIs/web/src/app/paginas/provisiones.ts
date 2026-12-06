@@ -8,7 +8,7 @@ import { Icono } from '../ui/icono';
 type Mapa = Record<string, any>;
 
 @Component({
-  selector: 'pjl-provisiones',
+  selector: 'app-provisiones',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, Riesgo, Icono, ...FORMATOS],
   template: `
@@ -43,7 +43,7 @@ type Mapa = Record<string, any>;
               @if (calculando()) {
                 <span class="giro"></span>
               } @else {
-                <pjl-icono nombre="balanza" />
+                <app-icono nombre="balanza" />
               }
               Calcular el mes actual
             </button>
@@ -77,7 +77,7 @@ type Mapa = Record<string, any>;
               <tbody>
                 @for (f of d['categorias']; track f['categoria']) {
                   <tr>
-                    <td><pjl-riesgo [categoria]="f['categoria']" /></td>
+                    <td><app-riesgo [categoria]="f['categoria']" /></td>
                     <td class="num">{{ f['creditos'] }}</td>
                     <td class="num">{{ f['ead'] | dinero }}</td>
                     <td class="num">{{ f['pdPromedio'] | pct: 1 : true }}</td>

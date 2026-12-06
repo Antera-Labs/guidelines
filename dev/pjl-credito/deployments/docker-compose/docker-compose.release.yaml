@@ -7,42 +7,42 @@
 #   (${VAR:?…}), docker compose se detiene en vez de arrancar con credenciales de desarrollo.
 #
 # Uso: cp .env.example .env, completar .env y luego:  docker compose up -d
-name: pjl-credito
+name: credito-app
 
 services:
   core-api:
-    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-core-api:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    image: ${CREDITO_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-core-api:${CREDITO_VERSION:?Falta CREDITO_VERSION (la fija el release)}
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?Falta SPRING_PROFILES_ACTIVE}
-      PJL_DB_URL: ${PJL_DB_URL:?Falta PJL_DB_URL (Oracle de la cooperativa)}
-      PJL_DB_USER: ${PJL_DB_USER:?Falta PJL_DB_USER}
-      PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
-      PJL_JWT_SECRET: ${PJL_JWT_SECRET:?Falta PJL_JWT_SECRET (32 bytes o más)}
-      PJL_CORS: ${PJL_CORS:?Falta PJL_CORS (orígenes de la web y la app)}
-      PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
-      PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
-      PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}
-      PJL_SMTP_HOST: ${PJL_SMTP_HOST:?Falta PJL_SMTP_HOST}
-      PJL_SMTP_PORT: ${PJL_SMTP_PORT:?Falta PJL_SMTP_PORT}
-      PJL_SMTP_USUARIO: ${PJL_SMTP_USUARIO:-}
-      PJL_SMTP_CLAVE: ${PJL_SMTP_CLAVE:-}
-      PJL_SMTP_AUTH: ${PJL_SMTP_AUTH:-true}
-      PJL_SMTP_TLS: ${PJL_SMTP_TLS:-true}
-      PJL_WEB_URL: ${PJL_WEB_URL:?Falta PJL_WEB_URL (dirección pública de la web)}
-      PJL_CORREO_REMITENTE: ${PJL_CORREO_REMITENTE:?Falta PJL_CORREO_REMITENTE}
+      CREDITO_DB_URL: ${CREDITO_DB_URL:?Falta CREDITO_DB_URL (Oracle de la cooperativa)}
+      CREDITO_DB_USER: ${CREDITO_DB_USER:?Falta CREDITO_DB_USER}
+      CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:?Falta CREDITO_DB_PASSWORD}
+      CREDITO_JWT_SECRET: ${CREDITO_JWT_SECRET:?Falta CREDITO_JWT_SECRET (32 bytes o más)}
+      CREDITO_CORS: ${CREDITO_CORS:?Falta CREDITO_CORS (orígenes de la web y la app)}
+      CREDITO_CORE_URL: ${CREDITO_CORE_URL:?Falta CREDITO_CORE_URL (core bancario)}
+      CREDITO_EXTERNOS_URL: ${CREDITO_EXTERNOS_URL:?Falta CREDITO_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
+      CREDITO_NUBE_URL: ${CREDITO_NUBE_URL:?Falta CREDITO_NUBE_URL (nube privada)}
+      CREDITO_SMTP_HOST: ${CREDITO_SMTP_HOST:?Falta CREDITO_SMTP_HOST}
+      CREDITO_SMTP_PORT: ${CREDITO_SMTP_PORT:?Falta CREDITO_SMTP_PORT}
+      CREDITO_SMTP_USUARIO: ${CREDITO_SMTP_USUARIO:-}
+      CREDITO_SMTP_CLAVE: ${CREDITO_SMTP_CLAVE:-}
+      CREDITO_SMTP_AUTH: ${CREDITO_SMTP_AUTH:-true}
+      CREDITO_SMTP_TLS: ${CREDITO_SMTP_TLS:-true}
+      CREDITO_WEB_URL: ${CREDITO_WEB_URL:?Falta CREDITO_WEB_URL (dirección pública de la web)}
+      CREDITO_CORREO_REMITENTE: ${CREDITO_CORREO_REMITENTE:?Falta CREDITO_CORREO_REMITENTE}
     ports: ["8080:8080"]
     volumes:
-      - expediente:/var/pjl/expediente
+      - expediente:/var/credito/expediente
     restart: unless-stopped
 
   web:
-    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    image: ${CREDITO_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web:${CREDITO_VERSION:?Falta CREDITO_VERSION (la fija el release)}
     ports: ["8081:80"]
     depends_on: [core-api]
     restart: unless-stopped
 
   movil:
-    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-movil:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    image: ${CREDITO_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-movil:${CREDITO_VERSION:?Falta CREDITO_VERSION (la fija el release)}
     ports: ["8082:80"]
     depends_on: [core-api]
     restart: unless-stopped

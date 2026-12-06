@@ -24,7 +24,7 @@ const FILTROS_ESTADO = [
 ];
 
 @Component({
-  selector: 'pjl-bandeja',
+  selector: 'app-bandeja',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, TablaSolicitudes, Icono, Paginador],
   template: `
@@ -35,7 +35,7 @@ const FILTROS_ESTADO = [
         </div>
         @if (!comite() && sesion.puede('ASESOR', 'ANALISTA')) {
           <a class="btn btn-primario" routerLink="/solicitudes/nueva"
-            ><pjl-icono nombre="mas" /> Nueva solicitud</a
+            ><app-icono nombre="mas" /> Nueva solicitud</a
           >
         }
       </header>
@@ -78,7 +78,7 @@ const FILTROS_ESTADO = [
           <div class="fila-filtros">
             <label class="busqueda">
               <span class="sr-only">Buscar por socio, cédula o número</span>
-              <pjl-icono nombre="buscar" [tam]="17" />
+              <app-icono nombre="buscar" [tam]="17" />
               <input
                 class="entrada"
                 type="search"
@@ -116,11 +116,11 @@ const FILTROS_ESTADO = [
           @if (error()) {
             <div class="panel-cuerpo">
               <div class="aviso-error" role="alert">
-                <pjl-icono nombre="alerta" /> {{ error() }}
+                <app-icono nombre="alerta" /> {{ error() }}
               </div>
             </div>
           } @else if (filas(); as f) {
-            <pjl-tabla-solicitudes
+            <app-tabla-solicitudes
               [filas]="visibles()"
               [titulo]="comite() ? 'Solicitudes en comité' : 'Bandeja de solicitudes'"
               [vacio]="
@@ -138,7 +138,7 @@ const FILTROS_ESTADO = [
           }
         </div>
         @if (!error()) {
-          <pjl-paginador
+          <app-paginador
             [total]="total()"
             [pagina]="paginaNum()"
             (cambiar)="irA($event)"
@@ -180,7 +180,7 @@ const FILTROS_ESTADO = [
       position: relative;
       flex: 1 1 280px;
     }
-    .busqueda pjl-icono {
+    .busqueda app-icono {
       position: absolute;
       left: 12px;
       top: 50%;

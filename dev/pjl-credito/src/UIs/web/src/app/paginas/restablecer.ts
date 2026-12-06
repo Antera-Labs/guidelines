@@ -14,11 +14,11 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
  * y se borra de la barra de direcciones apenas se lee.
  */
 @Component({
-  selector: 'pjl-restablecer',
+  selector: 'app-restablecer',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Icono, MarcoAcceso],
   template: `
-    <pjl-marco-acceso>
+    <app-marco-acceso>
       @switch (estado()) {
         @case ('verificando') {
           <p class="suave cargando" role="status">
@@ -27,7 +27,7 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
         }
         @case ('invalido') {
           <span class="sello alerta" aria-hidden="true"
-            ><pjl-icono nombre="alerta" [tam]="28"
+            ><app-icono nombre="alerta" [tam]="28"
           /></span>
           <h1>El enlace ya no sirve</h1>
           <p class="suave">
@@ -35,7 +35,7 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
           </p>
           <a class="btn btn-primario btn-grande" routerLink="/recuperar">Pedir un enlace nuevo</a>
           <a class="volver" routerLink="/ingreso"
-            ><pjl-icono nombre="arrow-left" [tam]="16" /> Volver a ingresar</a
+            ><app-icono nombre="arrow-left" [tam]="16" /> Volver a ingresar</a
           >
         }
         @case ('formulario') {
@@ -63,7 +63,7 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
                   [attr.aria-pressed]="ver()"
                   [attr.aria-label]="ver() ? 'Ocultar clave' : 'Mostrar clave'"
                 >
-                  <pjl-icono [nombre]="ver() ? 'ocultar' : 'ver'" [tam]="18" />
+                  <app-icono [nombre]="ver() ? 'ocultar' : 'ver'" [tam]="18" />
                 </button>
               </div>
             </div>
@@ -83,7 +83,7 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
             <ul id="reglas" class="reglas" aria-label="Requisitos de la clave">
               @for (r of reglas(); track r.texto) {
                 <li [class.ok]="r.ok">
-                  <pjl-icono [nombre]="r.ok ? 'ok' : 'info'" [tam]="16" />
+                  <app-icono [nombre]="r.ok ? 'ok' : 'info'" [tam]="16" />
                   {{ r.texto
                   }}<span class="sr-only">{{ r.ok ? ': cumplido' : ': pendiente' }}</span>
                 </li>
@@ -96,13 +96,13 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
               @if (guardando()) {
                 <span class="giro" aria-hidden="true"></span> Guardando…
               } @else {
-                <pjl-icono nombre="llave" [tam]="18" /> Guardar nueva clave
+                <app-icono nombre="llave" [tam]="18" /> Guardar nueva clave
               }
             </button>
           </form>
         }
         @case ('listo') {
-          <span class="sello" aria-hidden="true"><pjl-icono nombre="ok" [tam]="28" /></span>
+          <span class="sello" aria-hidden="true"><app-icono nombre="ok" [tam]="28" /></span>
           <h1 id="titulo-listo" tabindex="-1">Tu clave se cambió</h1>
           <p class="suave">
             Ya puedes ingresar con tu nueva clave. Te enviamos un aviso a tu correo.
@@ -115,7 +115,7 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
           >
         }
       }
-    </pjl-marco-acceso>
+    </app-marco-acceso>
   `,
   styles: `
     h1 {
@@ -220,14 +220,14 @@ type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
       color: var(--tinta-600);
       font-weight: 600;
     }
-    .reglas li pjl-icono {
+    .reglas li app-icono {
       color: var(--tinta-300);
       transition: color var(--dur-ui) ease;
     }
     .reglas li.ok {
       color: var(--ok-700);
     }
-    .reglas li.ok pjl-icono {
+    .reglas li.ok app-icono {
       color: var(--ok-500);
     }
   `,

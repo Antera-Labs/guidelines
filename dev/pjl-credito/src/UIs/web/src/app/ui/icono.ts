@@ -97,7 +97,7 @@ const ICONOS: Record<string, Nodo[]> = {
 
 /** Iconos Lucide (ISC) dibujados como SVG en línea, trazo uniforme. */
 @Component({
-  selector: 'pjl-icono',
+  selector: 'app-icono',
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { style: 'display:inline-flex;flex:none', 'aria-hidden': 'true' },
   template: `

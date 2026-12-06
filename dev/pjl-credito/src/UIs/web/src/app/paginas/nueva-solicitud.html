@@ -1,6 +1,6 @@
 <div class="pagina">
   <a class="volver" routerLink="/solicitudes"
-    ><pjl-icono nombre="arrow-left" [tam]="16" /> Bandeja</a
+    ><app-icono nombre="arrow-left" [tam]="16" /> Bandeja</a
   >
   <header class="cabecera">
     <div>
@@ -9,17 +9,17 @@
     <div class="acciones">
       <span class="guardado" aria-live="polite">
         @if (guardadoA()) {
-          <pjl-icono nombre="check" [tam]="15" [trazo]="2.5" /> Borrador guardado
+          <app-icono nombre="check" [tam]="15" [trazo]="2.5" /> Borrador guardado
         }
       </span>
       <button class="btn" type="button" (click)="empezarOtra()">
-        <pjl-icono nombre="mas" [tam]="17" /> Empezar otra solicitud
+        <app-icono nombre="mas" [tam]="17" /> Empezar otra solicitud
       </button>
     </div>
   </header>
 
   @if (otros().length) {
-    <pjl-vistas [opciones]="vistas()" [(vista)]="vista" etiqueta="Elegir sección de la solicitud" />
+    <app-vistas [opciones]="vistas()" [(vista)]="vista" etiqueta="Elegir sección de la solicitud" />
     <section
       class="panel borradores"
       [class.fuera-de-vista]="vista() !== 'borradores'"
@@ -39,7 +39,7 @@
       <ul>
         @for (b of otros(); track b.id) {
           <li>
-            <pjl-icono nombre="borrador" [tam]="20" />
+            <app-icono nombre="borrador" [tam]="20" />
             <div class="quien">
               <strong>{{ nombreSocio(b) }}</strong>
               <span>{{ resumen(b) }}</span>
@@ -93,7 +93,7 @@
             >
               <span class="n">
                 @if (p.id < paso()) {
-                  <pjl-icono nombre="check" [tam]="14" [trazo]="3" />
+                  <app-icono nombre="check" [tam]="14" [trazo]="3" />
                 } @else {
                   {{ p.id }}
                 }
@@ -142,7 +142,7 @@
                   @if (buscando()) {
                     <span class="giro"></span>
                   } @else {
-                    <pjl-icono nombre="buscar" [tam]="17" />
+                    <app-icono nombre="buscar" [tam]="17" />
                   }
                   Buscar en el core
                 </button>
@@ -163,7 +163,7 @@
                   {{ s['core']?.['antiguedadMeses'] }} meses de antigüedad</span
                 >
                 <span [class]="s['consentimiento'] ? 'lopdp ok' : 'lopdp'">
-                  <pjl-icono [nombre]="s['consentimiento'] ? 'escudo' : 'candado'" [tam]="15" />
+                  <app-icono [nombre]="s['consentimiento'] ? 'escudo' : 'candado'" [tam]="15" />
                   {{
                     s['consentimiento']
                       ? 'Autorización LOPDP vigente hasta ' +
@@ -681,7 +681,7 @@
                 tocar()
               "
             >
-              <pjl-icono nombre="mas" /> Agregar actividad económica (2)
+              <app-icono nombre="mas" /> Agregar actividad económica (2)
             </button>
           }
         }
@@ -943,7 +943,7 @@
             </p>
           }
           <button class="btn" type="button" (click)="agregarBien()">
-            <pjl-icono nombre="mas" /> Agregar bien
+            <app-icono nombre="mas" /> Agregar bien
           </button>
         }
 
@@ -1044,7 +1044,7 @@
 
             <section class="lopdp" aria-labelledby="lopdp-t">
               <h3 id="lopdp-t">
-                <pjl-icono nombre="escudo" [tam]="18" /> Autorización de consulta a la central de
+                <app-icono nombre="escudo" [tam]="18" /> Autorización de consulta a la central de
                 riesgos y uso de datos personales
               </h3>
               <p>
@@ -1120,7 +1120,7 @@
 
       @if (errorGeneral()) {
         <div class="aviso-error" role="alert">
-          <pjl-icono nombre="alerta" /> {{ errorGeneral() }}
+          <app-icono nombre="alerta" /> {{ errorGeneral() }}
         </div>
       }
 
@@ -1131,21 +1131,21 @@
             type="button"
             (click)="irA(paso() - (paso() === 5 && !conConyuge() ? 2 : 1))"
           >
-            <pjl-icono nombre="arrow-left" [tam]="17" /> Anterior
+            <app-icono nombre="arrow-left" [tam]="17" /> Anterior
           </button>
         }
         <span class="espacio"></span>
         <span class="muted">Paso {{ paso() }} de 8</span>
         @if (paso() < 8) {
           <button class="btn btn-primario" type="submit">
-            Siguiente <pjl-icono nombre="chevron-right" [tam]="17" />
+            Siguiente <app-icono nombre="chevron-right" [tam]="17" />
           </button>
         } @else {
           <button class="btn btn-primario btn-grande" type="submit" [disabled]="enviando()">
             @if (enviando()) {
               <span class="giro"></span> Registrando…
             } @else {
-              <pjl-icono nombre="enviar" /> Registrar solicitud
+              <app-icono nombre="enviar" /> Registrar solicitud
             }
           </button>
         }

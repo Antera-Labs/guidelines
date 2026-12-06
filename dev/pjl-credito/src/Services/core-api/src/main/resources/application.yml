@@ -6,15 +6,15 @@ server:
 
 spring:
   application:
-    name: pjl-core-api
+    name: credito-core-api
   profiles:
     # "simulador" expone /sim/** (core bancario, buró y nube privada simulados) para desarrollo.
     # En producción: SPRING_PROFILES_ACTIVE=produccion y las URL reales de integración.
     default: simulador
   datasource:
-    url: ${PJL_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
-    username: ${PJL_DB_USER:PJL_CREDITO}
-    password: ${PJL_DB_PASSWORD:PjlCredito2026}
+    url: ${CREDITO_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
+    username: ${CREDITO_DB_USER:CREDITO_APP}
+    password: ${CREDITO_DB_PASSWORD:PjlCredito2026}
     hikari:
       maximum-pool-size: 10
       connection-timeout: 20000
@@ -33,35 +33,35 @@ spring:
       enabled: true
   # Correo saliente (recuperación de clave). En desarrollo: Mailpit del docker-compose.
   mail:
-    host: ${PJL_SMTP_HOST:localhost}
-    port: ${PJL_SMTP_PORT:1025}
-    username: ${PJL_SMTP_USUARIO:}
-    password: ${PJL_SMTP_CLAVE:}
+    host: ${CREDITO_SMTP_HOST:localhost}
+    port: ${CREDITO_SMTP_PORT:1025}
+    username: ${CREDITO_SMTP_USUARIO:}
+    password: ${CREDITO_SMTP_CLAVE:}
     properties:
-      mail.smtp.auth: ${PJL_SMTP_AUTH:false}
-      mail.smtp.starttls.enable: ${PJL_SMTP_TLS:false}
+      mail.smtp.auth: ${CREDITO_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${CREDITO_SMTP_TLS:false}
       mail.smtp.connectiontimeout: 5000
       mail.smtp.timeout: 8000
       mail.smtp.writetimeout: 8000
 
-pjl:
+credito:
   jwt:
-    # Solo desarrollo. En producción: PJL_JWT_SECRET con 32 bytes o más.
-    secreto: ${PJL_JWT_SECRET:desarrollo-pjl-credito-clave-jwt-hs256-solo-local-2026}
+    # Solo desarrollo. En producción: CREDITO_JWT_SECRET con 32 bytes o más.
+    secreto: ${CREDITO_JWT_SECRET:desarrollo-credito-app-clave-jwt-hs256-solo-local-2026}
     minutos: 480
-  cors: ${PJL_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
+  cors: ${CREDITO_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
   integraciones:
-    core-url: ${PJL_CORE_URL:http://localhost:${server.port}/sim/core}
-    externos-url: ${PJL_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
-    nube-url: ${PJL_NUBE_URL:http://localhost:${server.port}/sim/nube}
-    expediente-dir: ${PJL_EXPEDIENTE_DIR:${java.io.tmpdir}/pjl-expediente}
+    core-url: ${CREDITO_CORE_URL:http://localhost:${server.port}/sim/core}
+    externos-url: ${CREDITO_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
+    nube-url: ${CREDITO_NUBE_URL:http://localhost:${server.port}/sim/nube}
+    expediente-dir: ${CREDITO_EXPEDIENTE_DIR:${java.io.tmpdir}/credito-expediente}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
-    web-url: ${PJL_WEB_URL:http://localhost:8081}
-    remitente: ${PJL_CORREO_REMITENTE:LorenteScore <no-responder@pjl-credito.test>}
+    web-url: ${CREDITO_WEB_URL:http://localhost:8081}
+    remitente: ${CREDITO_CORREO_REMITENTE:LorenteScore <no-responder@pjl-credito.test>}
     minutos: 30
     # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla
-    buzon-desarrollo: ${PJL_BUZON_URL:http://localhost:8025}
+    buzon-desarrollo: ${CREDITO_BUZON_URL:http://localhost:8025}
   motor:
     umbral-automatico: 20000
     modelo: logit-pjl-v1.2
@@ -77,4 +77,4 @@ management:
 
 logging:
   level:
-    ec.coop.pjl: INFO
+    com.plataforma: INFO

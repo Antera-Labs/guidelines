@@ -12,11 +12,11 @@ services:
       - ../..:/workspaces/pjl-credito:z
     environment:
       # core-api (./gradlew bootRun) dentro del contenedor habla con la infraestructura por nombre de servicio
-      PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
-      PJL_DB_USER: PJL_CREDITO
-      PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
-      PJL_SMTP_HOST: correo
-      PJL_SMTP_PORT: "1025"
+      CREDITO_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      CREDITO_DB_USER: CREDITO_APP
+      CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:-PjlCredito2026}
+      CREDITO_SMTP_HOST: correo
+      CREDITO_SMTP_PORT: "1025"
     depends_on:
       oracle: { condition: service_healthy }
       correo: { condition: service_started }

@@ -37,7 +37,7 @@ export default defineConfig({
           {
             urlPattern: /\/api\/v1\/info\//,
             handler: 'StaleWhileRevalidate',
-            options: { cacheName: 'pjl-info' },
+            options: { cacheName: 'credito-info' },
           },
         ],
       },

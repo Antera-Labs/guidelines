@@ -892,11 +892,11 @@ input[type='range'] {
   display: grid;
   gap: 12px;
 }
-.aviso-coop h3 {
+.aviso-inst h3 {
   font-size: var(--t-15);
   margin-bottom: 4px;
 }
-.aviso-coop p {
+.aviso-inst p {
   font-size: var(--t-14);
 }
 

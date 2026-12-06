@@ -386,7 +386,7 @@
   line-height: 1;
   color: var(--azul-900);
 }
-.score-fila pjl-riesgo ::ng-deep .riesgo {
+.score-fila app-riesgo ::ng-deep .riesgo {
   width: 40px;
   height: 40px;
   font-size: var(--t-18);
@@ -477,7 +477,7 @@
   align-items: flex-start;
   font-size: var(--t-14);
 }
-.filtros pjl-icono {
+.filtros app-icono {
   color: var(--ok-700);
   margin-top: 1px;
 }
@@ -485,7 +485,7 @@
   color: var(--peligro-700);
   font-weight: 600;
 }
-.filtros li.no pjl-icono {
+.filtros li.no app-icono {
   color: var(--peligro-700);
 }
 .negativo {
@@ -748,7 +748,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.documentos pjl-icono {
+.documentos app-icono {
   color: var(--azul-700);
 }
 .documentos .descargar {

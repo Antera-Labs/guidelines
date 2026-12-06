@@ -48,7 +48,7 @@ interface DatosPanel {
  * Arriba, cuántas solicitudes hay en cada etapa; debajo, las solicitudes en espera y las alertas de cartera.
  */
 @Component({
-  selector: 'pjl-panel',
+  selector: 'app-panel',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icono, TablaSolicitudes, Vistas],
   template: `
@@ -60,22 +60,22 @@ interface DatosPanel {
         </div>
         <div class="acciones">
           <button class="btn" type="button" (click)="cargar()" [disabled]="cargando()">
-            <pjl-icono nombre="refrescar" [tam]="17" /> Actualizar
+            <app-icono nombre="refrescar" [tam]="17" /> Actualizar
           </button>
           @if (sesion.puede('ASESOR', 'ANALISTA')) {
             <a class="btn btn-primario" routerLink="/solicitudes/nueva"
-              ><pjl-icono nombre="mas" /> Nueva solicitud</a
+              ><app-icono nombre="mas" /> Nueva solicitud</a
             >
           }
         </div>
       </header>
 
       @if (error()) {
-        <div class="aviso-error" role="alert"><pjl-icono nombre="alerta" /> {{ error() }}</div>
+        <div class="aviso-error" role="alert"><app-icono nombre="alerta" /> {{ error() }}</div>
       }
 
       @if (datos(); as d) {
-        <pjl-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección del panel" />
+        <app-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección del panel" />
 
         <section
           class="panel estadisticas"
@@ -114,10 +114,10 @@ interface DatosPanel {
               <div class="panel-cab">
                 <h2>Solicitudes en espera</h2>
                 <a class="btn btn-fantasma btn-chico" routerLink="/solicitudes"
-                  >Ver bandeja <pjl-icono nombre="chevron-right" [tam]="16"
+                  >Ver bandeja <app-icono nombre="chevron-right" [tam]="16"
                 /></a>
               </div>
-              <pjl-tabla-solicitudes
+              <app-tabla-solicitudes
                 [filas]="espera()"
                 titulo="Solicitudes en espera"
                 vacio="No hay solicitudes en espera"

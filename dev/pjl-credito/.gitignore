@@ -43,7 +43,7 @@ hs_err_pid*
 replay_pid*
 
 # ---- Datos locales (expediente digital del simulador, respaldos) ---
-pjl-expediente/
+credito-expediente/
 *.dmp
 *.bak
 

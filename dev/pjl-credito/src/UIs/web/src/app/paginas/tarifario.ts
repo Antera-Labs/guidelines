@@ -9,7 +9,7 @@ type Mapa = Record<string, any>;
 const SIMULADOR = '__simulador';
 
 @Component({
-  selector: 'pjl-tarifario',
+  selector: 'app-tarifario',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, Icono, Vistas, ...FORMATOS],
   template: `
@@ -22,7 +22,7 @@ const SIMULADOR = '__simulador';
       </header>
       @if (meta(); as m) {
         <p class="nota">
-          <pjl-icono nombre="info" [tam]="16" /> {{ m['fuente'] }} · versión {{ m['version'] }}.
+          <app-icono nombre="info" [tam]="16" /> {{ m['fuente'] }} · versión {{ m['version'] }}.
           {{ m['nota'] }}
         </p>
       }
@@ -43,7 +43,7 @@ const SIMULADOR = '__simulador';
           </button>
         }
       </div>
-      <pjl-vistas
+      <app-vistas
         [opciones]="vistasChicas()"
         [vista]="vistaChica()"
         (vistaChange)="verVista($event)"
@@ -112,7 +112,7 @@ const SIMULADOR = '__simulador';
           aria-labelledby="sim-t"
         >
           <div class="panel-cab">
-            <h2 id="sim-t"><pjl-icono nombre="calculadora" [tam]="18" /> Simulador</h2>
+            <h2 id="sim-t"><app-icono nombre="calculadora" [tam]="18" /> Simulador</h2>
           </div>
           <form class="panel-cuerpo pila" (ngSubmit)="simular()">
             <div class="campo">

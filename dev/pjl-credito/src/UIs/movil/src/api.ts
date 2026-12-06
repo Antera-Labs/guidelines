@@ -1,6 +1,6 @@
 /** Cliente de core-api para la app del socio. La sesión vive solo en esta pestaña (sessionStorage). */
 const BASE = '/api/v1';
-const CLAVE = 'pjl.movil.sesion';
+const CLAVE = 'credito.movil.sesion';
 
 export interface Usuario {
   usuario: string;

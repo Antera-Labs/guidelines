@@ -21,7 +21,7 @@ const MINIMO_MS = 1400;
  * Al terminar, ofrece ir al panel o cambiar de usuario.
  */
 @Component({
-  selector: 'pjl-carga',
+  selector: 'app-carga',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icono],
   template: `
@@ -57,7 +57,7 @@ const MINIMO_MS = 1400;
             }
             <div class="acciones">
               <a id="ir-panel" class="btn btn-acento btn-grande" routerLink="/panel"
-                >Ir al panel <pjl-icono nombre="flecha-derecha" [tam]="18"
+                >Ir al panel <app-icono nombre="flecha-derecha" [tam]="18"
               /></a>
               <button type="button" class="btn btn-claro btn-grande" (click)="cambiarUsuario()">
                 Cambiar de usuario
@@ -187,7 +187,7 @@ const MINIMO_MS = 1400;
     .acciones .btn {
       min-width: 190px;
     }
-    .acciones pjl-icono {
+    .acciones app-icono {
       transition: translate var(--dur-ui) var(--ease-out);
     }
     .btn:focus-visible {
@@ -196,7 +196,7 @@ const MINIMO_MS = 1400;
         0 0 0 4px var(--acento-300);
     }
     @media (hover: hover) and (pointer: fine) {
-      .btn-acento:hover pjl-icono {
+      .btn-acento:hover app-icono {
         translate: 3px 0;
       }
     }

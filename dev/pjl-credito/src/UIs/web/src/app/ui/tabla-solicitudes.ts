@@ -42,7 +42,7 @@ export const ESTADOS: Record<string, { texto: string; clase: string }> = {
  * Sencilla a propósito: el detalle (etapa, riesgo, tiempos) está en el expediente, a un clic.
  */
 @Component({
-  selector: 'pjl-tabla-solicitudes',
+  selector: 'app-tabla-solicitudes',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DineroPipe],
   template: `

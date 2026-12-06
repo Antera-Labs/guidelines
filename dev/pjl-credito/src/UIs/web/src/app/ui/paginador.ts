@@ -6,7 +6,7 @@ import { Icono } from './icono';
  * En el teléfono queda ← rango → con flechas de 44 px. No se muestra si todo cabe en una página.
  */
 @Component({
-  selector: 'pjl-paginador',
+  selector: 'app-paginador',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [Icono],
   template: `
@@ -21,7 +21,7 @@ import { Icono } from './icono';
             [disabled]="actual() === 1"
             aria-label="Página anterior"
           >
-            <pjl-icono nombre="arrow-left" [tam]="15" /><span class="texto-paso">Anterior</span>
+            <app-icono nombre="arrow-left" [tam]="15" /><span class="texto-paso">Anterior</span>
           </button>
           @for (p of numeros(); track $index) {
             @if (p === null) {
@@ -45,7 +45,7 @@ import { Icono } from './icono';
             [disabled]="actual() === paginas()"
             aria-label="Página siguiente"
           >
-            <span class="texto-paso">Siguiente</span><pjl-icono nombre="chevron-right" [tam]="15" />
+            <span class="texto-paso">Siguiente</span><app-icono nombre="chevron-right" [tam]="15" />
           </button>
         </div>
       </nav>

@@ -20,7 +20,7 @@ export interface OpcionVista {
  * lleva `[class.fuera-de-vista]="vista() !== 'su-id'"` (styles.css). En PC no aparecen y todo queda a la vista.
  */
 @Component({
-  selector: 'pjl-vistas',
+  selector: 'app-vistas',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="barra" role="group" [attr.aria-label]="etiqueta()">

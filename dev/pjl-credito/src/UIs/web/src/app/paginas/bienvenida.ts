@@ -7,7 +7,7 @@ import { Icono } from '../ui/icono';
  * la bienvenida con el nombre del usuario está en la pantalla de carga (paginas/carga.ts).
  */
 @Component({
-  selector: 'pjl-bienvenida',
+  selector: 'app-bienvenida',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icono],
   template: `
@@ -21,7 +21,7 @@ import { Icono } from '../ui/icono';
         <p class="cooperativa">Cooperativa de Ahorro y Crédito Padre Julián Lorente</p>
         <div class="acciones">
           <a class="btn btn-acento btn-grande" routerLink="/ingreso">
-            Ingresar <pjl-icono nombre="flecha-derecha" [tam]="18" />
+            Ingresar <app-icono nombre="flecha-derecha" [tam]="18" />
           </a>
         </div>
         <p class="nota">Uso exclusivo del personal de la cooperativa.</p>
@@ -94,7 +94,7 @@ import { Icono } from '../ui/icono';
     .acciones .btn {
       min-width: 180px;
     }
-    .acciones pjl-icono {
+    .acciones app-icono {
       transition: translate var(--dur-ui) var(--ease-out);
     }
     .btn:focus-visible {
@@ -103,7 +103,7 @@ import { Icono } from '../ui/icono';
         0 0 0 4px var(--acento-300);
     }
     @media (hover: hover) and (pointer: fine) {
-      .btn-acento:hover pjl-icono {
+      .btn-acento:hover app-icono {
         translate: 3px 0;
       }
     }

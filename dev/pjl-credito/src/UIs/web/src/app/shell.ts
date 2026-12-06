@@ -41,7 +41,7 @@ const NAV: ItemNav[] = [
 ];
 
 /** Preferencia por navegador: el riel plegado se recuerda entre sesiones. */
-const CLAVE_RIEL = 'pjl.web.riel-plegado';
+const CLAVE_RIEL = 'credito.web.riel-plegado';
 function leerPlegado(): boolean {
   try {
     return localStorage.getItem(CLAVE_RIEL) === '1';
@@ -51,7 +51,7 @@ function leerPlegado(): boolean {
 }
 
 @Component({
-  selector: 'pjl-shell',
+  selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono],
   host: { '[class.plegado]': 'colapsado()' },
@@ -66,7 +66,7 @@ function leerPlegado(): boolean {
         aria-controls="riel"
         [attr.aria-label]="abierto() ? 'Cerrar menú' : 'Abrir menú'"
       >
-        <pjl-icono [nombre]="abierto() ? 'cerrar' : 'menu'" [tam]="22" />
+        <app-icono [nombre]="abierto() ? 'cerrar' : 'menu'" [tam]="22" />
       </button>
       <img src="logo.svg" alt="" width="32" height="32" />
       <span class="barra-titulo">Padre Julián Lorente</span>
@@ -89,13 +89,13 @@ function leerPlegado(): boolean {
             [routerLinkActiveOptions]="{ exact: !!item.exacto }"
             ariaCurrentWhenActive="page"
           >
-            <pjl-icono [nombre]="item.icono" [tam]="19" />
+            <app-icono [nombre]="item.icono" [tam]="19" />
             <span>{{ item.texto }}</span>
           </a>
         }
       </nav>
       <button type="button" class="plegar" (click)="alternarRiel()" aria-controls="riel">
-        <pjl-icono [nombre]="colapsado() ? 'riel-abrir' : 'riel-cerrar'" [tam]="19" />
+        <app-icono [nombre]="colapsado() ? 'riel-abrir' : 'riel-cerrar'" [tam]="19" />
         <span>{{ colapsado() ? 'Mostrar menú' : 'Ocultar menú' }}</span>
       </button>
       <div class="usuario">
@@ -111,7 +111,7 @@ function leerPlegado(): boolean {
           aria-label="Cerrar sesión"
           title="Cerrar sesión"
         >
-          <pjl-icono nombre="salir" [tam]="18" />
+          <app-icono nombre="salir" [tam]="18" />
         </button>
       </div>
     </aside>
@@ -123,13 +123,13 @@ function leerPlegado(): boolean {
     <section class="avisos" aria-live="polite" aria-label="Avisos">
       @for (a of avisos.lista(); track a.id) {
         <div class="aviso" [class]="'aviso ' + a.tipo" role="status">
-          <pjl-icono
+          <app-icono
             [nombre]="a.tipo === 'error' ? 'alerta' : a.tipo === 'ok' ? 'ok' : 'info'"
             [tam]="18"
           />
           <span>{{ a.texto }}</span>
           <button type="button" (click)="avisos.cerrar(a.id)" aria-label="Cerrar aviso">
-            <pjl-icono nombre="cerrar" [tam]="16" />
+            <app-icono nombre="cerrar" [tam]="16" />
           </button>
         </div>
       }
@@ -330,7 +330,7 @@ function leerPlegado(): boolean {
         transform: translateY(12px);
       }
     }
-    .aviso.ok pjl-icono {
+    .aviso.ok app-icono {
       color: #7ee0a5;
     }
     .aviso.error {

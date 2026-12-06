@@ -47,7 +47,7 @@ const CORTES = [
 ];
 
 @Component({
-  selector: 'pjl-expediente',
+  selector: 'app-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, ...FORMATOS],
   templateUrl: './expediente.html',

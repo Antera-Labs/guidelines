@@ -19,7 +19,7 @@ import { OpcionVista, Vistas } from '../ui/vistas';
 type Mapa = Record<string, any>;
 
 @Component({
-  selector: 'pjl-cartera',
+  selector: 'app-cartera',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, Riesgo, Icono, Paginador, Vistas, ...FORMATOS],
   template: `
@@ -38,14 +38,14 @@ type Mapa = Record<string, any>;
             @if (monitoreando()) {
               <span class="giro"></span>
             } @else {
-              <pjl-icono nombre="refrescar" />
+              <app-icono nombre="refrescar" />
             }
             Ejecutar monitoreo
           </button>
         }
       </header>
 
-      <pjl-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección de cartera" />
+      <app-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección de cartera" />
 
       @if (resumen(); as r) {
         <section
@@ -97,7 +97,7 @@ type Mapa = Record<string, any>;
           </div>
           <label class="busqueda">
             <span class="sr-only">Buscar por socio, cédula u operación</span>
-            <pjl-icono nombre="buscar" [tam]="17" />
+            <app-icono nombre="buscar" [tam]="17" />
             <input
               class="entrada"
               type="search"
@@ -167,7 +167,7 @@ type Mapa = Record<string, any>;
                           >{{ c['diasMora'] }} d</span
                         >
                       </td>
-                      <td class="k-riesgo"><pjl-riesgo [categoria]="c['categoriaRiesgo']" /></td>
+                      <td class="k-riesgo"><app-riesgo [categoria]="c['categoriaRiesgo']" /></td>
                       <td class="k-fase">
                         <span
                           class="insignia"
@@ -202,7 +202,7 @@ type Mapa = Record<string, any>;
           }
         </div>
         @if (!error()) {
-          <pjl-paginador
+          <app-paginador
             [total]="filas()?.length ?? 0"
             [pagina]="paginaNum()"
             (cambiar)="irA($event)"
@@ -258,7 +258,7 @@ type Mapa = Record<string, any>;
       position: relative;
       max-width: 460px;
     }
-    .busqueda pjl-icono {
+    .busqueda app-icono {
       position: absolute;
       left: 12px;
       top: 50%;

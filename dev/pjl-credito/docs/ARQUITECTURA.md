@@ -18,7 +18,7 @@ flowchart TB
     A[core-api :8080 · Groovy / Spring Boot · JWT]
   end
   subgraph Datos
-    O[(Oracle · PJL_CREDITO\ntablas, vistas V_*, PKG_CREDITO)]
+    O[(Oracle · CREDITO_APP\ntablas, vistas V_*, PKG_CREDITO)]
   end
   subgraph Sistemas de la cooperativa
     C[Core bancario · API]

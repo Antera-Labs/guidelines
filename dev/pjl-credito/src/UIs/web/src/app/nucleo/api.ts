@@ -85,7 +85,7 @@ export interface Usuario {
   agencia: string;
 }
 
-const CLAVE = 'pjl.web.sesion';
+const CLAVE = 'credito.web.sesion';
 
 @Injectable({ providedIn: 'root' })
 export class Sesion {

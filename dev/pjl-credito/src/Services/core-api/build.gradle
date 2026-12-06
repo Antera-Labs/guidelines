@@ -6,7 +6,7 @@ plugins {
     id 'com.github.spotbugs' version '6.5.13'
 }
 
-group = 'ec.coop.pjl'
+group = 'com.plataforma'
 version = '1.0.0'
 description = 'Core API de crédito · COAC Padre Julián Lorente'
 

@@ -198,7 +198,7 @@ function modeloVacio(): Mapa {
 const VACIO = JSON.stringify(modeloVacio());
 
 @Component({
-  selector: 'pjl-nueva-solicitud',
+  selector: 'app-nueva-solicitud',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Icono, Vistas, ...FORMATOS],
   templateUrl: './nueva-solicitud.html',

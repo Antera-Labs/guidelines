@@ -7,11 +7,11 @@ import { MarcoAcceso } from '../ui/marco-acceso';
 
 /** Paso 1 de la recuperación: pedir el enlace al correo registrado. */
 @Component({
-  selector: 'pjl-recuperar',
+  selector: 'app-recuperar',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Icono, MarcoAcceso],
   template: `
-    <pjl-marco-acceso>
+    <app-marco-acceso>
       @if (!enviado()) {
         <h1>Recupera tu clave</h1>
         <p class="suave">
@@ -45,11 +45,11 @@ import { MarcoAcceso } from '../ui/marco-acceso';
           </button>
         </form>
         <a class="volver" routerLink="/ingreso"
-          ><pjl-icono nombre="arrow-left" [tam]="16" /> Volver a ingresar</a
+          ><app-icono nombre="arrow-left" [tam]="16" /> Volver a ingresar</a
         >
       } @else {
         <span class="sello" aria-hidden="true"
-          ><pjl-icono nombre="correo-enviado" [tam]="28"
+          ><app-icono nombre="correo-enviado" [tam]="28"
         /></span>
         <h1 id="titulo-enviado" tabindex="-1">Revisa tu correo</h1>
         <p>
@@ -69,7 +69,7 @@ import { MarcoAcceso } from '../ui/marco-acceso';
         }
         <a class="btn btn-grande" routerLink="/ingreso">Volver a ingresar</a>
       }
-    </pjl-marco-acceso>
+    </app-marco-acceso>
   `,
   styles: `
     h1 {

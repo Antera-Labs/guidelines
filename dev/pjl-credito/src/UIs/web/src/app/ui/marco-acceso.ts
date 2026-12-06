@@ -5,7 +5,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
  * campo azul del escudo con el logo y la cooperativa, y el formulario a la derecha.
  */
 @Component({
-  selector: 'pjl-marco-acceso',
+  selector: 'app-marco-acceso',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="acceso">

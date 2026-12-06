@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 
 /** Insignia de categoría de riesgo con la rampa fija A–E. */
 @Component({
-  selector: 'pjl-riesgo',
+  selector: 'app-riesgo',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `<span
     class="riesgo"

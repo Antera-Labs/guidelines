@@ -185,7 +185,7 @@ export function Inicio() {
               </h2>
               <div className="avisos-lista">
                 {d.avisos.map((a) => (
-                  <article key={a.id} className="tarjeta aviso-coop">
+                  <article key={a.id} className="tarjeta aviso-inst">
                     <h3>{a.titulo}</h3>
                     <p className="suave">{a.texto}</p>
                   </article>

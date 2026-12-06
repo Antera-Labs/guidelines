@@ -42,7 +42,7 @@ flowchart LR
   subgraph API[core-api · Groovy]
     F[frontera REST] --> C[control: motor de scoring y Value Stream] --> E[entidad: vistas y PKG_CREDITO]
   end
-  E -- "transacciones (JDBC)" --> DB[(Oracle\nPJL_CREDITO)]
+  E -- "transacciones (JDBC)" --> DB[(Oracle\nCREDITO_APP)]
   C -- "API REST" --> CORE[Core bancario\nsocios, cuentas, historial]
   C -- "información" --> NUBE[Nube privada\nproductos, tarifario, agencias,\navisos, expediente digital]
   C -- "con consentimiento LOPDP" --> EXT[Buró · SB/SEPS · Registro Civil\nlistas UAFE/OFAC/ONU]
@@ -239,7 +239,7 @@ pjl-credito/
 | `scripts/instalar-hooks.sh` | `make hooks`: apunta `core.hooksPath` a `.husky/` sin pisar una configuración existente. Se deshace con `git config --unset core.hooksPath`. |
 | `assets/marca/` | Ícono genérico de la plataforma (`logo.svg`, `logo-maskable.svg`): fuente de los íconos de las dos apps. |
 | `assets/tokens.css` | Fuente única de los tokens de diseño; se copia a `src/UIs/web/src/styles/` y `src/UIs/movil/src/estilos/`. |
-| `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/pjl/sql`. |
+| `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/credito/sql`. |
 | `deployments/docker-compose/docker-compose.yaml` | Compose base: incluye infraestructura y servicios. Lo usan `make up`, `make down` y `make reset`. |
 | `deployments/docker-compose/docker-compose.infrastructure.yaml` | Solo Oracle y Mailpit (`make infra`), para desarrollar sin Compose. |
 | `deployments/docker-compose/docker-compose.services.yaml` | core-api, web y móvil, construidos desde `src/`. |
@@ -285,8 +285,8 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 
 Las variables siguientes van en `deployments/docker-compose/.env`, o en el gestor de secretos del entorno.
 
-- `SPRING_PROFILES_ACTIVE=produccion` y `PJL_CORE_URL`, `PJL_EXTERNOS_URL` y `PJL_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
-- `PJL_JWT_SECRET` propio, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos.
+- `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
+- `CREDITO_JWT_SECRET` propio, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos.
 - Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`.
-- Correo saliente con el SMTP de la cooperativa: `PJL_SMTP_HOST`, `PJL_SMTP_PORT`, `PJL_SMTP_USUARIO`, `PJL_SMTP_CLAVE`, `PJL_SMTP_AUTH=true`, `PJL_SMTP_TLS=true`, `PJL_CORREO_REMITENTE` y `PJL_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
+- Correo saliente con el SMTP de la cooperativa: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
 - Pendiente de integrar con proveedores reales: biometría, firma electrónica del contrato y el pagaré, y notificaciones al socio.

@@ -602,7 +602,7 @@ textarea.entrada {
     height: calc(100dvh - 60px);
   }
 }
-/* Pantallas pequeñas: con <pjl-vistas> se ve una sección a la vez; .solo-grande es lo que esos botones reemplazan */
+/* Pantallas pequeñas: con <app-vistas> se ve una sección a la vez; .solo-grande es lo que esos botones reemplazan */
 @media (max-width: 1099px) {
   .fuera-de-vista,
   .solo-grande {

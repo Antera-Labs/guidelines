@@ -18,13 +18,13 @@ import { OpcionVista, Vistas } from '../ui/vistas';
 type Mapa = Record<string, any>;
 
 @Component({
-  selector: 'pjl-credito',
+  selector: 'app-credito',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, ...FORMATOS],
   template: `
     <div class="pagina">
       <a class="volver" routerLink="/cartera"
-        ><pjl-icono nombre="arrow-left" [tam]="16" /> Cartera</a
+        ><app-icono nombre="arrow-left" [tam]="16" /> Cartera</a
       >
       @if (error()) {
         <div class="aviso-error" role="alert">{{ error() }}</div>
@@ -45,7 +45,7 @@ type Mapa = Record<string, any>;
                 "
                 >{{ c['estado'] | etiqueta }}</span
               >
-              <pjl-riesgo [categoria]="c['categoriaRiesgo']" />
+              <app-riesgo [categoria]="c['categoriaRiesgo']" />
             </div>
             <h1>{{ c['socio'] }}</h1>
             <p class="meta">
@@ -77,7 +77,7 @@ type Mapa = Record<string, any>;
           </dl>
         </header>
 
-        <pjl-vistas [opciones]="vistas()" [(vista)]="vista" etiqueta="Elegir sección del crédito" />
+        <app-vistas [opciones]="vistas()" [(vista)]="vista" etiqueta="Elegir sección del crédito" />
 
         <div class="rejilla-2">
           <section class="panel" [class.fuera-de-vista]="vista() !== 'tabla'">

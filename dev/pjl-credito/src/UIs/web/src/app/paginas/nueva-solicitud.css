@@ -423,7 +423,7 @@ section.lopdp p {
   padding: 12px 0;
   border-top: 1px solid var(--tinta-100);
 }
-.borradores li > pjl-icono {
+.borradores li > app-icono {
   color: var(--azul-700);
 }
 .borradores .quien {
