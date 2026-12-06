@@ -16,7 +16,7 @@ Las dos apps son responsivas en teléfono, tablet y PC y usan una paleta neutra 
 Solo hace falta Docker con Compose. Oracle Free necesita unos 2 GB de RAM.
 
 ```bash
-cd dev/pjl-credito        # todos los comandos se ejecutan desde la raíz del proyecto
+cd dev/credito-app        # todos los comandos se ejecutan desde la raíz del proyecto
 make up
 ```
 
@@ -77,7 +77,7 @@ El Compose está partido como en el monorepo de referencia, y los tres archivos 
 
 | Archivo | Levanta |
 |---|---|
-| `docker-compose.yaml` | Todo: incluye los dos siguientes (proyecto `pjl-credito`) |
+| `docker-compose.yaml` | Todo: incluye los dos siguientes (proyecto `credito-app`) |
 | `docker-compose.infrastructure.yaml` | Oracle (`localhost:1521`, servicio `FREEPDB1`) y Mailpit (`:8025`, SMTP `:1025`) |
 | `docker-compose.services.yaml` | core-api (`:8080`), Web Trx (`:8081`) y App del socio (`:8082`), construidos desde `src/` |
 
@@ -142,7 +142,7 @@ cd src/UIs/web && npm install && npx ng serve       # Web Trx en http://localhos
 cd src/UIs/movil && npm install && npm run dev      # App del socio en http://localhost:5173 (proxy de /api a :8080)
 ```
 
-Cada servidor va en su propia terminal. En VS Code, `pjl-credito.code-workspace` abre la raíz y cada app como carpeta propia, de modo que también funciona el `ng serve` de `src/UIs/web/.vscode`.
+Cada servidor va en su propia terminal. En VS Code, `credito-app.code-workspace` abre la raíz y cada app como carpeta propia, de modo que también funciona el `ng serve` de `src/UIs/web/.vscode`.
 
 **3. Dev Container.** En VS Code: *Dev Containers: Reabrir en contenedor* (o GitHub Codespaces). Levanta Oracle y Mailpit con `docker-compose.infrastructure.yaml` más un contenedor `dev` con JDK 21, Gradle 8.14.3, Node 22 y Python 3. `.devcontainer/scripts/post-create.sh` instala las dependencias de las dos apps y de core-api. Dentro, core-api ya apunta a `oracle:1521` y `correo:1025`, y se reenvían los puertos 4200, 5173, 8080, 8025 y 1521. Los comandos son los de la opción 2, sin `make infra`. La primera creación tarda unos 15 minutos (descarga Gradle y las dependencias); las siguientes son inmediatas.
 
@@ -185,9 +185,9 @@ Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del 
 - `pre-commit` bloquea los `.env` reales, exige que las copias de `tokens.css` sean idénticas a `assets/tokens.css` y valida el Compose si cambió.
 - `pre-push` corre las pruebas de core-api si el push trae cambios del proyecto.
 
-Solo actúan sobre archivos de `pjl-credito`, así que no molestan al resto del repositorio. `make hooks` no pisa un `core.hooksPath` que ya exista.
+Solo actúan sobre archivos de `credito-app`, así que no molestan al resto del repositorio. `make hooks` no pisa un `core.hooksPath` que ya exista.
 
-**Integración continua:** `.github/workflows/build-test.yml` instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh todo`, valida el Compose y guarda los resultados de las pruebas. GitHub solo lee `.github/` en la raíz del repositorio, así que se ejecuta cuando `pjl-credito` es la raíz de su propio repo.
+**Integración continua:** `.github/workflows/build-test.yml` instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh todo`, valida el Compose y guarda los resultados de las pruebas. GitHub solo lee `.github/` en la raíz del repositorio, así que se ejecuta cuando `credito-app` es la raíz de su propio repo.
 
 **Probar la API a mano:** `_httpclients/core-api/` tiene peticiones de solo lectura para REST Client (`auth.http`, `web-trx.http`, `movil.http` e `info.http`). Cada archivo hace su propio ingreso y reutiliza el token. El entorno se elige abajo a la derecha en VS Code: `core-api` (:8080 directo), `web-nginx` (:8081) o `movil-nginx` (:8082), definidos en `.vscode/settings.json`.
 
@@ -196,7 +196,7 @@ Solo actúan sobre archivos de `pjl-credito`, así que no molestan al resto del 
 El repositorio sigue la organización de monorepo de referencia: el código de runtime en `src/`, las pruebas separadas en `tests/`, todo lo necesario para desplegar en `deployments/` y la automatización en `scripts/`.
 
 ```text
-pjl-credito/
+credito-app/
 ├── .config/                    herramientas.json: manifiesto de herramientas (imágenes, Gradle, npm, cachés)
 ├── .devcontainer/              Dockerfile, devcontainer.json, compose del servicio dev, scripts/
 ├── .github/workflows/          build-test.yml: CI con los runtimes de mise.toml
@@ -222,7 +222,7 @@ pjl-credito/
 ├── DESIGN.md · PRODUCT.md      sistema visual y contexto de producto
 ├── Makefile                    tareas: prepare, up, down, reset, infra, test, datos, hooks
 ├── mise.toml                   runtimes fijados (JDK 21, Node 22, Python 3) y tareas
-├── pjl-credito.code-workspace  espacio de trabajo de VS Code (raíz + cada app)
+├── credito-app.code-workspace  espacio de trabajo de VS Code (raíz + cada app)
 └── README.md
 ```
 
@@ -230,7 +230,7 @@ pjl-credito/
 |---|---|
 | `.config/herramientas.json` | Manifiesto de herramientas (formato del `dotnet-tools.json` de referencia: `version`, `isRoot`, `tools`): imagen y caché de Gradle 8.14.3 y Node 22, y npm 10.9.9. Lo lee `scripts/run-tests.sh`. |
 | `.devcontainer/` | Entorno de desarrollo en contenedor. `Dockerfile` (base `gradle:8.14.3-jdk21` + Node 22 + Python 3), `docker-compose.yaml` (servicio `dev`, que se suma a la infraestructura de `deployments/`), `.devcontainer/scripts/post-create.sh` (instala dependencias). |
-| `.github/workflows/build-test.yml` | CI: instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh` y valida el Compose. GitHub solo lo ejecuta si `pjl-credito` es la raíz del repositorio. |
+| `.github/workflows/build-test.yml` | CI: instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh` y valida el Compose. GitHub solo lo ejecuta si `credito-app` es la raíz del repositorio. |
 | `.husky/pre-commit` | Bloquea `.env` reales, exige que las copias de `tokens.css` sean idénticas a `assets/tokens.css` y valida el Compose si cambió. |
 | `.husky/pre-push` | Si el push trae cambios del proyecto, corre las pruebas de core-api. |
 | `.vscode/` | Extensiones recomendadas, ajustes (incluye los entornos de REST Client) y tareas que envuelven el Makefile. |

@@ -9,7 +9,7 @@
   ],
   "service": "dev",
   "runServices": ["dev", "oracle", "correo"],
-  "workspaceFolder": "/workspaces/pjl-credito",
+  "workspaceFolder": "/workspaces/credito-app",
   "shutdownAction": "stopCompose",
   "remoteUser": "gradle",
   // 4200 Web Trx (ng serve) · 5173 App del socio (vite) · 8080 core-api · 8025 Mailpit · 1521 Oracle

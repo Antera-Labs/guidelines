@@ -9,7 +9,7 @@ services:
       dockerfile: Dockerfile
     command: sleep infinity
     volumes:
-      - ../..:/workspaces/pjl-credito:z
+      - ../..:/workspaces/credito-app:z
     environment:
       # core-api (./gradlew bootRun) dentro del contenedor habla con la infraestructura por nombre de servicio
       CREDITO_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
