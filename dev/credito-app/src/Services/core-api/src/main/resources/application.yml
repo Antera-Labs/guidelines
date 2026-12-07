@@ -48,11 +48,17 @@ spring:
       mail.smtp.timeout: 8000
       mail.smtp.writetimeout: 8000
 
+springdoc:
+  api-docs:
+    enabled: false
+  paths-to-match: /api/v1/**
+  writer-with-order-by-keys: true
+
 credito:
   jwt:
     # 32 bytes o más. Sin valor por defecto: el de desarrollo vive en application-simulador.yml.
     secreto: ${CREDITO_JWT_SECRET}
-    minutos: 480
+    minutos: 15
   cors: ${CREDITO_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
   integraciones:
     core-url: ${CREDITO_CORE_URL:http://localhost:${server.port}/sim/core}

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Eye, EyeOff, Calculator } from 'lucide-react';
-import { api, guardarSesion, mensaje, type Usuario } from '../api';
+import { api, guardarSesion, mensaje, type RespuestaSesion } from '../api';
 
 export function Ingreso() {
   const navegar = useNavigate();
@@ -35,10 +35,10 @@ export function Ingreso() {
     setCargando(true);
     setError(null);
     try {
-      const r = await api<{ token: string; expiraEn: number; usuario: Usuario }>('/auth/login', {
+      const r = await api<RespuestaSesion>('/auth/login', {
         cuerpo: { usuario: cedula, clave, app: 'movil' },
       });
-      guardarSesion(r.token, r.usuario, r.expiraEn);
+      guardarSesion(r);
       navegar('/', { replace: true });
     } catch (err) {
       setError(mensaje(err));

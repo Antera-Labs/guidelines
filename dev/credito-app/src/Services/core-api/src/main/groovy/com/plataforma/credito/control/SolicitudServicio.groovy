@@ -13,6 +13,7 @@ import com.plataforma.credito.integracion.CoreBancarioCliente
 import com.plataforma.credito.integracion.NubePrivadaCliente
 import com.plataforma.credito.integracion.ServiciosExternosCliente
 import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
@@ -347,7 +348,19 @@ class SolicitudServicio {
         // ---- 3.1 a 3.4 + 4.1
         Map entradaYCalidad = armarEntrada(id, s, socio)
         MotorScoring.Entrada e = entradaYCalidad.entrada as MotorScoring.Entrada
-        Map ev = motor.evaluar(e)
+        Map activo = modeloVigente('ACTIVO')
+        if (!activo) throw new IllegalStateException('No hay un modelo de scoring activo y vigente.')
+        Map ev = evaluarModelo(e, activo)
+        Map sombra = modeloVigente('SOMBRA')
+        if (sombra) {
+            try {
+                Map comparacion = evaluarModelo(e, sombra)
+                ev.modeloSombra = comparacion.modelo
+                ev.resultadoSombra = comparacion.subMap(['score', 'pd', 'categoria', 'dictamen'])
+            } catch (RuntimeException error) {
+                log.warn('No se pudo evaluar el modelo sombra {} para la solicitud {}', sombra.version, id, error)
+            }
+        }
         guardarEvaluacion(id, ev, e, entradaYCalidad)
         bd.avanzarEtapa(id, '3.1', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, actorAuto)
         bd.avanzarEtapa(id, '3.2', 'Capacidad de pago analizada',
@@ -376,6 +389,23 @@ class SolicitudServicio {
         }
         bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${ev.score}", UsuarioActual.ip())
         ev
+    }
+
+    private static final String PARAMETROS_MODELO = '''SELECT version, parametros, hash,
+               LOWER(RAWTOHEX(STANDARD_HASH(parametros, 'SHA256'))) AS hash_calculado
+          FROM tb_modelo_scoring'''
+
+    private Map modeloVigente(String estado) {
+        bd.uno(PARAMETROS_MODELO + ''' WHERE estado = :estado AND vigente_desde <= LOCALTIMESTAMP
+            ORDER BY vigente_desde DESC, version DESC FETCH FIRST 1 ROW ONLY''', [estado: estado])
+    }
+
+    private Map evaluarModelo(MotorScoring.Entrada entrada, Map registro) {
+        if (registro.hash != registro.hashCalculado) {
+            throw new IllegalStateException("Los parámetros del modelo ${registro.version} no coinciden con su hash.")
+        }
+        Map parametros = new JsonSlurper().parseText(registro.parametros as String) as Map
+        motor.evaluar(entrada, registro.version as String, parametros)
     }
 
     private void guardarDatosInternos(Long id, Map c) {
@@ -452,7 +482,8 @@ class SolicitudServicio {
             ingreso_mensual: e.ingresos, gasto_mensual: e.egresos, cuota_propuesta: ev.cuota, cuotas_sfn: e.cuotaSfn,
             ratio_cuota_ingreso: ev.rci, nivel_endeudamiento: ev.endeudamiento, flujo_disponible: ev.flujo,
             probabilidad_default: ev.pd, score: ev.score, modelo: ev.modelo, categoria_riesgo: ev.categoria,
-            punto_corte: ev.puntoCorte, factores: JsonOutput.toJson(ev.factores),
+            punto_corte: ev.puntoCorte, factores: JsonOutput.toJson(ev.factores), modelo_version: ev.modelo,
+            modelo_sombra: ev.modeloSombra, resultado_sombra: ev.resultadoSombra ? JsonOutput.toJson(ev.resultadoSombra) : null,
         ])
     }
 
@@ -499,7 +530,11 @@ class SolicitudServicio {
             MotorScoring.Entrada e = entrada.entrada as MotorScoring.Entrada
             e.monto = monto
             e.plazo = plazo
-            definirCondiciones(id, motor.evaluar(e), e, s)
+            String version = bd.valor('SELECT modelo_version FROM tb_evaluacion WHERE id_solicitud = :id', [id: id]) as String
+            Map evaluacion = version
+                ? evaluarModelo(e, bd.uno(PARAMETROS_MODELO + ' WHERE version = :version', [version: version]))
+                : motor.evaluar(e)
+            definirCondiciones(id, evaluacion, e, s)
         } else {
             cerrar(id, 'RECHAZADO')
             bd.avanzarEtapa(id, '4.2', 'Resolución del comité: rechazado', motivo, 'Comité de crédito')

@@ -1,5 +1,10 @@
 package com.plataforma.credito.frontera
 
+import com.plataforma.credito.frontera.PeticionesApi.*
+import jakarta.validation.Valid
+import jakarta.validation.Validator
+import org.springframework.beans.factory.annotation.Autowired
+
 import com.plataforma.credito.comun.Cedula
 import com.plataforma.credito.comun.ErrorNegocio
 import com.plataforma.credito.comun.UsuarioActual
@@ -44,22 +49,29 @@ class AuthController {
     /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
     @PostMapping('/recuperar')
     @ResponseStatus(HttpStatus.ACCEPTED)
-    Map recuperar(@RequestBody Map cuerpo) {
-        recuperacion.solicitar(cuerpo.usuario as String)
+    Map recuperar(@Valid @RequestBody UsuarioRecuperacion cuerpo) {
+        recuperacion.solicitar(cuerpo.usuario)
         [mensaje: 'Si el usuario existe y tiene un correo registrado, te enviamos un enlace para crear una nueva clave.',
          minutos: recuperacion.minutos]
     }
 
     /** Paso 2: comprobar el enlace antes de mostrar el formulario. */
     @PostMapping('/recuperar/verificar')
-    Map verificarEnlace(@RequestBody Map cuerpo) { recuperacion.verificar(cuerpo.token as String) }
+    Map verificarEnlace(@Valid @RequestBody VerificarEnlace cuerpo) { recuperacion.verificar(cuerpo.token) }
 
     /** Paso 3: guardar la nueva clave. */
     @PostMapping('/recuperar/restablecer')
-    Map restablecer(@RequestBody Map cuerpo) { recuperacion.restablecer(cuerpo.token as String, cuerpo.clave as String) }
+    Map restablecer(@Valid @RequestBody RestablecerClave cuerpo) { recuperacion.restablecer(cuerpo.token, cuerpo.clave) }
 
     @PostMapping('/login')
-    Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
+    SesionDto login(@Valid @RequestBody Login cuerpo) { new SesionDto(auth.login(cuerpo.usuario, cuerpo.clave, cuerpo.app ?: 'web')) }
+
+    @PostMapping('/renovar')
+    SesionDto renovar(@Valid @RequestBody Refresh cuerpo) { new SesionDto(auth.renovar(cuerpo.refreshToken)) }
+
+    @PostMapping('/cerrar')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cerrar(@Valid @RequestBody Refresh cuerpo) { auth.cerrar(cuerpo.refreshToken) }
 
     @GetMapping('/yo')
     Map yo() {
@@ -95,8 +107,8 @@ class InformacionController {
     @GetMapping('/avisos') Map avisos() { info.avisos() }
 
     @PostMapping('/simulacion')
-    Map simular(@RequestBody Map c) {
-        info.simular(c.idProducto as Long, c.monto != null ? new BigDecimal(c.monto.toString()) : null, c.plazoMeses as Integer)
+    SimulacionDto simular(@Valid @RequestBody Simulacion c) {
+        new SimulacionDto(info.simular(c.idProducto, c.monto, c.plazoMeses))
     }
 }
 
@@ -154,6 +166,7 @@ class PanelController {
 @RestController
 @RequestMapping('/api/v1/solicitudes')
 class SolicitudController {
+    @Autowired Validator validator
 
     final SolicitudServicio servicio
     final SolicitudRepositorio repo
@@ -174,7 +187,7 @@ class SolicitudController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
-    Map crear(@RequestBody Map f) { servicio.crear(f, 'AGENCIA') }
+    Map crear(@RequestBody Solicitud f) { servicio.crear(PeticionesApi.mapa(f, validator), 'AGENCIA') }
 
     @PostMapping('/{id}/identidad')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
@@ -205,15 +218,15 @@ class SolicitudController {
 
     @PostMapping('/{id}/resolucion-comite')
     @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
-    Map comite(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
+    Map comite(@PathVariable Long id, @RequestBody ResolucionComite r) { servicio.resolverComite(id, PeticionesApi.mapa(r, validator)) }
 
     @PutMapping('/{id}/condiciones')
     @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
-    Map condiciones(@PathVariable Long id, @RequestBody Map c) { servicio.ajustarCondiciones(id, c) }
+    Map condiciones(@PathVariable Long id, @Valid @RequestBody Condiciones c) { servicio.ajustarCondiciones(id, PeticionesApi.mapa(c)) }
 
     @PostMapping('/{id}/formalizacion')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
-    Map formalizar(@PathVariable Long id, @RequestBody Map f) { servicio.formalizar(id, f) }
+    Map formalizar(@PathVariable Long id, @Valid @RequestBody Formalizacion f) { servicio.formalizar(id, PeticionesApi.mapa(f)) }
 
     @PostMapping('/{id}/desembolso')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
@@ -226,6 +239,7 @@ class SolicitudController {
 @RestController
 @RequestMapping('/api/v1')
 class CarteraController {
+    @Autowired Validator validator
 
     final CarteraServicio servicio
     final CarteraRepositorio repo
@@ -244,13 +258,14 @@ class CarteraController {
 
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
-    Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
-        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA', null, clave)
+    Map pagar(@PathVariable Long id, @RequestBody Pago p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
+        PeticionesApi.validar(p, validator)
+        servicio.pagar(id, p.monto, 'VENTANILLA', null, clave)
     }
 
     @PostMapping('/cartera/{id}/gestiones')
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
-    Map gestion(@PathVariable Long id, @RequestBody Map g) { servicio.gestionar(id, g) }
+    Map gestion(@PathVariable Long id, @RequestBody Gestion g) { servicio.gestionar(id, PeticionesApi.mapa(g, validator)) }
 
     @PostMapping('/cartera/monitoreo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
@@ -271,5 +286,5 @@ class CarteraController {
 
     @PostMapping('/provisiones/calculo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
-    Map calcular(@RequestBody(required = false) Map c) { servicio.calcularProvisiones(c?.periodo as String) }
+    Map calcular(@Valid @RequestBody(required = false) Periodo c) { servicio.calcularProvisiones(c?.periodo) }
 }

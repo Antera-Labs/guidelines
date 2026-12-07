@@ -253,59 +253,59 @@ Hoy la app solo envía `ahorros`, así que pasivos queda en 0 y activos solo tie
 ### 🟡 M1 · Eventos en su subetapa real
 **Rama:** `fix/subetapas-linea-tiempo` · **PR:** `fix(core-api): registrar cada evento del motor en su subetapa`
 
-Hoy «Filtros» se registra en 3.2, «Capacidad» en 3.3, «Score» en 3.4 y «Categoría» en 4.1, mientras que el catálogo, `MotorScoring` y `ARQUITECTURA.md` los definen en 3.1–3.4. La línea de tiempo muestra cada evento bajo el nombre de otra subetapa.
+La evaluación registra los eventos de filtros, capacidad, score y categoría en las subetapas 3.1–3.4 de la línea de tiempo.
 
 **Backend**
-- [ ] En `SolicitudServicio.procesar` (líneas 277-290), registrar Integración en 2.3, Filtros en 3.1, Capacidad en 3.2, Modelo en 3.3, Segmentación en 3.4 y Matriz en 4.1.
+- [x] En `SolicitudServicio.procesar` (líneas 277-290), registrar Integración en 2.3, Filtros en 3.1, Capacidad en 3.2, Modelo en 3.3, Segmentación en 3.4 y Matriz en 4.1.
 
 **Scripts**
-- [ ] Hacer el mismo ajuste en `scripts/generar_datos_prueba.py` y regenerar con `make datos`.
+- [x] Hacer el mismo ajuste en `scripts/generar_datos_prueba.py` y regenerar con `make datos`.
 
 ### 🟡 M2 · Mapeo de errores ORA coherente
 **Rama:** `fix/mapeo-errores-oracle` · **PR:** `fix(core-api): códigos HTTP coherentes para errores de Oracle`
 
 **Backend** (`BE/config/ManejoErrores.groovy:45-56`)
-- [ ] ORA-20011 y ORA-20021 → 409, igual que `ErrorNegocio.conflicto`.
-- [ ] ORA-1400, 2290, 2291 y 1 → 422 con un mensaje útil.
-- [ ] Dejar el 503 solo para fallas de conexión.
-- [ ] Corregir el comentario de `03_pkg_credito.sql:9`.
+- [x] ORA-20011 y ORA-20021 → 409, igual que `ErrorNegocio.conflicto`.
+- [x] ORA-1400, 2290, 2291 y 1 → 422 con un mensaje útil.
+- [x] Dejar el 503 solo para fallas de conexión.
+- [x] Corregir el comentario de `03_pkg_credito.sql:9`.
 
 ### 🟡 M3 · Un bien sin valor comercial no debe dar 503
 **Rama:** `fix/validacion-bienes` · **PR:** `fix: validar el valor comercial de los bienes`
 
 **Frontend Web**
-- [ ] En `paginas/nueva-solicitud.ts`, `validar(6)`: exigir `valorComercial` ≥ 0 en cada bien.
+- [x] En `paginas/nueva-solicitud.ts`, `validar(6)`: exigir `valorComercial` ≥ 0 en cada bien.
 
 **Backend**
-- [ ] En `SolicitudServicio.crear` (línea 104), filtrar los bienes que tengan `valorComercial != null`.
+- [x] Validar el valor comercial de cada bien completo en `SolicitudServicio.crear`.
 
 ### 🟡 M6 · Bloquear un segundo KYC
 **Rama:** `fix/kyc-unico` · **PR:** `fix(core-api): no repetir el KYC de una identidad aprobada`
 
 **Backend**
-- [ ] En `SolicitudServicio.validarIdentidad` (línea 140), responder 409 si ya existe un KYC con `resultado = 'APROBADO'`.
+- [x] En `SolicitudServicio.validarIdentidad` (línea 140), responder 409 si ya existe un KYC con `resultado = 'APROBADO'`.
 
 ### 🟡 M7 · Documentación de la biometría
 **Rama:** `docs/biometria` · **PR:** `docs: aclarar que la biometría está simulada`
 
 **Documentación**
-- [ ] En `README.md:128` y `docs/ARQUITECTURA.md:42`, quitar la «selfie» o marcarla como pendiente: la app no captura imagen y la biometría sale de `externos.biometria(cedula)`.
+- [x] En `README.md:128` y `docs/ARQUITECTURA.md:42`, quitar la «selfie» o marcarla como pendiente: la app no captura imagen y la biometría sale de `externos.biometria(cedula)`.
 
 ### 🟡 T09 · Sesiones con JWT corto, renovación y revocación
 **Rama:** `feat/sesiones-revocables` · **PR:** `feat(core-api): sesiones con renovación y revocación`
 
-Hoy el token es HS256, dura 480 minutos y no se puede revocar.
+Los accesos nuevos usan HS256 y vencen en 15 minutos. El token de renovación rota dentro de una sesión con vencimiento de ocho horas.
 
 **Base de datos**
-- [ ] Crear la tabla de refresh tokens: hash, usuario, expiración y revocación.
+- [x] Crear la tabla de refresh tokens: hash, usuario, expiración y revocación.
 
 **Backend**
-- [ ] Bajar el access token a 10–15 min y agregar refresh con rotación.
-- [ ] Revocarlo al cerrar sesión, al desactivar al usuario y al cambiar la clave.
+- [x] Bajar el access token a 10–15 min y agregar refresh con rotación.
+- [x] Revocarlo al cerrar sesión, al desactivar al usuario y al cambiar la clave.
 - [ ] Opcional: pasar a RS256/ES256.
 
 **Frontend Web y móvil**
-- [ ] Renovar el token automáticamente en el interceptor (`nucleo/api.ts`) y en `api.ts`.
+- [x] Renovar el token automáticamente en el interceptor (`nucleo/api.ts`) y en `api.ts`.
 
 ### 🟡 T10 · Fuente única para los cálculos financieros
 **Rama:** `refactor/fuente-unica-calculos` · **PR:** `refactor: fuente única para los cálculos financieros`
@@ -335,30 +335,30 @@ La validación encontró **4** implementaciones de la cuota, no 3, y **2** de la
 ### 🟡 T11 · Modelo de scoring versionado
 **Rama:** `refactor/modelo-scoring-versionado` · **PR:** `refactor(core-api): modelo de scoring versionado`
 
-`tb_evaluacion.modelo` ya guarda un texto (`logit-credito-v1.2`), pero no está ligado a los coeficientes: si cambian y nadie cambia ese texto, no queda rastro.
+Las evaluaciones nuevas referencian la versión exacta del modelo y el hash permite verificar sus parámetros.
 
 **Base de datos**
-- [ ] Crear `tb_modelo_scoring` (versión, estado, vigencia, parámetros en JSON y su hash) y referenciarla desde `tb_evaluacion`.
+- [x] Crear `tb_modelo_scoring` (versión, estado, vigencia, parámetros en JSON y su hash) y referenciarla desde `tb_evaluacion`.
 
 **Backend**
-- [ ] Leer los coeficientes, cortes y ajustes desde la tabla.
-- [ ] Permitir el modo sombra para comparar versiones sin afectar el dictamen.
+- [x] Leer los coeficientes, cortes y ajustes desde la tabla.
+- [x] Permitir el modo sombra para comparar versiones sin afectar el dictamen.
 
 **Documentación**
-- [ ] Describir la calibración (KS, Gini, backtesting) y revisar posibles discriminaciones (LOPDP y SEPS).
+- [x] Documentar el protocolo de calibración (KS, Gini y backtesting) y la revisión de posibles discriminaciones con datos institucionales. [Guía de calibración](CALIBRACION_SCORING.md)
 
 ### 🟡 T12 · DTOs tipados y contrato OpenAPI
 **Rama:** `refactor/dtos-openapi` · **PR:** `refactor: DTOs tipados y contrato OpenAPI compartido`
 
 **Backend**
-- [ ] Crear DTOs con `@CompileStatic` y `jakarta.validation` para cada endpoint.
-- [ ] Publicar el contrato con `springdoc-openapi` en `/v3/api-docs`, solo con el perfil `simulador`.
+- [x] Tipar los cuerpos JSON con DTOs `@CompileStatic` y `jakarta.validation`. Tipar también las respuestas de sesión y simulación.
+- [x] Publicar el contrato con `springdoc-openapi` en `/v3/api-docs`, solo con el perfil `simulador`.
 
 **Frontend Web y móvil**
-- [ ] Generar los tipos con `openapi-typescript` y usarlos en `nucleo/api.ts` y `api.ts`.
+- [x] Generar los tipos con `openapi-typescript` y usarlos en `nucleo/api.ts` y `api.ts`.
 
 **CI**
-- [ ] Fallar si el contrato cambia sin regenerar los tipos.
+- [x] Fallar si el contrato cambia sin regenerar los tipos.
 
 ### 🟡 T13 · Resiliencia en las integraciones
 **Rama:** `feat/resiliencia-integraciones` · **PR:** `feat(core-api): resiliencia en integraciones externas`

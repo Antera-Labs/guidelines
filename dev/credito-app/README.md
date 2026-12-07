@@ -201,6 +201,8 @@ Solo actúan sobre archivos de `credito-app`, así que no molestan al resto del 
 
 **Probar la API a mano:** `_httpclients/core-api/` tiene peticiones de solo lectura para REST Client (`auth.http`, `web-trx.http`, `movil.http` e `info.http`). Cada archivo hace su propio ingreso y reutiliza el token. El entorno se elige abajo a la derecha en VS Code: `core-api` (:8080 directo), `web-nginx` (:8081) o `movil-nginx` (:8082), definidos en `.vscode/settings.json`.
 
+El perfil `simulador` publica el contrato en `/v3/api-docs`. Después de cambiar un controlador o DTO, ejecuta `CREDITO_REGENERAR_OPENAPI=1 ./gradlew test --tests '*ContratoApiTest'` desde `src/Services/core-api`. Luego, desde la raíz de Crédito App, ejecuta `node scripts/generar-tipos-api.mjs` y guarda el JSON y los dos archivos TypeScript generados. La suite de la API compara el contrato publicado con el versionado y verifica que ambos clientes usen tipos generados para ese contrato.
+
 ## Estructura
 
 El repositorio sigue la organización de monorepo de referencia: el código de runtime en `src/`, las pruebas separadas en `tests/`, todo lo necesario para desplegar en `deployments/` y la automatización en `scripts/`.
@@ -288,7 +290,7 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 
 ## Seguridad y LOPDP
 
-- JWT HS256 sin estado y roles verificados en cada endpoint (`@PreAuthorize`). El socio solo ve sus propios datos.
+- JWT HS256 de 15 minutos y roles verificados en cada endpoint (`@PreAuthorize`). La sesión se renueva hasta ocho horas desde el ingreso. Oracle guarda el hash del token de renovación y revoca la familia de sesión al salir, desactivar la cuenta o cambiar la clave. Los JWT emitidos antes de la migración vencen según su fecha original.
 - Sin una autorización LOPDP vigente el motor no consulta el buró: la base lo exige además con la FK `tb_consulta_externa.id_consentimiento`. El socio puede revocarla desde su perfil.
 - Bitácora en `tb_auditoria`, cédulas enmascaradas en el expediente y la app del socio (el panel y la bandeja del personal las muestran completas) y hash SHA-256 de cada documento del expediente.
 - Claves con PBKDF2 o BCrypt (`DelegatingPasswordEncoder`); CSP y cabeceras de seguridad en nginx; CORS restringido.
@@ -300,5 +302,6 @@ Las variables siguientes van en `deployments/docker-compose/.env`, o en el gesto
 - `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
 - `CREDITO_JWT_SECRET` propio (core-api no arranca con el de desarrollo fuera del perfil `simulador`), `CREDITO_DB_PASSWORD`, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos. Sin estas variables core-api no arranca.
 - Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`; antes del 2026-12-07, `2026-12-07_desembolso_y_pago_idempotentes.sql` y `2026-12-07_pago_sugerido_con_mora.sql` (esta última vuelve a crear `03` y `04`).
+- En un esquema existente que aún no tenga los cambios del Bloque 3, aplicar `2026-12-07_simulacion_amortizacion.sql`, `2026-12-07_sesiones_renovables.sql` y `2026-12-07_modelos_scoring.sql` desde `src/Database/migraciones` antes de desplegar la API. La guía de calibración describe cómo preparar y comparar una nueva versión del modelo. [Calibración del scoring](docs/CALIBRACION_SCORING.md)
 - Correo saliente con el SMTP de la institución: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
 - Pendiente de integrar con proveedores reales: biometría, firma electrónica del contrato y el pagaré, y notificaciones al socio.

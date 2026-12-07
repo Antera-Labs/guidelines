@@ -1,6 +1,7 @@
 package com.plataforma.credito.config
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret
+import com.plataforma.credito.entidad.Bd
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -14,9 +15,14 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2Error
+import org.springframework.security.oauth2.core.OAuth2TokenValidator
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtEncoder
+import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
@@ -58,8 +64,21 @@ class SeguridadConfig {
     JwtEncoder jwtEncoder(SecretKey clave) { new NimbusJwtEncoder(new ImmutableSecret<>(clave)) }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey clave) {
-        NimbusJwtDecoder.withSecretKey(clave).macAlgorithm(MacAlgorithm.HS256).build()
+    JwtDecoder jwtDecoder(SecretKey clave, Bd bd) {
+        def decoder = NimbusJwtDecoder.withSecretKey(clave).macAlgorithm(MacAlgorithm.HS256).build()
+        OAuth2TokenValidator<Jwt> sesionActiva = { Jwt token ->
+            String familia = token.getClaimAsString('sid')
+            // Los JWT emitidos antes de la migración conservan su vencimiento original.
+            if (!familia || bd.valor('''SELECT 1 FROM tb_refresh_token
+                WHERE familia = :familia AND id_usuario = :id AND expira > LOCALTIMESTAMP
+                  AND revocado IS NULL AND rotado IS NULL FETCH FIRST 1 ROW ONLY''',
+                [familia: familia, id: token.getClaim('idUsuario')])) {
+                return OAuth2TokenValidatorResult.success()
+            }
+            OAuth2TokenValidatorResult.failure(new OAuth2Error('invalid_token', 'Sesión revocada o vencida.', null))
+        } as OAuth2TokenValidator<Jwt>
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefault(), sesionActiva))
+        decoder
     }
 
     @Bean
@@ -79,11 +98,11 @@ class SeguridadConfig {
             .authorizeHttpRequests { a ->
                 a.requestMatchers(HttpMethod.OPTIONS, '/**').permitAll()
                 a.requestMatchers('/actuator/health', '/actuator/info').permitAll()
-                a.requestMatchers(HttpMethod.POST, '/api/v1/auth/login').permitAll()
+                a.requestMatchers(HttpMethod.POST, '/api/v1/auth/login', '/api/v1/auth/renovar', '/api/v1/auth/cerrar').permitAll()
                 a.requestMatchers(HttpMethod.GET, '/api/v1/auth/demo').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/recuperar', '/api/v1/auth/recuperar/**').permitAll()
                 a.requestMatchers('/api/v1/info/**').permitAll()
-                if (simulador) a.requestMatchers('/sim/**').permitAll()
+                if (simulador) a.requestMatchers('/sim/**', '/v3/api-docs', '/v3/api-docs/**', '/v3/api-docs.yaml').permitAll()
                 a.requestMatchers('/api/v1/movil/**').hasRole('SOCIO')
                 a.requestMatchers('/api/v1/auth/**').authenticated()
                 a.requestMatchers('/api/v1/**').hasAnyRole(ROLES_PERSONAL as String[])

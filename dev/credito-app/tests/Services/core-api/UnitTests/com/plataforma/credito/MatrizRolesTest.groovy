@@ -1,6 +1,7 @@
 package com.plataforma.credito
 
 import com.plataforma.credito.config.SeguridadConfig
+import com.plataforma.credito.entidad.Bd
 import com.plataforma.credito.control.CarteraServicio
 import com.plataforma.credito.control.SolicitudServicio
 import com.plataforma.credito.entidad.CarteraRepositorio
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.*
         properties = ['credito.jwt.secreto=prueba-matriz-de-roles-clave-hs256-32-bytes-o-mas', 'credito.cors=http://localhost'])
 @Import(SeguridadConfig)
 class MatrizRolesTest {
+    @MockitoBean Bd bd
 
     static final List<String> PERSONAL = ['ASESOR', 'ANALISTA', 'RIESGO', 'COMITE', 'OPERACIONES', 'CARTERA', 'COBRANZA', 'ADMIN']
 

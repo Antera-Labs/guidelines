@@ -1,6 +1,7 @@
 package com.plataforma.credito
 
 import com.plataforma.credito.config.SeguridadConfig
+import com.plataforma.credito.entidad.Bd
 import com.plataforma.credito.control.CarteraServicio
 import com.plataforma.credito.control.ConsentimientoServicio
 import com.plataforma.credito.control.InformacionServicio
@@ -43,6 +44,7 @@ import static org.mockito.ArgumentMatchers.eq
         properties = ['credito.jwt.secreto=prueba-canal-movil-clave-hs256-de-32-bytes-o-mas', 'credito.cors=http://localhost'])
 @Import(SeguridadConfig)
 class MovilSocioTest {
+    @MockitoBean Bd bd
 
     static final long YO = 7
     static final long OTRO = 9
@@ -116,10 +118,10 @@ class MovilSocioTest {
         Mockito.verify(solicitudes).crear(f.capture(), eq('MOVIL'))
         Map situacion = f.value.situacion as Map
         assertEquals('1710034065', f.value.cedula, 'la cédula sale de la ficha del socio del token')
-        assertEquals(500, situacion.bancos)
-        assertEquals(20000, situacion.bienesInmuebles)
-        assertEquals(6000, situacion.vehiculos)
-        assertEquals(4000, situacion.deudasSfnConsumo, 'saldo total de deudas, no la cuota del mes')
+        assertEquals(0, (situacion.bancos as BigDecimal).compareTo(500.0G))
+        assertEquals(0, (situacion.bienesInmuebles as BigDecimal).compareTo(20000.0G))
+        assertEquals(0, (situacion.vehiculos as BigDecimal).compareTo(6000.0G))
+        assertEquals(0, (situacion.deudasSfnConsumo as BigDecimal).compareTo(4000.0G), 'saldo total de deudas, no la cuota del mes')
         assertEquals(80, situacion.gastosFinancieros, 'la cuota del mes va a egresos')
     }
 }

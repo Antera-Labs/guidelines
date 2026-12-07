@@ -8,6 +8,10 @@ spring:
   datasource:
     password: ${CREDITO_DB_PASSWORD:CreditoApp2026}
 
+springdoc:
+  api-docs:
+    enabled: true
+
 credito:
   jwt:
     secreto: ${CREDITO_JWT_SECRET:desarrollo-credito-app-clave-jwt-hs256-solo-local-2026}

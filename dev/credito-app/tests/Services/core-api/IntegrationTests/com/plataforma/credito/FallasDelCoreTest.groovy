@@ -28,6 +28,7 @@ import org.springframework.test.context.DynamicPropertySource
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+import org.springframework.transaction.annotation.Transactional
 import org.testcontainers.oracle.OracleContainer
 import org.testcontainers.utility.DockerImageName
 import org.testcontainers.utility.MountableFile
@@ -129,6 +130,72 @@ class FallasDelCoreTest {
         CORE.resetAll()
         CORE.stubFor(get(urlPathMatching('/socios/.*')).willReturn(okJson(JsonOutput.toJson(
                 [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA, saldo: 1000]]]))))
+    }
+
+    @Test
+    void 'el contrato OpenAPI queda oculto fuera del simulador'() {
+        def respuesta = mvc.perform(MockMvcRequestBuilders.get('/v3/api-docs')).andReturn().response
+        assertTrue(respuesta.status in [401, 403, 404])
+    }
+
+    @Test
+    void 'renueva una sesión una sola vez y revoca toda la familia al salir'() {
+        def ingreso = auth('login', [usuario: 'dmaldonado', clave: 'Credito.2026', app: 'web'])
+        assertEquals(200, ingreso[0], ingreso[1].toString())
+        def sesion = ingreso[1]
+        assertEquals(900, sesion.expiraEn)
+        assertEquals(200, llamar(MockMvcRequestBuilders.get('/api/v1/auth/yo'), sesion.token as String)[0])
+        def renovada = auth('renovar', [refreshToken: sesion.refreshToken])
+        assertEquals(200, renovada[0])
+        assertNotEquals(sesion.refreshToken, renovada[1].refreshToken)
+        assertEquals(401, auth('renovar', [refreshToken: sesion.refreshToken])[0])
+        assertEquals(204, auth('cerrar', [refreshToken: sesion.refreshToken])[0])
+        assertEquals(401, auth('renovar', [refreshToken: renovada[1].refreshToken])[0])
+        assertEquals(401, llamar(MockMvcRequestBuilders.get('/api/v1/auth/yo'), renovada[1].token as String)[0])
+    }
+
+    private List auth(String accion, Map datos) {
+        def r = mvc.perform(MockMvcRequestBuilders.post("/api/v1/auth/${accion}")
+            .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(datos))).andReturn().response
+        [r.status, r.contentAsString ? new JsonSlurper().parseText(r.contentAsString) : null]
+    }
+
+    @Test
+    @Transactional
+    void 'la desactivación y el cambio de clave revocan las sesiones emitidas'() {
+        def credenciales = [usuario: 'dmaldonado', clave: 'Credito.2026', app: 'web']
+        def sesion = auth('login', credenciales)[1]
+        jdbc.update("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'dmaldonado'")
+        jdbc.update("UPDATE tb_usuario SET activo = 'S' WHERE usuario = 'dmaldonado'")
+        assertEquals(401, auth('renovar', [refreshToken: sesion.refreshToken])[0])
+
+        def nueva = auth('login', credenciales)[1]
+        jdbc.update("UPDATE tb_usuario SET clave_hash = '{noop}Nueva-clave-t09' WHERE usuario = 'dmaldonado'")
+        assertEquals(401, auth('renovar', [refreshToken: nueva.refreshToken])[0])
+        assertEquals(401, llamar(MockMvcRequestBuilders.get('/api/v1/auth/yo'), nueva.token as String)[0])
+    }
+
+    @Test
+    @Transactional
+    void 'registra el modelo activo y el resultado sombra sin cambiar el dictamen'() {
+        String parametros = jdbc.queryForObject(
+            "SELECT parametros FROM tb_modelo_scoring WHERE version = 'logit-credito-v1.2'", String)
+        def candidato = new JsonSlurper().parseText(parametros)
+        candidato.intercepto = 15
+        String json = JsonOutput.toJson(candidato)
+        jdbc.update('''INSERT INTO tb_modelo_scoring (version, estado, vigente_desde, parametros, hash)
+            VALUES ('logit-prueba-sombra', 'SOMBRA', LOCALTIMESTAMP, ?, LOWER(RAWTOHEX(STANDARD_HASH(?, 'SHA256'))))''',
+            json, json)
+        def respuesta = llamar(MockMvcRequestBuilders.post('/api/v1/solicitudes/56/procesamiento'), token('ASESOR'))
+        assertEquals(200, respuesta[0], respuesta[1].toString())
+        def registro = jdbc.queryForMap(
+            'SELECT modelo_version, modelo_sombra, score, resultado_sombra FROM tb_evaluacion WHERE id_solicitud = 56')
+        def sombra = new JsonSlurper().parseText(registro.RESULTADO_SOMBRA as String)
+        assertEquals('logit-credito-v1.2', registro.MODELO_VERSION)
+        assertEquals('logit-prueba-sombra', registro.MODELO_SOMBRA)
+        assertNotEquals((registro.SCORE as Number).intValue(), sombra.score)
+        assertEquals(respuesta[1].resultado.dictamen, jdbc.queryForObject(
+            "SELECT dictamen FROM tb_decision WHERE id_solicitud = 56 AND instancia = 'MATRIZ_AUTOMATICA'", String))
     }
 
     @Test

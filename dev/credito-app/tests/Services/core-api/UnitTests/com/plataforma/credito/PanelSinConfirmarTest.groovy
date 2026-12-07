@@ -1,6 +1,7 @@
 package com.plataforma.credito
 
 import com.plataforma.credito.config.SeguridadConfig
+import com.plataforma.credito.entidad.Bd
 import com.plataforma.credito.entidad.CarteraRepositorio
 import com.plataforma.credito.entidad.CatalogoRepositorio
 import com.plataforma.credito.entidad.SocioRepositorio
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.*
                       'credito.alertas.minutos-sin-confirmar=20'])
 @Import(SeguridadConfig)
 class PanelSinConfirmarTest {
+    @MockitoBean Bd bd
 
     @Autowired MockMvc mvc
     @Autowired JwtEncoder jwt

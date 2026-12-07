@@ -16,6 +16,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
+import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
@@ -27,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional
 
 import java.math.RoundingMode
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -332,6 +334,8 @@ class CarteraServicio {
 @Slf4j
 @Service
 class AutenticacionServicio {
+    private static final SecureRandom ALEATORIO = new SecureRandom()
+    private static final long REFRESH_HORAS = 8
 
     static final int MAX_FALLOS_15_MIN = 5
     static final int MAX_FALLOS_HORA = 10
@@ -355,11 +359,12 @@ class AutenticacionServicio {
     private final String hashRelleno
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, RecuperacionClaveServicio correos,
-                          @Value('${credito.jwt.minutos:480}') long minutos) {
+                          @Value('${credito.jwt.minutos:15}') long minutos) {
         this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.correos = correos; this.minutos = minutos
         this.hashRelleno = encoder.encode(UUID.randomUUID().toString())
     }
 
+    @Transactional(noRollbackFor = ErrorNegocio)
     Map login(String usuario, String clave, String app) {
         String nombre = usuario?.trim()?.take(40) ?: '-'
         String ip = UsuarioActual.ip()
@@ -379,17 +384,79 @@ class AutenticacionServicio {
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la institución. Usa la app del socio.')
+        int actualizado = bd.ejecutar('''UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP
+            WHERE id_usuario = :id AND activo = 'S' AND clave_hash = :clave''',
+            [id: u.idUsuario, clave: u.claveHash])
+        if (!actualizado) throw sesionVencida()
+        bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, ip)
+        String familia = UUID.randomUUID().toString()
+        String refresh = nuevoRefresh()
+        bd.ejecutar('''INSERT INTO tb_refresh_token (hash_token, id_usuario, familia, expira)
+            VALUES (:hash, :id, :familia, LOCALTIMESTAMP + NUMTODSINTERVAL(:horas, 'HOUR'))''',
+            [hash: hashRefresh(refresh), id: u.idUsuario, familia: familia, horas: REFRESH_HORAS])
+        emitir(u, refresh, familia)
+    }
+
+    @Transactional
+    Map renovar(String refresh) {
+        String hash = hashRefresh(refresh)
+        Map origen = bd.uno('SELECT id_usuario, familia FROM tb_refresh_token WHERE hash_token = :hash', [hash: hash])
+        if (!origen) throw sesionVencida()
+        Map u = bd.uno("SELECT * FROM tb_usuario WHERE id_usuario = :id AND activo = 'S' FOR UPDATE", [id: origen.idUsuario])
+        if (!u) throw sesionVencida()
+        int rotado = bd.ejecutar('''UPDATE tb_refresh_token SET rotado = LOCALTIMESTAMP
+            WHERE hash_token = :hash AND rotado IS NULL AND revocado IS NULL AND expira > LOCALTIMESTAMP''', [hash: hash])
+        if (!rotado) throw sesionVencida()
+        String nuevo = nuevoRefresh()
+        bd.ejecutar('''INSERT INTO tb_refresh_token (hash_token, id_usuario, familia, expira)
+            SELECT :nuevo, id_usuario, familia, expira FROM tb_refresh_token WHERE hash_token = :anterior''',
+            [nuevo: hashRefresh(nuevo), anterior: hash])
+        emitir(u, nuevo, origen.familia as String)
+    }
+
+    @Transactional
+    void cerrar(String refresh) {
+        String hash = hashRefresh(refresh)
+        Map sesion = bd.uno('SELECT id_usuario, familia FROM tb_refresh_token WHERE hash_token = :hash', [hash: hash])
+        if (!sesion) return
+        bd.uno('SELECT id_usuario FROM tb_usuario WHERE id_usuario = :id FOR UPDATE', [id: sesion.idUsuario])
+        bd.ejecutar('''UPDATE tb_refresh_token SET revocado = LOCALTIMESTAMP
+            WHERE id_usuario = :id AND familia = :familia AND revocado IS NULL''',
+            [id: sesion.idUsuario, familia: sesion.familia])
+    }
+
+    @Scheduled(cron = '0 20 3 * * *')
+    void limpiarSesionesVencidas() {
+        bd.ejecutar('DELETE FROM tb_refresh_token WHERE expira <= LOCALTIMESTAMP')
+    }
+
+    private static String nuevoRefresh() {
+        byte[] bytes = new byte[32]
+        ALEATORIO.nextBytes(bytes)
+        Base64.urlEncoder.withoutPadding().encodeToString(bytes)
+    }
+
+    private static String hashRefresh(String refresh) {
+        if (!(refresh ==~ /[A-Za-z0-9_-]{43}/)) throw sesionVencida()
+        MessageDigest.getInstance('SHA-256').digest(refresh.getBytes(java.nio.charset.StandardCharsets.US_ASCII)).encodeHex().toString()
+    }
+
+    private static ErrorNegocio sesionVencida() {
+        new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'SESION_VENCIDA', 'La sesión venció. Vuelve a ingresar.')
+    }
+
+    private Map emitir(Map u, String refresh, String familia) {
         Instant ahora = Instant.now()
         def claims = JwtClaimsSet.builder()
                 .issuer('credito-core-api').subject(u.usuario as String).issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutos)))
+                .claim('sid', familia)
                 .claim('rol', u.rol).claim('nombre', u.nombreCompleto).claim('idUsuario', u.idUsuario)
                 .claim('agencia', u.agencia ?: '')
         if (u.idSocio) claims.claim('idSocio', u.idSocio)
         String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).tokenValue
-        bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
-        bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, ip)
-        [token: token, expiraEn: minutos * 60,
-         usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
+        [token: token, refreshToken: refresh, expiraEn: minutos * 60,
+         usuario: [usuario: u.rol == 'SOCIO' ? Cedula.enmascarar(u.usuario as String) : u.usuario,
+                   nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
     }
 
     static boolean bloqueado(Map intentos) {

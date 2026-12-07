@@ -3,6 +3,7 @@ package com.plataforma.credito.config
 import com.plataforma.credito.comun.ErrorIntegracion
 import com.plataforma.credito.comun.ErrorNegocio
 import groovy.util.logging.Slf4j
+import jakarta.validation.ConstraintViolationException
 import org.springframework.dao.DataAccessException
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.dao.QueryTimeoutException
@@ -34,7 +35,15 @@ class ManejoErrores {
 
     @ExceptionHandler(MethodArgumentNotValidException)
     ProblemDetail validacion(MethodArgumentNotValidException e) {
-        def campos = e.bindingResult.fieldErrors.collectEntries { [(it.field): it.defaultMessage] }
+        camposInvalidos(e.bindingResult.fieldErrors.collectEntries { [(it.field): it.defaultMessage] })
+    }
+
+    @ExceptionHandler(ConstraintViolationException)
+    ProblemDetail restricciones(ConstraintViolationException e) {
+        camposInvalidos(e.constraintViolations.collectEntries { [(it.propertyPath.toString()): it.message] })
+    }
+
+    private static ProblemDetail camposInvalidos(Map campos) {
         def p = problema(HttpStatus.BAD_REQUEST, 'VALIDACION', 'Revisa los campos marcados.')
         p.setProperty('campos', campos)
         p

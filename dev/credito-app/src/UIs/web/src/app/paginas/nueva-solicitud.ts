@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, mensajeError } from '../nucleo/api';
+import { Api, mensajeError, type Simulacion } from '../nucleo/api';
 import { Borrador, Borradores, haceCuanto, nuevoIdBorrador } from '../nucleo/borradores';
 import { Avisos, FORMATOS, dinero, enmascarar } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
@@ -314,7 +314,7 @@ export class NuevaSolicitud {
       let vigente = true;
       const espera = setTimeout(() => {
         this.api
-          .post<{ cuota: number }>('/info/simulacion', datos)
+          .post<Simulacion>('/info/simulacion', datos)
           .then(({ cuota }) => {
             if (vigente) this.cuotaEstimada.set(cuota);
           })

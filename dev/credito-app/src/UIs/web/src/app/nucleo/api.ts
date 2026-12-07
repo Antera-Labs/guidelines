@@ -1,7 +1,8 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import { catchError, firstValueFrom, from, switchMap, throwError } from 'rxjs';
+import type { components } from './openapi.generated';
 
 /** Cliente de core-api. Rutas relativas: en desarrollo el proxy y en producción nginx envían /api al backend. */
 @Injectable({ providedIn: 'root' })
@@ -86,20 +87,35 @@ export interface Usuario {
 }
 
 const CLAVE = 'credito.web.sesion';
+export type RespuestaSesion = Omit<components['schemas']['SesionDto'], 'usuario'> & {
+  usuario: Usuario;
+};
+export type Simulacion = components['schemas']['SimulacionDto'];
+type SesionGuardada = Pick<RespuestaSesion, 'token' | 'usuario' | 'refreshToken'> & {
+  expira: number;
+};
 
 @Injectable({ providedIn: 'root' })
 export class Sesion {
-  private readonly estado = signal<{ token: string; usuario: Usuario; expira: number } | null>(
-    leer(),
-  );
+  private readonly estado = signal<SesionGuardada | null>(leer());
+  private renovacion: Promise<string | null> | null = null;
+  private versionSesion = 0;
+  readonly version = () => this.versionSesion;
   readonly usuario = computed(() => this.estado()?.usuario ?? null);
-  readonly token = computed(() => {
+  readonly token = () => {
     const s = this.estado();
     return s && s.expira > Date.now() ? s.token : null;
-  });
+  };
+  readonly puedeRenovar = () => !!this.estado()?.refreshToken;
 
-  iniciar(token: string, usuario: Usuario, expiraEnSeg: number): void {
-    const s = { token, usuario, expira: Date.now() + expiraEnSeg * 1000 };
+  iniciar(respuesta: RespuestaSesion): void {
+    this.versionSesion++;
+    this.renovacion = null;
+    this.guardar(respuesta);
+  }
+
+  private guardar({ token, usuario, refreshToken, expiraEn }: RespuestaSesion): void {
+    const s = { token, usuario, refreshToken, expira: Date.now() + expiraEn * 1000 };
     this.estado.set(s);
     try {
       sessionStorage.setItem(CLAVE, JSON.stringify(s));
@@ -109,6 +125,14 @@ export class Sesion {
   }
 
   cerrar(): void {
+    const refreshToken = this.estado()?.refreshToken;
+    this.limpiar();
+    if (refreshToken) void this.enviar('cerrar', refreshToken).catch(() => {});
+  }
+
+  limpiar(): void {
+    this.versionSesion++;
+    this.renovacion = null;
     this.estado.set(null);
     try {
       sessionStorage.removeItem(CLAVE);
@@ -117,16 +141,51 @@ export class Sesion {
     }
   }
 
+  renovar(tokenAnterior: string | null): Promise<string | null> {
+    const actual = this.estado();
+    if (!actual?.refreshToken) return Promise.resolve(null);
+    const token = this.token();
+    if (token && token !== tokenAnterior) return Promise.resolve(token);
+    if (!this.renovacion) {
+      const pendiente = this.enviar('renovar', actual.refreshToken)
+        .catch(() => {
+          throw new HttpErrorResponse({ status: 0 });
+        })
+        .then(async (respuesta) => {
+          if (respuesta.status === 401) return null;
+          if (!respuesta.ok) throw new HttpErrorResponse({ status: respuesta.status });
+          const nueva = (await respuesta.json()) as RespuestaSesion;
+          if (this.estado() !== actual) return null;
+          this.guardar(nueva);
+          return nueva.token;
+        })
+        .finally(() => {
+          if (this.renovacion === pendiente) this.renovacion = null;
+        });
+      this.renovacion = pendiente;
+    }
+    return this.renovacion;
+  }
+
+  private enviar(accion: 'cerrar' | 'renovar', refreshToken: string): Promise<Response> {
+    return fetch('/api/v1/auth/' + accion, {
+      method: 'POST',
+      keepalive: accion === 'cerrar',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+  }
+
   puede(...roles: Rol[]): boolean {
     const r = this.usuario()?.rol;
     return !!r && (r === 'ADMIN' || roles.includes(r));
   }
 }
 
-function leer() {
+function leer(): SesionGuardada | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(CLAVE) ?? 'null');
-    return s && s.expira > Date.now() ? s : null;
+    return s && (s.refreshToken || s.expira > Date.now()) ? s : null;
   } catch {
     return null;
   }
@@ -135,25 +194,41 @@ function leer() {
 export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
   const sesion = inject(Sesion);
   const router = inject(Router);
+  if (
+    !req.url.startsWith('/api/') ||
+    req.url.startsWith('/api/v1/info/') ||
+    /\/auth\/(login|renovar|cerrar|recuperar|demo)(\/|$)/.test(req.url)
+  )
+    return next(req);
   const token = sesion.token();
-  const conToken =
-    token && req.url.startsWith('/api/')
-      ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
-      : req;
-  return next(conToken).pipe(
+  const version = sesion.version();
+  const enviar = (t: string | null) =>
+    next(t ? req.clone({ setHeaders: { Authorization: `Bearer ${t}` } }) : req);
+  const primerIntento =
+    !token && sesion.puedeRenovar()
+      ? from(sesion.renovar(null)).pipe(switchMap(enviar))
+      : enviar(token);
+  return primerIntento.pipe(
     catchError((e: HttpErrorResponse) => {
-      if (e.status === 401 && !req.url.endsWith('/auth/login')) {
-        sesion.cerrar();
-        router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
-      }
-      return throwError(() => e);
+      if (e.status !== 401 || sesion.version() !== version) return throwError(() => e);
+      return from(token ? sesion.renovar(token) : Promise.resolve(null)).pipe(
+        switchMap((nuevo) => {
+          if (sesion.version() !== version) return throwError(() => e);
+          if (nuevo) return enviar(nuevo);
+          sesion.limpiar();
+          void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
+          return throwError(() => e);
+        }),
+      );
     }),
   );
 };
 
 export const requiereSesion: CanActivateFn = () => {
   const sesion = inject(Sesion);
-  return sesion.token() ? true : inject(Router).createUrlTree(['/ingreso']);
+  return sesion.token() || sesion.puedeRenovar()
+    ? true
+    : inject(Router).createUrlTree(['/ingreso']);
 };
 
 export const ETAPAS = [
