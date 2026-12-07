@@ -245,6 +245,13 @@ function PasoSiguiente({
         icono
       />
     );
+  if (s.estado === 'DESEMBOLSANDO')
+    return (
+      <Texto
+        t="Estamos acreditando tu crédito"
+        d="El desembolso está en proceso con tu cuenta de ahorros. Te avisaremos apenas se confirme."
+      />
+    );
   if (s.estado === 'EN_COMITE')
     return (
       <Texto
@@ -290,6 +297,8 @@ function PasoSiguiente({
           t="Verifica tu identidad"
           d="Comparamos tu selfie con tu foto del Registro Civil y revisamos listas de control. Toma menos de un minuto."
         />
+        {/* M7: la foto no se envía; la biometría la resuelve el proveedor externo (hoy simulado) por cédula.
+            Al integrar un proveedor real, subir la imagen aquí y pasar su referencia a /identidad. */}
         <label className="btn btn-primario btn-bloque btn-grande selfie">
           <ScanFace size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Tomar selfie y verificar'}
           <input

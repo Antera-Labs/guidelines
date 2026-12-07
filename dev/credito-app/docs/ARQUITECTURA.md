@@ -33,13 +33,13 @@ flowchart TB
   A -- REST con LOPDP --> X
 ```
 
-Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la institución y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
+Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la institución y los externos se simulan en un servicio WireMock independiente (`simuladores`, puerto local 8083) que usa la misma semilla que Oracle.
 
 ## Value Stream → pantallas → API → base
 
 | Etapa (SAD) | Subetapas | Web Trx (Angular) | App del socio (React) | Endpoint | Oracle |
 |---|---|---|---|---|---|
-| **1 · Solicitud y captación** (CU-01) | 1.1 Recepción · 1.2 KYC · 1.3 Documental | *Nueva solicitud* (las 10 secciones del formulario en papel, 8 pasos); *Expediente* → Validar identidad, Subir documentos | *Solicitar* (4 pasos con firma LOPDP); *Seguimiento* → selfie y documentos | `POST /solicitudes`, `POST /movil/solicitudes`, `…/identidad`, `…/documentos` | `tb_solicitud_credito`, `tb_actividad_economica`, `tb_conyuge`, `tb_referencia`, `tb_bien`, `tb_situacion_financiera`, `tb_consentimiento_lopdp`, `tb_validacion_kyc`, `tb_documento` |
+| **1 · Solicitud y captación** (CU-01) | 1.1 Recepción · 1.2 KYC · 1.3 Documental | *Nueva solicitud* (las 10 secciones del formulario en papel, 8 pasos); *Expediente* → Validar identidad, Subir documentos | *Solicitar* (4 pasos con firma LOPDP); *Seguimiento* → verificación de identidad (selfie simulada: la foto no se envía; la biometría sale de `externos.biometria(cedula)`) y documentos | `POST /solicitudes`, `POST /movil/solicitudes`, `…/identidad`, `…/documentos` | `tb_solicitud_credito`, `tb_actividad_economica`, `tb_conyuge`, `tb_referencia`, `tb_bien`, `tb_situacion_financiera`, `tb_consentimiento_lopdp`, `tb_validacion_kyc`, `tb_documento` |
 | **2 · Recolección y consolidación** (CU-02) | 2.1 Internos (core) · 2.2 Externos · 2.3 Integración | *Expediente* → Ejecutar motor; pestaña *Datos y buró* | *Enviar a evaluación* | `POST /solicitudes/{id}/procesamiento`, `POST /movil/solicitudes/{id}/envio` | `tb_datos_internos`, `tb_consulta_externa` (FK obligatoria al consentimiento) |
 | **3 · Evaluación y score** (CU-03) | 3.1 Filtros · 3.2 Capacidad · 3.3 Modelo · 3.4 Segmentación | Pestaña *Evaluación*: score sobre la rampa A–E, filtros, cuota/ingreso y factores | Arco de etapas | (dentro del procesamiento) | `tb_evaluacion` (factores en JSON) |
 | **4 · Decisión crediticia** (CU-04) | 4.1 Matriz · 4.2 Comité · 4.3 Condiciones | *Comité de crédito*; ajuste de condiciones | Oferta en la hoja inferior | `POST …/resolucion-comite`, `PUT …/condiciones` | `tb_decision`, `tb_condicion_credito` |
@@ -67,5 +67,32 @@ Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histór
 | Fallas criptográficas | JWT HS256 con secreto de 32 bytes o más; claves con PBKDF2 o BCrypt; hash SHA-256 de cada documento y de la firma LOPDP |
 | Inyección | SQL con parámetros nombrados; filtros armados solo desde fragmentos fijos |
 | Diseño inseguro | El consentimiento LOPDP es precondición del buró, también en la base (FK) |
-| Configuración | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/sim/**` solo con el perfil `simulador` |
-| Registro y monitoreo | `tb_auditoria` (login, KYC, motor, comité, desembolso, pagos, consentimientos) |
+| Configuración | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/auth/demo` solo con el perfil `simulador` y WireMock en la red de desarrollo |
+| Registro y monitoreo | `tb_auditoria` (login, KYC, motor, comité, desembolso, pagos, consentimientos, lecturas del expediente y descargas de documentos) |
+
+### Matriz de roles del personal
+
+Cada endpoint del personal declara sus roles con `@PreAuthorize`; la regla general de `SeguridadConfig` solo admite roles del personal y `anyRequest()` niega el resto. `MatrizRolesTest` recorre esta tabla con un token por rol (403 donde no hay ✓, 401 sin token) y falla si aparece un endpoint que no está en ella.
+
+| Endpoint | ASESOR | ANALISTA | RIESGO | COMITE | OPERACIONES | CARTERA | COBRANZA |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `GET /panel`, `GET /catalogos/*` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /core/socios/{cedula}` | ✓ | ✓ | | | | | |
+| `GET /solicitudes`, `GET /solicitudes/{id}` ¹ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /solicitudes`, `…/identidad`, `…/documentos` | ✓ | ✓ | | | | | |
+| `GET …/documentos/{id}/archivo` | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| `POST …/procesamiento` | ✓ | ✓ | ✓ | | | | |
+| `POST …/resolucion-comite` | | | | ✓ | | | |
+| `PUT …/condiciones` | | ✓ | ✓ | ✓ | | | |
+| `POST …/formalizacion`, `…/desembolso` | | | | | ✓ | | |
+| `GET /cartera`, `GET /cartera/{id}` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /cartera/{id}/pagos` | | | | | ✓ | ✓ | ✓ |
+| `POST /cartera/{id}/gestiones` | | | | | | ✓ | ✓ |
+| `POST /cartera/monitoreo`, `POST /provisiones/calculo` | | | ✓ | | | ✓ | |
+| `GET /alertas` | | | ✓ | | | ✓ | ✓ |
+| `POST /alertas/{id}/atencion` | | | ✓ | | | ✓ | ✓ |
+| `GET /provisiones` | | | ✓ | ✓ | | ✓ | |
+
+ADMIN puede todo. SOCIO solo usa `/movil/**`, donde cada recurso se filtra por el `idSocio` del token y uno ajeno responde 404, igual que uno inexistente.
+
+¹ La lectura del expediente queda en `tb_auditoria` (`LECTURA_EXPEDIENTE`) y COBRANZA no recibe el detalle del buró ni de la central de riesgos (`externos`).

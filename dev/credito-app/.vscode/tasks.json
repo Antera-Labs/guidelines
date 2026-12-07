@@ -18,7 +18,10 @@
       "label": "credito: core-api bootRun",
       "type": "shell",
       "command": "./gradlew bootRun",
-      "options": { "cwd": "${workspaceFolder}/src/Services/core-api" },
+      "options": {
+        "cwd": "${workspaceFolder}/src/Services/core-api",
+        "env": { "SPRING_PROFILES_ACTIVE": "simulador" }
+      },
       "isBackground": true,
       "problemMatcher": []
     }

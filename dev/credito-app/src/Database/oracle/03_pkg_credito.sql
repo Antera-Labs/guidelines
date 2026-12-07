@@ -6,7 +6,8 @@
 
 CREATE OR REPLACE PACKAGE pkg_credito AS
 
-  -- Errores de negocio (ORA-20xxx) que el backend traduce a HTTP 409/422
+  -- Errores de negocio (ORA-20xxx). ManejoErrores los traduce: 20001 → 404; 20011 y 20021 → 409
+  -- (el recurso cambió de estado); el resto → 422 (regla de negocio)
   e_credito_inexistente   CONSTANT PLS_INTEGER := -20001;
   e_monto_invalido        CONSTANT PLS_INTEGER := -20010;
   e_credito_cancelado     CONSTANT PLS_INTEGER := -20011;
@@ -14,7 +15,16 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
   e_estado_invalido       CONSTANT PLS_INTEGER := -20021;
 
   FUNCTION cuota_francesa (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER) RETURN NUMBER DETERMINISTIC;
+
+  -- Tabla de amortización (T10, ADR-007): única implementación. La usan GENERAR_TABLA_AMORTIZACION
+  -- (crédito real, con la cuota pactada) y el simulador público (p_cuota NULL → cuota francesa).
+  TYPE t_cuota_simulada IS RECORD (numero NUMBER, capital NUMBER, interes NUMBER, cuota NUMBER, saldo NUMBER);
+  TYPE t_tabla_simulada IS TABLE OF t_cuota_simulada;
+  FUNCTION tabla_simulada (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER, p_cuota NUMBER DEFAULT NULL)
+    RETURN t_tabla_simulada PIPELINED;
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN CHAR DETERMINISTIC;
+  -- Interés de mora de una cuota a la fecha (v_tabla_amortizacion lo usa para el pago sugerido)
+  FUNCTION mora_cuota (p_saldo_capital NUMBER, p_tasa NUMBER, p_venc DATE, p_fecha DATE) RETURN NUMBER;
 
   PROCEDURE avanzar_etapa (
     p_id_solicitud  IN NUMBER,
@@ -63,6 +73,26 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     END IF;
     RETURN ROUND(p_monto * v_i / (1 - POWER(1 + v_i, -p_plazo)), 2);
   END cuota_francesa;
+
+  FUNCTION tabla_simulada (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER, p_cuota NUMBER DEFAULT NULL)
+    RETURN t_tabla_simulada PIPELINED IS
+    v_i     NUMBER := p_tasa_anual / 100 / 12;
+    v_cuota NUMBER := NVL(p_cuota, cuota_francesa(p_monto, p_tasa_anual, p_plazo));
+    v_saldo NUMBER := p_monto;
+    v_fila  t_cuota_simulada;
+  BEGIN
+    FOR k IN 1 .. p_plazo LOOP
+      v_fila.numero  := k;
+      v_fila.interes := ROUND(v_saldo * v_i, 2);
+      -- La última cuota absorbe el redondeo: el saldo termina exactamente en 0
+      v_fila.capital := CASE WHEN k = p_plazo THEN v_saldo ELSE v_cuota - v_fila.interes END;
+      v_fila.cuota   := v_fila.capital + v_fila.interes;
+      v_saldo        := v_saldo - v_fila.capital;
+      v_fila.saldo   := v_saldo;
+      PIPE ROW (v_fila);
+    END LOOP;
+    RETURN;
+  END tabla_simulada;
 
   -- -------------------------------------------------------------------
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN CHAR DETERMINISTIC IS
@@ -113,29 +143,14 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
 
   -- -------------------------------------------------------------------
   PROCEDURE generar_tabla_amortizacion (p_id_credito IN NUMBER) IS
-    v_cr      tb_credito%ROWTYPE;
-    v_i       NUMBER;
-    v_saldo   NUMBER;
-    v_interes NUMBER;
-    v_capital NUMBER;
+    v_cr tb_credito%ROWTYPE;
   BEGIN
     SELECT * INTO v_cr FROM tb_credito WHERE id_credito = p_id_credito;
     DELETE FROM tb_cuota WHERE id_credito = p_id_credito;
 
-    v_i     := v_cr.tasa_nominal / 100 / 12;
-    v_saldo := v_cr.monto;
-
-    FOR k IN 1 .. v_cr.plazo_meses LOOP
-      v_interes := ROUND(v_saldo * v_i, 2);
-      IF k = v_cr.plazo_meses THEN
-        v_capital := v_saldo;
-      ELSE
-        v_capital := v_cr.cuota_mensual - v_interes;
-      END IF;
-      v_saldo := v_saldo - v_capital;
-
+    FOR q IN (SELECT * FROM TABLE(tabla_simulada(v_cr.monto, v_cr.tasa_nominal, v_cr.plazo_meses, v_cr.cuota_mensual))) LOOP
       INSERT INTO tb_cuota (id_credito, numero, fecha_vencimiento, capital, interes, valor_cuota, saldo_capital)
-      VALUES (p_id_credito, k, ADD_MONTHS(v_cr.fecha_desembolso, k), v_capital, v_interes, v_capital + v_interes, v_saldo);
+      VALUES (p_id_credito, q.numero, ADD_MONTHS(v_cr.fecha_desembolso, q.numero), q.capital, q.interes, q.cuota, q.saldo);
     END LOOP;
   END generar_tabla_amortizacion;
 
@@ -155,7 +170,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   BEGIN
     SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
 
-    IF v_sol.estado <> 'APROBADA' THEN
+    -- DESEMBOLSANDO: core-api ya acreditó (o está conciliando) con la clave idempotente de la solicitud
+    IF v_sol.estado NOT IN ('APROBADA', 'DESEMBOLSANDO') THEN
       RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
     END IF;
 
@@ -165,8 +181,10 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
       RAISE_APPLICATION_ERROR(e_no_formalizado, 'La solicitud no tiene condiciones definidas.');
     END;
 
-    IF v_cond.aceptada_socio <> 'S' OR v_cond.contrato_firmado <> 'S' OR v_cond.pagare_firmado <> 'S' THEN
-      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Falta la aceptación del socio, el contrato o el pagaré firmado.');
+    IF v_cond.aceptada_socio <> 'S' OR v_cond.contrato_firmado <> 'S' OR v_cond.pagare_firmado <> 'S'
+       OR v_cond.garantias_constituidas <> 'S' THEN
+      RAISE_APPLICATION_ERROR(e_no_formalizado,
+        'Falta la aceptación del socio, el contrato, el pagaré firmado o la constitución de garantías.');
     END IF;
 
     INSERT INTO tb_credito (id_solicitud, id_socio, id_producto, monto, plazo_meses, tasa_nominal, cuota_mensual,

@@ -1,0 +1,1830 @@
+{
+  "components" : {
+    "schemas" : {
+      "Condiciones" : {
+        "properties" : {
+          "detalleGarantia" : {
+            "type" : "string"
+          },
+          "montoAprobado" : {
+            "type" : "number"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "tipoGarantia" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Consentimiento" : {
+        "properties" : {
+          "acepta" : {
+            "type" : "boolean"
+          },
+          "actividadEconomica" : {
+            "type" : "string"
+          },
+          "celular" : {
+            "type" : "string"
+          },
+          "correo" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "CuotaSimuladaDto" : {
+        "properties" : {
+          "capital" : {
+            "type" : "number"
+          },
+          "cuota" : {
+            "type" : "number"
+          },
+          "interes" : {
+            "type" : "number"
+          },
+          "numero" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "saldo" : {
+            "type" : "number"
+          }
+        },
+        "required" : [ "capital", "cuota", "interes", "numero", "saldo" ],
+        "type" : "object"
+      },
+      "Formalizacion" : {
+        "properties" : {
+          "contratoFirmado" : {
+            "type" : "boolean"
+          },
+          "garantiasConstituidas" : {
+            "type" : "boolean"
+          },
+          "pagareFirmado" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Gestion" : {
+        "properties" : {
+          "accion" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "fase" : {
+            "type" : "string"
+          },
+          "fechaCompromiso" : {
+            "type" : "string"
+          },
+          "montoCompromiso" : {
+            "type" : "number"
+          },
+          "observacion" : {
+            "type" : "string"
+          },
+          "resultado" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "accion", "resultado" ],
+        "type" : "object"
+      },
+      "Login" : {
+        "properties" : {
+          "app" : {
+            "pattern" : "web|movil",
+            "type" : "string"
+          },
+          "clave" : {
+            "type" : "string"
+          },
+          "usuario" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Pago" : {
+        "properties" : {
+          "monto" : {
+            "type" : "number"
+          }
+        },
+        "required" : [ "monto" ],
+        "type" : "object"
+      },
+      "Periodo" : {
+        "properties" : {
+          "periodo" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Refresh" : {
+        "properties" : {
+          "refreshToken" : {
+            "minLength" : 1,
+            "type" : "string"
+          }
+        },
+        "required" : [ "refreshToken" ],
+        "type" : "object"
+      },
+      "ResolucionComite" : {
+        "properties" : {
+          "dictamen" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "montoAprobado" : {
+            "type" : "number"
+          },
+          "motivo" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "dictamen", "motivo" ],
+        "type" : "object"
+      },
+      "RestablecerClave" : {
+        "properties" : {
+          "clave" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "SesionDto" : {
+        "properties" : {
+          "expiraEn" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "refreshToken" : {
+            "type" : "string"
+          },
+          "token" : {
+            "type" : "string"
+          },
+          "usuario" : {
+            "$ref" : "#/components/schemas/UsuarioSesionDto"
+          }
+        },
+        "required" : [ "expiraEn", "refreshToken", "token", "usuario" ],
+        "type" : "object"
+      },
+      "Simulacion" : {
+        "properties" : {
+          "idProducto" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "monto" : {
+            "type" : "number"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "required" : [ "idProducto", "monto", "plazoMeses" ],
+        "type" : "object"
+      },
+      "SimulacionDto" : {
+        "properties" : {
+          "cuota" : {
+            "type" : "number"
+          },
+          "monto" : {
+            "type" : "number"
+          },
+          "nota" : {
+            "type" : "string"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "producto" : {
+            "type" : "string"
+          },
+          "tabla" : {
+            "items" : {
+              "$ref" : "#/components/schemas/CuotaSimuladaDto"
+            },
+            "type" : "array"
+          },
+          "tasaEfectiva" : {
+            "type" : "number"
+          },
+          "tasaNominal" : {
+            "type" : "number"
+          },
+          "totalIntereses" : {
+            "type" : "number"
+          },
+          "totalPagar" : {
+            "type" : "number"
+          }
+        },
+        "required" : [ "cuota", "monto", "nota", "plazoMeses", "producto", "tabla", "tasaEfectiva", "tasaNominal", "totalIntereses", "totalPagar" ],
+        "type" : "object"
+      },
+      "Solicitud" : {
+        "properties" : {
+          "actividades" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "autorizacion" : {
+            "$ref" : "#/components/schemas/Consentimiento"
+          },
+          "bienes" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "calidad" : {
+            "type" : "string"
+          },
+          "cedula" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "conyuge" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "croquis" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "declaraciones" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "destino" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "idProducto" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "monto" : {
+            "type" : "number"
+          },
+          "observaciones" : {
+            "type" : "string"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "referencias" : {
+            "items" : {
+              "additionalProperties" : { },
+              "type" : "object"
+            },
+            "type" : "array"
+          },
+          "situacion" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "socio" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "tipoPago" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "cedula", "destino", "idProducto", "monto", "plazoMeses" ],
+        "type" : "object"
+      },
+      "SolicitudMovil" : {
+        "properties" : {
+          "actividad" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "ahorros" : {
+            "type" : "number"
+          },
+          "autorizacion" : {
+            "$ref" : "#/components/schemas/Consentimiento"
+          },
+          "bienesInmuebles" : {
+            "type" : "number"
+          },
+          "destino" : {
+            "minLength" : 1,
+            "type" : "string"
+          },
+          "deudas" : {
+            "type" : "number"
+          },
+          "egresos" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "esPep" : {
+            "type" : "boolean"
+          },
+          "idProducto" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "ingresos" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "monto" : {
+            "type" : "number"
+          },
+          "plazoMeses" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "vehiculos" : {
+            "type" : "number"
+          }
+        },
+        "required" : [ "destino", "idProducto", "monto", "plazoMeses" ],
+        "type" : "object"
+      },
+      "UsuarioRecuperacion" : {
+        "properties" : {
+          "usuario" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsuarioSesionDto" : {
+        "properties" : {
+          "agencia" : {
+            "type" : [ "string", "null" ]
+          },
+          "idSocio" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
+          "nombre" : {
+            "type" : "string"
+          },
+          "rol" : {
+            "type" : "string"
+          },
+          "usuario" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "agencia", "nombre", "rol", "usuario" ],
+        "type" : "object"
+      },
+      "VerificarEnlace" : {
+        "properties" : {
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      }
+    }
+  },
+  "info" : {
+    "title" : "OpenAPI definition",
+    "version" : "v0"
+  },
+  "openapi" : "3.1.0",
+  "paths" : {
+    "/api/v1/alertas" : {
+      "get" : {
+        "operationId" : "alertas",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/alertas/{id}/atencion" : {
+      "post" : {
+        "operationId" : "atender",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/auth/cerrar" : {
+      "post" : {
+        "operationId" : "cerrar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Refresh"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/demo" : {
+      "get" : {
+        "operationId" : "demo",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/login" : {
+      "post" : {
+        "operationId" : "login",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Login"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SesionDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/recuperar" : {
+      "post" : {
+        "operationId" : "recuperar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UsuarioRecuperacion"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/recuperar/restablecer" : {
+      "post" : {
+        "operationId" : "restablecer",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RestablecerClave"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/recuperar/verificar" : {
+      "post" : {
+        "operationId" : "verificarEnlace",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VerificarEnlace"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/renovar" : {
+      "post" : {
+        "operationId" : "renovar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Refresh"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SesionDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/auth/yo" : {
+      "get" : {
+        "operationId" : "yo",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "auth-controller" ]
+      }
+    },
+    "/api/v1/cartera" : {
+      "get" : {
+        "operationId" : "cartera",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "f",
+          "required" : true,
+          "schema" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/cartera/monitoreo" : {
+      "post" : {
+        "operationId" : "monitoreo",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/cartera/{id}" : {
+      "get" : {
+        "operationId" : "credito_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/cartera/{id}/gestiones" : {
+      "post" : {
+        "operationId" : "gestion",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Gestion"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/cartera/{id}/pagos" : {
+      "post" : {
+        "operationId" : "pagar_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Pago"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/catalogos/etapas" : {
+      "get" : {
+        "operationId" : "etapas",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "panel-controller" ]
+      }
+    },
+    "/api/v1/catalogos/productos" : {
+      "get" : {
+        "operationId" : "productos_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "panel-controller" ]
+      }
+    },
+    "/api/v1/core/socios/{cedula}" : {
+      "get" : {
+        "operationId" : "socio",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "cedula",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "panel-controller" ]
+      }
+    },
+    "/api/v1/info/agencias" : {
+      "get" : {
+        "operationId" : "agencias",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "informacion-controller" ]
+      }
+    },
+    "/api/v1/info/avisos" : {
+      "get" : {
+        "operationId" : "avisos",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "informacion-controller" ]
+      }
+    },
+    "/api/v1/info/productos" : {
+      "get" : {
+        "operationId" : "productos",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "informacion-controller" ]
+      }
+    },
+    "/api/v1/info/simulacion" : {
+      "post" : {
+        "operationId" : "simular",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Simulacion"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SimulacionDto"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "informacion-controller" ]
+      }
+    },
+    "/api/v1/movil/consentimientos" : {
+      "get" : {
+        "operationId" : "misConsentimientos",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      },
+      "post" : {
+        "operationId" : "firmar",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Consentimiento"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/consentimientos/{id}/revocacion" : {
+      "post" : {
+        "operationId" : "revocar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/creditos/{id}" : {
+      "get" : {
+        "operationId" : "credito",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/creditos/{id}/pagos" : {
+      "post" : {
+        "operationId" : "pagar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "header",
+          "name" : "Idempotency-Key",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Pago"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/inicio" : {
+      "get" : {
+        "operationId" : "inicio",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes" : {
+      "get" : {
+        "operationId" : "misSolicitudes",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      },
+      "post" : {
+        "operationId" : "crear_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SolicitudMovil"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes/{id}" : {
+      "get" : {
+        "operationId" : "solicitud",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes/{id}/aceptacion" : {
+      "post" : {
+        "operationId" : "aceptar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes/{id}/documentos" : {
+      "post" : {
+        "operationId" : "documento_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tipo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "archivo" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "archivo" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes/{id}/envio" : {
+      "post" : {
+        "operationId" : "enviar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/movil/solicitudes/{id}/identidad" : {
+      "post" : {
+        "operationId" : "identidad_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "movil-controller" ]
+      }
+    },
+    "/api/v1/panel" : {
+      "get" : {
+        "operationId" : "panel",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "panel-controller" ]
+      }
+    },
+    "/api/v1/provisiones" : {
+      "get" : {
+        "operationId" : "provisiones",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "periodo",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/provisiones/calculo" : {
+      "post" : {
+        "operationId" : "calcular",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Periodo"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "cartera-controller" ]
+      }
+    },
+    "/api/v1/solicitudes" : {
+      "get" : {
+        "operationId" : "bandeja",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "f",
+          "required" : true,
+          "schema" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      },
+      "post" : {
+        "operationId" : "crear",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Solicitud"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}" : {
+      "get" : {
+        "operationId" : "expediente",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/condiciones" : {
+      "put" : {
+        "operationId" : "condiciones",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Condiciones"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/desembolso" : {
+      "post" : {
+        "operationId" : "desembolsar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/documentos" : {
+      "post" : {
+        "operationId" : "documento",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "tipo",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "multipart/form-data" : {
+              "schema" : {
+                "properties" : {
+                  "archivo" : {
+                    "format" : "binary",
+                    "type" : "string"
+                  }
+                },
+                "required" : [ "archivo" ],
+                "type" : "object"
+              }
+            }
+          }
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "additionalProperties" : { },
+                    "type" : "object"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/documentos/{idDocumento}/archivo" : {
+      "get" : {
+        "operationId" : "archivo",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "path",
+          "name" : "idDocumento",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "format" : "byte",
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/formalizacion" : {
+      "post" : {
+        "operationId" : "formalizar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/Formalizacion"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/identidad" : {
+      "post" : {
+        "operationId" : "identidad",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/procesamiento" : {
+      "post" : {
+        "operationId" : "procesar",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    },
+    "/api/v1/solicitudes/{id}/resolucion-comite" : {
+      "post" : {
+        "operationId" : "comite",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ResolucionComite"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : { },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "solicitud-controller" ]
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, Sesion, mensajeError } from '../nucleo/api';
-import { Avisos, FORMATOS } from '../nucleo/formato';
+import { Aviso, Avisos, FORMATOS, avisoKyc } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -164,13 +164,18 @@ export class Expediente {
     }
   }
 
-  private async accion(nombre: string, fn: () => Promise<unknown>, exito: string): Promise<void> {
+  private async accion(
+    nombre: string,
+    fn: () => Promise<unknown>,
+    exito: string | ((r: unknown) => Pick<Aviso, 'texto' | 'tipo'>),
+  ): Promise<void> {
     this.trabajando.set(nombre);
     this.errorAccion.set(null);
     try {
       const r = await fn();
       await this.cargar();
-      this.avisos.mostrar(typeof exito === 'function' ? (exito as any)(r) : exito);
+      const aviso = typeof exito === 'function' ? exito(r) : { texto: exito, tipo: 'ok' as const };
+      this.avisos.mostrar(aviso.texto, aviso.tipo);
     } catch (err) {
       this.errorAccion.set(mensajeError(err));
     } finally {
@@ -181,8 +186,8 @@ export class Expediente {
   protected validarIdentidad() {
     return this.accion(
       'kyc',
-      () => this.api.post(`/solicitudes/${this.id()}/identidad`),
-      'Identidad validada en Registro Civil, biometría y listas restrictivas.',
+      () => this.api.post<{ resultado: string }>(`/solicitudes/${this.id()}/identidad`),
+      (r) => avisoKyc((r as { resultado?: string }).resultado),
     );
   }
 
@@ -247,12 +252,14 @@ export class Expediente {
     );
   }
 
-  protected desembolsar() {
-    return this.accion(
+  protected async desembolsar() {
+    await this.accion(
       'desembolso',
       () => this.api.post(`/solicitudes/${this.id()}/desembolso`),
       'Desembolso acreditado en la cuenta del socio.',
     );
+    // Si el core no confirmó, la solicitud quedó en DESEMBOLSANDO: se recarga para mostrarlo
+    if (this.errorAccion()) await this.cargar();
   }
 
   protected elegirArchivo(ev: Event) {

@@ -4,10 +4,9 @@
 # =====================================================================
 COMPOSE_DIR := deployments/docker-compose
 COMPOSE     := docker compose -f $(COMPOSE_DIR)/docker-compose.yaml
-INFRA       := docker compose -f $(COMPOSE_DIR)/docker-compose.infrastructure.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil datos hooks
+.PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil test-integracion test-e2e datos hooks
 
 help: ## Lista las tareas
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -40,8 +39,8 @@ logs: ## Sigue los registros de todos los servicios
 ps: ## Estado de los contenedores
 	$(COMPOSE) ps
 
-infra: env ## Solo Oracle y el buzón de correo (para desarrollar sin Compose)
-	$(INFRA) up -d
+infra: env ## Oracle, correo y WireMock para desarrollar con la API local
+	$(COMPOSE) up -d --build oracle correo simuladores
 
 test: ## Pruebas de core-api y compilación de las dos apps
 	./scripts/run-tests.sh todo
@@ -49,11 +48,17 @@ test: ## Pruebas de core-api y compilación de las dos apps
 test-api: ## Solo las pruebas unitarias de core-api
 	./scripts/run-tests.sh api
 
-test-web: ## Solo la compilación de la Web Trx
+test-web: ## Prettier, pruebas y compilación de la Web Trx
 	./scripts/run-tests.sh web
 
-test-movil: ## Solo la compilación de la App del socio
+test-movil: ## Prettier y compilación de la App del socio
 	./scripts/run-tests.sh movil
+
+test-integracion: ## Flujos de dinero contra Oracle (Testcontainers) con fallas del core (WireMock); necesita Docker
+	./scripts/run-tests.sh integracion
+
+test-e2e: ## Recorrido CU-01 → CU-06 contra el entorno levantado (make up)
+	./scripts/run-tests.sh e2e
 
 datos: ## Regenera los datos de prueba (Oracle 05 y simuladores)
 	python3 -I scripts/generar_datos_prueba.py

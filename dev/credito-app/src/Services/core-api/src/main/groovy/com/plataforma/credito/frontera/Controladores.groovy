@@ -1,5 +1,10 @@
 package com.plataforma.credito.frontera
 
+import com.plataforma.credito.frontera.PeticionesApi.*
+import jakarta.validation.Valid
+import jakarta.validation.Validator
+import org.springframework.beans.factory.annotation.Autowired
+
 import com.plataforma.credito.comun.Cedula
 import com.plataforma.credito.comun.ErrorNegocio
 import com.plataforma.credito.comun.UsuarioActual
@@ -13,6 +18,7 @@ import com.plataforma.credito.entidad.CatalogoRepositorio
 import com.plataforma.credito.entidad.SocioRepositorio
 import com.plataforma.credito.entidad.SolicitudRepositorio
 import com.plataforma.credito.integracion.CoreBancarioCliente
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.http.CacheControl
 import org.springframework.http.ContentDisposition
@@ -33,32 +39,37 @@ class AuthController {
 
     final AutenticacionServicio auth
     final RecuperacionClaveServicio recuperacion
-    final SocioRepositorio socios
-    final Environment env
-
-    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env) {
-        this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
+    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion) {
+        this.auth = auth
+        this.recuperacion = recuperacion
     }
 
     /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
     @PostMapping('/recuperar')
     @ResponseStatus(HttpStatus.ACCEPTED)
-    Map recuperar(@RequestBody Map cuerpo) {
-        recuperacion.solicitar(cuerpo.usuario as String)
+    Map recuperar(@Valid @RequestBody UsuarioRecuperacion cuerpo) {
+        recuperacion.solicitar(cuerpo.usuario)
         [mensaje: 'Si el usuario existe y tiene un correo registrado, te enviamos un enlace para crear una nueva clave.',
          minutos: recuperacion.minutos]
     }
 
     /** Paso 2: comprobar el enlace antes de mostrar el formulario. */
     @PostMapping('/recuperar/verificar')
-    Map verificarEnlace(@RequestBody Map cuerpo) { recuperacion.verificar(cuerpo.token as String) }
+    Map verificarEnlace(@Valid @RequestBody VerificarEnlace cuerpo) { recuperacion.verificar(cuerpo.token) }
 
     /** Paso 3: guardar la nueva clave. */
     @PostMapping('/recuperar/restablecer')
-    Map restablecer(@RequestBody Map cuerpo) { recuperacion.restablecer(cuerpo.token as String, cuerpo.clave as String) }
+    Map restablecer(@Valid @RequestBody RestablecerClave cuerpo) { recuperacion.restablecer(cuerpo.token, cuerpo.clave) }
 
     @PostMapping('/login')
-    Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
+    SesionDto login(@Valid @RequestBody Login cuerpo) { new SesionDto(auth.login(cuerpo.usuario, cuerpo.clave, cuerpo.app ?: 'web')) }
+
+    @PostMapping('/renovar')
+    SesionDto renovar(@Valid @RequestBody Refresh cuerpo) { new SesionDto(auth.renovar(cuerpo.refreshToken)) }
+
+    @PostMapping('/cerrar')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void cerrar(@Valid @RequestBody Refresh cuerpo) { auth.cerrar(cuerpo.refreshToken) }
 
     @GetMapping('/yo')
     Map yo() {
@@ -66,10 +77,23 @@ class AuthController {
         [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio')]
     }
 
-    /** Cuentas de demostración (solo con el perfil simulador). */
+}
+
+@RestController
+@org.springframework.context.annotation.Profile('simulador')
+@io.swagger.v3.oas.annotations.tags.Tag(name = 'auth-controller')
+@RequestMapping('/api/v1/auth')
+class CuentasDemoController {
+    final SocioRepositorio socios
+    final Environment env
+
+    CuentasDemoController(SocioRepositorio socios, Environment env) {
+        this.socios = socios
+        this.env = env
+    }
+
     @GetMapping('/demo')
     Map demo() {
-        if (!env.matchesProfiles('simulador')) throw ErrorNegocio.noEncontrado('El recurso')
         def socio = socios.porId(1L)
         [clave: 'Credito.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
          buzon: env.getProperty('credito.recuperacion.buzon-desarrollo')]
@@ -94,8 +118,8 @@ class InformacionController {
     @GetMapping('/avisos') Map avisos() { info.avisos() }
 
     @PostMapping('/simulacion')
-    Map simular(@RequestBody Map c) {
-        info.simular(c.idProducto as Long, c.monto != null ? new BigDecimal(c.monto.toString()) : null, c.plazoMeses as Integer)
+    SimulacionDto simular(@Valid @RequestBody Simulacion c) {
+        new SimulacionDto(info.simular(c.idProducto, c.monto, c.plazoMeses))
     }
 }
 
@@ -111,23 +135,36 @@ class PanelController {
     final SolicitudRepositorio solicitudes
     final CoreBancarioCliente core
     final SocioRepositorio socios
+    final int minutosSinConfirmar
 
-    PanelController(CatalogoRepositorio catalogo, CarteraRepositorio cartera, SolicitudRepositorio solicitudes, CoreBancarioCliente core, SocioRepositorio socios) {
+    /** Roles que resuelven desembolsos y pagos sin confirmar con el core. */
+    static final List<String> VEN_OPERACIONES_PENDIENTES = ['OPERACIONES', 'CARTERA', 'ADMIN']
+
+    PanelController(CatalogoRepositorio catalogo, CarteraRepositorio cartera, SolicitudRepositorio solicitudes, CoreBancarioCliente core, SocioRepositorio socios,
+                    @Value('${credito.alertas.minutos-sin-confirmar:15}') int minutosSinConfirmar) {
         this.catalogo = catalogo; this.cartera = cartera; this.solicitudes = solicitudes; this.core = core; this.socios = socios
+        this.minutosSinConfirmar = minutosSinConfirmar
     }
 
     @GetMapping('/panel')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     Map panel() {
         [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(), alertas: cartera.alertas().take(6),
-         recientes: solicitudes.bandeja([activas: true, limite: 6])]
+         recientes: solicitudes.bandeja([activas: true, limite: 6]),
+         sinConfirmar: UsuarioActual.rol() in VEN_OPERACIONES_PENDIENTES ? cartera.operacionesSinConfirmar(minutosSinConfirmar) : []]
     }
 
-    @GetMapping('/catalogos/etapas') List<Map> etapas() { catalogo.etapas() }
+    @GetMapping('/catalogos/etapas')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    List<Map> etapas() { catalogo.etapas() }
 
-    @GetMapping('/catalogos/productos') List<Map> productos() { catalogo.tarifario() }
+    @GetMapping('/catalogos/productos')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    List<Map> productos() { catalogo.tarifario() }
 
     /** Prellenado del formulario: datos del core (API) + ficha local + estado LOPDP. */
     @GetMapping('/core/socios/{cedula}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     Map socio(@PathVariable String cedula) {
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
         Map c = core.socio(cedula)
@@ -140,6 +177,7 @@ class PanelController {
 @RestController
 @RequestMapping('/api/v1/solicitudes')
 class SolicitudController {
+    @Autowired Validator validator
 
     final SolicitudServicio servicio
     final SolicitudRepositorio repo
@@ -147,16 +185,23 @@ class SolicitudController {
     SolicitudController(SolicitudServicio servicio, SolicitudRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     List<Map> bandeja(@RequestParam Map<String, String> f) {
-        repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
+        def limites = new LimitesBandeja(etapa: f.etapa == null ? null : Integer.valueOf(f.etapa),
+            limite: f.limite == null ? null : Integer.valueOf(f.limite))
+        PeticionesApi.validar(limites, validator)
+        repo.bandeja([etapa: limites.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: limites.limite])
     }
 
-    @GetMapping('/{id}') Map expediente(@PathVariable Long id) { servicio.expedienteCompleto(id) }
+    /** Lectura auditada; cobranza no recibe el detalle del buró ni de la central de riesgos. */
+    @GetMapping('/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    Map expediente(@PathVariable Long id) { servicio.consultarExpediente(id) }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
-    Map crear(@RequestBody Map f) { servicio.crear(f, 'AGENCIA') }
+    Map crear(@RequestBody Solicitud f) { servicio.crear(PeticionesApi.mapa(f, validator), 'AGENCIA') }
 
     @PostMapping('/{id}/identidad')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
@@ -168,7 +213,9 @@ class SolicitudController {
         servicio.registrarDocumento(id, tipo, archivo)
     }
 
+    /** Documentos con datos personales (LOPDP): cartera no los necesita; cobranza sí (pagaré para la demanda). */
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','COBRANZA','ADMIN')")
     ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
         Map a = servicio.descargarDocumento(id, idDocumento)
         ResponseEntity.ok()
@@ -185,15 +232,15 @@ class SolicitudController {
 
     @PostMapping('/{id}/resolucion-comite')
     @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
-    Map comite(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
+    Map comite(@PathVariable Long id, @RequestBody ResolucionComite r) { servicio.resolverComite(id, PeticionesApi.mapa(r, validator)) }
 
     @PutMapping('/{id}/condiciones')
     @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
-    Map condiciones(@PathVariable Long id, @RequestBody Map c) { servicio.ajustarCondiciones(id, c) }
+    Map condiciones(@PathVariable Long id, @Valid @RequestBody Condiciones c) { servicio.ajustarCondiciones(id, PeticionesApi.mapa(c)) }
 
     @PostMapping('/{id}/formalizacion')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
-    Map formalizar(@PathVariable Long id, @RequestBody Map f) { servicio.formalizar(id, f) }
+    Map formalizar(@PathVariable Long id, @Valid @RequestBody Formalizacion f) { servicio.formalizar(id, PeticionesApi.mapa(f)) }
 
     @PostMapping('/{id}/desembolso')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
@@ -206,6 +253,7 @@ class SolicitudController {
 @RestController
 @RequestMapping('/api/v1')
 class CarteraController {
+    @Autowired Validator validator
 
     final CarteraServicio servicio
     final CarteraRepositorio repo
@@ -213,36 +261,44 @@ class CarteraController {
     CarteraController(CarteraServicio servicio, CarteraRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping('/cartera')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     List<Map> cartera(@RequestParam Map<String, String> f) {
         repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
-    @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
+    @GetMapping('/cartera/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    Map credito(@PathVariable Long id) { servicio.detalle(id) }
 
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
-    Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
+    Map pagar(@PathVariable Long id, @RequestBody Pago p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
+        PeticionesApi.validar(p, validator)
+        servicio.pagar(id, p.monto, 'VENTANILLA', null, clave)
     }
 
     @PostMapping('/cartera/{id}/gestiones')
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
-    Map gestion(@PathVariable Long id, @RequestBody Map g) { servicio.gestionar(id, g) }
+    Map gestion(@PathVariable Long id, @RequestBody Gestion g) { servicio.gestionar(id, PeticionesApi.mapa(g, validator)) }
 
     @PostMapping('/cartera/monitoreo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
     Map monitoreo() { servicio.monitorear() }
 
-    @GetMapping('/alertas') List<Map> alertas() { repo.alertas() }
+    @GetMapping('/alertas')
+    @PreAuthorize("hasAnyRole('CARTERA','COBRANZA','RIESGO','ADMIN')")
+    List<Map> alertas() { repo.alertas() }
 
     @PostMapping('/alertas/{id}/atencion')
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO','ADMIN')")
     void atender(@PathVariable Long id) { servicio.atenderAlerta(id) }
 
-    @GetMapping('/provisiones') Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
+    @GetMapping('/provisiones')
+    @PreAuthorize("hasAnyRole('CARTERA','RIESGO','COMITE','ADMIN')")
+    Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
 
     @PostMapping('/provisiones/calculo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
-    Map calcular(@RequestBody(required = false) Map c) { servicio.calcularProvisiones(c?.periodo as String) }
+    Map calcular(@Valid @RequestBody(required = false) Periodo c) { servicio.calcularProvisiones(c?.periodo) }
 }

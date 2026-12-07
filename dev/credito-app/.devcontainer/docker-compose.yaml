@@ -12,11 +12,16 @@ services:
       - ../..:/workspaces/credito-app:z
     environment:
       # core-api (./gradlew bootRun) dentro del contenedor habla con la infraestructura por nombre de servicio
+      SPRING_PROFILES_ACTIVE: simulador
+      CREDITO_CORE_URL: http://simuladores:8080/sim/core
+      CREDITO_EXTERNOS_URL: http://simuladores:8080/sim/externos
+      CREDITO_NUBE_URL: http://simuladores:8080/sim/nube
       CREDITO_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
       CREDITO_DB_USER: CREDITO_APP
       CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:-CreditoApp2026}
       CREDITO_SMTP_HOST: correo
       CREDITO_SMTP_PORT: "1025"
     depends_on:
+      simuladores: { condition: service_started }
       oracle: { condition: service_healthy }
       correo: { condition: service_started }

@@ -86,6 +86,29 @@
             <p>{{ ultimaDecision()?.['motivo'] ?? 'La solicitud no superó la validación.' }}</p>
           </div>
         }
+        @case ('DESEMBOLSANDO') {
+          <div class="sig-texto">
+            <h2 id="sig-titulo">Desembolso en conciliación</h2>
+            <p>
+              El core bancario no confirmó la acreditación de {{ e['montoAprobado'] | dinero }}. La
+              conciliación automática la resuelve en minutos; reintentar es seguro: el core no
+              acredita dos veces.
+            </p>
+          </div>
+          @if (sesion.puede('OPERACIONES')) {
+            <button
+              class="btn btn-primario"
+              type="button"
+              (click)="desembolsar()"
+              [disabled]="!!trabajando()"
+            >
+              @if (trabajando() === 'desembolso') {
+                <span class="giro"></span>
+              }
+              Reintentar desembolso
+            </button>
+          }
+        }
         @case ('DESEMBOLSADA') {
           <div class="sig-texto">
             <h2 id="sig-titulo">Crédito desembolsado</h2>

@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, mensajeError } from '../nucleo/api';
+import { Api, mensajeError, type Simulacion } from '../nucleo/api';
 import { Borrador, Borradores, haceCuanto, nuevoIdBorrador } from '../nucleo/borradores';
 import { Avisos, FORMATOS, dinero, enmascarar } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
@@ -90,7 +90,7 @@ export const GRUPOS_SITUACION = [
 ];
 
 function cedulaValida(c: string): boolean {
-  if (!/^\d{10}$/.test(c)) return false;
+  if (!/^\d{10}(001)?$/.test(c)) return false;
   const prov = +c.slice(0, 2);
   if (!((prov >= 1 && prov <= 24) || prov === 30) || +c[2] > 5) return false;
   let s = 0;
@@ -264,15 +264,30 @@ export class NuevaSolicitud {
       disponible: t[2] - t[3],
     };
   });
-  protected readonly cuotaEstimada = computed(() => {
-    this.version();
-    const p = this.producto();
-    const monto = Number(this.m['monto']);
-    const n = Number(this.m['plazoMeses']);
-    if (!p || !monto || !n) return null;
-    const i = Number(p['tasaReferencial']) / 1200;
-    return (monto * i) / (1 - Math.pow(1 + i, -n));
-  });
+  protected readonly cuotaEstimada = signal<number | null>(null);
+  private readonly datosSimulacion = computed(
+    () => {
+      this.version();
+      const p = this.producto();
+      const monto = Number(this.m['monto']);
+      const plazoMeses = Number(this.m['plazoMeses']);
+      if (
+        !p ||
+        !Number.isFinite(monto) ||
+        monto < p['montoMinimo'] ||
+        monto > p['montoMaximo'] ||
+        !Number.isInteger(plazoMeses) ||
+        plazoMeses < 1 ||
+        plazoMeses > p['plazoMaximoMeses']
+      )
+        return null;
+      return { idProducto: Number(p['idProducto']), monto, plazoMeses };
+    },
+    {
+      equal: (a, b) =>
+        a?.idProducto === b?.idProducto && a?.monto === b?.monto && a?.plazoMeses === b?.plazoMeses,
+    },
+  );
   protected readonly segmentos = computed(() => {
     const grupos = new Map<string, Mapa[]>();
     for (const p of this.productos()) {
@@ -291,6 +306,26 @@ export class NuevaSolicitud {
     effect(() => {
       const id = this.borrador() ?? null;
       untracked(() => this.abrir(id));
+    });
+    effect((onCleanup) => {
+      const datos = this.datosSimulacion();
+      this.cuotaEstimada.set(null);
+      if (!datos) return;
+      let vigente = true;
+      const espera = setTimeout(() => {
+        this.api
+          .post<Simulacion>('/info/simulacion', datos)
+          .then(({ cuota }) => {
+            if (vigente) this.cuotaEstimada.set(cuota);
+          })
+          .catch(() => {
+            if (vigente) this.cuotaEstimada.set(null);
+          });
+      }, 300);
+      onCleanup(() => {
+        vigente = false;
+        clearTimeout(espera);
+      });
     });
     inject(DestroyRef).onDestroy(() => this.guardarActual());
   }
@@ -405,7 +440,9 @@ export class NuevaSolicitud {
   protected async buscarSocio(): Promise<void> {
     const c = String(this.m['cedula'] ?? '').trim();
     if (!cedulaValida(c)) {
-      this.errores.set({ cedula: 'La cédula no es válida (10 dígitos, verificador módulo 10).' });
+      this.errores.set({
+        cedula: 'Ingresa una cédula válida o su RUC de persona natural terminado en 001.',
+      });
       return;
     }
     this.buscando.set(true);
@@ -463,6 +500,19 @@ export class NuevaSolicitud {
     if (paso === 4 && this.conConyuge()) {
       if (!String(m['conyuge']['nombres']).trim() || !String(m['conyuge']['apellidos']).trim())
         e['conyuge'] = 'Ingresa nombres y apellidos del cónyuge.';
+    }
+    if (paso === 6) {
+      // M3: tb_bien exige valor_comercial >= 0; sin esto el alta fallaba con 503.
+      // Mismo criterio que el backend: solo se guardan los bienes con tipo y descripción.
+      (m['bienes'] as Record<string, unknown>[]).forEach((b, i) => {
+        const v = b['valorComercial'];
+        if (
+          b['tipo'] &&
+          String(b['descripcion'] ?? '').trim() &&
+          (v === null || v === '' || Number(v) < 0)
+        )
+          e['bv' + i] = 'Ingresa el valor comercial (0 o más).';
+      });
     }
     if (paso === 7) {
       if (this.totales().ingresos <= 0) e['ingresos'] = 'Registra al menos un ingreso mensual.';

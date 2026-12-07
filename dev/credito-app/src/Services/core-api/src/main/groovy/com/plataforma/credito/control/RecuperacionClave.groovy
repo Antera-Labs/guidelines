@@ -15,14 +15,13 @@ import org.springframework.transaction.annotation.Transactional
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Recuperación de clave del personal (Web Trx).
  * - La respuesta a «pedir enlace» es siempre la misma: no revela si una cuenta existe.
  * - El token (256 bits) viaja solo en el correo; la base guarda su SHA-256, vence y se usa una vez.
  * - El correo se envía en un hilo aparte, para que el tiempo de respuesta tampoco delate la cuenta.
- * - Cada paso queda en la bitácora.
+ * - Cada paso queda en la bitácora, que también cuenta los pedidos por IP (límite compartido entre instancias).
  */
 @Slf4j
 @Service
@@ -30,7 +29,6 @@ class RecuperacionClaveServicio {
 
     static final int MAX_POR_USUARIO = 3      // enlaces por usuario cada 15 minutos
     static final int MAX_POR_IP = 10          // pedidos por IP cada 15 minutos
-    static final long VENTANA_MS = 15 * 60 * 1000L
 
     final Bd bd
     final PasswordEncoder encoder
@@ -39,7 +37,6 @@ class RecuperacionClaveServicio {
     final String remitente
     final int minutos
     private final SecureRandom azar = new SecureRandom()
-    private final Map<String, List<Long>> pedidosPorIp = new ConcurrentHashMap<>()
 
     RecuperacionClaveServicio(Bd bd, PasswordEncoder encoder, JavaMailSender correo,
                               @Value('${credito.recuperacion.web-url}') String webUrl,
@@ -136,14 +133,22 @@ class RecuperacionClaveServicio {
         new ErrorNegocio(HttpStatus.GONE, 'ENLACE_VENCIDO', 'El enlace venció o ya se usó. Pide uno nuevo.')
     }
 
+    /**
+     * Pedidos de la IP en los últimos 15 minutos, contados en la bitácora (T06): cada pedido deja una fila
+     * RECUPERAR_CLAVE_*, así el límite se comparte entre instancias y no crece en memoria.
+     */
     private boolean permitirIp(String ip) {
-        long ahora = System.currentTimeMillis()
-        List<Long> l = pedidosPorIp.computeIfAbsent(ip ?: '-') { Collections.synchronizedList(new ArrayList<Long>()) }
-        synchronized (l) {
-            l.removeIf { it < ahora - VENTANA_MS }
-            if (l.size() >= MAX_POR_IP) return false
-            l << ahora
-            return true
+        if (!ip) return true
+        int pedidos = (bd.valor('''SELECT COUNT(*) FROM tb_auditoria
+                                     WHERE accion LIKE 'RECUPERAR_CLAVE%' AND ip_origen = :ip
+                                       AND fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE')''', [ip: ip]) ?: 0) as int
+        pedidos < MAX_POR_IP
+    }
+
+    /** Aviso al personal cuando su cuenta se bloquea por intentos fallidos (T06). */
+    void avisarBloqueo(String destino, String nombre) {
+        Thread.ofVirtual().name('correo-bloqueo').start {
+            enviar(destino, 'Bloqueamos el acceso a tu cuenta de CréditoScore', textoBloqueo(nombre), htmlBloqueo(nombre))
         }
     }
 
@@ -217,6 +222,22 @@ Institución Financiera""".toString()
         plantilla("Hola, ${esc(nombre)}:", """
           <p style="margin:0 0 16px">La clave de tu cuenta de <strong>CréditoScore</strong> se cambió hace un momento.</p>
           <p style="margin:0;color:#4b5563">Si no fuiste tú, comunícate de inmediato con el administrador del sistema de la institución.</p>""")
+    }
+
+    private static String textoBloqueo(String nombre) {
+        """Hola, ${nombre}:
+
+Hubo varios intentos fallidos de ingresar a tu cuenta de CréditoScore, así que bloqueamos el acceso por 15 minutos.
+
+Si fuiste tú, espera o restablece tu clave. Si no fuiste tú, comunícate con el administrador del sistema de la institución.
+
+Institución Financiera""".toString()
+    }
+
+    private static String htmlBloqueo(String nombre) {
+        plantilla("Hola, ${esc(nombre)}:", """
+          <p style="margin:0 0 16px">Hubo varios intentos fallidos de ingresar a tu cuenta de <strong>CréditoScore</strong>, así que bloqueamos el acceso por 15 minutos.</p>
+          <p style="margin:0;color:#4b5563">Si fuiste tú, espera o restablece tu clave. Si no fuiste tú, comunícate con el administrador del sistema de la institución.</p>""")
     }
 
     private static String plantilla(String saludo, String cuerpo) {

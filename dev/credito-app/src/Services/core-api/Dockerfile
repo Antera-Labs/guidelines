@@ -6,13 +6,12 @@ RUN ./gradlew bootJar --no-daemon -q
 
 # ---- ejecución (JRE 21, usuario sin privilegios)
 FROM eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 app && mkdir -p /var/credito/expediente && chown app /var/credito/expediente
+RUN useradd --system --uid 10001 app
 WORKDIR /app
 COPY --from=compilacion /app/build/libs/core-api.jar app.jar
 ENV TZ=America/Guayaquil \
-    JAVA_OPTS="-XX:MaxRAMPercentage=75 -Duser.timezone=America/Guayaquil" \
-    CREDITO_EXPEDIENTE_DIR=/var/credito/expediente
+    JAVA_OPTS="-XX:MaxRAMPercentage=75 -Duser.timezone=America/Guayaquil"
 USER app
-EXPOSE 8080
-HEALTHCHECK --interval=15s --timeout=3s --start-period=40s CMD wget -qO- http://localhost:8080/actuator/health >/dev/null 2>&1 || exit 1
+EXPOSE 8080 9091
+HEALTHCHECK --interval=15s --timeout=3s --start-period=40s CMD wget -qO- http://localhost:9091/actuator/health >/dev/null 2>&1 || exit 1
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]

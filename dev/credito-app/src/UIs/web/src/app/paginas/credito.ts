@@ -400,8 +400,17 @@ export class Credito {
     try {
       const c = await this.api.get<Mapa>(`/cartera/${id}`);
       this.c.set(c);
-      const prox = (c['tabla'] as Mapa[]).find((q) => q['estado'] !== 'PAGADA');
-      this.montoPago = prox ? Math.round(prox['pendiente'] * 100) / 100 : null;
+      // A4: REGISTRAR_PAGO cobra primero la mora; el sugerido deja al día las cuotas vencidas (o la próxima)
+      const tabla = c['tabla'] as Mapa[];
+      const vencidas = tabla.filter((q) => q['estado'] === 'VENCIDA');
+      const prox = tabla.find((q) => q['estado'] !== 'PAGADA');
+      const conMora = (q: Mapa) => (q['pendienteConMora'] ?? q['pendiente']) as number;
+      const sugerido = vencidas.length
+        ? vencidas.reduce((a, q) => a + conMora(q), 0)
+        : prox
+          ? conMora(prox)
+          : null;
+      this.montoPago = sugerido === null ? null : Math.round(sugerido * 100) / 100;
     } catch (e) {
       this.error.set(mensajeError(e));
     }

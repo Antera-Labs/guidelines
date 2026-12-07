@@ -1,5 +1,8 @@
 package com.plataforma.credito.frontera
 
+import com.plataforma.credito.frontera.PeticionesApi.*
+import jakarta.validation.Valid
+
 import com.plataforma.credito.comun.ErrorNegocio
 import com.plataforma.credito.comun.UsuarioActual
 import com.plataforma.credito.control.CarteraServicio
@@ -77,7 +80,7 @@ class MovilController {
     /** Solicitud corta desde el teléfono; la autorización LOPDP se firma en el mismo paso. */
     @PostMapping('/solicitudes')
     @ResponseStatus(HttpStatus.CREATED)
-    Map crear(@RequestBody Map f) {
+    Map crear(@Valid @RequestBody SolicitudMovil f) {
         Map ficha = socios.porId(socio())
         Map ing = (f.ingresos ?: [:]) as Map
         Map egr = (f.egresos ?: [:]) as Map
@@ -85,13 +88,14 @@ class MovilController {
         boolean negocio = act.condicion in ['COMERCIANTE', 'NEGOCIO_PROPIO', 'HONORARIOS']
         Map formulario = [
             cedula     : ficha.cedula, idProducto: f.idProducto, monto: f.monto, plazoMeses: f.plazoMeses, destino: f.destino,
-            autorizacion: f.autorizacion, declaraciones: [esPep: f.esPep == true, declaraLicitud: true],
+            autorizacion: f.autorizacion ? PeticionesApi.mapa(f.autorizacion) : null, declaraciones: [esPep: f.esPep == true, declaraLicitud: true],
             actividades: [act.subMap(['condicion', 'empresa', 'actividadEmpresa', 'sector', 'tiempoTrabajoMeses', 'ventasAnuales']).findAll { it.value != null }],
             situacion  : [
                 ingresoVentas: negocio ? ing.principal : 0, sueldo: negocio ? 0 : ing.principal, sueldoConyuge: ing.conyuge ?: 0, otrosIngresos: ing.otros ?: 0,
                 alimentacion: egr.alimentacion ?: 0, arriendo: egr.arriendo ?: 0, serviciosBasicos: egr.servicios ?: 0, transporte: egr.transporte ?: 0,
                 educacion: egr.educacion ?: 0, salud: egr.salud ?: 0, gastosFinancieros: egr.deudas ?: 0, otrosEgresos: egr.otros ?: 0,
-                bancos: f.ahorros ?: 0, bienesInmuebles: f.bienesInmuebles ?: 0, vehiculos: f.vehiculos ?: 0, otrosActivos: f.otrosActivos ?: 0,
+                // Balance (A5): egresos.deudas es la cuota mensual; f.deudas, el saldo total que el socio debe
+                bancos: f.ahorros ?: 0, bienesInmuebles: f.bienesInmuebles ?: 0, vehiculos: f.vehiculos ?: 0,
                 deudasSfnConsumo: f.deudas ?: 0,
             ],
         ]
@@ -122,9 +126,10 @@ class MovilController {
         d
     }
 
+    /** Idempotency-Key obligatoria: el reintento de un mismo pago nunca debita dos veces. */
     @PostMapping('/creditos/{id}/pagos')
-    Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio())
+    Map pagar(@PathVariable Long id, @Valid @RequestBody Pago p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
+        cartera.pagar(id, p.monto, 'MOVIL', socio(), clave)
     }
 
     @GetMapping('/consentimientos')
@@ -132,8 +137,8 @@ class MovilController {
 
     @PostMapping('/consentimientos')
     @ResponseStatus(HttpStatus.CREATED)
-    List<Map> firmar(@RequestBody Map datos) {
-        consentimientos.firmar(socio(), 'MOVIL', datos)
+    List<Map> firmar(@Valid @RequestBody Consentimiento datos) {
+        consentimientos.firmar(socio(), 'MOVIL', PeticionesApi.mapa(datos))
         socios.consentimientos(socio())
     }
 

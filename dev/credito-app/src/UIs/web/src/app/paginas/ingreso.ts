@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, ROL_NOMBRE, Rol, Sesion, Usuario, mensajeError } from '../nucleo/api';
+import { Api, ROL_NOMBRE, Rol, Sesion, type RespuestaSesion, mensajeError } from '../nucleo/api';
 import { Icono } from '../ui/icono';
 import { MarcoAcceso } from '../ui/marco-acceso';
 
@@ -253,11 +253,12 @@ export class Ingreso implements OnInit {
     this.cargando.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.post<{ token: string; expiraEn: number; usuario: Usuario }>(
-        '/auth/login',
-        { usuario: this.usuario, clave: this.clave, app: 'web' },
-      );
-      this.sesion.iniciar(r.token, r.usuario, r.expiraEn);
+      const r = await this.api.post<RespuestaSesion>('/auth/login', {
+        usuario: this.usuario,
+        clave: this.clave,
+        app: 'web',
+      });
+      this.sesion.iniciar(r);
       // Pantalla de carga de CréditoScore: verifica la sesión, precarga el panel y ofrece entrar o cambiar de usuario.
       await this.router.navigateByUrl('/cargando');
     } catch (e) {

@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
-import { api, mensaje, type Credito as TCredito, type Cuenta, type Inicio } from '../api';
+import {
+  api,
+  ErrorApi,
+  mensaje,
+  nuevaClave,
+  type Credito as TCredito,
+  type Cuenta,
+  type Inicio,
+} from '../api';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
 import { dinero, fecha, fechaHora, pct, ultimos4 } from '../formato';
 
@@ -15,6 +23,8 @@ interface Cuota {
   valorCuota: number;
   estado: string;
   pendiente: number;
+  /** Lo que deja la cuota al día: REGISTRAR_PAGO cobra primero la mora (A4). */
+  pendienteConMora?: number;
   diasAtraso: number;
 }
 interface Pago {
@@ -47,19 +57,40 @@ export function PagarCuota({
   });
   const cuota = detalle.data?.tabla.find((q) => q.estado !== 'PAGADA');
   const vencidas = detalle.data?.tabla.filter((q) => q.estado === 'VENCIDA') ?? [];
+  const conMora = (q: Cuota) => q.pendienteConMora ?? q.pendiente;
   const sugerido = vencidas.length
-    ? vencidas.reduce((a, q) => a + q.pendiente, 0)
-    : (cuota?.pendiente ?? credito.cuotaMensual);
+    ? vencidas.reduce((a, q) => a + conMora(q), 0)
+    : cuota
+      ? conMora(cuota)
+      : credito.cuotaMensual;
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
+  // Una clave por intento de pago: se reutiliza en los reintentos (sin conexión, tiempo agotado,
+  // pago en proceso) para que el backend no debite dos veces, y se renueva tras un pago exitoso
+  // o un rechazo definitivo (422).
+  const clave = useRef<string | null>(null);
   const pago = useMutation({
-    mutationFn: () =>
-      api<{ referencia: string; monto: number }>(`/movil/creditos/${credito.idCredito}/pagos`, {
-        cuerpo: { monto: Math.round(sugerido * 100) / 100 },
-      }),
+    mutationFn: () => {
+      clave.current ??= nuevaClave();
+      return api<{ referencia: string; monto: number }>(
+        `/movil/creditos/${credito.idCredito}/pagos`,
+        {
+          cuerpo: { monto: Math.round(sugerido * 100) / 100 },
+          cabeceras: { 'Idempotency-Key': clave.current },
+        },
+      );
+    },
     onSuccess: (r) => {
+      clave.current = null;
       setListo(r);
       alPagar();
-      aviso('Pago registrado. Gracias por pagar a tiempo.');
+      aviso(
+        vencidas.length
+          ? 'Pago registrado y aplicado a tus cuotas vencidas y su mora.'
+          : 'Pago registrado. Gracias por pagar a tiempo.',
+      );
+    },
+    onError: (e) => {
+      if (e instanceof ErrorApi && e.estado === 422) clave.current = null;
     },
   });
   const insuficiente = cuenta.saldo < sugerido;

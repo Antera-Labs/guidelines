@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { OperacionSinConfirmar, descripcionSinConfirmar } from '../nucleo/formato';
 import { KpiEtapa } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { FilaSolicitud, TablaSolicitudes } from '../ui/tabla-solicitudes';
@@ -41,6 +42,8 @@ interface DatosPanel {
   etapas: KpiEtapa[];
   alertas: Alerta[];
   recientes: FilaSolicitud[];
+  /** Solo para Operaciones, Cartera y Admin; vacío para los demás roles. */
+  sinConfirmar?: OperacionSinConfirmar[];
 }
 
 /**
@@ -75,6 +78,35 @@ interface DatosPanel {
       }
 
       @if (datos(); as d) {
+        @if (d.sinConfirmar?.length) {
+          <section class="panel sin-confirmar" role="alert" aria-labelledby="titulo-sin-confirmar">
+            <div class="panel-cab">
+              <h2 id="titulo-sin-confirmar">Operaciones sin confirmar con el core</h2>
+              <span class="insignia aviso">{{ d.sinConfirmar!.length }}</span>
+            </div>
+            <ul class="alertas">
+              @for (o of d.sinConfirmar; track o.tipo + o.numero + o.desde) {
+                <li>
+                  <a
+                    [routerLink]="
+                      o.tipo === 'DESEMBOLSO'
+                        ? ['/solicitudes', o.idSolicitud]
+                        : ['/cartera', o.idCredito]
+                    "
+                  >
+                    <span class="sev ALTA" aria-label="Severidad alta"></span>
+                    <span class="texto"
+                      ><strong>{{ o.socio }}</strong
+                      ><span>{{ descripcion(o) }}</span></span
+                    >
+                    <span class="op num">{{ o.numero }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+
         <app-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección del panel" />
 
         <section
@@ -279,6 +311,11 @@ interface DatosPanel {
       }
     }
 
+    /* Desembolsos y pagos sin confirmar: arriba de todo, solo cuando hay */
+    .sin-confirmar {
+      margin-bottom: 16px;
+    }
+
     /* Alertas de cartera */
     .alertas {
       list-style: none;
@@ -347,6 +384,7 @@ export class Panel {
   protected readonly cargando = signal(false);
   protected readonly vistas = VISTAS;
   protected readonly vista = signal('etapas');
+  protected readonly descripcion = descripcionSinConfirmar;
   protected readonly espera = computed(() => (this.datos()?.recientes ?? []).slice(0, MAX_ESPERA));
   protected readonly hoy = new Intl.DateTimeFormat('es-EC', {
     weekday: 'long',

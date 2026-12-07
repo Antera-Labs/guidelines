@@ -14,6 +14,9 @@ services:
     image: ${CREDITO_REGISTRO:-ghcr.io/antera-labs}/credito-app-core-api:${CREDITO_VERSION:?Falta CREDITO_VERSION (la fija el release)}
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?Falta SPRING_PROFILES_ACTIVE}
+      MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED: ${MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED:-false}
+      MANAGEMENT_OTLP_TRACING_ENDPOINT: ${MANAGEMENT_OTLP_TRACING_ENDPOINT:-http://localhost:4318/v1/traces}
+      MANAGEMENT_TRACING_SAMPLING_PROBABILITY: ${MANAGEMENT_TRACING_SAMPLING_PROBABILITY:-0.1}
       CREDITO_DB_URL: ${CREDITO_DB_URL:?Falta CREDITO_DB_URL (Oracle de la institución)}
       CREDITO_DB_USER: ${CREDITO_DB_USER:?Falta CREDITO_DB_USER}
       CREDITO_DB_PASSWORD: ${CREDITO_DB_PASSWORD:?Falta CREDITO_DB_PASSWORD}
@@ -31,8 +34,6 @@ services:
       CREDITO_WEB_URL: ${CREDITO_WEB_URL:?Falta CREDITO_WEB_URL (dirección pública de la web)}
       CREDITO_CORREO_REMITENTE: ${CREDITO_CORREO_REMITENTE:?Falta CREDITO_CORREO_REMITENTE}
     ports: ["8080:8080"]
-    volumes:
-      - expediente:/var/credito/expediente
     restart: unless-stopped
 
   web:
@@ -46,6 +47,3 @@ services:
     ports: ["8082:80"]
     depends_on: [core-api]
     restart: unless-stopped
-
-volumes:
-  expediente:

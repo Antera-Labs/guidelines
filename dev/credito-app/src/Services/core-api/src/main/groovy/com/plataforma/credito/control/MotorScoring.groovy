@@ -11,7 +11,7 @@ import java.math.RoundingMode
  *
  *  3.1 Filtros de política (knock-out)   edad, capacidad mínima, mora vigente, sobreendeudamiento, listas
  *  3.2 Capacidad de pago                 cuota/ingreso, endeudamiento, flujo disponible
- *  3.3 Modelo                            regresión logística → PD → score 0-1000 (500 = odds 1:1, +72 pts duplica odds)
+ *  3.3 Modelo                            regresión logística → PD → score 0-1000 (500 = odds 1:1, +50 pts duplica odds)
  *  3.4 Segmentación                      cortes A ≥ 720, B ≥ 650, C ≥ 580, D ≥ 500, E < 500
  *  4.1 Matriz                            A/B + monto ≤ umbral + cuota/ingreso ≤ 40 % → aprobado; E o filtros → rechazado;
  *                                        resto → comité (zona gris o monto alto)
@@ -25,8 +25,15 @@ class MotorScoring {
 
     static final List<List> CORTES = [['A', 720], ['B', 650], ['C', 580], ['D', 500], ['E', 0]]
     static final Map<String, BigDecimal> AJUSTE_TASA = [A: -0.50G, B: 0.0G, C: 0.75G, D: 1.50G, E: 0.0G]
+    private static final Map BASE = [
+        intercepto: -2.10d, rci: 3.2d, rciOffset: -0.96d, endeudamiento: 1.1d, endeudamientoOffset: -0.33d,
+        buro: -0.0055d, mora: 0.03d, antiguedad: -0.008d, antiguedadOffset: 0.24d, estabilidad: -0.006d,
+        estabilidadOffset: 0.22d, ahorro: -0.45d, calificacion: 0.9d,
+        cortes: [A: 720, B: 650, C: 580, D: 500, E: 0], ajusteTasa: AJUSTE_TASA,
+    ]
     static final BigDecimal RCI_MAXIMO = 0.40G
     static final BigDecimal RCI_KNOCKOUT = 0.50G
+    static final double RCI_SIN_INGRESOS = 99d
 
     final BigDecimal umbralAutomatico
     final String modelo
@@ -66,12 +73,24 @@ class MotorScoring {
 
     static BigDecimal valorPresente(BigDecimal cuota, BigDecimal tasaAnual, int plazo) {
         double i = tasaAnual.doubleValue() / 100 / 12
-        BigDecimal.valueOf(cuota.doubleValue() * (1 - Math.pow(1 + i, -plazo)) / i)
+        // Tasa 0: sin descuento (la fórmula general divide entre cero)
+        BigDecimal.valueOf(i == 0 ? cuota.doubleValue() * plazo : cuota.doubleValue() * (1 - Math.pow(1 + i, -plazo)) / i)
     }
 
-    Map evaluar(Entrada e) {
+    Map evaluar(Entrada e) { evaluar(e, modelo, BASE) }
+
+    private static double coef(Map parametros, String nombre) {
+        double valor = ((Number) parametros.get(nombre)).doubleValue()
+        if (!Double.isFinite(valor)) throw new IllegalArgumentException("Coeficiente no finito: ${nombre}")
+        valor
+    }
+
+    Map evaluar(Entrada e, String version, Map parametros) {
         BigDecimal cuota = cuotaFrancesa(e.monto, e.tasa, e.plazo)
-        double rci = (cuota + e.cuotaSfn).doubleValue() / e.ingresos.doubleValue()
+        // Sin ingresos la relación es infinita: se acota (como el endeudamiento) para que sea serializable;
+        // los filtros de capacidad y sobreendeudamiento rechazan igual
+        boolean sinIngresos = e.ingresos <= 0
+        double rci = sinIngresos ? RCI_SIN_INGRESOS : (cuota + e.cuotaSfn).doubleValue() / e.ingresos.doubleValue()
         double endeud = e.activos > 0 ? e.pasivos.doubleValue() / e.activos.doubleValue() : 1.0d
         BigDecimal flujo = e.ingresos - e.egresos - cuota
 
@@ -84,26 +103,33 @@ class MotorScoring {
         ] as Map<String, Boolean>
 
         boolean conAhorro = e.ahorro >= e.monto * 0.10G
+        double offsetRci = coef(parametros, 'rciOffset')
+        double offsetEndeudamiento = coef(parametros, 'endeudamientoOffset')
+        double offsetAntiguedad = coef(parametros, 'antiguedadOffset')
+        double offsetEstabilidad = coef(parametros, 'estabilidadOffset')
         List<List> aportes = [
-            ['Relación cuota / ingreso', String.format('%.1f %%', rci * 100), 3.2d * rci - 0.96d],
-            ['Nivel de endeudamiento', String.format('%.1f %%', endeud * 100), 1.1d * Math.min(endeud, 1.5d) - 0.33d],
-            ['Score de buró', String.valueOf(e.scoreBuro), -0.0055d * (e.scoreBuro - 650)],
-            ['Mora histórica en la institución', "${e.moraHistorica} días".toString(), 0.03d * Math.min(e.moraHistorica, 60)],
-            ['Antigüedad como socio', "${e.antiguedadMeses} meses".toString(), -0.008d * Math.min(e.antiguedadMeses, 120) + 0.24d],
-            ['Estabilidad de la actividad', "${e.tiempoTrabajoMeses} meses".toString(), -0.006d * Math.min(e.tiempoTrabajoMeses, 120) + 0.22d],
-            ['Ahorro en la institución', String.format('$%,.2f', e.ahorro), conAhorro ? -0.45d : 0d],
-            ['Peor calificación en el sistema', e.peorCalificacion ?: 'Sin registro', (e.peorCalificacion in ['C', 'D', 'E']) ? 0.9d : 0d],
+            ['Relación cuota / ingreso', sinIngresos ? 'Sin ingresos' : String.format('%.1f %%', rci * 100), coef(parametros, 'rci') * rci + offsetRci],
+            ['Nivel de endeudamiento', String.format('%.1f %%', endeud * 100), coef(parametros, 'endeudamiento') * Math.min(endeud, 1.5d) + offsetEndeudamiento],
+            ['Score de buró', String.valueOf(e.scoreBuro), coef(parametros, 'buro') * (e.scoreBuro - 650)],
+            ['Mora histórica en la institución', "${e.moraHistorica} días".toString(), coef(parametros, 'mora') * Math.min(e.moraHistorica, 60)],
+            ['Antigüedad como socio', "${e.antiguedadMeses} meses".toString(), coef(parametros, 'antiguedad') * Math.min(e.antiguedadMeses, 120) + offsetAntiguedad],
+            ['Estabilidad de la actividad', "${e.tiempoTrabajoMeses} meses".toString(), coef(parametros, 'estabilidad') * Math.min(e.tiempoTrabajoMeses, 120) + offsetEstabilidad],
+            ['Ahorro en la institución', String.format('$%,.2f', e.ahorro), conAhorro ? coef(parametros, 'ahorro') : 0d],
+            ['Peor calificación en el sistema', e.peorCalificacion ?: 'Sin registro', (e.peorCalificacion in ['C', 'D', 'E']) ? coef(parametros, 'calificacion') : 0d],
         ]
-        double z = -2.10d + 0.96d + 0.33d - 0.24d - 0.22d + (double) aportes.sum { List a -> (double) a[2] }
+        double z = coef(parametros, 'intercepto') - offsetRci - offsetEndeudamiento - offsetAntiguedad - offsetEstabilidad +
+            (double) aportes.sum { List a -> (double) a[2] }
         double pd = Math.min(Math.max(1 / (1 + Math.exp(-z)), 0.0005d), 0.9995d)
         int score = (int) Math.max(0, Math.min(1000, Math.round(500 + 72.13475d * Math.log((1 - pd) / pd))))
-        List corte = CORTES.find { List c -> score >= (int) c[1] }
-        String categoria = corte[0] as String
+        Map cortes = (Map) parametros.get('cortes')
+        String categoria = ['A', 'B', 'C', 'D', 'E'].find { String cat -> score >= (int) cortes.get(cat) }
+        int corte = (int) cortes.get(categoria)
+        Map ajustes = (Map) parametros.get('ajusteTasa')
 
-        Map decision = decidir(filtros, categoria, score, e.monto, rci)
+        Map decision = decidir(filtros, categoria, score, e.monto, rci, (int) cortes.get('D'))
         [
             cuota        : cuota,
-            rci          : BigDecimal.valueOf(rci).setScale(4, RoundingMode.HALF_UP),
+            rci          : BigDecimal.valueOf(Math.min(rci, 99d)).setScale(4, RoundingMode.HALF_UP),
             endeudamiento: BigDecimal.valueOf(Math.min(endeud, 99d)).setScale(4, RoundingMode.HALF_UP),
             flujo        : flujo.setScale(2, RoundingMode.HALF_UP),
             filtros      : filtros,
@@ -111,8 +137,9 @@ class MotorScoring {
             pd           : BigDecimal.valueOf(pd).setScale(5, RoundingMode.HALF_UP),
             score        : score,
             categoria    : categoria,
-            puntoCorte   : corte[1],
-            modelo       : modelo,
+            puntoCorte   : corte,
+            modelo       : version,
+            ajustesTasa  : ajustes,
             factores     : aportes.collect { List a ->
                 [factor: a[0], valor: a[1], aporte: Math.round((double) a[2] * 1000) / 1000.0d,
                  efecto: ((double) a[2]) > 0 ? 'eleva el riesgo' : 'reduce el riesgo']
@@ -120,13 +147,13 @@ class MotorScoring {
         ] + decision
     }
 
-    private Map decidir(Map<String, Boolean> filtros, String cat, int score, BigDecimal monto, double rci) {
+    private Map decidir(Map<String, Boolean> filtros, String cat, int score, BigDecimal monto, double rci, int minimo) {
         List<String> fallidos = filtros.findAll { !it.value }.keySet().toList()
         if (fallidos) {
             return [dictamen: 'RECHAZADO', motivo: "No supera los filtros de política: ${fallidos.join(', ')}.".toString()]
         }
         if (cat == 'E') {
-            return [dictamen: 'RECHAZADO', motivo: "Score ${score} bajo el punto de corte mínimo (500).".toString()]
+            return [dictamen: 'RECHAZADO', motivo: "Score ${score} bajo el punto de corte mínimo (${minimo}).".toString()]
         }
         if (cat in ['A', 'B'] && monto <= umbralAutomatico && rci <= RCI_MAXIMO.doubleValue()) {
             return [dictamen: 'APROBADO',
@@ -145,12 +172,16 @@ class MotorScoring {
      */
     Map condiciones(Map ev, Entrada e, Map producto, List<String> tiposBien) {
         String cat = ev.categoria as String
-        BigDecimal tasa = (e.tasa + AJUSTE_TASA[cat]).setScale(2, RoundingMode.HALF_UP)
+        Map ajustes = ev.ajustesTasa == null ? AJUSTE_TASA : (Map) ev.ajustesTasa
+        BigDecimal ajuste = new BigDecimal(((Number) ajustes.get(cat)).toString())
+        BigDecimal tasa = (e.tasa + ajuste).setScale(2, RoundingMode.HALF_UP)
         BigDecimal monto = e.monto
         if ((ev.rci as BigDecimal) > RCI_MAXIMO) {
             BigDecimal maxCuota = e.ingresos * RCI_MAXIMO - e.cuotaSfn
             BigDecimal pv = valorPresente(maxCuota, tasa, e.plazo)
-            monto = [(producto.montoMinimo as BigDecimal), (pv / 50.0G).setScale(0, RoundingMode.FLOOR) * 50.0G].max()
+            BigDecimal cupo = [(producto.montoMinimo as BigDecimal), (pv / 50.0G).setScale(0, RoundingMode.FLOOR) * 50.0G].max()
+            // El ajuste por capacidad solo reduce: nunca se ofrece más de lo solicitado (o de lo que fijó el comité)
+            monto = [e.monto, cupo].min()
         }
         BigDecimal cuota = cuotaFrancesa(monto, tasa, e.plazo)
         String garantia

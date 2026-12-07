@@ -4,9 +4,9 @@ Generador de datos de prueba SINTÉTICOS para el Sistema de Crédito.
 
 Produce, a partir de una sola semilla, datos coherentes entre sí:
   - src/Database/oracle/05_datos_prueba.sql        (base Oracle: transacciones)
-  - src/Services/core-api/src/main/resources/simulador/core-bancario.json   (core de la institución)
-  - src/Services/core-api/src/main/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
-  - src/Services/core-api/src/main/resources/simulador/nube/*.json          (nube privada: información)
+  - src/Services/core-api/src/simulador/resources/simulador/core-bancario.json   (core de la institución)
+  - src/Services/core-api/src/simulador/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
+  - src/Services/core-api/src/simulador/resources/simulador/nube/*.json          (nube privada: información)
 
 Las personas, cédulas, cuentas y montos son ficticios. El tarifario se toma de 02_catalogos.sql.
 Uso:  python3 -I scripts/generar_datos_prueba.py
@@ -16,12 +16,13 @@ import json
 import math
 import random
 import re
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
 SQL_CATALOGOS = RAIZ / "src/Database/oracle/02_catalogos.sql"
 SALIDA_SQL = RAIZ / "src/Database/oracle/05_datos_prueba.sql"
-SIM = RAIZ / "src/Services/core-api/src/main/resources/simulador"
+SIM = RAIZ / "src/Services/core-api/src/simulador/resources/simulador"
 
 R = random.Random(20261115)
 CLAVE_DEMO = "Credito.2026"
@@ -132,8 +133,20 @@ class Raw(str):
 
 
 def cuota_francesa(monto, tasa, plazo):
-    i = tasa / 100 / 12
-    return round(monto * i / (1 - (1 + i) ** -plazo), 2)
+    with localcontext() as contexto:
+        contexto.prec = 40
+        principal = Decimal(str(monto))
+        i = Decimal(str(tasa)) / 1200
+        cuota = principal * i / (1 - (1 + i) ** -plazo) if i else principal / plazo
+        return float(cuota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def validar_vectores_cuota():
+    ruta = RAIZ / "tests/vectores/cuotas.json"
+    for caso in json.loads(ruta.read_text(encoding="utf-8"))["casos"]:
+        calculada = cuota_francesa(caso["monto"], caso["tasaAnual"], caso["plazo"])
+        if calculada != caso["cuota"]:
+            raise ValueError(f"Cuota calculada {calculada} distinta del vector {caso}")
 
 
 def valor_presente(cuota, tasa, plazo):
@@ -287,6 +300,7 @@ def condiciones(c, ev, prod, bienes):
 
 # ---------------------------------------------------------------- generación
 def main():
+    validar_vectores_cuota()
     productos = leer_productos()
     micro = {"MIN": [1, 3, 5, 6], "SIM": [7, 8, 10, 11, 12], "AMP": [13, 15, 16, 17, 18]}
     consumo = [19, 20, 23, 24]
@@ -700,7 +714,8 @@ def main():
                 }))
             evento("2.3", "Buró y central de riesgos consultados", "Consulta autorizada por el socio (LOPDP).")
         if n_hasta >= ORDEN.index("3.1"):
-            evento("3.1", "Datos integrados y depurados", "Variables normalizadas para el modelo.")
+            # M1: cada evento del motor en su propia subetapa (2.3 integración … 3.4 segmentación)
+            evento("2.3", "Datos integrados y depurados", "Variables normalizadas para el modelo.")
         if n_hasta >= ORDEN.index("3.2"):
             id_eval += 1
             f = ev["filtros"]
@@ -716,11 +731,11 @@ def main():
                 "factores": json.dumps(ev["factores"], ensure_ascii=False),
                 "fecha_evaluacion": Raw(hace(t_evento(ORDEN.index("3.2")))),
             }))
-            evento("3.2", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
+            evento("3.1", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
         if n_hasta >= ORDEN.index("4.1"):
-            evento("3.3", "Capacidad de pago analizada", f"Cuota/ingreso {ev['rci'] * 100:.1f} %; flujo disponible ${ev['flujo']:,.2f}.")
-            evento("3.4", "Score calculado", f"Score {ev['score']}, probabilidad de default {ev['pd'] * 100:.2f} %.", visible="N")
-            evento("4.1", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}).", visible="N")
+            evento("3.2", "Capacidad de pago analizada", f"Cuota/ingreso {ev['rci'] * 100:.1f} %; flujo disponible ${ev['flujo']:,.2f}.")
+            evento("3.3", "Score calculado", f"Score {ev['score']}, probabilidad de default {ev['pd'] * 100:.2f} %.", visible="N")
+            evento("3.4", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}).", visible="N")
             id_dec += 1
             w(insert("tb_decision", {
                 "id_decision": id_dec, "id_solicitud": sol_id, "instancia": "MATRIZ_AUTOMATICA", "dictamen": ev["dictamen"],

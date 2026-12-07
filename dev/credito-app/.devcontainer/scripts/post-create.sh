@@ -20,7 +20,7 @@ echo "==> Dependencias de core-api (src/Services/core-api)"
 
 cat <<'TXT'
 ==> Listo. Oracle y Mailpit ya corren como servicios del contenedor.
-    core-api:  cd src/Services/core-api && ./gradlew bootRun     (http://localhost:8080)
+    core-api:  cd src/Services/core-api && ./gradlew bootRun     (http://localhost:8080, perfil simulador)
     Web Trx:   cd src/UIs/web && npx ng serve                     (http://localhost:4200)
     Socio:     cd src/UIs/movil && npm run dev                    (http://localhost:5173)
     Pruebas:   make test

@@ -1,4 +1,6 @@
 /** Cliente de core-api para la app del socio. La sesión vive solo en esta pestaña (sessionStorage). */
+import type { components } from './openapi.generated';
+
 const BASE = '/api/v1';
 const CLAVE = 'credito.movil.sesion';
 
@@ -11,9 +13,15 @@ export interface Usuario {
 }
 interface Sesion {
   token: string;
+  refreshToken: string;
   usuario: Usuario;
   expira: number;
 }
+export type RespuestaSesion = Omit<components['schemas']['SesionDto'], 'usuario'> & {
+  usuario: Usuario;
+};
+let renovacion: Promise<string | null> | null = null;
+let versionSesion = 0;
 
 export class ErrorApi extends Error {
   constructor(
@@ -28,17 +36,23 @@ export class ErrorApi extends Error {
 export function leerSesion(): Sesion | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(CLAVE) ?? 'null') as Sesion | null;
-    return s && s.expira > Date.now() ? s : null;
+    return s && (s.refreshToken || s.expira > Date.now()) ? s : null;
   } catch {
     return null;
   }
 }
 
-export function guardarSesion(token: string, usuario: Usuario, expiraEnSeg: number): void {
+export function guardarSesion(respuesta: RespuestaSesion): void {
+  versionSesion++;
+  renovacion = null;
+  guardar(respuesta);
+}
+
+function guardar({ token, refreshToken, usuario, expiraEn }: RespuestaSesion): void {
   try {
     sessionStorage.setItem(
       CLAVE,
-      JSON.stringify({ token, usuario, expira: Date.now() + expiraEnSeg * 1000 }),
+      JSON.stringify({ token, refreshToken, usuario, expira: Date.now() + expiraEn * 1000 }),
     );
   } catch {
     /* sin almacenamiento */
@@ -46,6 +60,14 @@ export function guardarSesion(token: string, usuario: Usuario, expiraEnSeg: numb
 }
 
 export function cerrarSesion(): void {
+  const refresh = leerSesion()?.refreshToken;
+  limpiarSesion();
+  if (refresh) void enviarSesion('cerrar', refresh).catch(() => {});
+}
+
+function limpiarSesion(): void {
+  versionSesion++;
+  renovacion = null;
   try {
     sessionStorage.removeItem(CLAVE);
   } catch {
@@ -53,29 +75,75 @@ export function cerrarSesion(): void {
   }
 }
 
+function enviarSesion(accion: 'cerrar' | 'renovar', refreshToken: string): Promise<Response> {
+  return fetch(BASE + '/auth/' + accion, {
+    method: 'POST',
+    keepalive: accion === 'cerrar',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refreshToken }),
+  });
+}
+
+function renovar(tokenAnterior: string): Promise<string | null> {
+  const actual = leerSesion();
+  if (!actual?.refreshToken) return Promise.resolve(null);
+  if (actual.token !== tokenAnterior && actual.expira > Date.now())
+    return Promise.resolve(actual.token);
+  if (!renovacion) {
+    const pendiente = enviarSesion('renovar', actual.refreshToken)
+      .then(async (respuesta) => {
+        if (respuesta.status === 401) return null;
+        if (!respuesta.ok) throw new ErrorApi('No se pudo renovar la sesión.', respuesta.status);
+        const nueva = (await respuesta.json()) as RespuestaSesion;
+        if (leerSesion()?.refreshToken !== actual.refreshToken) return null;
+        guardar(nueva);
+        return nueva.token;
+      })
+      .finally(() => {
+        if (renovacion === pendiente) renovacion = null;
+      });
+    renovacion = pendiente;
+  }
+  return renovacion;
+}
+
 export async function api<T>(
   ruta: string,
-  opciones: { metodo?: string; cuerpo?: unknown; formulario?: FormData } = {},
+  opciones: {
+    metodo?: string;
+    cuerpo?: unknown;
+    formulario?: FormData;
+    cabeceras?: Record<string, string>;
+  } = {},
 ): Promise<T> {
-  const sesion = leerSesion();
-  const cabeceras: Record<string, string> = {};
-  if (sesion) cabeceras.Authorization = `Bearer ${sesion.token}`;
+  const sesion = ruta.startsWith('/auth/') || ruta.startsWith('/info/') ? null : leerSesion();
+  const version = versionSesion;
+  const cabeceras: Record<string, string> = { ...opciones.cabeceras };
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
-  let r: Response;
-  try {
-    r = await fetch(BASE + ruta, {
+  const enviar = (token: string | null) =>
+    fetch(BASE + ruta, {
       method:
         opciones.metodo ?? (opciones.cuerpo !== undefined || opciones.formulario ? 'POST' : 'GET'),
-      headers: cabeceras,
+      headers: token ? { ...cabeceras, Authorization: `Bearer ${token}` } : cabeceras,
       body:
         opciones.formulario ??
         (opciones.cuerpo !== undefined ? JSON.stringify(opciones.cuerpo) : undefined),
     });
-  } catch {
+  let r: Response;
+  try {
+    const vencido = !!sesion && sesion.expira <= Date.now();
+    const token = vencido ? await renovar(sesion.token) : (sesion?.token ?? null);
+    r = await enviar(token);
+    if (r.status === 401 && sesion && !vencido && version === versionSesion) {
+      const nuevo = await renovar(sesion.token);
+      if (nuevo) r = await enviar(nuevo);
+    }
+  } catch (e) {
+    if (e instanceof ErrorApi) throw e;
     throw new ErrorApi('Sin conexión. Revisa tu internet e intenta de nuevo.', 0);
   }
-  if (r.status === 401 && ruta !== '/auth/login') {
-    cerrarSesion();
+  if (r.status === 401 && ruta !== '/auth/login' && version === versionSesion) {
+    limpiarSesion();
     window.location.assign('/ingreso?vencida=1');
   }
   if (!r.ok) {
@@ -92,6 +160,19 @@ export async function api<T>(
     );
   }
   return (r.status === 204 ? undefined : await r.json()) as T;
+}
+
+/**
+ * Clave de idempotencia (UUID v4) para operaciones que mueven dinero: el backend no repite
+ * un pago con la misma clave. randomUUID solo existe en contextos seguros (https o localhost).
+ */
+export function nuevaClave(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 export function mensaje(e: unknown): string {
@@ -180,14 +261,4 @@ export interface Producto {
   beneficios: string[];
   rangoVentas: string | null;
 }
-export interface Simulacion {
-  producto: string;
-  tasaNominal: number;
-  tasaEfectiva: number;
-  monto: number;
-  plazoMeses: number;
-  cuota: number;
-  totalIntereses: number;
-  totalPagar: number;
-  nota: string;
-}
+export type Simulacion = components['schemas']['SimulacionDto'];

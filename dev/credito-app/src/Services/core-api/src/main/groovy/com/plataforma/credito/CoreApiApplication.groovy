@@ -3,6 +3,7 @@ package com.plataforma.credito
 import org.springframework.boot.SpringApplication
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.context.properties.ConfigurationPropertiesScan
+import org.springframework.scheduling.annotation.EnableScheduling
 
 /**
  * Core API de la plataforma de crédito.
@@ -15,6 +16,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
+@EnableScheduling // Conciliacion
 class CoreApiApplication {
     static void main(String[] args) {
         TimeZone.setDefault(TimeZone.getTimeZone('America/Guayaquil'))

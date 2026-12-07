@@ -24,7 +24,7 @@ make up
 |---|---|
 | Web Trx (personal) | http://localhost:8081 |
 | App del socio | http://localhost:8082 |
-| API (estado) | http://localhost:8080/actuator/health |
+| API (estado) | http://localhost:9091/actuator/health |
 | Buzón de correo (Mailpit) | http://localhost:8025 |
 
 Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las cuentas demo es `Credito.2026` (ver [Cuentas de demostración](#cuentas-de-demostración-clave-credito2026)). Para contribuir, lee [CONTRIBUTION.md](CONTRIBUTION.md).
@@ -56,7 +56,7 @@ Reglas de arquitectura, y cómo se cumplen:
 4. **Oracle relacional:** 29 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 9 vistas y un paquete PL/SQL.
 5. **Nube privada:** contenido informativo y repositorio del expediente digital (los documentos subidos en la etapa 1.3).
 
-Detalle por etapa, endpoints y tablas: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+Detalle por etapa, endpoints y tablas: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). Las decisiones que separan esta implementación del SAD (monolito en capas, PWA, logit ilustrativo, `PKG_CREDITO`, sin Redis/ESB/Kubernetes, integraciones síncronas) están en [docs/adr](docs/adr/README.md).
 
 ## Levantar todo con Docker
 
@@ -94,7 +94,7 @@ Las variables (claves, secreto JWT, perfil, SMTP) se leen de `deployments/docker
 | `make logs` | Sigue los registros de todos los servicios |
 | `make down` | Detiene todo y conserva los datos |
 | `make reset` | Vuelve a los datos iniciales (borra los volúmenes de Oracle y del expediente) |
-| `make infra` | Solo Oracle y Mailpit, para desarrollar sin Compose |
+| `make infra` | Oracle, Mailpit y WireMock para ejecutar la API localmente |
 | `make env` | Crea `deployments/docker-compose/.env` si no existe |
 | `make test` | Pruebas de core-api y compilación de producción de las dos apps |
 | `make test-api` · `make test-web` · `make test-movil` | Cada parte por separado |
@@ -125,7 +125,7 @@ Las pantallas de ingreso muestran estas cuentas solo cuando el backend corre con
 4. Web Trx como `lburneo`: en ese expediente registra contrato, pagaré y garantías y pulsa **Desembolsar**. El dinero se acredita en la cuenta del core.
 5. En la app: **Pagar cuota** debita la cuenta de ahorros y registra el pago en Oracle.
 6. Como `ajaramillo`: en *Cartera y cobranza* registra una gestión. Como `rceli`: ejecuta el monitoreo (6.1) y calcula las provisiones (6.3).
-7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP, verificas tu identidad con una selfie, subes los documentos y la envías al motor.
+7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP, verificas tu identidad, subes los documentos y la envías al motor. La app abre la cámara para la selfie, pero la foto no se envía: la biometría la resuelve el simulador de servicios externos según la cédula (pendiente de proveedor real, ver abajo).
 
 ## Desarrollo con recarga en caliente
 
@@ -136,15 +136,15 @@ Hay tres formas de trabajar; elige una.
 **2. Herramientas locales.** Con JDK 21, Node 22 y Python 3 instalados (`make prepare` los instala con mise, según `mise.toml`):
 
 ```bash
-make infra                                          # Oracle y Mailpit en Docker
-cd src/Services/core-api && ./gradlew bootRun       # API en :8080 (perfil "simulador" por defecto)
+make infra                                          # Oracle, Mailpit y WireMock en Docker
+cd src/Services/core-api && ./gradlew bootRun       # API en :8080 (bootRun usa el perfil "simulador"; el jar no tiene perfil por defecto)
 cd src/UIs/web && npm install && npx ng serve       # Web Trx en http://localhost:4200 (proxy de /api a :8080)
 cd src/UIs/movil && npm install && npm run dev      # App del socio en http://localhost:5173 (proxy de /api a :8080)
 ```
 
 Cada servidor va en su propia terminal. En VS Code, `credito-app.code-workspace` abre la raíz y cada app como carpeta propia, de modo que también funciona el `ng serve` de `src/UIs/web/.vscode`.
 
-**3. Dev Container.** En VS Code: *Dev Containers: Reabrir en contenedor* (o GitHub Codespaces). Levanta Oracle y Mailpit con `docker-compose.infrastructure.yaml` más un contenedor `dev` con JDK 21, Gradle 8.14.3, Node 22 y Python 3. `.devcontainer/scripts/post-create.sh` instala las dependencias de las dos apps y de core-api. Dentro, core-api ya apunta a `oracle:1521` y `correo:1025`, y se reenvían los puertos 4200, 5173, 8080, 8025 y 1521. Los comandos son los de la opción 2, sin `make infra`. La primera creación tarda unos 15 minutos (descarga Gradle y las dependencias); las siguientes son inmediatas.
+**3. Dev Container.** En VS Code: *Dev Containers: Reabrir en contenedor* (o GitHub Codespaces). Levanta Oracle, Mailpit y WireMock junto con un contenedor `dev` con JDK 21, Gradle 8.14.3, Node 22 y Python 3. `.devcontainer/scripts/post-create.sh` instala las dependencias de las dos apps y de core-api. Dentro, core-api ya apunta a `oracle:1521`, `correo:1025` y `simuladores:8080`, y se reenvían los puertos 4200, 5173, 8080, 8025 y 1521. Los comandos son los de la opción 2, sin `make infra`. La primera creación tarda unos 15 minutos (descarga Gradle y las dependencias); las siguientes son inmediatas.
 
 ## Herramientas y versiones
 
@@ -168,8 +168,10 @@ Si cambias una versión en su origen (Dockerfile, wrapper o `package.json`), act
 ## Pruebas y calidad
 
 ```bash
-make test        # pruebas de core-api + compilación de producción de la Web Trx y la App del socio
-make test-api    # solo las pruebas del motor de scoring y de la validación de cédula
+make test        # pruebas de core-api + Prettier, pruebas y compilación de la Web Trx y la App del socio
+make test-api    # solo las pruebas unitarias de core-api
+make test-integracion  # desembolso y pago contra Oracle real con fallas del core simuladas (Docker)
+make test-e2e    # recorrido CU-01 → CU-06 contra el entorno levantado (make up)
 ```
 
 `scripts/run-tests.sh` hace tres cosas:
@@ -178,7 +180,15 @@ make test-api    # solo las pruebas del motor de scoring y de la validación de 
 2. Usa JDK 21 y Node 22 locales si coinciden con `mise.toml`; si no, corre lo mismo en Docker con las imágenes del manifiesto. No deja `node_modules` ni archivos de root en el repo.
 3. Resume el resultado (por ejemplo, `6 pruebas · 0 fallos`).
 
-Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí.
+Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí. Cubren el motor de scoring (con casos límite), la matriz de roles, el aislamiento entre socios, el desembolso y el pago idempotentes, el límite de intentos de ingreso y la configuración segura.
+
+`tests/Services/core-api/IntegrationTests` levanta Oracle con Testcontainers (los mismos scripts del Compose) y reemplaza el core por WireMock para provocar lo que el e2e no puede: error 500, conexión cortada, respuesta más lenta que el timeout y rechazo, en el desembolso y en el pago, con la conciliación posterior. Corre con `./gradlew integrationTest` y en el CI.
+
+El core bancario, los servicios externos y la nube privada tienen circuitos y límites de concurrencia independientes. Cada sistema admite hasta ocho llamadas simultáneas. El circuito abre durante 30 segundos cuando fallan al menos la mitad de las llamadas de su ventana de hasta 20, tras registrar un mínimo de 10. Una lectura con un fallo transitorio puede reintentarse una vez. Los movimientos bancarios siguen el flujo de confirmación y conciliación con su referencia original.
+
+Los tiempos de conexión y lectura se ajustan en `application.yml` con las variables `CREDITO_{CORE,EXTERNOS,NUBE}_{CONEXION,LECTURA}_MS`. Si la evaluación pierde acceso al core o a los servicios externos, la solicitud permanece en su subetapa y la API devuelve `503 PROCESAMIENTO_EN_ESPERA`. El expediente muestra el mensaje para volver a intentar el procesamiento.
+
+`tests/e2e/recorrido_cu01_cu06.py` recorre el flujo completo contra la API real y Oracle: solicitud desde la app, KYC, documentos, motor, comité si corresponde, aceptación, formalización, desembolso, pago con reintento idempotente, cobranza y provisiones, además de comprobar que otro socio y los roles equivocados reciben 404 o 403. Necesita el entorno levantado y crea datos nuevos en cada corrida, por eso no entra en `make test` ni en el CI.
 
 **Hooks de Git** (opcionales: `make hooks`; se deshacen con `git config --unset core.hooksPath`):
 
@@ -187,9 +197,19 @@ Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del 
 
 Solo actúan sobre archivos de `credito-app`, así que no molestan al resto del repositorio. `make hooks` no pisa un `core.hooksPath` que ya exista.
 
-**Integración continua:** `.github/workflows/build-test.yml` instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh todo`, valida el Compose y guarda los resultados de las pruebas. GitHub solo lee `.github/` en la raíz del repositorio, así que se ejecuta cuando `credito-app` es la raíz de su propio repo.
+**Integración continua:** en el monorepo, `ci-cd.yml` de la raíz detecta `dev/credito-app` (`devops/scripts/detect-projects.sh`) y en cada PR que lo toca corre Prettier, lint, typecheck y pruebas de cada app, `gradlew test codenarcMain codenarcTest` de core-api, el contrato de herramientas y la validación de los Compose. `.github/workflows/build-test.yml` de esta carpeta solo se ejecuta cuando `credito-app` es la raíz de su propio repo.
 
 **Probar la API a mano:** `_httpclients/core-api/` tiene peticiones de solo lectura para REST Client (`auth.http`, `web-trx.http`, `movil.http` e `info.http`). Cada archivo hace su propio ingreso y reutiliza el token. El entorno se elige abajo a la derecha en VS Code: `core-api` (:8080 directo), `web-nginx` (:8081) o `movil-nginx` (:8082), definidos en `.vscode/settings.json`.
+
+El perfil `simulador` publica el contrato en `/v3/api-docs`. Después de cambiar un controlador o DTO, ejecuta `CREDITO_REGENERAR_OPENAPI=1 ./gradlew test --tests '*ContratoApiTest'` desde `src/Services/core-api`. Luego, desde la raíz de Crédito App, ejecuta `node scripts/generar-tipos-api.mjs` y guarda el JSON y los dos archivos TypeScript generados. La suite de la API compara el contrato publicado con el versionado y verifica que ambos clientes usen tipos generados para ese contrato.
+
+## Simulación y observabilidad
+
+El Compose de desarrollo levanta WireMock en `localhost:8083`. Lee las semillas de `src/Services/core-api/src/simulador/resources/simulador` y conserva los documentos en el volumen `expediente`. El jar de la API se comprueba durante la compilación para excluir el simulador. Las cuentas demo requieren el perfil Spring `simulador`.
+
+Para consultar las reglas y las métricas, inicia el Compose con `--profile observabilidad` y abre `http://localhost:9090/alerts`. Prometheus consulta el puerto de gestión 9091. La latencia de la API se agrupa por plantilla de ruta y la de los clientes por sistema. El umbral financiero usa `credito.alertas.minutos-sin-confirmar`. El despliegue institucional puede cargar las mismas reglas en su Prometheus.
+
+La API devuelve un UUID en `X-Correlation-Id` y lo propaga a las integraciones. Los logs JSON incluyen los identificadores de correlación y traza. Activa `MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED=true` y configura `MANAGEMENT_OTLP_TRACING_ENDPOINT` para enviar spans a un recolector OTLP y `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` para ajustar el muestreo.
 
 ## Estructura
 
@@ -216,7 +236,9 @@ credito-app/
 │       ├── web/                Web Trx (Angular)
 │       └── movil/              App del socio (React PWA)
 ├── tests/
-│   └── Services/core-api/UnitTests/   pruebas del motor de scoring y de la cédula
+│   ├── Services/core-api/UnitTests/   pruebas unitarias y de controlador de core-api
+│   ├── Services/core-api/IntegrationTests/   Oracle (Testcontainers) + core simulado (WireMock)
+│   └── e2e/                    recorrido CU-01 → CU-06 contra el entorno levantado
 ├── .editorconfig · .gitattributes · .gitignore
 ├── CONTRIBUTION.md             dónde va cada cambio y reglas del proyecto
 ├── DESIGN.md · PRODUCT.md      sistema visual y contexto de producto
@@ -241,15 +263,15 @@ credito-app/
 | `assets/tokens.css` | Fuente única de los tokens de diseño; se copia a `src/UIs/web/src/styles/` y `src/UIs/movil/src/estilos/`. |
 | `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/credito/sql`. |
 | `deployments/docker-compose/docker-compose.yaml` | Compose base: incluye infraestructura y servicios. Lo usan `make up`, `make down` y `make reset`. |
-| `deployments/docker-compose/docker-compose.infrastructure.yaml` | Solo Oracle y Mailpit (`make infra`), para desarrollar sin Compose. |
+| `deployments/docker-compose/docker-compose.infrastructure.yaml` | Define Oracle y Mailpit para desarrollo. |
 | `deployments/docker-compose/docker-compose.services.yaml` | core-api, web y móvil, construidos desde `src/`. |
 | `deployments/docker-compose/.env.example` | Plantilla de variables; se copia a `.env` en la misma carpeta (`make env`). |
 | `docs/` | Arquitectura detallada por etapa, endpoints y tablas. |
 | `scripts/run-tests.sh` | Pruebas de core-api y compilación de las dos apps (local o en Docker). |
-| `scripts/generar_datos_prueba.py` | Escribe `src/Database/oracle/05_datos_prueba.sql` y los JSON de los simuladores de core-api desde una misma semilla. |
+| `scripts/generar_datos_prueba.py` | Escribe `src/Database/oracle/05_datos_prueba.sql` y los JSON de WireMock desde una misma semilla. |
 | `src/Database/oracle/` | 01 esquema · 02 catálogos y tarifario · 03 `PKG_CREDITO` · 04 vistas · 05 datos de prueba. |
 | `src/Database/migraciones/` | Cambios para bases creadas antes de una versión. |
-| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `simulador/` perfil `simulador`. |
+| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `src/simulador/` servicio WireMock de desarrollo. |
 | `src/UIs/web/` | Web Trx: panel, bandeja, expediente, nueva solicitud, comité, cartera, provisiones, tarifario. |
 | `src/UIs/movil/` | App del socio: inicio, solicitar, seguimiento, crédito y pago, simulador, perfil LOPDP. |
 | `tests/Services/core-api/UnitTests/` | Pruebas JUnit del servicio; `build.gradle` las declara como su `sourceSet` de test. |
@@ -276,7 +298,7 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 
 ## Seguridad y LOPDP
 
-- JWT HS256 sin estado y roles verificados en cada endpoint (`@PreAuthorize`). El socio solo ve sus propios datos.
+- JWT HS256 de 15 minutos y roles verificados en cada endpoint (`@PreAuthorize`). La sesión se renueva hasta ocho horas desde el ingreso. Oracle guarda el hash del token de renovación y revoca la familia de sesión al salir, desactivar la cuenta o cambiar la clave. Los JWT emitidos antes de la migración vencen según su fecha original.
 - Sin una autorización LOPDP vigente el motor no consulta el buró: la base lo exige además con la FK `tb_consulta_externa.id_consentimiento`. El socio puede revocarla desde su perfil.
 - Bitácora en `tb_auditoria`, cédulas enmascaradas en el expediente y la app del socio (el panel y la bandeja del personal las muestran completas) y hash SHA-256 de cada documento del expediente.
 - Claves con PBKDF2 o BCrypt (`DelegatingPasswordEncoder`); CSP y cabeceras de seguridad en nginx; CORS restringido.
@@ -285,8 +307,9 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 
 Las variables siguientes van en `deployments/docker-compose/.env`, o en el gestor de secretos del entorno.
 
-- `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
-- `CREDITO_JWT_SECRET` propio, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos.
-- Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`.
+- `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. El perfil `simulador` habilita `/auth/demo`. Las rutas `/sim/**` pertenecen al servicio WireMock de desarrollo.
+- `CREDITO_JWT_SECRET` propio (core-api no arranca con el de desarrollo fuera del perfil `simulador`), `CREDITO_DB_PASSWORD`, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos. Sin estas variables core-api no arranca.
+- Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`; antes del 2026-12-07, `2026-12-07_desembolso_y_pago_idempotentes.sql` y `2026-12-07_pago_sugerido_con_mora.sql` (esta última vuelve a crear `03` y `04`).
+- En un esquema existente que aún no tenga los cambios del Bloque 3, aplicar `2026-12-07_simulacion_amortizacion.sql`, `2026-12-07_sesiones_renovables.sql` y `2026-12-07_modelos_scoring.sql` desde `src/Database/migraciones` antes de desplegar la API. La guía de calibración describe cómo preparar y comparar una nueva versión del modelo. [Calibración del scoring](docs/CALIBRACION_SCORING.md)
 - Correo saliente con el SMTP de la institución: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
 - Pendiente de integrar con proveedores reales: biometría, firma electrónica del contrato y el pagaré, y notificaciones al socio.
