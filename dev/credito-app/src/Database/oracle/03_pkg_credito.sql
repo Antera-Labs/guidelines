@@ -6,7 +6,8 @@
 
 CREATE OR REPLACE PACKAGE pkg_credito AS
 
-  -- Errores de negocio (ORA-20xxx) que el backend traduce a HTTP 409/422
+  -- Errores de negocio (ORA-20xxx). ManejoErrores los traduce: 20001 → 404; 20011 y 20021 → 409
+  -- (el recurso cambió de estado); el resto → 422 (regla de negocio)
   e_credito_inexistente   CONSTANT PLS_INTEGER := -20001;
   e_monto_invalido        CONSTANT PLS_INTEGER := -20010;
   e_credito_cancelado     CONSTANT PLS_INTEGER := -20011;
