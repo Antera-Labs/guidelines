@@ -93,9 +93,16 @@ then
 else
   aviso "No se pudo activar secret scanning (en repos privados requiere GitHub Advanced Security)."
 fi
-gh api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null 2>&1 && echo "  alertas de Dependabot: activadas" || aviso "No se pudieron activar las alertas de Dependabot."
-gh api -X PATCH "repos/$REPO/code-scanning/default-setup" -f state=not-configured >/dev/null 2>&1 &&
-  echo "  CodeQL default setup: apagado (lo maneja sast.yml)" || aviso "No se pudo apagar el default setup de CodeQL: revísalo en Settings → Code security."
+if gh api -X PUT "repos/$REPO/vulnerability-alerts" >/dev/null 2>&1; then
+  echo "  alertas de Dependabot: activadas"
+else
+  aviso "No se pudieron activar las alertas de Dependabot."
+fi
+if gh api -X PATCH "repos/$REPO/code-scanning/default-setup" -f state=not-configured >/dev/null 2>&1; then
+  echo "  CodeQL default setup: apagado (lo maneja sast.yml)"
+else
+  aviso "No se pudo apagar el default setup de CodeQL: revísalo en Settings → Code security."
+fi
 
 paso "Línea base v1.0.0"
 if gh api "repos/$REPO/git/ref/tags/v1.0.0" >/dev/null 2>&1; then
