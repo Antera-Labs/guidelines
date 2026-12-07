@@ -170,6 +170,30 @@ export interface Aviso {
   texto: string;
 }
 
+/** Aviso tras validar la identidad (KYC), según el resultado que devolvió el backend (A3). */
+export function avisoKyc(resultado: string | null | undefined): Pick<Aviso, 'texto' | 'tipo'> {
+  switch (resultado) {
+    case 'APROBADO':
+      return {
+        texto: 'Identidad validada en Registro Civil, biometría y listas restrictivas.',
+        tipo: 'ok',
+      };
+    case 'OBSERVADO':
+      return {
+        texto:
+          'Identidad observada: no se pudo confirmar en línea. El socio debe verificarse en la agencia con su cédula.',
+        tipo: 'error',
+      };
+    case 'RECHAZADO':
+      return {
+        texto: 'Identidad rechazada por listas restrictivas: la solicitud quedó cerrada.',
+        tipo: 'error',
+      };
+    default:
+      return { texto: 'No se recibió el resultado de la validación de identidad.', tipo: 'error' };
+  }
+}
+
 /** Avisos efímeros (toasts) en una región aria-live. */
 @Injectable({ providedIn: 'root' })
 export class Avisos {

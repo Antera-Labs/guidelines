@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dinero, enmascarar, porcentaje } from './formato';
+import { avisoKyc, dinero, enmascarar, porcentaje } from './formato';
 
 // Prueba de humo: confirma que el runner (Vitest con @angular/build:unit-test)
 // funciona en local y en el CI. Las pruebas de cada pantalla quedan para el equipo.
@@ -15,5 +15,13 @@ describe('formato', () => {
 
   it('deja visibles solo los 4 últimos dígitos de la cédula (LOPDP)', () => {
     expect(enmascarar('1104567890')).toBe('•••• 7890');
+  });
+
+  it('avisa el resultado real de la validación de identidad (A3)', () => {
+    expect(avisoKyc('APROBADO').tipo).toBe('ok');
+    expect(avisoKyc('OBSERVADO')).toEqual(expect.objectContaining({ tipo: 'error' }));
+    expect(avisoKyc('OBSERVADO').texto).toContain('observada');
+    expect(avisoKyc('RECHAZADO').texto).toContain('cerrada');
+    expect(avisoKyc(undefined).tipo).toBe('error');
   });
 });
