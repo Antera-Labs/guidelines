@@ -316,19 +316,22 @@ class SolicitudServicio {
             guardarConsultaExterna(id, consentimiento.idConsentimiento as Long, buro, central)
             sub = '2.3'
         }
+        // M1: desde aquí todo ocurre en esta transacción, así que cada evento del motor se registra en su
+        // propia subetapa (2.3 integración, 3.1 filtros, 3.2 capacidad, 3.3 modelo, 3.4 segmentación, 4.1 matriz).
+        // Las de 2.1 y 2.2 marcan la siguiente: si procesar se reanuda, no repite el core ni el buró.
         if (idx(sub) <= idx('2.3')) {
-            bd.avanzarEtapa(id, '3.1', 'Datos integrados y depurados', 'Variables normalizadas para el modelo.', actorAuto)
+            bd.avanzarEtapa(id, '2.3', 'Datos integrados y depurados', 'Variables normalizadas para el modelo.', actorAuto)
         }
         // ---- 3.1 a 3.4 + 4.1
         Map entradaYCalidad = armarEntrada(id, s, socio)
         MotorScoring.Entrada e = entradaYCalidad.entrada as MotorScoring.Entrada
         Map ev = motor.evaluar(e)
         guardarEvaluacion(id, ev, e, entradaYCalidad)
-        bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, actorAuto)
-        bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada',
+        bd.avanzarEtapa(id, '3.1', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, actorAuto)
+        bd.avanzarEtapa(id, '3.2', 'Capacidad de pago analizada',
                 String.format('Cuota/ingreso %.1f %%; flujo disponible $%,.2f.', (ev.rci as BigDecimal) * 100, ev.flujo), actorAuto)
-        bd.avanzarEtapa(id, '3.4', 'Score calculado', String.format('Score %d, probabilidad de default %.2f %%.', ev.score, (ev.pd as BigDecimal) * 100), actorAuto, false)
-        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}).", actorAuto, false)
+        bd.avanzarEtapa(id, '3.3', 'Score calculado', String.format('Score %d, probabilidad de default %.2f %%.', ev.score, (ev.pd as BigDecimal) * 100), actorAuto, false)
+        bd.avanzarEtapa(id, '3.4', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}).", actorAuto, false)
 
         bd.insertar('tb_decision', [
             id_solicitud: id, instancia: 'MATRIZ_AUTOMATICA', dictamen: ev.dictamen,

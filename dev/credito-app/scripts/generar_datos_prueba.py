@@ -700,7 +700,8 @@ def main():
                 }))
             evento("2.3", "Buró y central de riesgos consultados", "Consulta autorizada por el socio (LOPDP).")
         if n_hasta >= ORDEN.index("3.1"):
-            evento("3.1", "Datos integrados y depurados", "Variables normalizadas para el modelo.")
+            # M1: cada evento del motor en su propia subetapa (2.3 integración … 3.4 segmentación)
+            evento("2.3", "Datos integrados y depurados", "Variables normalizadas para el modelo.")
         if n_hasta >= ORDEN.index("3.2"):
             id_eval += 1
             f = ev["filtros"]
@@ -716,11 +717,11 @@ def main():
                 "factores": json.dumps(ev["factores"], ensure_ascii=False),
                 "fecha_evaluacion": Raw(hace(t_evento(ORDEN.index("3.2")))),
             }))
-            evento("3.2", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
+            evento("3.1", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
         if n_hasta >= ORDEN.index("4.1"):
-            evento("3.3", "Capacidad de pago analizada", f"Cuota/ingreso {ev['rci'] * 100:.1f} %; flujo disponible ${ev['flujo']:,.2f}.")
-            evento("3.4", "Score calculado", f"Score {ev['score']}, probabilidad de default {ev['pd'] * 100:.2f} %.", visible="N")
-            evento("4.1", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}).", visible="N")
+            evento("3.2", "Capacidad de pago analizada", f"Cuota/ingreso {ev['rci'] * 100:.1f} %; flujo disponible ${ev['flujo']:,.2f}.")
+            evento("3.3", "Score calculado", f"Score {ev['score']}, probabilidad de default {ev['pd'] * 100:.2f} %.", visible="N")
+            evento("3.4", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}).", visible="N")
             id_dec += 1
             w(insert("tb_decision", {
                 "id_decision": id_dec, "id_solicitud": sol_id, "instancia": "MATRIZ_AUTOMATICA", "dictamen": ev["dictamen"],
