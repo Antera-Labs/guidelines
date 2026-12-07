@@ -82,6 +82,44 @@ class FallasDelCoreTest {
     @Autowired CarteraServicio cartera
     @Autowired PagoIntentoRepositorio intentos
 
+    @Test
+    void 'Oracle calcula los vectores de cuota y liquida el saldo de la simulación'() {
+        def vectores = new JsonSlurper().parse(new File(RAIZ, 'tests/vectores/cuotas.json'))
+        vectores.casos.each { caso ->
+            BigDecimal cuota = jdbc.queryForObject(
+                'SELECT pkg_credito.cuota_francesa(?, ?, ?) FROM dual',
+                BigDecimal, caso.monto, caso.tasaAnual, caso.plazo)
+            assertEquals(0, cuota.compareTo(caso.cuota as BigDecimal), caso.toString())
+
+            def filas = jdbc.queryForList(
+                'SELECT numero, capital, cuota, saldo FROM TABLE(pkg_credito.tabla_simulada(?, ?, ?)) ORDER BY numero',
+                caso.monto, caso.tasaAnual, caso.plazo)
+            assertEquals(caso.plazo as int, filas.size())
+            assertEquals(0, (filas.first().CUOTA as BigDecimal).compareTo(cuota))
+            assertEquals(0, (filas.last().SALDO as BigDecimal).signum())
+            BigDecimal capital = filas.sum { it.CAPITAL as BigDecimal } as BigDecimal
+            assertEquals(0, capital.compareTo(caso.monto as BigDecimal))
+        }
+    }
+
+    @Test
+    void 'la simulación pública devuelve la tabla de Oracle y sus totales'() {
+        CORE.stubFor(get(urlEqualTo('/informacion/productos')).willReturn(okJson(JsonOutput.toJson(
+            [productos: [[id: 1, nombre: 'Prueba', montoMinimo: 100, montoMaximo: 2000,
+                          plazoMaximoMeses: 24, tasaReferencial: 23.59]]]))))
+        def respuesta = mvc.perform(MockMvcRequestBuilders.post('/api/v1/info/simulacion')
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(JsonOutput.toJson([idProducto: 1, monto: 1500, plazoMeses: 12])))
+            .andReturn().response
+        assertEquals(200, respuesta.status, respuesta.contentAsString)
+        def resultado = new JsonSlurper().parseText(respuesta.contentAsString)
+        assertEquals(141.54G, resultado.cuota)
+        assertEquals(12, resultado.tabla.size())
+        assertEquals(0, (resultado.tabla.last().saldo as BigDecimal).signum())
+        assertEquals(resultado.tabla.sum { it.cuota }, resultado.totalPagar)
+        assertEquals(resultado.totalPagar - resultado.monto, resultado.totalIntereses)
+    }
+
     @BeforeEach
     void coreConCuentaDeAhorros() {
         CORE.resetAll()

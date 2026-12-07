@@ -16,6 +16,7 @@ import json
 import math
 import random
 import re
+from decimal import Decimal, ROUND_HALF_UP, localcontext
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -132,8 +133,20 @@ class Raw(str):
 
 
 def cuota_francesa(monto, tasa, plazo):
-    i = tasa / 100 / 12
-    return round(monto * i / (1 - (1 + i) ** -plazo), 2)
+    with localcontext() as contexto:
+        contexto.prec = 40
+        principal = Decimal(str(monto))
+        i = Decimal(str(tasa)) / 1200
+        cuota = principal * i / (1 - (1 + i) ** -plazo) if i else principal / plazo
+        return float(cuota.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+
+
+def validar_vectores_cuota():
+    ruta = RAIZ / "tests/vectores/cuotas.json"
+    for caso in json.loads(ruta.read_text(encoding="utf-8"))["casos"]:
+        calculada = cuota_francesa(caso["monto"], caso["tasaAnual"], caso["plazo"])
+        if calculada != caso["cuota"]:
+            raise ValueError(f"Cuota calculada {calculada} distinta del vector {caso}")
 
 
 def valor_presente(cuota, tasa, plazo):
@@ -287,6 +300,7 @@ def condiciones(c, ev, prod, bienes):
 
 # ---------------------------------------------------------------- generación
 def main():
+    validar_vectores_cuota()
     productos = leer_productos()
     micro = {"MIN": [1, 3, 5, 6], "SIM": [7, 8, 10, 11, 12], "AMP": [13, 15, 16, 17, 18]}
     consumo = [19, 20, 23, 24]

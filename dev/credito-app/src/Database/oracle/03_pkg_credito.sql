@@ -15,6 +15,13 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
   e_estado_invalido       CONSTANT PLS_INTEGER := -20021;
 
   FUNCTION cuota_francesa (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER) RETURN NUMBER DETERMINISTIC;
+
+  -- Tabla de amortización (T10, ADR-007): única implementación. La usan GENERAR_TABLA_AMORTIZACION
+  -- (crédito real, con la cuota pactada) y el simulador público (p_cuota NULL → cuota francesa).
+  TYPE t_cuota_simulada IS RECORD (numero NUMBER, capital NUMBER, interes NUMBER, cuota NUMBER, saldo NUMBER);
+  TYPE t_tabla_simulada IS TABLE OF t_cuota_simulada;
+  FUNCTION tabla_simulada (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER, p_cuota NUMBER DEFAULT NULL)
+    RETURN t_tabla_simulada PIPELINED;
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN CHAR DETERMINISTIC;
   -- Interés de mora de una cuota a la fecha (v_tabla_amortizacion lo usa para el pago sugerido)
   FUNCTION mora_cuota (p_saldo_capital NUMBER, p_tasa NUMBER, p_venc DATE, p_fecha DATE) RETURN NUMBER;
@@ -67,6 +74,26 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     RETURN ROUND(p_monto * v_i / (1 - POWER(1 + v_i, -p_plazo)), 2);
   END cuota_francesa;
 
+  FUNCTION tabla_simulada (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER, p_cuota NUMBER DEFAULT NULL)
+    RETURN t_tabla_simulada PIPELINED IS
+    v_i     NUMBER := p_tasa_anual / 100 / 12;
+    v_cuota NUMBER := NVL(p_cuota, cuota_francesa(p_monto, p_tasa_anual, p_plazo));
+    v_saldo NUMBER := p_monto;
+    v_fila  t_cuota_simulada;
+  BEGIN
+    FOR k IN 1 .. p_plazo LOOP
+      v_fila.numero  := k;
+      v_fila.interes := ROUND(v_saldo * v_i, 2);
+      -- La última cuota absorbe el redondeo: el saldo termina exactamente en 0
+      v_fila.capital := CASE WHEN k = p_plazo THEN v_saldo ELSE v_cuota - v_fila.interes END;
+      v_fila.cuota   := v_fila.capital + v_fila.interes;
+      v_saldo        := v_saldo - v_fila.capital;
+      v_fila.saldo   := v_saldo;
+      PIPE ROW (v_fila);
+    END LOOP;
+    RETURN;
+  END tabla_simulada;
+
   -- -------------------------------------------------------------------
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN CHAR DETERMINISTIC IS
   BEGIN
@@ -116,29 +143,14 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
 
   -- -------------------------------------------------------------------
   PROCEDURE generar_tabla_amortizacion (p_id_credito IN NUMBER) IS
-    v_cr      tb_credito%ROWTYPE;
-    v_i       NUMBER;
-    v_saldo   NUMBER;
-    v_interes NUMBER;
-    v_capital NUMBER;
+    v_cr tb_credito%ROWTYPE;
   BEGIN
     SELECT * INTO v_cr FROM tb_credito WHERE id_credito = p_id_credito;
     DELETE FROM tb_cuota WHERE id_credito = p_id_credito;
 
-    v_i     := v_cr.tasa_nominal / 100 / 12;
-    v_saldo := v_cr.monto;
-
-    FOR k IN 1 .. v_cr.plazo_meses LOOP
-      v_interes := ROUND(v_saldo * v_i, 2);
-      IF k = v_cr.plazo_meses THEN
-        v_capital := v_saldo;
-      ELSE
-        v_capital := v_cr.cuota_mensual - v_interes;
-      END IF;
-      v_saldo := v_saldo - v_capital;
-
+    FOR q IN (SELECT * FROM TABLE(tabla_simulada(v_cr.monto, v_cr.tasa_nominal, v_cr.plazo_meses, v_cr.cuota_mensual))) LOOP
       INSERT INTO tb_cuota (id_credito, numero, fecha_vencimiento, capital, interes, valor_cuota, saldo_capital)
-      VALUES (p_id_credito, k, ADD_MONTHS(v_cr.fecha_desembolso, k), v_capital, v_interes, v_capital + v_interes, v_saldo);
+      VALUES (p_id_credito, q.numero, ADD_MONTHS(v_cr.fecha_desembolso, q.numero), q.capital, q.interes, q.cuota, q.saldo);
     END LOOP;
   END generar_tabla_amortizacion;
 

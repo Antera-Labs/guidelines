@@ -1,0 +1,77 @@
+{
+  "descripcion": "Cuota francesa: monto · i / (1 − (1 + i)^−n), i = tasa anual / 1200, redondeada a 2 decimales (HALF_UP). Tasa 0: monto / n. La verifican Groovy (MotorScoring), PL/SQL (PKG_CREDITO) y el generador de datos (ADR-007).",
+  "casos": [
+    {
+      "monto": 6000,
+      "tasaAnual": 16.5,
+      "plazo": 24,
+      "cuota": 295.21
+    },
+    {
+      "monto": 5000,
+      "tasaAnual": 21.8,
+      "plazo": 24,
+      "cuota": 258.9
+    },
+    {
+      "monto": 1500,
+      "tasaAnual": 23.59,
+      "plazo": 12,
+      "cuota": 141.54
+    },
+    {
+      "monto": 1200,
+      "tasaAnual": 12,
+      "plazo": 1,
+      "cuota": 1212.0
+    },
+    {
+      "monto": 6000,
+      "tasaAnual": 0,
+      "plazo": 24,
+      "cuota": 250.0
+    },
+    {
+      "monto": 100,
+      "tasaAnual": 24.09,
+      "plazo": 60,
+      "cuota": 2.88
+    },
+    {
+      "monto": 80000,
+      "tasaAnual": 24.09,
+      "plazo": 60,
+      "cuota": 2305.62
+    },
+    {
+      "monto": 3000,
+      "tasaAnual": 15.6,
+      "plazo": 18,
+      "cuota": 188.0
+    },
+    {
+      "monto": 20000,
+      "tasaAnual": 11.25,
+      "plazo": 48,
+      "cuota": 519.34
+    },
+    {
+      "monto": 750,
+      "tasaAnual": 28.5,
+      "plazo": 6,
+      "cuota": 135.59
+    },
+    {
+      "monto": 12345.67,
+      "tasaAnual": 19.99,
+      "plazo": 36,
+      "cuota": 458.75
+    },
+    {
+      "monto": 1000,
+      "tasaAnual": 0.01,
+      "plazo": 12,
+      "cuota": 83.34
+    }
+  ]
+}

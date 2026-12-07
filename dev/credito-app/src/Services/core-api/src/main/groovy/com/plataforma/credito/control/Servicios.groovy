@@ -408,8 +408,12 @@ class AutenticacionServicio {
 class InformacionServicio {
 
     final NubePrivadaCliente nube
+    final Bd bd
 
-    InformacionServicio(NubePrivadaCliente nube) { this.nube = nube }
+    InformacionServicio(NubePrivadaCliente nube, Bd bd) {
+        this.nube = nube
+        this.bd = bd
+    }
 
     Map productos() { nube.informacion('productos') ?: [productos: []] }
 
@@ -417,7 +421,7 @@ class InformacionServicio {
 
     Map avisos() { nube.informacion('avisos') ?: [avisos: []] }
 
-    /** Simulador con el tarifario publicado (sin tocar la base transaccional). */
+    /** Simulador con el tarifario publicado y el cálculo de amortización de Oracle. */
     Map simular(Long idProducto, BigDecimal monto, Integer plazo) {
         Map p = (productos().productos as List<Map>).find { (it.id as Long) == idProducto }
         if (!p) throw ErrorNegocio.noEncontrado('El producto')
@@ -426,16 +430,11 @@ class InformacionServicio {
         }
         if (!plazo || plazo < 1 || plazo > (p.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${p.plazoMaximoMeses} meses.")
         BigDecimal tasa = p.tasaReferencial as BigDecimal
-        BigDecimal cuota = MotorScoring.cuotaFrancesa(monto, tasa, plazo)
-        BigDecimal total = cuota * plazo
-        BigDecimal i = tasa / 1200.0G
-        BigDecimal saldo = monto
-        def tabla = (1..plazo).collect { int n ->
-            BigDecimal interes = (saldo * i).setScale(2, RoundingMode.HALF_UP)
-            BigDecimal capital = n == plazo ? saldo : cuota - interes
-            saldo -= capital
-            [numero: n, capital: capital, interes: interes, cuota: capital + interes, saldo: saldo.max(0.0G)]
-        }
+        def tabla = bd.lista('''SELECT numero, capital, interes, cuota, saldo
+                                FROM TABLE(pkg_credito.tabla_simulada(:monto, :tasa, :plazo))
+                                ORDER BY numero''', [monto: monto, tasa: tasa, plazo: plazo])
+        BigDecimal cuota = tabla.first().cuota as BigDecimal
+        BigDecimal total = tabla.sum { it.cuota as BigDecimal } as BigDecimal
         [producto: p.nombre, tasaNominal: tasa,
          tasaEfectiva: BigDecimal.valueOf((Math.pow(1 + tasa.doubleValue() / 1200, 12) - 1) * 100).setScale(2, RoundingMode.HALF_UP),
          monto: monto, plazoMeses: plazo, cuota: cuota, totalIntereses: (total - monto).setScale(2, RoundingMode.HALF_UP),

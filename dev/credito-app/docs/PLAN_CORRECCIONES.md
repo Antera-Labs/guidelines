@@ -320,17 +320,17 @@ La validación encontró **4** implementaciones de la cuota, no 3, y **2** de la
 | TypeScript | `src/UIs/web/src/app/paginas/nueva-solicitud.ts:274` |
 
 **Documentación**
-- [ ] Un ADR que fije el dueño de cada cálculo: cartera y amortización en `PKG_CREDITO`, y evaluación y scoring en Groovy.
+- [x] El [ADR-007](adr/ADR-007-dueno-de-cada-calculo-financiero.md) fija el dueño de cada cálculo: cartera y amortización en `PKG_CREDITO`, y evaluación y scoring en Groovy.
 
 **Base de datos y backend**
-- [ ] Crear una función de simulación en `PKG_CREDITO` y hacer que `InformacionServicio.simular` la use.
+- [x] Crear una función de simulación en `PKG_CREDITO` y hacer que `InformacionServicio.simular` la use.
 
 **Frontend Web**
-- [ ] Quitar el cálculo local de la cuota y usar `/info/simulacion`.
+- [x] Quitar el cálculo local de la cuota y usar `/info/simulacion`.
 
 **Pruebas y scripts**
-- [ ] Crear `tests/vectores/cuotas.json` y verificar con él todas las implementaciones mientras existan.
-- [ ] Hacer que el generador use los vectores o la API en lugar de copiar el motor.
+- [x] Verificar las implementaciones de Oracle, Groovy y Python con `tests/vectores/cuotas.json`.
+- [x] Validar la cuota del generador contra los vectores antes de regenerar los datos.
 
 ### 🟡 T11 · Modelo de scoring versionado
 **Rama:** `refactor/modelo-scoring-versionado` · **PR:** `refactor(core-api): modelo de scoring versionado`

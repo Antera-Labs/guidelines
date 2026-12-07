@@ -264,15 +264,30 @@ export class NuevaSolicitud {
       disponible: t[2] - t[3],
     };
   });
-  protected readonly cuotaEstimada = computed(() => {
-    this.version();
-    const p = this.producto();
-    const monto = Number(this.m['monto']);
-    const n = Number(this.m['plazoMeses']);
-    if (!p || !monto || !n) return null;
-    const i = Number(p['tasaReferencial']) / 1200;
-    return (monto * i) / (1 - Math.pow(1 + i, -n));
-  });
+  protected readonly cuotaEstimada = signal<number | null>(null);
+  private readonly datosSimulacion = computed(
+    () => {
+      this.version();
+      const p = this.producto();
+      const monto = Number(this.m['monto']);
+      const plazoMeses = Number(this.m['plazoMeses']);
+      if (
+        !p ||
+        !Number.isFinite(monto) ||
+        monto < p['montoMinimo'] ||
+        monto > p['montoMaximo'] ||
+        !Number.isInteger(plazoMeses) ||
+        plazoMeses < 1 ||
+        plazoMeses > p['plazoMaximoMeses']
+      )
+        return null;
+      return { idProducto: Number(p['idProducto']), monto, plazoMeses };
+    },
+    {
+      equal: (a, b) =>
+        a?.idProducto === b?.idProducto && a?.monto === b?.monto && a?.plazoMeses === b?.plazoMeses,
+    },
+  );
   protected readonly segmentos = computed(() => {
     const grupos = new Map<string, Mapa[]>();
     for (const p of this.productos()) {
@@ -291,6 +306,26 @@ export class NuevaSolicitud {
     effect(() => {
       const id = this.borrador() ?? null;
       untracked(() => this.abrir(id));
+    });
+    effect((onCleanup) => {
+      const datos = this.datosSimulacion();
+      this.cuotaEstimada.set(null);
+      if (!datos) return;
+      let vigente = true;
+      const espera = setTimeout(() => {
+        this.api
+          .post<{ cuota: number }>('/info/simulacion', datos)
+          .then(({ cuota }) => {
+            if (vigente) this.cuotaEstimada.set(cuota);
+          })
+          .catch(() => {
+            if (vigente) this.cuotaEstimada.set(null);
+          });
+      }, 300);
+      onCleanup(() => {
+        vigente = false;
+        clearTimeout(espera);
+      });
     });
     inject(DestroyRef).onDestroy(() => this.guardarActual());
   }
