@@ -39,6 +39,7 @@
 | 1.2.0 | 25/11/2026 | Ronald | Actualización de la vista de implementación y diagrama de componentes de desarrollo e interpretación (Arquitectura EAI) |
 | 1.3.0 | 25/11/2026 | Josué | Actualización de la Vista de Casos de Uso (CU-01 a CU-06) según el modelo ArchiMate v4 (Consulta AVAL), los diagramas de casos de uso corregidos V2 y la Especificación de Casos de Uso v4.0.0: el Score se obtiene del Buró AVAL (se elimina el scoring con LLM y RAG), CU-04 pasa al Asesor de Negocios y CU-05 y CU-06 se reestructuran en tres subcasos alineados a las subfases del modelo. |
 | 1.4.0 | 25/11/2026 | Alberto | Actualización de la Vista de Procesos (sección 7) según el Diagrama de Secuencia v2: siete diagramas SD-00 a SD-06 trazados a CU-01…CU-06 y DC-01…DC-06, con tabla de trazabilidad, fragmentos de concurrencia y control (alt, opt, par, loop, break) y endpoints de la CoreAPI. Reemplaza el diagrama único de evaluación con XGBoost. |
+| 1.5.0 | 07/12/2026 | Anthony | Vista de implementación: nueva sección 8.6 con la estructura real de `dev/credito-app`, la correspondencia de cada capa objetivo con lo construido y las decisiones registradas como ADR-001 a ADR-006. Las secciones 8.1 a 8.5 se mantienen como arquitectura objetivo. |
 
 ---
 
@@ -2526,6 +2527,44 @@ Dentro del modelo 4+1 de Kruchten, la Vista de Implementación (Desarrollo) mate
 | **Vista Lógica**<br>Diagrama de Clases (DC-01..06) y Robustez (DR/ECB-01..06) | Establece los objetos Borde («boundary»), Control («control»), Entidad («entity»), Interfaces («interface») y Adaptadores del dominio crediticio. | Los «boundary» se materializan en `/apps` (Angular/React) y `/platform/api-manager-ws`; los «control» en controladores/servicios de `/services/backend-groovy` y `/services/ml-scoring-engine`; las «entity» en `/shared/common-dtos-utils` y `/database/oracle-listas`; y los adaptadores en `/platform/esb-integrations`. |
 | **Vista de Procesos**<br>Diagramas de Secuencia (SD-00 a SD-06) | Describe la interacción temporal, llamadas REST/WS (POST/PUT/PATCH), validaciones LOPDP, consultas paralelas (`par`), cortes knock-out (`break`) y cierres periódicos (`loop`). | Las llamadas síncronas se implementan mediante endpoints REST en `/services/backend-groovy` gobernados por `/platform/api-manager-ws`; las validaciones de privacidad en Guardrail LOPDP (`/platform` y `/shared/security-entities`); y los eventos asíncronos/cierres diarios en `/platform/message-queue` y schedulers del backend. |
 | **Vista Física (Despliegue)**<br>Topología en Nube Privada IaaS | Determina los nodos virtuales y segmentos de red dentro de la Nube Privada de la cooperativa donde se ejecutan App Core, LDAP/AD, Base de Datos Oracle de Listas y los Web Services (WS). | Los artefactos físicos construidos en `/devops` (`.jar` Groovy, contenedores ML, bundles SPA Angular, `.apk`/`.ipa` React Native, manifiestos `/infra/containers` y scripts `/database/oracle-listas`) se despliegan en los segmentos de la Nube Privada IaaS (manteniendo Redis como opción no obligatoria). |
+
+
+### 8.6. Implementación Construida: Estructura Real de `dev/credito-app`
+Las secciones 8.1 a 8.5 describen la **arquitectura objetivo**. La primera versión construida está en `dev/credito-app` y simplifica varias capas de forma deliberada. Cada simplificación tiene su registro de decisión (ADR) en `dev/credito-app/docs/adr/`.
+
+```text
+dev/credito-app/
+├── src/
+│   ├── UIs/web/                  Capa 1 · Web Trx del personal (Angular, nginx :8081)
+│   ├── UIs/movil/                Capa 1 · App del socio, PWA React + Vite (nginx :8082)
+│   ├── Services/core-api/        Capa 2 · Groovy / Spring Boot, paquetes BCE:
+│   │     frontera/                 «boundary»: controladores REST del personal y del socio
+│   │     control/                  «control»: servicios por etapa, MotorScoring, Conciliacion
+│   │     entidad/                  «entity»: repositorios SQL, Bd, Transaccion
+│   │     integracion/              adaptadores REST: core bancario, nube privada, externos
+│   │     simulador/                simuladores de los sistemas externos (solo perfil simulador)
+│   └── Database/
+│       ├── oracle/               Capa 5 · 01 esquema · 02 catálogos · 03 PKG_CREDITO · 04 vistas V_* · 05 datos de prueba
+│       └── migraciones/          cambios para bases ya creadas
+├── tests/
+│   ├── Services/core-api/        pruebas unitarias y de controlador (motor, roles, aislamiento, dinero)
+│   └── e2e/                      recorrido CU-01 → CU-06 contra la API y Oracle
+├── deployments/docker-compose/   Capa 4 · Compose de desarrollo y de release
+├── scripts/                      run-tests.sh, generador de datos de prueba
+└── docs/                         ARQUITECTURA.md, adr/, PLAN_CORRECCIONES.md
+```
+
+| **Capa objetivo (8.2)** | **Implementación construida** | **Decisión** |
+| :--- | :--- | :--- |
+| 1. Presentación | Web Trx en Angular y App del socio como **PWA** (no React Native). Guards por rol y JWT en cada llamada. | ADR-002 |
+| 2. Negocio | **Un solo servicio** `core-api` en capas BCE. Motor de scoring en Groovy (regresión logística con coeficientes ilustrativos), sin servicio Python ni orquestador BPMN: las etapas avanzan con `PKG_CREDITO.AVANZAR_ETAPA`. | ADR-001, ADR-003 |
+| 3. Plataforma | nginx como proxy inverso con cabeceras de seguridad. JWT emitido por core-api con roles por endpoint (`@PreAuthorize`). Consentimiento LOPDP exigido por servicio y por FK. Sin Identity Server, API Manager, ESB ni colas. | ADR-005, ADR-006 |
+| 4. Infraestructura | Docker Compose (desarrollo y release). Sin Kubernetes ni IaC. | ADR-005 |
+| 5. Datos | Oracle con el paquete `PKG_CREDITO` para los movimientos de dinero y vistas `V_*` para las lecturas. Sin Redis. | ADR-004, ADR-005 |
+| 6. Compartidos | Sin biblioteca ni contratos OpenAPI compartidos: cada app define sus tipos y core-api devuelve mapas con nombres en camelCase. Pendiente en la hoja de ruta. | — |
+| 7. DevOps | `ci-cd.yml` de la raíz detecta `dev/credito-app` y corre formato, lint, typecheck, pruebas, CodeNarc, contrato de herramientas y validación de Compose; release, SAST y SonarQube en sus propios workflows. | — |
+
+Las integraciones con el Core Bancario y los servicios externos son REST síncronas. Las llamadas al core que mueven dinero van fuera de las transacciones de Oracle, con claves de idempotencia y una conciliación periódica (ADR-006). El detalle de endpoints por etapa y la matriz de roles están en `dev/credito-app/docs/ARQUITECTURA.md`.
 
 ---
 

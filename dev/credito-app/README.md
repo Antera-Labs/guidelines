@@ -56,7 +56,7 @@ Reglas de arquitectura, y cómo se cumplen:
 4. **Oracle relacional:** 29 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 9 vistas y un paquete PL/SQL.
 5. **Nube privada:** contenido informativo y repositorio del expediente digital (los documentos subidos en la etapa 1.3).
 
-Detalle por etapa, endpoints y tablas: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+Detalle por etapa, endpoints y tablas: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md). Las decisiones que separan esta implementación del SAD (monolito en capas, PWA, logit ilustrativo, `PKG_CREDITO`, sin Redis/ESB/Kubernetes, integraciones síncronas) están en [docs/adr](docs/adr/README.md).
 
 ## Levantar todo con Docker
 

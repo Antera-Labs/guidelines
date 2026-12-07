@@ -74,47 +74,39 @@ Aplicando la **Metodología de Ulrich (Nivel 3)**, la solución se estructura en
 
 6. **Explicabilidad Agéntica del Dictamen, RAG y Asistencia UAT**: Asistencia al analista mediante agentes de inteligencia artificial, recuperación aumentada por generación (RAG) y justificación de resultados en lenguaje natural. Incorpora una interfaz interactiva en Streamlit para las pruebas de aceptación de usuario (UAT).
 ---
-## Stack Tecnológico Cloud-Native
+## Stack Tecnológico
 
-La arquitectura del sistema sigue un enfoque **modular, multicapa y desacoplado**, organizado como un **System-Monorepo de 7 capas** que se despliega en la **Nube Privada IaaS de la cooperativa**. Está diseñada para soportar analítica predictiva con explicabilidad (RAG) y una integración controlada con el Core Bancario. Su estructura se organiza bajo el patrón **Borde-Control-Entidad (BCE)** e integra los arquetipos de diseño del *Microsoft Application Architecture Guide v2*:
+### Lo que está construido (`dev/credito-app`)
 
-1. **Capa de Presentación (Objetos Borde / Boundary) — `/apps`**:
-   - **Aplicación Móvil de Socios**: desarrollada en React Native para iOS y Android, distribuida como paquetes nativos `.apk` y `.ipa`.
-   - **Portal Web SPA**: desarrollado con Angular (TypeScript) y compilado como bundle estático (`dist/`: HTML, JS, CSS), con módulos *lazy-loaded* por etapa (CU-01 a CU-06).
-   - **Guards RBAC e Interceptores JWT** para el control de acceso por rol y la propagación del token en cada solicitud.
-   - Consume exclusivamente Web Services estandarizados sobre HTTPS/JSON y no contiene lógica transaccional crítica.
+La implementación cubre las seis etapas del flujo crediticio (CU-01 a CU-06) con el patrón **Borde-Control-Entidad (BCE)** del SAD. Las decisiones que la separan de la arquitectura objetivo están registradas como ADR en [`dev/credito-app/docs/adr`](dev/credito-app/docs/adr/README.md).
 
-2. **Capa de Negocio y Analítica (Objetos Control / Control) — `/services`**:
-   - **Backend Principal en Groovy** (controladores REST, servicios y DTOs), empaquetado como `.jar` / `.war` sobre la JVM. Implementa las reglas crediticias, los filtros *knock-out*, el cálculo de capacidad de pago y la validación de DTOs.
-   - **Motor de ML Scoring y RAG** en Python (Scikit-Learn y XGBoost), distribuido como imagen OCI/Docker. Calcula la Probabilidad de Default (PD) y el Score (0–1000) con explicabilidad mediante RAG.
-   - **Orquestador BPMN**, con definiciones `.bpmn` que modelan las 6 etapas del flujo de valor, incluidos los flujos de aprobación y cobranza.
+| Capa | Tecnología | Dónde |
+| :--- | :--- | :--- |
+| **Presentación del personal** | Web Trx en Angular (TypeScript), módulos *lazy-loaded* por pantalla, guards por rol y el JWT en cada llamada; servida por nginx | `src/UIs/web` |
+| **Presentación del socio** | App del socio como **PWA** en React + Vite, instalable y con service worker; servida por nginx ([ADR-002](dev/credito-app/docs/adr/ADR-002-pwa-en-lugar-de-react-native.md)) | `src/UIs/movil` |
+| **Negocio** | `core-api`: un solo servicio Groovy / Spring Boot en capas BCE, con JWT y roles por endpoint ([ADR-001](dev/credito-app/docs/adr/ADR-001-monolito-en-capas.md)) | `src/Services/core-api` |
+| **Scoring** | Filtros *knock-out*, capacidad de pago y regresión logística explicable por variable, con coeficientes **ilustrativos** a recalibrar ([ADR-003](dev/credito-app/docs/adr/ADR-003-logit-con-coeficientes-ilustrativos.md)) | `control/MotorScoring.groovy` |
+| **Datos** | Oracle: tablas, vistas `V_*` y el paquete `PKG_CREDITO` para desembolsos, pagos, cartera y provisiones ([ADR-004](dev/credito-app/docs/adr/ADR-004-logica-transaccional-en-pkg-credito.md)) | `src/Database/oracle` |
+| **Integraciones** | REST síncrono hacia el core bancario, la nube privada y los servicios externos (buró, SB/SEPS, Registro Civil, listas), con idempotencia y conciliación ([ADR-006](dev/credito-app/docs/adr/ADR-006-integraciones-sincronas.md)). En desarrollo, simuladores dentro de core-api (perfil `simulador`) | `integracion/`, `simulador/` |
+| **LOPDP y seguridad** | Consentimiento firmado y vigente como precondición del buró (también por FK), auditoría en `tb_auditoria`, PBKDF2/BCrypt, límite de intentos, CSP y cabeceras en nginx, secretos solo por variable de entorno | core-api, Oracle, nginx |
+| **Despliegue** | Docker Compose: nginx + core-api + Oracle, un Compose de desarrollo y otro de release ([ADR-005](dev/credito-app/docs/adr/ADR-005-sin-redis-esb-ni-kubernetes.md)) | `deployments/docker-compose` |
+| **DevOps** | `ci-cd.yml` detecta los proyectos afectados y corre formato, lint, typecheck, pruebas, CodeNarc, contrato de herramientas y validación de Compose; release con tag y artefactos, SAST y SonarQube | `.github/workflows`, `devops/` |
 
-3. **Capa de Plataforma y Seguridad Transversal — `/platform`**:
-   - **Reverse Proxy / Balanceador con WAF** como punto de entrada protegido.
-   - **Identity Server (SSO)** con SAML2 / OAuth2 / JWT e integración con LDAP/AD en la Nube Privada.
-   - **API Manager** para el gobierno de los Web Services y **Guardrail LOPDP** para la gestión del consentimiento y el cifrado de datos personales.
-   - **ESB y Message Queue** para la mediación de protocolos hacia App Core, Buró AVAL, Registro Civil y PLA/FT, y para el desacoplamiento asíncrono mediante tópicos y colas.
+El detalle (despliegue, endpoints por etapa, motor y matriz de roles) está en [`dev/credito-app/docs/ARQUITECTURA.md`](dev/credito-app/docs/ARQUITECTURA.md).
 
-4. **Capa de Infraestructura y Despliegue — `/infra`**:
-   - **Nube Privada IaaS** de la cooperativa (nodos, subredes y servicios), aprovisionada mediante plantillas IaC en **Terraform / Ansible**.
-   - **Docker, Docker Compose y Kubernetes** para el empaquetamiento, la orquestación de contenedores y el escalado horizontal de los Web Services.
-   - **Agentes de monitoreo (APM) y Log Storage** para la trazabilidad operativa y la alta disponibilidad.
-   - **Despliegue físico desacoplado** de las plataformas web y móvil, que permite gestionar sus ciclos de construcción, distribución y ejecución de manera independiente.
+### Hoja de ruta (arquitectura objetivo del SAD)
 
-5. **Capa de Persistencia y Datos (Objetos Entidad / Entity) — `/database`**:
-   - **Oracle** como base de datos relacional principal. Web y Móvil acceden a ella de forma desacoplada mediante Listas SQL controladas (`LST_SOCIOS`, `LST_CARTERA_ACTIVA`, `LST_MORA_4M`), lo que protege al Core Bancario.
-   - **Redis** como servidor de caché **opcional**, sin imponer una dependencia NoSQL (actualmente PJL no cuenta con una base de datos NoSQL).
-   - **Repositorio BI / Reporting y Auditoría LOPDP**, con reportes diarios y previsiones de pérdida esperada (PD × LGD × EAD).
+El SAD describe un **System-Monorepo de 7 capas** sobre la Nube Privada IaaS de la cooperativa. Lo siguiente forma parte de esa visión y **aún no está implementado**:
 
-6. **Capa de Componentes Compartidos — `/shared`**:
-   - **Contratos OpenAPI / WS** (`openapi-v1.yaml`) como fuente única de verdad de las interfaces.
-   - Biblioteca JVM **`shared-core-security.jar`** (Groovy/Java) y paquete NPM interno **`@pjl/shared-contracts`** (TypeScript, para Angular y React Native).
-   - DTOs transversales, entidades de seguridad (Usuario, Rol, ConsentimientoLOPDP), utilidades de cifrado y validación, y códigos de error unificados.
+- **Analítica:** modelo de ML (XGBoost / Scikit-Learn) entrenado con la cartera histórica, explicabilidad con RAG y asistencia agéntica al analista; Streamlit para UAT.
+- **Canal móvil nativo:** React Native (`.apk` / `.ipa`) si la institución exige presencia en tiendas o biometría del dispositivo.
+- **Plataforma:** Identity Server (SSO con SAML2 / OAuth2 e integración LDAP/AD), API Manager, WAF, ESB y Message Queue, Guardrail LOPDP con cifrado de datos personales en reposo.
+- **Orquestación:** motor BPMN para las etapas y la cobranza.
+- **Infraestructura:** Kubernetes, IaC con Terraform / Ansible, APM y almacenamiento centralizado de logs.
+- **Datos:** caché Redis opcional, repositorio BI / reporting.
+- **Compartidos:** contratos OpenAPI (`openapi-v1.yaml`) como fuente única de las interfaces y una biblioteca de DTOs y seguridad común a las apps.
 
-7. **Capa DevOps (CI/CD DevSecOps) — `/.github` y `/devops`**:
-   - **Pipelines CI/CD** definidos como workflows YAML (`.github/workflows/ci-cd.yml`).
-   - **Análisis estático con SonarQube**, pruebas SAST/DAST, pruebas unitarias y de integración, reportes de cobertura y verificación de reglas de seguridad y LOPDP.
-   - **Registro de artefactos** y scripts de release y rollback automatizado para la promoción controlada hacia los entornos de QA y producción en la Nube Privada IaaS.
+Cada elemento que pase a construirse debe llegar con su ADR.
 
 ---
 
@@ -136,9 +128,9 @@ El proyecto cuenta con un **Documento de Arquitectura de Software (SAD)** estruc
 
 ## Pilares Tecnológicos y Gobernanza LOPDP 
 
-* **Seguridad & LOPDP**: Encriptación TLS 1.3 en tránsito y AES-256 en reposo. Inspección de prompts por agentes guardianes para garantizar el derecho a la privacidad.
-* **Eficiencia**: Respuesta del scoring en tiempo real (< 300 ms) y lecturas de variables socioeconómicas en Redis (< 50 ms).
-* **Escalabilidad**: Arquitectura basada en microservicios y contenedores Docker listos para crecimiento horizontal.
+* **Seguridad & LOPDP**: Consentimiento firmado y vigente antes de consultar el buró, auditoría de accesos al expediente, roles por endpoint y secretos fuera del código. TLS en tránsito lo pone el despliegue de la institución; el cifrado de datos personales en reposo y los guardianes de prompts están en la hoja de ruta.
+* **Eficiencia**: El motor de scoring es local a core-api y no depende de servicios remotos; el tiempo de respuesta lo marcan las consultas al core y al buró (con timeouts de 3 s de conexión y 8 s de lectura).
+* **Escalabilidad**: Contenedores Docker sin estado de sesión (JWT); core-api puede replicarse detrás de nginx porque los contadores compartidos viven en Oracle.
 * **Compromiso**: Inclusión financiera real para microempresarios y pequeños comerciantes del sur del Ecuador. 
 
 ---
