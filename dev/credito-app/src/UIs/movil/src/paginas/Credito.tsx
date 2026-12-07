@@ -23,6 +23,8 @@ interface Cuota {
   valorCuota: number;
   estado: string;
   pendiente: number;
+  /** Lo que deja la cuota al día: REGISTRAR_PAGO cobra primero la mora (A4). */
+  pendienteConMora?: number;
   diasAtraso: number;
 }
 interface Pago {
@@ -55,9 +57,12 @@ export function PagarCuota({
   });
   const cuota = detalle.data?.tabla.find((q) => q.estado !== 'PAGADA');
   const vencidas = detalle.data?.tabla.filter((q) => q.estado === 'VENCIDA') ?? [];
+  const conMora = (q: Cuota) => q.pendienteConMora ?? q.pendiente;
   const sugerido = vencidas.length
-    ? vencidas.reduce((a, q) => a + q.pendiente, 0)
-    : (cuota?.pendiente ?? credito.cuotaMensual);
+    ? vencidas.reduce((a, q) => a + conMora(q), 0)
+    : cuota
+      ? conMora(cuota)
+      : credito.cuotaMensual;
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
   // Una clave por intento de pago: se reutiliza en los reintentos (sin conexión, tiempo agotado,
   // pago en proceso) para que el backend no debite dos veces, y se renueva tras un pago exitoso
@@ -78,7 +83,11 @@ export function PagarCuota({
       clave.current = null;
       setListo(r);
       alPagar();
-      aviso('Pago registrado. Gracias por pagar a tiempo.');
+      aviso(
+        vencidas.length
+          ? 'Pago registrado y aplicado a tus cuotas vencidas y su mora.'
+          : 'Pago registrado. Gracias por pagar a tiempo.',
+      );
     },
     onError: (e) => {
       if (e instanceof ErrorApi && e.estado === 422) clave.current = null;

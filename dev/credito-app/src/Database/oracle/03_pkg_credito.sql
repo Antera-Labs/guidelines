@@ -15,6 +15,8 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
 
   FUNCTION cuota_francesa (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER) RETURN NUMBER DETERMINISTIC;
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN CHAR DETERMINISTIC;
+  -- Interés de mora de una cuota a la fecha (v_tabla_amortizacion lo usa para el pago sugerido)
+  FUNCTION mora_cuota (p_saldo_capital NUMBER, p_tasa NUMBER, p_venc DATE, p_fecha DATE) RETURN NUMBER;
 
   PROCEDURE avanzar_etapa (
     p_id_solicitud  IN NUMBER,

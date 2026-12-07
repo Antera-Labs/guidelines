@@ -178,12 +178,19 @@ SELECT c.id_credito,
   LEFT JOIN tb_condicion_credito cc ON cc.id_solicitud = c.id_solicitud;
 
 -- Tabla de amortización ------------------------------------------------
+-- mora: interés de mora a hoy que REGISTRAR_PAGO cobra primero; pendiente_con_mora es lo que hay
+-- que pagar para dejar la cuota al día (el pago sugerido de las apps).
 CREATE OR REPLACE VIEW v_tabla_amortizacion AS
-SELECT q.id_cuota, q.id_credito, q.numero, q.fecha_vencimiento, q.capital, q.interes, q.valor_cuota, q.saldo_capital,
-       q.capital_pagado, q.interes_pagado, q.mora_pagada, q.estado, q.fecha_pago,
-       (q.capital - q.capital_pagado) + (q.interes - q.interes_pagado) AS pendiente,
-       CASE WHEN q.estado = 'VENCIDA' THEN TRUNC(SYSDATE) - q.fecha_vencimiento ELSE 0 END AS dias_atraso
-  FROM tb_cuota q;
+SELECT t.*, t.pendiente + t.mora AS pendiente_con_mora
+  FROM (SELECT q.id_cuota, q.id_credito, q.numero, q.fecha_vencimiento, q.capital, q.interes, q.valor_cuota, q.saldo_capital,
+               q.capital_pagado, q.interes_pagado, q.mora_pagada, q.estado, q.fecha_pago,
+               (q.capital - q.capital_pagado) + (q.interes - q.interes_pagado) AS pendiente,
+               CASE WHEN q.estado = 'VENCIDA' THEN TRUNC(SYSDATE) - q.fecha_vencimiento ELSE 0 END AS dias_atraso,
+               CASE WHEN q.estado = 'PAGADA' THEN 0
+                    ELSE GREATEST(0, pkg_credito.mora_cuota(q.capital - q.capital_pagado, c.tasa_nominal,
+                                                            q.fecha_vencimiento, TRUNC(SYSDATE)) - q.mora_pagada)
+               END AS mora
+          FROM tb_cuota q JOIN tb_credito c ON c.id_credito = q.id_credito) t;
 
 -- Provisiones del período por categoría --------------------------------
 CREATE OR REPLACE VIEW v_provisiones_resumen AS
