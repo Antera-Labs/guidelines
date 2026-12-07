@@ -189,9 +189,12 @@ class SolicitudServicio {
         [resultado: resultado, cedulaVerificada: cedulaOk, similitudBiometrica: similitud, listas: listas, solicitud: repo.cabecera(id)]
     }
 
-    private static void exigirKycPendiente(Map s) {
+    private void exigirKycPendiente(Map s) {
         exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) > idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
+        // M6: un KYC aprobado no se repite (volver a consultar podría degradarlo y repite consultas externas)
+        if (idx(s.idSubetapa as String) > idx('1.3') || repo.kyc(s.idSolicitud as Long)?.resultado == 'APROBADO') {
+            throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
+        }
     }
 
     private void guardarKyc(Long id, Map rc, Map listas, boolean cedulaOk, boolean bioOk, BigDecimal similitud, String resultado) {

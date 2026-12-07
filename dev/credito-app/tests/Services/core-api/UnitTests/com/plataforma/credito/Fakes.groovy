@@ -162,6 +162,10 @@ class SolicitudesFalsas extends SolicitudRepositorio {
 
     @Override Map condicion(Long id) { new LinkedHashMap(condicionFila) }
 
+    Map kycFila = null
+
+    @Override Map kyc(Long id) { kycFila }
+
     @Override Map expediente(Long id) { [idSolicitud: id, estado: fila.estado] }
 
     @Override Map detalle(Long id) { [externos: [[fuente: 'BURO_CREDITO', scoreBuro: 780]], documentos: []] }
