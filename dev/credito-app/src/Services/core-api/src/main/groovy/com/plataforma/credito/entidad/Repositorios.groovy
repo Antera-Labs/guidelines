@@ -3,6 +3,14 @@ package com.plataforma.credito.entidad
 import com.plataforma.credito.comun.ErrorNegocio
 import org.springframework.stereotype.Repository
 
+final class Busqueda {
+    static String contiene(String columna) { "${columna} LIKE :q ESCAPE '!'" }
+
+    static String patron(String texto) {
+        '%' + texto.trim().toUpperCase(Locale.ROOT).replace('!', '!!').replace('%', '!%').replace('_', '!_') + '%'
+    }
+}
+
 /** Lecturas del Value Stream: siempre desde vistas V_*. */
 @Repository
 class SolicitudRepositorio {
@@ -19,10 +27,10 @@ class SolicitudRepositorio {
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
         if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','DESEMBOLSANDO')"
         if (f.q) {
-            where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero LIKE :q)'
-            p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
+            where << "(${Busqueda.contiene('UPPER(socio)')} OR ${Busqueda.contiene('cedula')} OR ${Busqueda.contiene('numero')})"
+            p.q = Busqueda.patron(f.q as String)
         }
-        int limite = Math.min((f.limite ?: 200) as Integer, 500)
+        int limite = Math.max(1, Math.min(f.limite == null ? 200 : f.limite as Integer, 500))
         bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
                     ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 WHEN 'DESEMBOLSANDO' THEN 2 ELSE 3 END,
                              fecha_etapa ASC
@@ -122,8 +130,8 @@ class CarteraRepositorio {
         if (f.categoria) { where << 'categoria_riesgo = :cat'; p.cat = f.categoria }
         if (f.enMora) where << 'dias_mora > 0'
         if (f.q) {
-            where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'
-            p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
+            where << "(${Busqueda.contiene('UPPER(socio)')} OR ${Busqueda.contiene('cedula')} OR ${Busqueda.contiene('numero_operacion')})"
+            p.q = Busqueda.patron(f.q as String)
         }
         bd.lista("SELECT * FROM v_cartera WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
     }

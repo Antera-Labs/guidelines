@@ -4,9 +4,9 @@ Generador de datos de prueba SINTÉTICOS para el Sistema de Crédito.
 
 Produce, a partir de una sola semilla, datos coherentes entre sí:
   - src/Database/oracle/05_datos_prueba.sql        (base Oracle: transacciones)
-  - src/Services/core-api/src/main/resources/simulador/core-bancario.json   (core de la institución)
-  - src/Services/core-api/src/main/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
-  - src/Services/core-api/src/main/resources/simulador/nube/*.json          (nube privada: información)
+  - src/Services/core-api/src/simulador/resources/simulador/core-bancario.json   (core de la institución)
+  - src/Services/core-api/src/simulador/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
+  - src/Services/core-api/src/simulador/resources/simulador/nube/*.json          (nube privada: información)
 
 Las personas, cédulas, cuentas y montos son ficticios. El tarifario se toma de 02_catalogos.sql.
 Uso:  python3 -I scripts/generar_datos_prueba.py
@@ -22,7 +22,7 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parents[1]
 SQL_CATALOGOS = RAIZ / "src/Database/oracle/02_catalogos.sql"
 SALIDA_SQL = RAIZ / "src/Database/oracle/05_datos_prueba.sql"
-SIM = RAIZ / "src/Services/core-api/src/main/resources/simulador"
+SIM = RAIZ / "src/Services/core-api/src/simulador/resources/simulador"
 
 R = random.Random(20261115)
 CLAVE_DEMO = "Credito.2026"

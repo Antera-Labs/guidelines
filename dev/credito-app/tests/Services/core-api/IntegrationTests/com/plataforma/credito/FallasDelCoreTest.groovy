@@ -14,6 +14,9 @@ import groovy.json.JsonSlurper
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.autoconfigure.actuate.observability.AutoConfigureObservability
+import org.springframework.boot.test.web.server.LocalManagementPort
+import org.springframework.boot.test.web.server.LocalServerPort
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
@@ -48,7 +51,9 @@ import static org.junit.jupiter.api.Assertions.*
  * Oracle se inicializa con los mismos scripts del Compose de desarrollo (01…05). El core es WireMock.
  * Requiere Docker: `./gradlew integrationTest` o `./scripts/run-tests.sh integracion`.
  */
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = ['management.server.port=0', 'management.tracing.sampling.probability=1', 'management.otlp.tracing.export.enabled=false'])
+@AutoConfigureObservability
 @AutoConfigureMockMvc
 class FallasDelCoreTest {
 
@@ -80,12 +85,43 @@ class FallasDelCoreTest {
         r.add('credito.conciliacion.cada-ms') { '3600000' }
     }
 
+    @LocalServerPort int puertoApi
+    @LocalManagementPort int puertoGestion
     @Autowired MockMvc mvc
     @Autowired JwtEncoder jwt
     @Autowired JdbcTemplate jdbc
     @Autowired SolicitudServicio solicitudes
     @Autowired CarteraServicio cartera
     @Autowired PagoIntentoRepositorio intentos
+    @Autowired com.plataforma.credito.entidad.SolicitudRepositorio bandejas
+    @Autowired com.plataforma.credito.config.MetricasCartera metricas
+
+    @Test
+    void 'el puerto de gestión publica métricas y la API propaga la traza a la nube'() {
+        CORE.stubFor(get(urlEqualTo('/informacion/avisos')).willReturn(okJson('{"avisos":[]}')))
+        String traza = '0123456789abcdef0123456789abcdef'
+        def peticion = new URI("http://localhost:${puertoApi}/api/v1/info/avisos").toURL().openConnection()
+        peticion.setRequestProperty('traceparent', "00-${traza}-1234567890abcdef-01")
+        assertEquals(200, peticion.responseCode)
+        String id = peticion.getHeaderField('X-Correlation-Id')
+        UUID.fromString(id)
+        CORE.verify(getRequestedFor(urlEqualTo('/informacion/avisos')).withHeader('X-Correlation-Id', equalTo(id))
+            .withHeader('traceparent', matching("00-${traza}-[0-9a-f]{16}-01")))
+        String metricas = new URI("http://localhost:${puertoGestion}/actuator/prometheus").toURL().getText('UTF-8')
+        ['http_server_requests_seconds', 'credito_integracion_latencia_seconds', 'hikaricp_connections_idle',
+         'credito_integracion_circuito_abierto', 'credito_operaciones_demoradas'].each { assertTrue(metricas.contains(it), it) }
+    }
+
+    @Test
+    void 'Oracle cuenta operaciones demoradas y trata los comodines de búsqueda como texto'() {
+        def registro = new io.micrometer.core.instrument.simple.SimpleMeterRegistry()
+        metricas.bindTo(registro)
+        ['DESEMBOLSANDO', 'REVERSO_PENDIENTE'].each { estado ->
+            assertTrue(registro.get('credito.operaciones.demoradas').tag('estado', estado).gauge().value() >= 0)
+        }
+        assertEquals(1, bandejas.bandeja([limite: 0]).size())
+        ['%', '_', '!'].each { q -> assertTrue(bandejas.bandeja([q: q]).isEmpty()) }
+    }
 
     @Test
     void 'Oracle calcula los vectores de cuota y liquida el saldo de la simulación'() {
@@ -112,12 +148,16 @@ class FallasDelCoreTest {
         CORE.stubFor(get(urlEqualTo('/informacion/productos')).willReturn(okJson(JsonOutput.toJson(
             [productos: [[id: 1, nombre: 'Prueba', montoMinimo: 100, montoMaximo: 2000,
                           plazoMaximoMeses: 24, tasaReferencial: 23.59]]]))))
+        String correlacion = UUID.randomUUID().toString()
         def respuesta = mvc.perform(MockMvcRequestBuilders.post('/api/v1/info/simulacion')
+            .header('X-Correlation-Id', correlacion)
             .contentType(MediaType.APPLICATION_JSON)
             .content(JsonOutput.toJson([idProducto: 1, monto: 1500, plazoMeses: 12])))
             .andReturn().response
         assertEquals(200, respuesta.status, respuesta.contentAsString)
         def resultado = new JsonSlurper().parseText(respuesta.contentAsString)
+        assertEquals(correlacion, respuesta.getHeader('X-Correlation-Id'))
+        CORE.verify(getRequestedFor(urlEqualTo('/informacion/productos')).withHeader('X-Correlation-Id', equalTo(correlacion)))
         assertEquals(141.54G, resultado.cuota)
         assertEquals(12, resultado.tabla.size())
         assertEquals(0, (resultado.tabla.last().saldo as BigDecimal).signum())

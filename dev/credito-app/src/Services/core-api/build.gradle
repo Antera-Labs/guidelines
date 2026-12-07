@@ -27,6 +27,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'io.micrometer:micrometer-registry-prometheus'
+    implementation 'io.micrometer:micrometer-tracing-bridge-otel'
+    implementation 'io.opentelemetry:opentelemetry-exporter-otlp'
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.apache.groovy:groovy'
     implementation 'org.apache.groovy:groovy-json'
@@ -46,14 +49,15 @@ dependencies {
 // Las pruebas viven fuera del código de runtime, en tests/Services/core-api (estructura del monorepo).
 // Dentro de la imagen Docker esa carpeta no existe y Gradle simplemente no encuentra pruebas.
 sourceSets {
+    simulador
     test {
         groovy { srcDirs = [file('../../../tests/Services/core-api/UnitTests')] }
     }
     // Necesitan Docker: no entran en `test` ni en `check`; se corren con `./gradlew integrationTest`
     integrationTest {
         groovy { srcDirs = [file('../../../tests/Services/core-api/IntegrationTests')] }
-        compileClasspath += sourceSets.main.output + sourceSets.test.output
-        runtimeClasspath += sourceSets.main.output + sourceSets.test.output
+        compileClasspath += sourceSets.main.output + sourceSets.test.output + sourceSets.simulador.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.test.output + sourceSets.simulador.output
     }
 }
 
@@ -67,10 +71,16 @@ dependencies {
     integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
     integrationTestImplementation 'org.testcontainers:junit-jupiter'
     integrationTestImplementation 'org.testcontainers:oracle-free'
+    simuladorImplementation 'org.wiremock:wiremock-standalone:3.13.1'
+    simuladorImplementation 'org.apache.groovy:groovy-json'
+    simuladorImplementation 'org.springframework:spring-web'
+    simuladorImplementation 'org.slf4j:slf4j-api'
+    simuladorRuntimeOnly 'ch.qos.logback:logback-classic'
     integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.1'
 }
 
 tasks.named('test') {
+    dependsOn 'bootJar'
     useJUnitPlatform()
     inputs.files('../../../docs/openapi.json',
         '../../../src/UIs/web/src/app/nucleo/openapi.generated.ts',
@@ -91,7 +101,19 @@ tasks.register('integrationTest', Test) {
     shouldRunAfter tasks.named('test')
 }
 
+tasks.register('instalarSimulador', Sync) {
+    dependsOn simuladorClasses
+    from sourceSets.simulador.output
+    into layout.buildDirectory.dir('wiremock')
+    into('lib') { from configurations.simuladorRuntimeClasspath }
+}
+
 bootJar {
+    doLast {
+        if (!zipTree(archiveFile.get().asFile).matching { include '**/simulador/**' }.isEmpty()) {
+            throw new GradleException('El jar de producción contiene simuladores.')
+        }
+    }
     archiveFileName = 'core-api.jar'
 }
 

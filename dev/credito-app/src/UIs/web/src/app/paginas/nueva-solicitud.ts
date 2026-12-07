@@ -90,7 +90,7 @@ export const GRUPOS_SITUACION = [
 ];
 
 function cedulaValida(c: string): boolean {
-  if (!/^\d{10}$/.test(c)) return false;
+  if (!/^\d{10}(001)?$/.test(c)) return false;
   const prov = +c.slice(0, 2);
   if (!((prov >= 1 && prov <= 24) || prov === 30) || +c[2] > 5) return false;
   let s = 0;
@@ -440,7 +440,9 @@ export class NuevaSolicitud {
   protected async buscarSocio(): Promise<void> {
     const c = String(this.m['cedula'] ?? '').trim();
     if (!cedulaValida(c)) {
-      this.errores.set({ cedula: 'La cédula no es válida (10 dígitos, verificador módulo 10).' });
+      this.errores.set({
+        cedula: 'Ingresa una cédula válida o su RUC de persona natural terminado en 001.',
+      });
       return;
     }
     this.buscando.set(true);

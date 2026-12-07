@@ -12,7 +12,7 @@ spring:
   application:
     name: credito-core-api
   # Sin perfil por defecto (A2): el jar exige SPRING_PROFILES_ACTIVE.
-  #  - simulador   desarrollo: /sim/**, /auth/demo y secretos locales (application-simulador.yml)
+  #  - simulador   desarrollo: WireMock externo, /auth/demo y secretos locales (application-simulador.yml)
   #  - produccion  URL reales de integración, sin valores por defecto (application-produccion.yml)
   # ./gradlew bootRun usa "simulador" si no se indica otro.
   datasource:
@@ -61,16 +61,15 @@ credito:
     minutos: 15
   cors: ${CREDITO_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
   integraciones:
-    core-url: ${CREDITO_CORE_URL:http://localhost:${server.port}/sim/core}
-    externos-url: ${CREDITO_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
-    nube-url: ${CREDITO_NUBE_URL:http://localhost:${server.port}/sim/nube}
+    core-url: ${CREDITO_CORE_URL:http://localhost:8083/sim/core}
+    externos-url: ${CREDITO_EXTERNOS_URL:http://localhost:8083/sim/externos}
+    nube-url: ${CREDITO_NUBE_URL:http://localhost:8083/sim/nube}
     core-conexion-ms: ${CREDITO_CORE_CONEXION_MS:3000}
     core-lectura-ms: ${CREDITO_CORE_LECTURA_MS:8000}
     externos-conexion-ms: ${CREDITO_EXTERNOS_CONEXION_MS:3000}
     externos-lectura-ms: ${CREDITO_EXTERNOS_LECTURA_MS:8000}
     nube-conexion-ms: ${CREDITO_NUBE_CONEXION_MS:3000}
     nube-lectura-ms: ${CREDITO_NUBE_LECTURA_MS:8000}
-    expediente-dir: ${CREDITO_EXPEDIENTE_DIR:${java.io.tmpdir}/credito-expediente}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
     web-url: ${CREDITO_WEB_URL:http://localhost:8081}
@@ -90,14 +89,24 @@ credito:
     modelo: logit-credito-v1.2
 
 management:
+  server:
+    port: 9091
+  metrics:
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+        credito.integracion.latencia: true
   health:
     mail:
       enabled: false
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,prometheus
 
 logging:
+  structured:
+    format:
+      console: com.plataforma.credito.config.RegistroJson
   level:
     com.plataforma: INFO

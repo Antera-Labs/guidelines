@@ -376,41 +376,43 @@ Las evaluaciones nuevas referencian la versión exacta del modelo y el hash perm
 **Rama:** `refactor/simuladores-externos` · **PR:** `refactor: simuladores como servicio de desarrollo`
 
 **Infraestructura**
-- [ ] Mover los simuladores a WireMock (con los JSON actuales como *stubs*) en `docker-compose.services.yaml`.
-- [ ] Mover las cuentas demo (`/auth/demo`) al mismo perfil o servicio de desarrollo.
+- [x] Mover los simuladores a WireMock (con los JSON actuales como *stubs*) en `docker-compose.services.yaml`.
+- [x] Mover las cuentas demo (`/auth/demo`) al mismo perfil o servicio de desarrollo.
 
 **CI**
-- [ ] Verificar que el jar del release no contiene `simulador/`.
+- [x] Verificar que el jar del release no contiene `simulador/`.
 
 ### 🔵 T15 · Observabilidad
 **Rama:** `feat/observabilidad` · **PR:** `feat(core-api): métricas, trazas y logs estructurados`
 
 **Backend e infraestructura**
-- [ ] Agregar Micrometer con Prometheus: latencia por endpoint y por sistema, y conexiones del pool.
-- [ ] Agregar OpenTelemetry con un `X-Correlation-Id` de punta a punta.
-- [ ] Usar logs en JSON sin datos personales.
-- [ ] Crear alertas para `DESEMBOLSANDO` o `REVERSO_PENDIENTE` por más de N minutos, el pool agotado y el circuit breaker abierto.
+- [x] Agregar Micrometer con Prometheus: latencia por endpoint y por sistema, y conexiones del pool.
+- [x] Agregar OpenTelemetry con un `X-Correlation-Id` de punta a punta.
+- [x] Usar logs en JSON sin datos personales.
+- [x] Crear alertas para `DESEMBOLSANDO` o `REVERSO_PENDIENTE` por más de N minutos, el pool agotado y el circuit breaker abierto.
 
 ### 🔵 T16 + B1 + B2 + B3 · Correcciones menores
 **Rama:** `fix/validaciones-consultas` · **PR:** `fix(core-api): validaciones de límites, búsquedas y detalles del motor`
 
 **Backend**
-- [ ] **T16** · En `BE/entidad/Repositorios.groovy`, `bandeja()`: usar `Math.max(1, Math.min(limite, 500))`. En Oracle, un límite negativo o 0 devuelve una lista vacía sin error.
-- [ ] **T16** · Escapar `%` y `_` en las búsquedas `LIKE` (con `ESCAPE '\'`) y validar los parámetros numéricos con `@Min`/`@Max`.
-- [ ] **B3** · En `MotorScoring.evaluar`, acotar `rci` a 99: la columna es `NUMBER(6,4)` y hoy se puede desbordar.
-- [ ] **B1** · Corregir el comentario de `MotorScoring.groovy:14`: duplicar los odds suma 50 puntos (factor 50/ln 2), no 72.
-- [ ] **B2** · Alinear `Cedula.valida` con la regla de la Web.
+- [x] **T16** · En `BE/entidad/Repositorios.groovy`, `bandeja()`: usar `Math.max(1, Math.min(limite, 500))`. En Oracle, un límite negativo o 0 devuelve una lista vacía sin error.
+- [x] **T16** · Escapar `%` y `_` en las búsquedas `LIKE` (con `ESCAPE '!'`) y validar los parámetros numéricos con `@Min`/`@Max`.
+- [x] **B3** · En `MotorScoring.evaluar`, acotar `rci` a 99: la columna es `NUMBER(6,4)` y hoy se puede desbordar.
+- [x] **B1** · Corregir el comentario de `MotorScoring.groovy:14`: duplicar los odds suma 50 puntos (factor 50/ln 2), no 72.
+- [x] **B2** · Alinear `Cedula.valida` con la regla de la Web.
 
 **Frontend Web**
-- [ ] **B2** · En `cedulaValida` (`nueva-solicitud.ts:92`), usar la misma regla de cédula/RUC que el backend.
+- [x] **B2** · En `cedulaValida` (`nueva-solicitud.ts:92`), usar la misma regla de cédula/RUC que el backend.
 
 ### 🔵 T17 · Orden del repositorio
 **Rama:** `chore/orden-repositorio` · **PR:** `chore: orden de documentación y guía para asistentes`
 
 **Repositorio**
-- [ ] Revisar `docs/V1`–`V5` de la raíz: mantenerlos si la materia lo exige; si no, usar tags o releases para el histórico.
-- [ ] Crear `dev/credito-app/CLAUDE.md` con los comandos y las reglas de ramas y PRs.
-- [ ] Aclarar la relación entre `CONTRIBUTION.md` (proyecto) y `CONTRIBUTING.md` (raíz).
+- [x] Revisar `docs/V1`–`V5` de la raíz: mantenerlos si la materia lo exige; si no, usar tags o releases para el histórico.
+- [x] Crear `dev/credito-app/CLAUDE.md` con los comandos y las reglas de ramas y PRs.
+- [x] Aclarar la relación entre `CONTRIBUTION.md` (proyecto) y `CONTRIBUTING.md` (raíz).
+
+Se conservan V1–V5 porque el [índice académico](../../../docs/ULTIMAS_VERSIONES.md) referencia entregables de esas carpetas. La implementación local del bloque parte del bloque 3 en `feat/bloque-4-mejoras`. Los controles de PR y la revisión pertenecen al cierre en GitHub.
 
 ---
 

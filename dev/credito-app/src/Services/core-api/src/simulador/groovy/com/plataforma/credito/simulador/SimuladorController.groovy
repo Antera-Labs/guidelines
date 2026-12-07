@@ -2,14 +2,11 @@ package com.plataforma.credito.simulador
 
 import groovy.json.JsonSlurper
 import groovy.util.logging.Slf4j
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.context.annotation.Profile
 import org.springframework.core.io.ClassPathResource
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
-import org.springframework.web.bind.annotation.*
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -23,9 +20,6 @@ import java.util.concurrent.ConcurrentHashMap
  * En producción el perfil no se activa y los clientes apuntan a los sistemas reales.
  */
 @Slf4j
-@Profile('simulador')
-@RestController
-@RequestMapping('/sim')
 class SimuladorController {
 
     private final Map<String, Map> core
@@ -34,7 +28,7 @@ class SimuladorController {
     private final Map<String, Map> operaciones = new ConcurrentHashMap<>()
     private final Path expediente
 
-    SimuladorController(@Value('${credito.integraciones.expediente-dir}') String dir) {
+    SimuladorController(String dir) {
         core = leer('simulador/core-bancario.json') as Map<String, Map>
         externos = leer('simulador/externos.json') as Map<String, Map>
         core.values().each { s -> s.cuentas.each { c -> saldos[c.numero as String] = new BigDecimal(c.saldo.toString()) } }
@@ -48,8 +42,7 @@ class SimuladorController {
     }
 
     // ------------------------------------------------------------ core bancario
-    @GetMapping('/core/socios/{cedula}')
-    ResponseEntity<Map> socio(@PathVariable String cedula) {
+    ResponseEntity<Map> socio(String cedula) {
         Map s = core[cedula]
         if (!s) return ResponseEntity.notFound().build()
         def copia = new LinkedHashMap(s)
@@ -59,8 +52,7 @@ class SimuladorController {
 
     // Idempotencia por referencia, como exige CoreBancarioCliente: repetir una referencia
     // devuelve la operación original sin mover saldo otra vez.
-    @PostMapping('/core/cuentas/{numero}/acreditaciones')
-    synchronized ResponseEntity<Object> acreditar(@PathVariable String numero, @RequestBody Map cuerpo) {
+    synchronized ResponseEntity<Object> acreditar(String numero, Map cuerpo) {
         String referencia = cuerpo.referencia
         if (operaciones[referencia]) return repetida(referencia, 'ACREDITACION', numero)
         def monto = new BigDecimal(cuerpo.monto.toString())
@@ -68,8 +60,7 @@ class SimuladorController {
         ResponseEntity.ok(registrar('ACREDITACION', numero, monto, referencia, nuevo))
     }
 
-    @PostMapping('/core/cuentas/{numero}/debitos')
-    synchronized ResponseEntity<Object> debitar(@PathVariable String numero, @RequestBody Map cuerpo) {
+    synchronized ResponseEntity<Object> debitar(String numero, Map cuerpo) {
         String referencia = cuerpo.referencia
         if (operaciones[referencia]) return repetida(referencia, 'DEBITO', numero)
         def monto = new BigDecimal(cuerpo.monto.toString())
@@ -83,8 +74,7 @@ class SimuladorController {
         ResponseEntity.ok(registrar('DEBITO', numero, monto, referencia, saldos[numero]))
     }
 
-    @GetMapping('/core/operaciones/{referencia}')
-    ResponseEntity<Map> operacion(@PathVariable String referencia) {
+    ResponseEntity<Map> operacion(String referencia) {
         Map op = operaciones[referencia]
         op ? ResponseEntity.ok(op) : ResponseEntity.notFound().build()
     }
@@ -110,20 +100,15 @@ class SimuladorController {
     }
 
     // ------------------------------------------------------------ servicios externos
-    @GetMapping('/externos/{cedula}/registro-civil')
-    Map registroCivil(@PathVariable String cedula) { externo(cedula).registroCivil as Map }
+    Map registroCivil(String cedula) { externo(cedula).registroCivil as Map }
 
-    @GetMapping('/externos/{cedula}/biometria')
-    Map biometria(@PathVariable String cedula) { externo(cedula).biometria as Map }
+    Map biometria(String cedula) { externo(cedula).biometria as Map }
 
-    @GetMapping('/externos/{cedula}/listas')
-    Map listas(@PathVariable String cedula) { externo(cedula).listas as Map }
+    Map listas(String cedula) { externo(cedula).listas as Map }
 
-    @GetMapping('/externos/{cedula}/buro')
-    Map buro(@PathVariable String cedula) { externo(cedula).buro as Map }
+    Map buro(String cedula) { externo(cedula).buro as Map }
 
-    @GetMapping('/externos/{cedula}/central-riesgos')
-    Map central(@PathVariable String cedula) {
+    Map central(String cedula) {
         Map b = externo(cedula).buro as Map
         [operacionesActivas: b.operacionesActivas, deudaTotal: b.deudaTotal, deudaVencida: b.deudaVencida,
          cuotaMensual: b.cuotaMensual, peorCalificacion: b.peorCalificacion, maxDiasMora24m: b.maxDiasMora24m,
@@ -143,24 +128,21 @@ class SimuladorController {
     }
 
     // ------------------------------------------------------------ nube privada
-    @GetMapping('/nube/informacion/{recurso}')
-    ResponseEntity<Object> informacion(@PathVariable String recurso) {
+    ResponseEntity<Object> informacion(String recurso) {
         if (!(recurso ==~ /[a-z-]+/)) return ResponseEntity.badRequest().build()
         def r = new ClassPathResource("simulador/nube/${recurso}.json")
         r.exists() ? ResponseEntity.ok(leer("simulador/nube/${recurso}.json")) : ResponseEntity.notFound().build()
     }
 
-    @PutMapping('/nube/expediente/{cedula}/{sol}/{nombre}')
-    Map guardar(@PathVariable String cedula, @PathVariable Long sol, @PathVariable String nombre, @RequestBody byte[] contenido) {
-        if (!(cedula ==~ /\d{10,13}/) || !(nombre ==~ /[\w.\-]{1,120}/)) throw new IllegalArgumentException('Ruta de expediente inválida.')
+    Map guardar(String cedula, Long sol, String nombre, byte[] contenido) {
+        if (!(cedula ==~ /\d{10,13}/) || !(nombre ==~ /[\w\-][\w.\-]{0,119}/)) throw new IllegalArgumentException('Ruta de expediente inválida.')
         Path destino = expediente.resolve(cedula).resolve(sol.toString())
         Files.createDirectories(destino)
         Files.write(destino.resolve(nombre), contenido)
         [uri: "nube-privada://expediente/${cedula}/${sol}/${nombre}".toString(), bytes: contenido.length]
     }
 
-    @GetMapping('/nube/expediente/{cedula}/{sol}/{nombre}')
-    ResponseEntity<byte[]> leerDocumento(@PathVariable String cedula, @PathVariable Long sol, @PathVariable String nombre) {
+    ResponseEntity<byte[]> leerDocumento(String cedula, Long sol, String nombre) {
         if (!(cedula ==~ /\d{10,13}/) || !(nombre ==~ /[\w\-][\w.\-]{0,119}/)) return ResponseEntity.badRequest().build()
         Path archivo = expediente.resolve(cedula).resolve(sol.toString()).resolve(nombre)
         String ext = nombre.substring(nombre.lastIndexOf('.') + 1).toLowerCase()

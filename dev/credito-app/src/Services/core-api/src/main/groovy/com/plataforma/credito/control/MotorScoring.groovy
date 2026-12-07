@@ -11,7 +11,7 @@ import java.math.RoundingMode
  *
  *  3.1 Filtros de política (knock-out)   edad, capacidad mínima, mora vigente, sobreendeudamiento, listas
  *  3.2 Capacidad de pago                 cuota/ingreso, endeudamiento, flujo disponible
- *  3.3 Modelo                            regresión logística → PD → score 0-1000 (500 = odds 1:1, +72 pts duplica odds)
+ *  3.3 Modelo                            regresión logística → PD → score 0-1000 (500 = odds 1:1, +50 pts duplica odds)
  *  3.4 Segmentación                      cortes A ≥ 720, B ≥ 650, C ≥ 580, D ≥ 500, E < 500
  *  4.1 Matriz                            A/B + monto ≤ umbral + cuota/ingreso ≤ 40 % → aprobado; E o filtros → rechazado;
  *                                        resto → comité (zona gris o monto alto)
@@ -129,7 +129,7 @@ class MotorScoring {
         Map decision = decidir(filtros, categoria, score, e.monto, rci, (int) cortes.get('D'))
         [
             cuota        : cuota,
-            rci          : BigDecimal.valueOf(rci).setScale(4, RoundingMode.HALF_UP),
+            rci          : BigDecimal.valueOf(Math.min(rci, 99d)).setScale(4, RoundingMode.HALF_UP),
             endeudamiento: BigDecimal.valueOf(Math.min(endeud, 99d)).setScale(4, RoundingMode.HALF_UP),
             flujo        : flujo.setScale(2, RoundingMode.HALF_UP),
             filtros      : filtros,

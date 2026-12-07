@@ -4,7 +4,6 @@
 # =====================================================================
 COMPOSE_DIR := deployments/docker-compose
 COMPOSE     := docker compose -f $(COMPOSE_DIR)/docker-compose.yaml
-INFRA       := docker compose -f $(COMPOSE_DIR)/docker-compose.infrastructure.yaml
 
 .DEFAULT_GOAL := help
 .PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil test-integracion test-e2e datos hooks
@@ -40,8 +39,8 @@ logs: ## Sigue los registros de todos los servicios
 ps: ## Estado de los contenedores
 	$(COMPOSE) ps
 
-infra: env ## Solo Oracle y el buzón de correo (para desarrollar sin Compose)
-	$(INFRA) up -d
+infra: env ## Oracle, correo y WireMock para desarrollar con la API local
+	$(COMPOSE) up -d --build oracle correo simuladores
 
 test: ## Pruebas de core-api y compilación de las dos apps
 	./scripts/run-tests.sh todo

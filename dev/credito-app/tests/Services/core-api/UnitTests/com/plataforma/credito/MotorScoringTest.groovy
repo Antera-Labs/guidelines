@@ -76,6 +76,13 @@ class MotorScoringTest {
     }
 
     @Test
+    void ingresoPositivoMuyBajoAcotaLaRciParaOracle() {
+        def r = motor.evaluar(base(ingresos: 0.01G))
+        assertEquals(99.0000G, r.rci)
+        assertEquals('RECHAZADO', r.dictamen)
+    }
+
+    @Test
     void tasaCeroRepartePorIgualYAjustaElCupo() {
         assertEquals(250.00G, MotorScoring.cuotaFrancesa(6000.0G, 0.0G, 24))
         assertEquals(6000.0G, MotorScoring.valorPresente(250.0G, 0.0G, 24).setScale(1))
@@ -106,6 +113,8 @@ class MotorScoringTest {
     @Test
     void validaCedulaEcuatoriana() {
         assertTrue(Cedula.valida('1710034065'))
+        assertTrue(Cedula.valida('1710034065001'))
+        assertFalse(Cedula.valida('1710034065002'))
         assertFalse(Cedula.valida('1710034066'))
         assertFalse(Cedula.valida('9910034065'))
         assertEquals('******4065', Cedula.enmascarar('1710034065'))

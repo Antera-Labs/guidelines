@@ -33,7 +33,7 @@ flowchart TB
   A -- REST con LOPDP --> X
 ```
 
-Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la institución y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
+Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la institución y los externos se simulan en un servicio WireMock independiente (`simuladores`, puerto local 8083) que usa la misma semilla que Oracle.
 
 ## Value Stream → pantallas → API → base
 
@@ -67,7 +67,7 @@ Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histór
 | Fallas criptográficas | JWT HS256 con secreto de 32 bytes o más; claves con PBKDF2 o BCrypt; hash SHA-256 de cada documento y de la firma LOPDP |
 | Inyección | SQL con parámetros nombrados; filtros armados solo desde fragmentos fijos |
 | Diseño inseguro | El consentimiento LOPDP es precondición del buró, también en la base (FK) |
-| Configuración | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/sim/**` solo con el perfil `simulador` |
+| Configuración | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/auth/demo` solo con el perfil `simulador` y WireMock en la red de desarrollo |
 | Registro y monitoreo | `tb_auditoria` (login, KYC, motor, comité, desembolso, pagos, consentimientos, lecturas del expediente y descargas de documentos) |
 
 ### Matriz de roles del personal

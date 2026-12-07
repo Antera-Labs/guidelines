@@ -10,6 +10,12 @@ import io.github.resilience4j.circuitbreaker.CircuitBreaker
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
 import io.github.resilience4j.retry.Retry
 import io.github.resilience4j.retry.RetryConfig
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tag
+import io.micrometer.core.instrument.Timer
+import io.micrometer.observation.ObservationRegistry
+import org.slf4j.MDC
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
@@ -27,7 +33,8 @@ import java.util.function.Supplier
 /** Base de los clientes de integración: timeouts cortos y errores traducidos. */
 abstract class ClienteHttp {
 
-    protected final RestClient http
+    private Timer timer
+    protected RestClient http
     protected final String sistema
     private final CircuitBreaker circuito
     private final Bulkhead concurrencia
@@ -54,6 +61,21 @@ abstract class ClienteHttp {
             .maxAttempts(2).waitDuration(Duration.ofMillis(200)).retryOnException(transitoria).build())
     }
 
+    @Autowired
+    void configurarObservacion(ObservationRegistry observaciones,
+                               MeterRegistry metricas) {
+        http = http.mutate().observationRegistry(observaciones)
+            .requestInterceptor { peticion, cuerpo, cadena ->
+                String id = MDC.get('correlationId')
+                if (id) peticion.headers.set('X-Correlation-Id', id)
+                cadena.execute(peticion, cuerpo)
+            }.build()
+        metricas.gauge('credito.integracion.circuito.abierto',
+            [Tag.of('sistema', sistema)], circuito,
+            { c -> c.state in [CircuitBreaker.State.OPEN, CircuitBreaker.State.FORCED_OPEN] ? 1d : 0d })
+        timer = metricas.timer('credito.integracion.latencia', 'sistema', sistema)
+    }
+
     /** GET que devuelve null ante 404. */
     protected Map obtener(String ruta, Object... vars) {
         llamar(true) {
@@ -76,8 +98,11 @@ abstract class ClienteHttp {
             throw new IllegalStateException("Llamada a ${sistema} dentro de una transacción de base de datos.")
         }
         try {
+            Supplier<T> operacion = accion as Supplier<T>
+            def latencia = timer
+            Supplier<T> medida = latencia == null ? operacion : { -> latencia.record(operacion) } as Supplier<T>
             Supplier<T> protegida = Bulkhead.decorateSupplier(concurrencia,
-                CircuitBreaker.decorateSupplier(circuito, accion as Supplier<T>))
+                CircuitBreaker.decorateSupplier(circuito, medida))
             lectura ? reintentoLectura.executeSupplier(protegida) : protegida.get()
         } catch (CallNotPermittedException | BulkheadFullException e) {
             throw new ErrorIntegracion(sistema, 'Servicio temporalmente degradado.', e)

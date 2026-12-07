@@ -15,6 +15,12 @@ import org.codehaus.groovy.runtime.DefaultGroovyMethods
 final class PeticionesApi {
     private PeticionesApi() {}
 
+    @CompileStatic
+    static class LimitesBandeja {
+        @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(6) Integer etapa
+        @jakarta.validation.constraints.Min(1) @jakarta.validation.constraints.Max(500) Integer limite
+    }
+
     static void validar(Object dto, Validator validator) {
         def errores = validator.validate(dto)
         if (!errores.empty) throw new ConstraintViolationException(errores)

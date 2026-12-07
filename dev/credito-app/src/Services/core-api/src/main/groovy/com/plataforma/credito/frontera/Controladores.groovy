@@ -39,11 +39,9 @@ class AuthController {
 
     final AutenticacionServicio auth
     final RecuperacionClaveServicio recuperacion
-    final SocioRepositorio socios
-    final Environment env
-
-    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env) {
-        this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
+    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion) {
+        this.auth = auth
+        this.recuperacion = recuperacion
     }
 
     /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
@@ -79,10 +77,23 @@ class AuthController {
         [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio')]
     }
 
-    /** Cuentas de demostración (solo con el perfil simulador). */
+}
+
+@RestController
+@org.springframework.context.annotation.Profile('simulador')
+@io.swagger.v3.oas.annotations.tags.Tag(name = 'auth-controller')
+@RequestMapping('/api/v1/auth')
+class CuentasDemoController {
+    final SocioRepositorio socios
+    final Environment env
+
+    CuentasDemoController(SocioRepositorio socios, Environment env) {
+        this.socios = socios
+        this.env = env
+    }
+
     @GetMapping('/demo')
     Map demo() {
-        if (!env.matchesProfiles('simulador')) throw ErrorNegocio.noEncontrado('El recurso')
         def socio = socios.porId(1L)
         [clave: 'Credito.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
          buzon: env.getProperty('credito.recuperacion.buzon-desarrollo')]
@@ -176,7 +187,10 @@ class SolicitudController {
     @GetMapping
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     List<Map> bandeja(@RequestParam Map<String, String> f) {
-        repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
+        def limites = new LimitesBandeja(etapa: f.etapa == null ? null : Integer.valueOf(f.etapa),
+            limite: f.limite == null ? null : Integer.valueOf(f.limite))
+        PeticionesApi.validar(limites, validator)
+        repo.bandeja([etapa: limites.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: limites.limite])
     }
 
     /** Lectura auditada; cobranza no recibe el detalle del buró ni de la central de riesgos. */

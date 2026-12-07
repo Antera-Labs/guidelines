@@ -5,10 +5,11 @@
   "name": "Sistema de Crédito",
   "dockerComposeFile": [
     "../deployments/docker-compose/docker-compose.infrastructure.yaml",
+    "../deployments/docker-compose/docker-compose.services.yaml",
     "docker-compose.yaml"
   ],
   "service": "dev",
-  "runServices": ["dev", "oracle", "correo"],
+  "runServices": ["dev", "oracle", "correo", "simuladores"],
   "workspaceFolder": "/workspaces/credito-app",
   "shutdownAction": "stopCompose",
   "remoteUser": "gradle",

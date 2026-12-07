@@ -97,12 +97,12 @@ class SeguridadConfig {
             }
             .authorizeHttpRequests { a ->
                 a.requestMatchers(HttpMethod.OPTIONS, '/**').permitAll()
-                a.requestMatchers('/actuator/health', '/actuator/info').permitAll()
+                a.requestMatchers('/actuator/health', '/actuator/info', '/actuator/prometheus').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/login', '/api/v1/auth/renovar', '/api/v1/auth/cerrar').permitAll()
                 a.requestMatchers(HttpMethod.GET, '/api/v1/auth/demo').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/recuperar', '/api/v1/auth/recuperar/**').permitAll()
                 a.requestMatchers('/api/v1/info/**').permitAll()
-                if (simulador) a.requestMatchers('/sim/**', '/v3/api-docs', '/v3/api-docs/**', '/v3/api-docs.yaml').permitAll()
+                if (simulador) a.requestMatchers('/v3/api-docs', '/v3/api-docs/**', '/v3/api-docs.yaml').permitAll()
                 a.requestMatchers('/api/v1/movil/**').hasRole('SOCIO')
                 a.requestMatchers('/api/v1/auth/**').authenticated()
                 a.requestMatchers('/api/v1/**').hasAnyRole(ROLES_PERSONAL as String[])
@@ -122,7 +122,8 @@ class SeguridadConfig {
         def config = new CorsConfiguration()
         config.allowedOrigins = origenes.split(',')*.trim().findAll()
         config.allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-        config.allowedHeaders = ['Authorization', 'Content-Type', 'Idempotency-Key']
+        config.allowedHeaders = ['Authorization', 'Content-Type', 'Idempotency-Key', 'X-Correlation-Id']
+        config.exposedHeaders = ['X-Correlation-Id']
         config.maxAge = 3600L
         def fuente = new UrlBasedCorsConfigurationSource()
         fuente.registerCorsConfiguration('/api/**', config)

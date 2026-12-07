@@ -1,5 +1,7 @@
 # Cómo contribuir · Sistema de Crédito
 
+Esta guía cubre el desarrollo de Crédito App. Las reglas compartidas de ramas, revisiones y fusión están en la [guía del monorepo](../../CONTRIBUTING.md).
+
 ## Antes de empezar
 
 1. Herramientas: JDK 21, Node 22 y Python 3 (fijados en `mise.toml`). Con mise: `make prepare`. Sin nada instalado, Docker basta: `make test` y `make up` usan las imágenes de `.config/herramientas.json`.

@@ -24,7 +24,7 @@ make up
 |---|---|
 | Web Trx (personal) | http://localhost:8081 |
 | App del socio | http://localhost:8082 |
-| API (estado) | http://localhost:8080/actuator/health |
+| API (estado) | http://localhost:9091/actuator/health |
 | Buzón de correo (Mailpit) | http://localhost:8025 |
 
 Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las cuentas demo es `Credito.2026` (ver [Cuentas de demostración](#cuentas-de-demostración-clave-credito2026)). Para contribuir, lee [CONTRIBUTION.md](CONTRIBUTION.md).
@@ -94,7 +94,7 @@ Las variables (claves, secreto JWT, perfil, SMTP) se leen de `deployments/docker
 | `make logs` | Sigue los registros de todos los servicios |
 | `make down` | Detiene todo y conserva los datos |
 | `make reset` | Vuelve a los datos iniciales (borra los volúmenes de Oracle y del expediente) |
-| `make infra` | Solo Oracle y Mailpit, para desarrollar sin Compose |
+| `make infra` | Oracle, Mailpit y WireMock para ejecutar la API localmente |
 | `make env` | Crea `deployments/docker-compose/.env` si no existe |
 | `make test` | Pruebas de core-api y compilación de producción de las dos apps |
 | `make test-api` · `make test-web` · `make test-movil` | Cada parte por separado |
@@ -136,7 +136,7 @@ Hay tres formas de trabajar; elige una.
 **2. Herramientas locales.** Con JDK 21, Node 22 y Python 3 instalados (`make prepare` los instala con mise, según `mise.toml`):
 
 ```bash
-make infra                                          # Oracle y Mailpit en Docker
+make infra                                          # Oracle, Mailpit y WireMock en Docker
 cd src/Services/core-api && ./gradlew bootRun       # API en :8080 (bootRun usa el perfil "simulador"; el jar no tiene perfil por defecto)
 cd src/UIs/web && npm install && npx ng serve       # Web Trx en http://localhost:4200 (proxy de /api a :8080)
 cd src/UIs/movil && npm install && npm run dev      # App del socio en http://localhost:5173 (proxy de /api a :8080)
@@ -144,7 +144,7 @@ cd src/UIs/movil && npm install && npm run dev      # App del socio en http://lo
 
 Cada servidor va en su propia terminal. En VS Code, `credito-app.code-workspace` abre la raíz y cada app como carpeta propia, de modo que también funciona el `ng serve` de `src/UIs/web/.vscode`.
 
-**3. Dev Container.** En VS Code: *Dev Containers: Reabrir en contenedor* (o GitHub Codespaces). Levanta Oracle y Mailpit con `docker-compose.infrastructure.yaml` más un contenedor `dev` con JDK 21, Gradle 8.14.3, Node 22 y Python 3. `.devcontainer/scripts/post-create.sh` instala las dependencias de las dos apps y de core-api. Dentro, core-api ya apunta a `oracle:1521` y `correo:1025`, y se reenvían los puertos 4200, 5173, 8080, 8025 y 1521. Los comandos son los de la opción 2, sin `make infra`. La primera creación tarda unos 15 minutos (descarga Gradle y las dependencias); las siguientes son inmediatas.
+**3. Dev Container.** En VS Code: *Dev Containers: Reabrir en contenedor* (o GitHub Codespaces). Levanta Oracle, Mailpit y WireMock junto con un contenedor `dev` con JDK 21, Gradle 8.14.3, Node 22 y Python 3. `.devcontainer/scripts/post-create.sh` instala las dependencias de las dos apps y de core-api. Dentro, core-api ya apunta a `oracle:1521`, `correo:1025` y `simuladores:8080`, y se reenvían los puertos 4200, 5173, 8080, 8025 y 1521. Los comandos son los de la opción 2, sin `make infra`. La primera creación tarda unos 15 minutos (descarga Gradle y las dependencias); las siguientes son inmediatas.
 
 ## Herramientas y versiones
 
@@ -203,6 +203,14 @@ Solo actúan sobre archivos de `credito-app`, así que no molestan al resto del 
 
 El perfil `simulador` publica el contrato en `/v3/api-docs`. Después de cambiar un controlador o DTO, ejecuta `CREDITO_REGENERAR_OPENAPI=1 ./gradlew test --tests '*ContratoApiTest'` desde `src/Services/core-api`. Luego, desde la raíz de Crédito App, ejecuta `node scripts/generar-tipos-api.mjs` y guarda el JSON y los dos archivos TypeScript generados. La suite de la API compara el contrato publicado con el versionado y verifica que ambos clientes usen tipos generados para ese contrato.
 
+## Simulación y observabilidad
+
+El Compose de desarrollo levanta WireMock en `localhost:8083`. Lee las semillas de `src/Services/core-api/src/simulador/resources/simulador` y conserva los documentos en el volumen `expediente`. El jar de la API se comprueba durante la compilación para excluir el simulador. Las cuentas demo requieren el perfil Spring `simulador`.
+
+Para consultar las reglas y las métricas, inicia el Compose con `--profile observabilidad` y abre `http://localhost:9090/alerts`. Prometheus consulta el puerto de gestión 9091. La latencia de la API se agrupa por plantilla de ruta y la de los clientes por sistema. El umbral financiero usa `credito.alertas.minutos-sin-confirmar`. El despliegue institucional puede cargar las mismas reglas en su Prometheus.
+
+La API devuelve un UUID en `X-Correlation-Id` y lo propaga a las integraciones. Los logs JSON incluyen los identificadores de correlación y traza. Activa `MANAGEMENT_OTLP_TRACING_EXPORT_ENABLED=true` y configura `MANAGEMENT_OTLP_TRACING_ENDPOINT` para enviar spans a un recolector OTLP y `MANAGEMENT_TRACING_SAMPLING_PROBABILITY` para ajustar el muestreo.
+
 ## Estructura
 
 El repositorio sigue la organización de monorepo de referencia: el código de runtime en `src/`, las pruebas separadas en `tests/`, todo lo necesario para desplegar en `deployments/` y la automatización en `scripts/`.
@@ -255,15 +263,15 @@ credito-app/
 | `assets/tokens.css` | Fuente única de los tokens de diseño; se copia a `src/UIs/web/src/styles/` y `src/UIs/movil/src/estilos/`. |
 | `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/credito/sql`. |
 | `deployments/docker-compose/docker-compose.yaml` | Compose base: incluye infraestructura y servicios. Lo usan `make up`, `make down` y `make reset`. |
-| `deployments/docker-compose/docker-compose.infrastructure.yaml` | Solo Oracle y Mailpit (`make infra`), para desarrollar sin Compose. |
+| `deployments/docker-compose/docker-compose.infrastructure.yaml` | Define Oracle y Mailpit para desarrollo. |
 | `deployments/docker-compose/docker-compose.services.yaml` | core-api, web y móvil, construidos desde `src/`. |
 | `deployments/docker-compose/.env.example` | Plantilla de variables; se copia a `.env` en la misma carpeta (`make env`). |
 | `docs/` | Arquitectura detallada por etapa, endpoints y tablas. |
 | `scripts/run-tests.sh` | Pruebas de core-api y compilación de las dos apps (local o en Docker). |
-| `scripts/generar_datos_prueba.py` | Escribe `src/Database/oracle/05_datos_prueba.sql` y los JSON de los simuladores de core-api desde una misma semilla. |
+| `scripts/generar_datos_prueba.py` | Escribe `src/Database/oracle/05_datos_prueba.sql` y los JSON de WireMock desde una misma semilla. |
 | `src/Database/oracle/` | 01 esquema · 02 catálogos y tarifario · 03 `PKG_CREDITO` · 04 vistas · 05 datos de prueba. |
 | `src/Database/migraciones/` | Cambios para bases creadas antes de una versión. |
-| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `simulador/` perfil `simulador`. |
+| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `src/simulador/` servicio WireMock de desarrollo. |
 | `src/UIs/web/` | Web Trx: panel, bandeja, expediente, nueva solicitud, comité, cartera, provisiones, tarifario. |
 | `src/UIs/movil/` | App del socio: inicio, solicitar, seguimiento, crédito y pago, simulador, perfil LOPDP. |
 | `tests/Services/core-api/UnitTests/` | Pruebas JUnit del servicio; `build.gradle` las declara como su `sourceSet` de test. |
@@ -299,7 +307,7 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 
 Las variables siguientes van en `deployments/docker-compose/.env`, o en el gestor de secretos del entorno.
 
-- `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
+- `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. El perfil `simulador` habilita `/auth/demo`. Las rutas `/sim/**` pertenecen al servicio WireMock de desarrollo.
 - `CREDITO_JWT_SECRET` propio (core-api no arranca con el de desarrollo fuera del perfil `simulador`), `CREDITO_DB_PASSWORD`, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos. Sin estas variables core-api no arranca.
 - Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`; antes del 2026-12-07, `2026-12-07_desembolso_y_pago_idempotentes.sql` y `2026-12-07_pago_sugerido_con_mora.sql` (esta última vuelve a crear `03` y `04`).
 - En un esquema existente que aún no tenga los cambios del Bloque 3, aplicar `2026-12-07_simulacion_amortizacion.sql`, `2026-12-07_sesiones_renovables.sql` y `2026-12-07_modelos_scoring.sql` desde `src/Database/migraciones` antes de desplegar la API. La guía de calibración describe cómo preparar y comparar una nueva versión del modelo. [Calibración del scoring](docs/CALIBRACION_SCORING.md)
