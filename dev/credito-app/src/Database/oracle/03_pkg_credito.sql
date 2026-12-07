@@ -155,7 +155,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   BEGIN
     SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
 
-    IF v_sol.estado <> 'APROBADA' THEN
+    -- DESEMBOLSANDO: core-api ya acreditó (o está conciliando) con la clave idempotente de la solicitud
+    IF v_sol.estado NOT IN ('APROBADA', 'DESEMBOLSANDO') THEN
       RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
     END IF;
 
@@ -165,8 +166,10 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
       RAISE_APPLICATION_ERROR(e_no_formalizado, 'La solicitud no tiene condiciones definidas.');
     END;
 
-    IF v_cond.aceptada_socio <> 'S' OR v_cond.contrato_firmado <> 'S' OR v_cond.pagare_firmado <> 'S' THEN
-      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Falta la aceptación del socio, el contrato o el pagaré firmado.');
+    IF v_cond.aceptada_socio <> 'S' OR v_cond.contrato_firmado <> 'S' OR v_cond.pagare_firmado <> 'S'
+       OR v_cond.garantias_constituidas <> 'S' THEN
+      RAISE_APPLICATION_ERROR(e_no_formalizado,
+        'Falta la aceptación del socio, el contrato, el pagaré firmado o la constitución de garantías.');
     END IF;
 
     INSERT INTO tb_credito (id_solicitud, id_socio, id_producto, monto, plazo_meses, tasa_nominal, cuota_mensual,

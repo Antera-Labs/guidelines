@@ -5,6 +5,7 @@ import com.plataforma.credito.comun.ErrorNegocio
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
@@ -41,6 +42,11 @@ abstract class ClienteHttp {
     }
 
     protected <T> T llamar(Closure<T> accion) {
+        // Una llamada HTTP dentro de una transacción retiene el bloqueo y la conexión de Oracle
+        // hasta 11 s (connect + read): bajo carga agota el pool. Ver Transaccion.
+        if (TransactionSynchronizationManager.actualTransactionActive) {
+            throw new IllegalStateException("Llamada a ${sistema} dentro de una transacción de base de datos.")
+        }
         try {
             accion.call()
         } catch (HttpClientErrorException.UnprocessableEntity e) {

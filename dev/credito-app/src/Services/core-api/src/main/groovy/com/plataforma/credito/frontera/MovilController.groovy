@@ -122,9 +122,10 @@ class MovilController {
         d
     }
 
+    /** Idempotency-Key obligatoria: el reintento de un mismo pago nunca debita dos veces. */
     @PostMapping('/creditos/{id}/pagos')
-    Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio())
+    Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
+        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio(), clave)
     }
 
     @GetMapping('/consentimientos')

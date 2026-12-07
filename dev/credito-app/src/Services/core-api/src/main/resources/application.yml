@@ -62,6 +62,10 @@ credito:
     minutos: 30
     # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla
     buzon-desarrollo: ${CREDITO_BUZON_URL:http://localhost:8025}
+  conciliacion:
+    # Desembolsos y pagos que el core no confirmó: se revisan cada `cada-ms` si llevan más de `minutos` sin cambios
+    cada-ms: ${CREDITO_CONCILIACION_MS:300000}
+    minutos: 2
   motor:
     umbral-automatico: 20000
     modelo: logit-credito-v1.2

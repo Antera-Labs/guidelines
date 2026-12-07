@@ -12,6 +12,10 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Core bancario de la institución (API). Fuente de verdad de socios, cuentas y
  * comportamiento interno (CU-2.1). Acredita desembolsos (CU-5.2) y debita pagos.
+ *
+ * Contrato de idempotencia (requisito del core): la referencia identifica la operación.
+ * Repetir una acreditación o un débito con la misma referencia devuelve la operación
+ * original sin mover dinero otra vez, y GET /operaciones/{referencia} dice si existe.
  */
 @Component
 class CoreBancarioCliente extends ClienteHttp {
@@ -27,6 +31,9 @@ class CoreBancarioCliente extends ClienteHttp {
     Map debitar(String cuenta, BigDecimal monto, String referencia) {
         enviar('/cuentas/{numero}/debitos', [monto: monto, referencia: referencia], cuenta)
     }
+
+    /** Operación registrada con esa referencia; null si el core no la tiene (conciliación). */
+    Map operacion(String referencia) { obtener('/operaciones/{referencia}', referencia) }
 }
 
 /**

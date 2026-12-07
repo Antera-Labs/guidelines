@@ -245,6 +245,13 @@ function PasoSiguiente({
         icono
       />
     );
+  if (s.estado === 'DESEMBOLSANDO')
+    return (
+      <Texto
+        t="Estamos acreditando tu crédito"
+        d="El desembolso está en proceso con tu cuenta de ahorros. Te avisaremos apenas se confirme."
+      />
+    );
   if (s.estado === 'EN_COMITE')
     return (
       <Texto

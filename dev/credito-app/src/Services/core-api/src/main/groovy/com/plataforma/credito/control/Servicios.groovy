@@ -1,16 +1,20 @@
 package com.plataforma.credito.control
 
 import com.plataforma.credito.comun.Cedula
+import com.plataforma.credito.comun.ErrorIntegracion
 import com.plataforma.credito.comun.ErrorNegocio
 import com.plataforma.credito.comun.UsuarioActual
 import com.plataforma.credito.entidad.Bd
 import com.plataforma.credito.entidad.CarteraRepositorio
 import com.plataforma.credito.entidad.CatalogoRepositorio
+import com.plataforma.credito.entidad.PagoIntentoRepositorio
 import com.plataforma.credito.entidad.SocioRepositorio
+import com.plataforma.credito.entidad.Transaccion
 import com.plataforma.credito.integracion.CoreBancarioCliente
 import com.plataforma.credito.integracion.NubePrivadaCliente
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
@@ -75,9 +79,13 @@ class CarteraServicio {
     final CatalogoRepositorio catalogo
     final SocioRepositorio socios
     final CoreBancarioCliente core
+    final PagoIntentoRepositorio intentos
+    final Transaccion tx
 
-    CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
+    CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core,
+                    PagoIntentoRepositorio intentos, Transaccion tx) {
         this.bd = bd; this.repo = repo; this.catalogo = catalogo; this.socios = socios; this.core = core
+        this.intentos = intentos; this.tx = tx
     }
 
     Map detalle(Long id) {
@@ -85,34 +93,182 @@ class CarteraServicio {
                             alertas: repo.alertas(idCredito: id), totalAdeudado: repo.totalAdeudado(id)]
     }
 
+    static final String CLAVE_VALIDA = /[A-Za-z0-9-]{8,36}/
+    static final String CONCILIACION = 'Conciliación automática'
+
     /**
-     * Pago de cuota. Canal MOVIL: primero se debita la cuenta de ahorros en el core (API) y luego
-     * se registra la transacción en Oracle; si Oracle falla se reversa el débito (compensación).
+     * Pago de cuota idempotente (T02). La clave (cabecera Idempotency-Key) identifica el intento:
+     * repetirla devuelve el mismo resultado sin debitar ni registrar otra vez.
+     * Canal MOVIL: débito en el core sin transacción abierta, luego registro en Oracle. Si el
+     * registro falla, el débito se reversa; si el reverso tampoco responde, el intento queda en
+     * REVERSO_PENDIENTE y la conciliación lo reintenta hasta devolver el dinero.
      */
-    @Transactional
-    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null) {
+    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null) {
+        if (!clave) {
+            if (canal == 'MOVIL') throw new IllegalArgumentException('Falta la cabecera Idempotency-Key. Actualiza la app e intenta de nuevo.')
+            clave = UUID.randomUUID().toString()
+        }
+        if (!(clave ==~ CLAVE_VALIDA)) throw new IllegalArgumentException('Idempotency-Key debe tener de 8 a 36 letras, números o guiones.')
         Map cr = repo.credito(idCredito)
         if (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.prohibido('Este crédito no te pertenece.')
         if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
         monto = monto.setScale(2, RoundingMode.HALF_UP)
-        String referencia = "${canal == 'MOVIL' ? 'APP' : 'VEN'}-${System.currentTimeMillis().toString().takeRight(9)}"
-        String cuenta = null
-        if (canal == 'MOVIL') {
-            Map socio = socios.porId(cr.idSocio as Long)
-            cuenta = ((core.socio(socio.cedula as String)?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
-            if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
-            core.debitar(cuenta, monto, referencia)
-        }
+
+        Map previo = intentos.porClave(clave)
+        if (previo) return repetir(previo, idCredito, monto)
+        // Validaciones de PKG_CREDITO.REGISTRAR_PAGO antes de debitar: evitan débitos que luego habría que reversar
+        if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito ya está cancelado.')
+        if (monto > ((repo.totalAdeudado(idCredito) ?: 0) as BigDecimal) + 0.005G) throw ErrorNegocio.regla('El monto supera el total adeudado.')
+
+        String referencia = "${canal == 'MOVIL' ? 'APP' : 'VEN'}-${clave}"
+        String cuenta = canal == 'MOVIL' ? cuentaAhorros(cr.idSocio as Long) : null
+        Long idIntento
         try {
-            def r = bd.llamar('pkg_credito.registrar_pago', [idCredito, monto, canal, referencia, UsuarioActual.nombre().take(40)], [Bd.NUMERO])
-            bd.auditar(UsuarioActual.usuario(), 'PAGO', 'CREDITO', idCredito, "Pago ${monto} canal ${canal}", UsuarioActual.ip())
-            [idPago: (r[0] as Number).longValue(), referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
+            idIntento = intentos.crear([clave: clave, id_credito: idCredito, monto: monto, canal: canal, referencia: referencia,
+                                        cuenta: cuenta, registrado_por: UsuarioActual.nombre().take(40)])
+        } catch (DuplicateKeyException ignorada) {
+            // Otra petición con la misma clave llegó primero
+            return repetir(intentos.porClave(clave), idCredito, monto)
+        }
+        if (cuenta) {
+            try {
+                Map debito = core.debitar(cuenta, monto, referencia)
+                intentos.actualizar(idIntento, [estado: 'DEBITADO', comprobante: (debito?.comprobante as String)?.take(40)])
+            } catch (ErrorNegocio rechazo) {
+                intentos.actualizar(idIntento, [estado: 'FALLIDO', mensaje: rechazo.message?.take(300)])
+                throw rechazo
+            } catch (ErrorIntegracion sinRespuesta) {
+                log.warn('Débito {} sin confirmar del core: {}', referencia, sinRespuesta.message)
+                throw new ErrorNegocio(HttpStatus.GATEWAY_TIMEOUT, 'PAGO_PENDIENTE',
+                        'El core bancario no confirmó el débito. Revisa tu crédito en unos minutos: si se debitó, el pago se registrará solo. No pagues de nuevo.')
+            }
+        }
+        repetir(completar(idIntento, UsuarioActual.nombre()), idCredito, monto)
+    }
+
+    private Map repetir(Map i, Long idCredito, BigDecimal monto) {
+        if ((i.idCredito as Long) != idCredito || (i.monto as BigDecimal).compareTo(monto) != 0) {
+            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'CLAVE_REUTILIZADA', 'Esta clave de pago ya se usó con otro crédito o monto.')
+        }
+        switch (i.estado) {
+            case 'REGISTRADO':
+                return resultado(i)
+            case 'FALLIDO':
+                throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'PAGO_FALLIDO',
+                        "El pago no se completó${i.mensaje ? ': ' + i.mensaje : '.'} Si hubo débito, el valor fue devuelto.".toString())
+            default:
+                throw new ErrorNegocio(HttpStatus.CONFLICT, 'PAGO_EN_PROCESO',
+                        'El pago se está confirmando con el core bancario. Revisa tu crédito en unos minutos antes de volver a pagar.')
+        }
+    }
+
+    private Map resultado(Map i) {
+        [idPago: i.idPago, referencia: i.referencia, monto: i.monto, credito: repo.credito(i.idCredito as Long)]
+    }
+
+    /**
+     * Registra en Oracle el pago ya debitado (MOVIL) o recibido en ventanilla. Si el registro falla
+     * y hubo débito, lo reversa. Devuelve el intento en su estado final.
+     */
+    private Map completar(Long idIntento, String actor) {
+        try {
+            return tx.en {
+                Map i = intentos.bloquear(idIntento)
+                boolean listo = i.cuenta ? i.estado == 'DEBITADO' : i.estado == 'PENDIENTE'
+                if (!listo) return i
+                def r = bd.llamar('pkg_credito.registrar_pago', [i.idCredito, i.monto, i.canal, i.referencia, actor.take(40)], [Bd.NUMERO])
+                Long idPago = (r[0] as Number).longValue()
+                intentos.actualizar(idIntento, [estado: 'REGISTRADO', id_pago: idPago])
+                bd.auditar(UsuarioActual.usuario(), 'PAGO', 'CREDITO', i.idCredito, "Pago ${i.monto} canal ${i.canal} ref ${i.referencia}", UsuarioActual.ip())
+                i + [estado: 'REGISTRADO', idPago: idPago]
+            }
         } catch (Exception e) {
-            if (cuenta) {
-                log.warn('Reversando débito {} por fallo al registrar el pago', referencia)
-                core.acreditar(cuenta, monto, "REV-${referencia}")
+            Map i = intentos.porId(idIntento)
+            if (i?.estado == 'REGISTRADO') return i // falló después del commit: el pago quedó registrado
+            String motivo = e instanceof ErrorNegocio ? e.message : 'No se pudo registrar el pago en la base de datos.'
+            if (i?.cuenta) {
+                reversar(i, motivo)
+            } else if (i) {
+                intentos.actualizar(idIntento, [estado: 'FALLIDO', mensaje: motivo.take(300)])
             }
             throw e
+        }
+    }
+
+    /** Devuelve el débito: core idempotente por referencia, así que reintentarlo nunca acredita dos veces. */
+    private void reversar(Map i, String motivo) {
+        try {
+            // Sin esta marca no se reversa: si Oracle no responde, el intento sigue DEBITADO y la conciliación registra el pago
+            intentos.actualizar(i.idIntento as Long, [estado: 'REVERSO_PENDIENTE', mensaje: motivo?.take(300)])
+        } catch (Exception e) {
+            log.error('Débito {} sin registrar ni reversar: queda para conciliación', i.referencia, e)
+            return
+        }
+        try {
+            core.acreditar(i.cuenta as String, i.monto as BigDecimal, "REV-${i.referencia}".toString())
+            intentos.actualizar(i.idIntento as Long, [estado: 'FALLIDO'])
+            log.warn('Débito {} reversado por fallo al registrar el pago', i.referencia)
+        } catch (Exception e) {
+            intentos.actualizar(i.idIntento as Long, [intentos_reverso: ((i.intentosReverso ?: 0) as Integer) + 1])
+            log.error('Reverso del débito {} pendiente: {}', i.referencia, e.message)
+        }
+    }
+
+    private String cuentaAhorros(Long idSocio) {
+        Map socio = socios.porId(idSocio)
+        String cuenta = ((core.socio(socio.cedula as String)?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
+        if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
+        cuenta
+    }
+
+    /** Conciliación: resuelve los intentos de pago sin confirmar hace más de `minutos`. */
+    void conciliarPagos(int minutos) {
+        intentos.sinResolver(minutos).each { Map i ->
+            try {
+                conciliarPago(i)
+            } catch (Exception e) {
+                log.error('No se pudo conciliar el intento de pago {}', i.referencia, e)
+            }
+        }
+    }
+
+    void conciliarPago(Map i) {
+        Long id = i.idIntento as Long
+        switch (i.estado) {
+            case 'PENDIENTE':
+                // Ventanilla: el proceso murió antes de registrar. Móvil: el débito no se confirmó y hay que preguntar al core.
+                Map op = i.cuenta ? core.operacion(i.referencia as String) : null
+                if (op) {
+                    if (transicion(id, 'PENDIENTE', [estado: 'DEBITADO', comprobante: (op.comprobante as String)?.take(40)])) {
+                        completarSinError(id)
+                    }
+                } else {
+                    transicion(id, 'PENDIENTE', [estado: 'FALLIDO', mensaje: 'El pago no llegó a completarse.'])
+                }
+                break
+            case 'DEBITADO':
+                completarSinError(id)
+                break
+            case 'REVERSO_PENDIENTE':
+                reversar(i, i.mensaje as String)
+                break
+        }
+    }
+
+    private void completarSinError(Long id) {
+        try {
+            completar(id, CONCILIACION)
+        } catch (Exception e) {
+            log.warn('El pago del intento {} no se pudo registrar y se reversó (o quedó para reverso): {}', id, e.message)
+        }
+    }
+
+    /** Cambia el estado solo si el intento sigue en `desde` (con la fila bloqueada). */
+    private boolean transicion(Long id, String desde, Map<String, Object> campos) {
+        tx.en {
+            if (intentos.bloquear(id)?.estado != desde) return false
+            intentos.actualizar(id, campos)
+            true
         }
     }
 

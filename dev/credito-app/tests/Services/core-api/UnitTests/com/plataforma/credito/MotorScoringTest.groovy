@@ -56,6 +56,14 @@ class MotorScoringTest {
     }
 
     @Test
+    void cupoPorCapacidadNuncaSuperaLoSolicitado() {
+        // Con RCI sobre el 40 % y mucha capacidad, el valor presente de la cuota máxima supera lo pedido
+        def e = base(monto: 5000.0G, ingresos: 5000.0G)
+        def c = motor.condiciones(motor.evaluar(e) + [categoria: 'B', rci: 0.45G], e, [montoMinimo: 100.0G, requiereAhorro: false], [])
+        assertEquals(5000.00G, c.monto)
+    }
+
+    @Test
     void validaCedulaEcuatoriana() {
         assertTrue(Cedula.valida('1710034065'))
         assertFalse(Cedula.valida('1710034066'))

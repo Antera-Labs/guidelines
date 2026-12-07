@@ -98,7 +98,7 @@ class SeguridadConfig {
         def config = new CorsConfiguration()
         config.allowedOrigins = origenes.split(',')*.trim().findAll()
         config.allowedMethods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
-        config.allowedHeaders = ['Authorization', 'Content-Type']
+        config.allowedHeaders = ['Authorization', 'Content-Type', 'Idempotency-Key']
         config.maxAge = 3600L
         def fuente = new UrlBasedCorsConfigurationSource()
         fuente.registerCorsConfiguration('/api/**', config)

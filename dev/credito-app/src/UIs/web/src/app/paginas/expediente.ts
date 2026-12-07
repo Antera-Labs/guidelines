@@ -247,12 +247,14 @@ export class Expediente {
     );
   }
 
-  protected desembolsar() {
-    return this.accion(
+  protected async desembolsar() {
+    await this.accion(
       'desembolso',
       () => this.api.post(`/solicitudes/${this.id()}/desembolso`),
       'Desembolso acreditado en la cuenta del socio.',
     );
+    // Si el core no confirmó, la solicitud quedó en DESEMBOLSANDO: se recarga para mostrarlo
+    if (this.errorAccion()) await this.cargar();
   }
 
   protected elegirArchivo(ev: Event) {

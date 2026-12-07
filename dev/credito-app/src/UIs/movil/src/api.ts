@@ -55,10 +55,15 @@ export function cerrarSesion(): void {
 
 export async function api<T>(
   ruta: string,
-  opciones: { metodo?: string; cuerpo?: unknown; formulario?: FormData } = {},
+  opciones: {
+    metodo?: string;
+    cuerpo?: unknown;
+    formulario?: FormData;
+    cabeceras?: Record<string, string>;
+  } = {},
 ): Promise<T> {
   const sesion = leerSesion();
-  const cabeceras: Record<string, string> = {};
+  const cabeceras: Record<string, string> = { ...opciones.cabeceras };
   if (sesion) cabeceras.Authorization = `Bearer ${sesion.token}`;
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
   let r: Response;
@@ -92,6 +97,19 @@ export async function api<T>(
     );
   }
   return (r.status === 204 ? undefined : await r.json()) as T;
+}
+
+/**
+ * Clave de idempotencia (UUID v4) para operaciones que mueven dinero: el backend no repite
+ * un pago con la misma clave. randomUUID solo existe en contextos seguros (https o localhost).
+ */
+export function nuevaClave(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
 export function mensaje(e: unknown): string {

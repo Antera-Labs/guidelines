@@ -120,13 +120,13 @@ SELECT e.id_etapa,
   FROM tb_etapa e
   LEFT JOIN tb_solicitud_credito s
          ON s.id_etapa = e.id_etapa
-        AND s.estado IN ('EN_PROCESO','EN_COMITE','APROBADA')
+        AND s.estado IN ('EN_PROCESO','EN_COMITE','APROBADA','DESEMBOLSANDO')
  GROUP BY e.id_etapa, e.nombre, e.caso_uso;
 
 -- Indicadores globales (una fila) -------------------------------------
 CREATE OR REPLACE VIEW v_indicadores AS
 SELECT
-  (SELECT COUNT(*) FROM tb_solicitud_credito WHERE estado IN ('EN_PROCESO','EN_COMITE','APROBADA')) AS solicitudes_activas,
+  (SELECT COUNT(*) FROM tb_solicitud_credito WHERE estado IN ('EN_PROCESO','EN_COMITE','APROBADA','DESEMBOLSANDO')) AS solicitudes_activas,
   (SELECT COUNT(*) FROM tb_solicitud_credito WHERE fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -1)) AS solicitudes_30d,
   (SELECT COUNT(*) FROM tb_solicitud_credito WHERE estado = 'EN_COMITE') AS en_comite,
   (SELECT ROUND(100 * SUM(CASE WHEN dictamen = 'APROBADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)

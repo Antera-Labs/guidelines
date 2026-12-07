@@ -150,7 +150,9 @@ class MotorScoring {
         if ((ev.rci as BigDecimal) > RCI_MAXIMO) {
             BigDecimal maxCuota = e.ingresos * RCI_MAXIMO - e.cuotaSfn
             BigDecimal pv = valorPresente(maxCuota, tasa, e.plazo)
-            monto = [(producto.montoMinimo as BigDecimal), (pv / 50.0G).setScale(0, RoundingMode.FLOOR) * 50.0G].max()
+            BigDecimal cupo = [(producto.montoMinimo as BigDecimal), (pv / 50.0G).setScale(0, RoundingMode.FLOOR) * 50.0G].max()
+            // El ajuste por capacidad solo reduce: nunca se ofrece más de lo solicitado (o de lo que fijó el comité)
+            monto = [e.monto, cupo].min()
         }
         BigDecimal cuota = cuotaFrancesa(monto, tasa, e.plazo)
         String garantia

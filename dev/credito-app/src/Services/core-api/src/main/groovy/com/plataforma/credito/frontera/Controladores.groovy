@@ -221,8 +221,8 @@ class CarteraController {
 
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
-    Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
+    Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(name = 'Idempotency-Key', required = false) String clave) {
+        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA', null, clave)
     }
 
     @PostMapping('/cartera/{id}/gestiones')

@@ -31,6 +31,7 @@ class SimuladorController {
     private final Map<String, Map> core
     private final Map<String, Map> externos
     private final Map<String, BigDecimal> saldos = new ConcurrentHashMap<>()
+    private final Map<String, Map> operaciones = new ConcurrentHashMap<>()
     private final Path expediente
 
     SimuladorController(@Value('${credito.integraciones.expediente-dir}') String dir) {
@@ -56,15 +57,21 @@ class SimuladorController {
         ResponseEntity.ok(copia)
     }
 
+    // Idempotencia por referencia, como exige CoreBancarioCliente: repetir una referencia
+    // devuelve la operación original sin mover saldo otra vez.
     @PostMapping('/core/cuentas/{numero}/acreditaciones')
-    Map acreditar(@PathVariable String numero, @RequestBody Map cuerpo) {
+    synchronized ResponseEntity<Object> acreditar(@PathVariable String numero, @RequestBody Map cuerpo) {
+        String referencia = cuerpo.referencia
+        if (operaciones[referencia]) return repetida(referencia, 'ACREDITACION', numero)
         def monto = new BigDecimal(cuerpo.monto.toString())
         def nuevo = saldos.merge(numero, monto) { a, b -> a + b }
-        [cuenta: numero, saldo: nuevo, referencia: cuerpo.referencia, comprobante: comprobante(numero, cuerpo)]
+        ResponseEntity.ok(registrar('ACREDITACION', numero, monto, referencia, nuevo))
     }
 
     @PostMapping('/core/cuentas/{numero}/debitos')
-    ResponseEntity<Object> debitar(@PathVariable String numero, @RequestBody Map cuerpo) {
+    synchronized ResponseEntity<Object> debitar(@PathVariable String numero, @RequestBody Map cuerpo) {
+        String referencia = cuerpo.referencia
+        if (operaciones[referencia]) return repetida(referencia, 'DEBITO', numero)
         def monto = new BigDecimal(cuerpo.monto.toString())
         def actual = saldos[numero]
         if (actual == null) return ResponseEntity.notFound().build()
@@ -73,11 +80,33 @@ class SimuladorController {
             return ResponseEntity.unprocessableEntity().body(p)
         }
         saldos[numero] = actual - monto
-        ResponseEntity.ok([cuenta: numero, saldo: saldos[numero], referencia: cuerpo.referencia, comprobante: comprobante(numero, cuerpo)])
+        ResponseEntity.ok(registrar('DEBITO', numero, monto, referencia, saldos[numero]))
     }
 
-    private static String comprobante(String numero, Map cuerpo) {
-        'CB-' + MessageDigest.getInstance('SHA-256').digest("${numero}|${cuerpo}|${System.nanoTime()}".bytes).encodeHex().toString().take(10).toUpperCase()
+    @GetMapping('/core/operaciones/{referencia}')
+    ResponseEntity<Map> operacion(@PathVariable String referencia) {
+        Map op = operaciones[referencia]
+        op ? ResponseEntity.ok(op) : ResponseEntity.notFound().build()
+    }
+
+    private Map registrar(String tipo, String numero, BigDecimal monto, String referencia, BigDecimal saldo) {
+        Map op = [tipo: tipo, cuenta: numero, monto: monto, referencia: referencia, saldo: saldo,
+                  comprobante: comprobante(numero, referencia)]
+        if (referencia) operaciones[referencia] = op
+        op
+    }
+
+    private ResponseEntity<Object> repetida(String referencia, String tipo, String numero) {
+        Map op = operaciones[referencia]
+        if (op.tipo != tipo || op.cuenta != numero) {
+            def p = ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, 'La referencia ya se usó en otra operación.')
+            return ResponseEntity.unprocessableEntity().body(p)
+        }
+        ResponseEntity.ok(op)
+    }
+
+    private static String comprobante(String numero, String referencia) {
+        'CB-' + MessageDigest.getInstance('SHA-256').digest("${numero}|${referencia}|${System.nanoTime()}".bytes).encodeHex().toString().take(10).toUpperCase()
     }
 
     // ------------------------------------------------------------ servicios externos

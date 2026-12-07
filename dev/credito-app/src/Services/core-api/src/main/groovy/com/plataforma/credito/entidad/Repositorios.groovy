@@ -17,14 +17,14 @@ class SolicitudRepositorio {
         if (f.etapa) { where << 'id_etapa = :etapa'; p.etapa = f.etapa as Integer }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
-        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA')"
+        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','DESEMBOLSANDO')"
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
         int limite = Math.min((f.limite ?: 200) as Integer, 500)
         bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
-                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 ELSE 3 END,
+                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 WHEN 'DESEMBOLSANDO' THEN 2 ELSE 3 END,
                              fecha_etapa ASC
                     FETCH FIRST ${limite} ROWS ONLY""", p)
     }
@@ -79,11 +79,29 @@ class SolicitudRepositorio {
         bd.valor('SELECT NVL(MAX(tiempo_trabajo_meses), 0) t FROM tb_actividad_economica WHERE id_solicitud = :id', [id: id]) as Integer
     }
 
-    /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
-    Map bloquear(Long id) {
-        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
+    private static final String ESTADO = '''SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento,
+                                                   monto_solicitado, plazo_meses, clave_desembolso, cuenta_desembolso, inicio_desembolso
+                                              FROM tb_solicitud_credito WHERE id_solicitud = :id'''
+
+    /** Estado sin bloqueo: para validar antes de llamar sistemas externos (se vuelve a validar con bloquear). */
+    Map estado(Long id) {
+        def s = bd.uno(ESTADO, [id: id])
         if (!s) throw ErrorNegocio.noEncontrado("La solicitud ${id}")
         s
+    }
+
+    /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
+    Map bloquear(Long id) {
+        def s = bd.uno(ESTADO + ' FOR UPDATE', [id: id])
+        if (!s) throw ErrorNegocio.noEncontrado("La solicitud ${id}")
+        s
+    }
+
+    /** Desembolsos que el core no confirmó y llevan más de `minutos` sin resolverse. */
+    List<Long> desembolsosSinConfirmar(int minutos) {
+        bd.lista('''SELECT id_solicitud FROM tb_solicitud_credito
+                     WHERE estado = 'DESEMBOLSANDO' AND inicio_desembolso < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                     ORDER BY inicio_desembolso FETCH FIRST 50 ROWS ONLY''', [m: minutos])*.idSolicitud.collect { it as Long }
     }
 }
 
@@ -200,5 +218,36 @@ class SocioRepositorio {
     List<Map> consentimientos(Long idSocio) {
         bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta, revocado, fecha_revocacion
                       FROM tb_consentimiento_lopdp WHERE id_socio = :id ORDER BY fecha_otorgamiento DESC''', [id: idSocio])
+    }
+}
+
+/** Intentos de pago (tb_pago_intento): la clave de idempotencia evita debitar o registrar dos veces. */
+@Repository
+class PagoIntentoRepositorio {
+
+    final Bd bd
+
+    PagoIntentoRepositorio(Bd bd) { this.bd = bd }
+
+    Map porClave(String clave) { bd.uno('SELECT * FROM tb_pago_intento WHERE clave = :c', [c: clave]) }
+
+    /** Lanza DuplicateKeyException si otra petición ya registró la misma clave. */
+    Long crear(Map<String, Object> fila) { bd.insertar('tb_pago_intento', fila, 'ID_INTENTO') }
+
+    Map porId(Long id) { bd.uno('SELECT * FROM tb_pago_intento WHERE id_intento = :id', [id: id]) }
+
+    Map bloquear(Long id) { bd.uno('SELECT * FROM tb_pago_intento WHERE id_intento = :id FOR UPDATE', [id: id]) }
+
+    void actualizar(Long id, Map<String, Object> campos) {
+        bd.ejecutar("UPDATE tb_pago_intento SET ${campos.keySet().collect { "${it} = :${it}" }.join(', ')}, fecha_actualizacion = LOCALTIMESTAMP WHERE id_intento = :idIntento",
+                campos + [idIntento: id])
+    }
+
+    /** Intentos sin resolver con más de `minutos` desde su último cambio (conciliación). */
+    List<Map> sinResolver(int minutos) {
+        bd.lista('''SELECT * FROM tb_pago_intento
+                     WHERE estado IN ('PENDIENTE','DEBITADO','REVERSO_PENDIENTE')
+                       AND fecha_actualizacion < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                     ORDER BY fecha_actualizacion FETCH FIRST 50 ROWS ONLY''', [m: minutos])
     }
 }
