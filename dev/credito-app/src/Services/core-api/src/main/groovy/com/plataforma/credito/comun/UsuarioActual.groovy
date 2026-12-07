@@ -30,10 +30,13 @@ final class UsuarioActual {
         v == null ? null : ((Number) v).longValue()
     }
 
+    /**
+     * IP del cliente. Con server.forward-headers-strategy=native, Tomcat (RemoteIpValve) ya resolvió
+     * X-Forwarded-For confiando solo en proxies internos: leer la cabecera aquí permitiría falsificarla (A1).
+     */
     static String ip() {
         def attrs = RequestContextHolder.requestAttributes
         if (!(attrs instanceof ServletRequestAttributes)) return null
-        def req = ((ServletRequestAttributes) attrs).request
-        req.getHeader('X-Forwarded-For')?.split(',')?.first()?.trim() ?: req.remoteAddr
+        ((ServletRequestAttributes) attrs).request.remoteAddr
     }
 }

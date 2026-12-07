@@ -1,6 +1,9 @@
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # A1: Tomcat toma la IP de X-Forwarded-For solo si la conexión viene de un proxy interno
+  # (rangos privados y loopback; ajustar server.tomcat.remoteip.internal-proxies si nginx está en otra red).
+  forward-headers-strategy: native
   error:
     include-message: never
     include-stacktrace: never
