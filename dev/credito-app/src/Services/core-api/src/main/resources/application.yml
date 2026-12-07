@@ -2,19 +2,20 @@ server:
   port: ${PORT:8080}
   shutdown: graceful
   error:
-    include-message: always
+    include-message: never
+    include-stacktrace: never
 
 spring:
   application:
     name: credito-core-api
-  profiles:
-    # "simulador" expone /sim/** (core bancario, buró y nube privada simulados) para desarrollo.
-    # En producción: SPRING_PROFILES_ACTIVE=produccion y las URL reales de integración.
-    default: simulador
+  # Sin perfil por defecto (A2): el jar exige SPRING_PROFILES_ACTIVE.
+  #  - simulador   desarrollo: /sim/**, /auth/demo y secretos locales (application-simulador.yml)
+  #  - produccion  URL reales de integración, sin valores por defecto (application-produccion.yml)
+  # ./gradlew bootRun usa "simulador" si no se indica otro.
   datasource:
     url: ${CREDITO_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
     username: ${CREDITO_DB_USER:CREDITO_APP}
-    password: ${CREDITO_DB_PASSWORD:CreditoApp2026}
+    password: ${CREDITO_DB_PASSWORD}
     hikari:
       maximum-pool-size: 10
       connection-timeout: 20000
@@ -46,8 +47,8 @@ spring:
 
 credito:
   jwt:
-    # Solo desarrollo. En producción: CREDITO_JWT_SECRET con 32 bytes o más.
-    secreto: ${CREDITO_JWT_SECRET:desarrollo-credito-app-clave-jwt-hs256-solo-local-2026}
+    # 32 bytes o más. Sin valor por defecto: el de desarrollo vive en application-simulador.yml.
+    secreto: ${CREDITO_JWT_SECRET}
     minutos: 480
   cors: ${CREDITO_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
   integraciones:

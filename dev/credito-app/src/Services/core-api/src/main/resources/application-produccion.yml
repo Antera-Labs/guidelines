@@ -1,0 +1,12 @@
+# Perfil de producción: todo lo sensible llega por variables de entorno y no hay valores por defecto.
+# Si falta una variable, core-api no arranca.
+server:
+  error:
+    include-message: never
+    include-stacktrace: never
+
+credito:
+  integraciones:
+    core-url: ${CREDITO_CORE_URL}
+    externos-url: ${CREDITO_EXTERNOS_URL}
+    nube-url: ${CREDITO_NUBE_URL}

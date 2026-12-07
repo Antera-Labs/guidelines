@@ -137,7 +137,7 @@ Hay tres formas de trabajar; elige una.
 
 ```bash
 make infra                                          # Oracle y Mailpit en Docker
-cd src/Services/core-api && ./gradlew bootRun       # API en :8080 (perfil "simulador" por defecto)
+cd src/Services/core-api && ./gradlew bootRun       # API en :8080 (bootRun usa el perfil "simulador"; el jar no tiene perfil por defecto)
 cd src/UIs/web && npm install && npx ng serve       # Web Trx en http://localhost:4200 (proxy de /api a :8080)
 cd src/UIs/movil && npm install && npm run dev      # App del socio en http://localhost:5173 (proxy de /api a :8080)
 ```
@@ -286,7 +286,7 @@ En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas 
 Las variables siguientes van en `deployments/docker-compose/.env`, o en el gestor de secretos del entorno.
 
 - `SPRING_PROFILES_ACTIVE=produccion` y `CREDITO_CORE_URL`, `CREDITO_EXTERNOS_URL` y `CREDITO_NUBE_URL` apuntando a los sistemas reales. Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`.
-- `CREDITO_JWT_SECRET` propio, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos.
-- Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`.
+- `CREDITO_JWT_SECRET` propio (core-api no arranca con el de desarrollo fuera del perfil `simulador`), `CREDITO_DB_PASSWORD`, TLS delante de nginx y credenciales de Oracle desde un gestor de secretos. Sin estas variables core-api no arranca.
+- Ejecutar `src/Database/oracle/01…04` con el DBA (el `05` es solo de prueba). En una base creada antes del 2026-11-15, aplicar `src/Database/migraciones/2026-11-15_recuperacion_clave.sql`; antes del 2026-12-07, `2026-12-07_desembolso_y_pago_idempotentes.sql` y volver a ejecutar `03` y `04`.
 - Correo saliente con el SMTP de la institución: `CREDITO_SMTP_HOST`, `CREDITO_SMTP_PORT`, `CREDITO_SMTP_USUARIO`, `CREDITO_SMTP_CLAVE`, `CREDITO_SMTP_AUTH=true`, `CREDITO_SMTP_TLS=true`, `CREDITO_CORREO_REMITENTE` y `CREDITO_WEB_URL` (la dirección pública de la Web Trx). Registrar el correo de cada usuario del personal en `tb_usuario.correo`.
 - Pendiente de integrar con proveedores reales: biometría, firma electrónica del contrato y el pagaré, y notificaciones al socio.

@@ -41,11 +41,16 @@ import java.nio.charset.StandardCharsets
 class SeguridadConfig {
 
     static final List<String> ROLES_PERSONAL = ['ASESOR', 'ANALISTA', 'RIESGO', 'COMITE', 'OPERACIONES', 'CARTERA', 'COBRANZA', 'ADMIN']
+    /** Secreto público de application-simulador.yml: con él cualquiera firma un token de ADMIN. */
+    static final String SECRETO_DESARROLLO = 'desarrollo-credito-app-clave-jwt-hs256-solo-local-2026'
 
     @Bean
-    SecretKey claveJwt(@Value('${credito.jwt.secreto}') String secreto) {
+    SecretKey claveJwt(@Value('${credito.jwt.secreto}') String secreto, Environment env) {
         byte[] bytes = secreto.getBytes(StandardCharsets.UTF_8)
         if (bytes.length < 32) throw new IllegalStateException('CREDITO_JWT_SECRET debe tener al menos 32 bytes.')
+        if (secreto == SECRETO_DESARROLLO && !env.matchesProfiles('simulador')) {
+            throw new IllegalStateException('CREDITO_JWT_SECRET es el secreto público de desarrollo: define uno propio fuera del perfil simulador.')
+        }
         new SecretKeySpec(bytes, 'HmacSHA256')
     }
 

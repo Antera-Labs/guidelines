@@ -55,6 +55,11 @@ bootJar {
     archiveFileName = 'core-api.jar'
 }
 
+// El jar no tiene perfil por defecto (A2). Solo en desarrollo, bootRun usa los simuladores.
+tasks.named('bootRun') {
+    systemProperty 'spring.profiles.active', System.getenv('SPRING_PROFILES_ACTIVE') ?: 'simulador'
+}
+
 // Spring 6+ resuelve @PathVariable/@RequestParam por nombre: requiere nombres de parámetros en el bytecode
 tasks.withType(GroovyCompile).configureEach {
     groovyOptions.parameters = true

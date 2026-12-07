@@ -1,0 +1,13 @@
+# Perfil de desarrollo: simuladores en /sim/**, cuentas demo en /auth/demo y secretos locales.
+# Nunca activarlo en un ambiente expuesto: el secreto JWT de abajo es público.
+server:
+  error:
+    include-message: always
+
+spring:
+  datasource:
+    password: ${CREDITO_DB_PASSWORD:CreditoApp2026}
+
+credito:
+  jwt:
+    secreto: ${CREDITO_JWT_SECRET:desarrollo-credito-app-clave-jwt-hs256-solo-local-2026}
