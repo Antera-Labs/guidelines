@@ -168,8 +168,9 @@ Si cambias una versión en su origen (Dockerfile, wrapper o `package.json`), act
 ## Pruebas y calidad
 
 ```bash
-make test        # pruebas de core-api + compilación de producción de la Web Trx y la App del socio
-make test-api    # solo las pruebas del motor de scoring y de la validación de cédula
+make test        # pruebas de core-api + Prettier, pruebas y compilación de la Web Trx y la App del socio
+make test-api    # solo las pruebas unitarias de core-api
+make test-e2e    # recorrido CU-01 → CU-06 contra el entorno levantado (make up)
 ```
 
 `scripts/run-tests.sh` hace tres cosas:
@@ -178,7 +179,9 @@ make test-api    # solo las pruebas del motor de scoring y de la validación de 
 2. Usa JDK 21 y Node 22 locales si coinciden con `mise.toml`; si no, corre lo mismo en Docker con las imágenes del manifiesto. No deja `node_modules` ni archivos de root en el repo.
 3. Resume el resultado (por ejemplo, `6 pruebas · 0 fallos`).
 
-Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí.
+Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí. Cubren el motor de scoring (con casos límite), la matriz de roles, el aislamiento entre socios, el desembolso y el pago idempotentes, el límite de intentos de ingreso y la configuración segura.
+
+`tests/e2e/recorrido_cu01_cu06.py` recorre el flujo completo contra la API real y Oracle: solicitud desde la app, KYC, documentos, motor, comité si corresponde, aceptación, formalización, desembolso, pago con reintento idempotente, cobranza y provisiones, además de comprobar que otro socio y los roles equivocados reciben 404 o 403. Necesita el entorno levantado y crea datos nuevos en cada corrida, por eso no entra en `make test` ni en el CI.
 
 **Hooks de Git** (opcionales: `make hooks`; se deshacen con `git config --unset core.hooksPath`):
 
@@ -187,7 +190,7 @@ Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del 
 
 Solo actúan sobre archivos de `credito-app`, así que no molestan al resto del repositorio. `make hooks` no pisa un `core.hooksPath` que ya exista.
 
-**Integración continua:** `.github/workflows/build-test.yml` instala los runtimes de `mise.toml`, corre `scripts/run-tests.sh todo`, valida el Compose y guarda los resultados de las pruebas. GitHub solo lee `.github/` en la raíz del repositorio, así que se ejecuta cuando `credito-app` es la raíz de su propio repo.
+**Integración continua:** en el monorepo, `ci-cd.yml` de la raíz detecta `dev/credito-app` (`devops/scripts/detect-projects.sh`) y en cada PR que lo toca corre Prettier, lint, typecheck y pruebas de cada app, `gradlew test codenarcMain codenarcTest` de core-api, el contrato de herramientas y la validación de los Compose. `.github/workflows/build-test.yml` de esta carpeta solo se ejecuta cuando `credito-app` es la raíz de su propio repo.
 
 **Probar la API a mano:** `_httpclients/core-api/` tiene peticiones de solo lectura para REST Client (`auth.http`, `web-trx.http`, `movil.http` e `info.http`). Cada archivo hace su propio ingreso y reutiliza el token. El entorno se elige abajo a la derecha en VS Code: `core-api` (:8080 directo), `web-nginx` (:8081) o `movil-nginx` (:8082), definidos en `.vscode/settings.json`.
 
@@ -216,7 +219,8 @@ credito-app/
 │       ├── web/                Web Trx (Angular)
 │       └── movil/              App del socio (React PWA)
 ├── tests/
-│   └── Services/core-api/UnitTests/   pruebas del motor de scoring y de la cédula
+│   ├── Services/core-api/UnitTests/   pruebas unitarias y de controlador de core-api
+│   └── e2e/                    recorrido CU-01 → CU-06 contra el entorno levantado
 ├── .editorconfig · .gitattributes · .gitignore
 ├── CONTRIBUTION.md             dónde va cada cambio y reglas del proyecto
 ├── DESIGN.md · PRODUCT.md      sistema visual y contexto de producto

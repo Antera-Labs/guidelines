@@ -27,6 +27,7 @@ class MotorScoring {
     static final Map<String, BigDecimal> AJUSTE_TASA = [A: -0.50G, B: 0.0G, C: 0.75G, D: 1.50G, E: 0.0G]
     static final BigDecimal RCI_MAXIMO = 0.40G
     static final BigDecimal RCI_KNOCKOUT = 0.50G
+    static final double RCI_SIN_INGRESOS = 99d
 
     final BigDecimal umbralAutomatico
     final String modelo
@@ -66,12 +67,16 @@ class MotorScoring {
 
     static BigDecimal valorPresente(BigDecimal cuota, BigDecimal tasaAnual, int plazo) {
         double i = tasaAnual.doubleValue() / 100 / 12
-        BigDecimal.valueOf(cuota.doubleValue() * (1 - Math.pow(1 + i, -plazo)) / i)
+        // Tasa 0: sin descuento (la fórmula general divide entre cero)
+        BigDecimal.valueOf(i == 0 ? cuota.doubleValue() * plazo : cuota.doubleValue() * (1 - Math.pow(1 + i, -plazo)) / i)
     }
 
     Map evaluar(Entrada e) {
         BigDecimal cuota = cuotaFrancesa(e.monto, e.tasa, e.plazo)
-        double rci = (cuota + e.cuotaSfn).doubleValue() / e.ingresos.doubleValue()
+        // Sin ingresos la relación es infinita: se acota (como el endeudamiento) para que sea serializable;
+        // los filtros de capacidad y sobreendeudamiento rechazan igual
+        boolean sinIngresos = e.ingresos <= 0
+        double rci = sinIngresos ? RCI_SIN_INGRESOS : (cuota + e.cuotaSfn).doubleValue() / e.ingresos.doubleValue()
         double endeud = e.activos > 0 ? e.pasivos.doubleValue() / e.activos.doubleValue() : 1.0d
         BigDecimal flujo = e.ingresos - e.egresos - cuota
 
@@ -85,7 +90,7 @@ class MotorScoring {
 
         boolean conAhorro = e.ahorro >= e.monto * 0.10G
         List<List> aportes = [
-            ['Relación cuota / ingreso', String.format('%.1f %%', rci * 100), 3.2d * rci - 0.96d],
+            ['Relación cuota / ingreso', sinIngresos ? 'Sin ingresos' : String.format('%.1f %%', rci * 100), 3.2d * rci - 0.96d],
             ['Nivel de endeudamiento', String.format('%.1f %%', endeud * 100), 1.1d * Math.min(endeud, 1.5d) - 0.33d],
             ['Score de buró', String.valueOf(e.scoreBuro), -0.0055d * (e.scoreBuro - 650)],
             ['Mora histórica en la institución', "${e.moraHistorica} días".toString(), 0.03d * Math.min(e.moraHistorica, 60)],

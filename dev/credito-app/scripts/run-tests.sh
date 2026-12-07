@@ -2,10 +2,12 @@
 # =====================================================================
 #  Sistema de Crédito · pruebas y verificación de compilación del monorepo
 #    api    → pruebas unitarias de core-api (tests/Services/core-api)
-#    web    → compilación de producción de la Web Trx (src/UIs/web)
-#    movil  → tsc + vite build de la App del socio (src/UIs/movil)
+#    web    → Prettier, pruebas (Vitest) y compilación de producción de la Web Trx (src/UIs/web)
+#    movil  → Prettier, tsc + vite build de la App del socio (src/UIs/movil)
 #    todo   → las tres (por defecto)
 #    contrato → solo verifica el contrato de herramientas (lo usa el CI)
+#    e2e    → recorrido CU-01 → CU-06 contra el entorno levantado con
+#             deployments/docker-compose (tests/e2e; no entra en "todo")
 #  Contrato de herramientas, como en el monorepo de referencia:
 #    mise.toml                 [tools] → versión mayor de JDK y Node aceptada
 #    .config/herramientas.json → imágenes Docker de respaldo, cachés y
@@ -122,19 +124,27 @@ compilar_ui() {
   fi
 }
 
+# Lo mismo que el CI (format:check y test donde existen) antes de compilar.
+CMD_WEB="npm run format:check && npx ng test --watch=false && npx ng build --configuration production"
+CMD_MOVIL="npm run format:check && npm run build"
+
 case "$QUE" in
   # Solo el contrato de herramientas (ya verificado arriba): lo usa el CI cuando
   # cambia una app o un Dockerfile sin tocar core-api.
   contrato) ;;
   api)   pruebas_api ;;
-  web)   compilar_ui web "npx ng build --configuration production" ;;
-  movil) compilar_ui movil "npm run build" ;;
+  web)   compilar_ui web "$CMD_WEB" ;;
+  movil) compilar_ui movil "$CMD_MOVIL" ;;
   todo)
     pruebas_api
-    compilar_ui web "npx ng build --configuration production"
-    compilar_ui movil "npm run build"
+    compilar_ui web "$CMD_WEB"
+    compilar_ui movil "$CMD_MOVIL"
     ;;
-  *) echo "Uso: $0 [api|web|movil|todo|contrato]" >&2; exit 2 ;;
+  e2e)
+    titulo "recorrido CU-01 → CU-06 (tests/e2e, API en ${CREDITO_API:-http://localhost:8080})"
+    python3 -I "$RAIZ/tests/e2e/recorrido_cu01_cu06.py"
+    ;;
+  *) echo "Uso: $0 [api|web|movil|todo|contrato|e2e]" >&2; exit 2 ;;
 esac
 
 titulo "OK ($QUE)"
