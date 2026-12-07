@@ -278,17 +278,23 @@ class SolicitudServicio {
 
         // Core, buró y central de riesgos fuera de la transacción (T03)
         Map enCore = null
-        if (idx(sub) <= idx('2.1')) {
-            enCore = core.socio(cedula)
-            if (!enCore) throw ErrorNegocio.regla('El core bancario no reconoce a este socio.')
-        }
         Map buro = null
         Map central = null
-        if (idx(sub) <= idx('2.2')) {
-            // Guardián LOPDP: sin autorización vigente no se consulta información externa
-            if (!socios.consentimientoVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
-            buro = externos.buro(cedula) ?: [:]
-            central = externos.centralRiesgos(cedula) ?: [:]
+        try {
+            if (idx(sub) <= idx('2.1')) {
+                enCore = core.socio(cedula)
+                if (!enCore) throw ErrorNegocio.regla('El core bancario no reconoce a este socio.')
+            }
+            if (idx(sub) <= idx('2.2')) {
+                // Guardián LOPDP: sin autorización vigente no se consulta información externa
+                if (!socios.consentimientoVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
+                buro = externos.buro(cedula) ?: [:]
+                central = externos.centralRiesgos(cedula) ?: [:]
+            }
+        } catch (ErrorIntegracion e) {
+            log.warn('Procesamiento de solicitud {} en espera por indisponibilidad de {}', id, e.sistema)
+            throw new ErrorNegocio(HttpStatus.SERVICE_UNAVAILABLE, 'PROCESAMIENTO_EN_ESPERA',
+                "La solicitud sigue en espera porque no se pudo consultar a ${e.sistema}. Vuelve a procesarla en unos minutos.")
         }
 
         Map ev = tx.en {

@@ -58,6 +58,12 @@ credito:
     core-url: ${CREDITO_CORE_URL:http://localhost:${server.port}/sim/core}
     externos-url: ${CREDITO_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
     nube-url: ${CREDITO_NUBE_URL:http://localhost:${server.port}/sim/nube}
+    core-conexion-ms: ${CREDITO_CORE_CONEXION_MS:3000}
+    core-lectura-ms: ${CREDITO_CORE_LECTURA_MS:8000}
+    externos-conexion-ms: ${CREDITO_EXTERNOS_CONEXION_MS:3000}
+    externos-lectura-ms: ${CREDITO_EXTERNOS_LECTURA_MS:8000}
+    nube-conexion-ms: ${CREDITO_NUBE_CONEXION_MS:3000}
+    nube-lectura-ms: ${CREDITO_NUBE_LECTURA_MS:8000}
     expediente-dir: ${CREDITO_EXPEDIENTE_DIR:${java.io.tmpdir}/credito-expediente}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer

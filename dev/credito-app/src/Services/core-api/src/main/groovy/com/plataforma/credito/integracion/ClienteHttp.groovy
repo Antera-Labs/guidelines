@@ -2,6 +2,14 @@ package com.plataforma.credito.integracion
 
 import com.plataforma.credito.comun.ErrorIntegracion
 import com.plataforma.credito.comun.ErrorNegocio
+import io.github.resilience4j.bulkhead.Bulkhead
+import io.github.resilience4j.bulkhead.BulkheadConfig
+import io.github.resilience4j.bulkhead.BulkheadFullException
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException
+import io.github.resilience4j.circuitbreaker.CircuitBreaker
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
+import io.github.resilience4j.retry.Retry
+import io.github.resilience4j.retry.RetryConfig
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.SimpleClientHttpRequestFactory
@@ -12,24 +20,43 @@ import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
+import java.time.Duration
+import java.util.function.Predicate
+import java.util.function.Supplier
+
 /** Base de los clientes de integración: timeouts cortos y errores traducidos. */
 abstract class ClienteHttp {
 
     protected final RestClient http
     protected final String sistema
+    private final CircuitBreaker circuito
+    private final Bulkhead concurrencia
+    private final Retry reintentoLectura
 
-    protected ClienteHttp(String baseUrl, String sistema) {
+    protected ClienteHttp(String baseUrl, String sistema, int conexionMs, int lecturaMs) {
         def fabrica = new SimpleClientHttpRequestFactory()
-        fabrica.connectTimeout = 3000
-        fabrica.readTimeout = 8000
+        fabrica.connectTimeout = conexionMs
+        fabrica.readTimeout = lecturaMs
         this.http = RestClient.builder().baseUrl(baseUrl).requestFactory(fabrica)
                 .defaultHeader('Accept', MediaType.APPLICATION_JSON_VALUE).build()
         this.sistema = sistema
+        Predicate<Throwable> transitoria = { Throwable e ->
+            e instanceof RestClientException &&
+                (!(e instanceof RestClientResponseException) || e.statusCode.is5xxServerError())
+        } as Predicate<Throwable>
+        circuito = CircuitBreaker.of(sistema, CircuitBreakerConfig.custom()
+            .slidingWindowSize(20).minimumNumberOfCalls(10)
+            .waitDurationInOpenState(Duration.ofSeconds(30))
+            .ignoreExceptions(HttpClientErrorException)
+            .recordException(transitoria).build())
+        concurrencia = Bulkhead.of(sistema, BulkheadConfig.custom().maxConcurrentCalls(8).build())
+        reintentoLectura = Retry.of(sistema, RetryConfig.custom()
+            .maxAttempts(2).waitDuration(Duration.ofMillis(200)).retryOnException(transitoria).build())
     }
 
     /** GET que devuelve null ante 404. */
     protected Map obtener(String ruta, Object... vars) {
-        llamar {
+        llamar(true) {
             try {
                 http.get().uri(ruta, vars).retrieve().body(Map)
             } catch (HttpClientErrorException.NotFound ignored) {
@@ -39,17 +66,21 @@ abstract class ClienteHttp {
     }
 
     protected Map enviar(String ruta, Object cuerpo, Object... vars) {
-        llamar { http.post().uri(ruta, vars).contentType(MediaType.APPLICATION_JSON).body(cuerpo).retrieve().body(Map) }
+        llamar(false) { http.post().uri(ruta, vars).contentType(MediaType.APPLICATION_JSON).body(cuerpo).retrieve().body(Map) }
     }
 
-    protected <T> T llamar(Closure<T> accion) {
+    protected <T> T llamar(boolean lectura, Closure<T> accion) {
         // Una llamada HTTP dentro de una transacción retiene el bloqueo y la conexión de Oracle
-        // hasta 11 s (connect + read): bajo carga agota el pool. Ver Transaccion.
+        // durante la conexión y la lectura: bajo carga agota el pool. Ver Transaccion.
         if (TransactionSynchronizationManager.actualTransactionActive) {
             throw new IllegalStateException("Llamada a ${sistema} dentro de una transacción de base de datos.")
         }
         try {
-            accion.call()
+            Supplier<T> protegida = Bulkhead.decorateSupplier(concurrencia,
+                CircuitBreaker.decorateSupplier(circuito, accion as Supplier<T>))
+            lectura ? reintentoLectura.executeSupplier(protegida) : protegida.get()
+        } catch (CallNotPermittedException | BulkheadFullException e) {
+            throw new ErrorIntegracion(sistema, 'Servicio temporalmente degradado.', e)
         } catch (HttpClientErrorException.UnprocessableEntity e) {
             def detalle = e.getResponseBodyAs(Map)?.detail ?: e.message
             throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), detalle as String)

@@ -1,5 +1,6 @@
 package com.plataforma.credito
 
+import com.plataforma.credito.comun.ErrorIntegracion
 import com.plataforma.credito.comun.ErrorNegocio
 import com.plataforma.credito.control.MotorScoring
 import com.plataforma.credito.control.SolicitudServicio
@@ -52,5 +53,22 @@ class ValidacionesSolicitudTest {
         repo.kycFila = [resultado: 'OBSERVADO']
         // Pasa la guarda y llega a los servicios externos (null en esta prueba)
         assertThrows(NullPointerException) { servicio.validarIdentidad(10L) }
+    }
+
+    @Test
+    void unaCaidaDelCoreDejaLaSolicitudEnLaSubetapaActual() {
+        repo.fila.putAll(estado: 'EN_PROCESO', idSubetapa: '2.1')
+        def coreCaido = new CoreFalso() {
+            @Override Map socio(String cedula) { throw new ErrorIntegracion('el core bancario', 'Sin respuesta') }
+        }
+        def bd = new BdFalsa()
+        def procesador = new SolicitudServicio(bd, repo, new SociosFalsos(), new CatalogoFalso(),
+            new MotorScoring(20000.0G, 'logit-credito-v1.2'), coreCaido, null, null, null, new TxFalsa())
+
+        def error = assertThrows(ErrorNegocio) { procesador.procesar(10L) }
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE, error.estado)
+        assertEquals('PROCESAMIENTO_EN_ESPERA', error.codigo)
+        assertEquals('EN_PROCESO', repo.fila.estado)
+        assertEquals('2.1', repo.fila.idSubetapa)
     }
 }

@@ -364,9 +364,9 @@ La validación encontró **4** implementaciones de la cuota, no 3, y **2** de la
 **Rama:** `feat/resiliencia-integraciones` · **PR:** `feat(core-api): resiliencia en integraciones externas`
 
 **Backend**
-- [ ] Agregar Resilience4j: circuit breaker y bulkhead por sistema, y reintentos **solo** en lecturas o en operaciones con clave de idempotencia (T01 y T02).
-- [ ] Configurar los timeouts por sistema en `application.yml`.
-- [ ] Mostrar un estado degradado claro y dejar la solicitud en espera en lugar de fallar.
+- [x] Configurar un circuit breaker y un bulkhead de Resilience4j por sistema. Reintentar una vez las lecturas con fallos transitorios. Los movimientos mantienen la conciliación de T01 y T02 mientras se verifica la idempotencia del core real.
+- [x] Configurar los timeouts por sistema en `application.yml`.
+- [x] Mantener la solicitud en su subetapa y devolver `503 PROCESAMIENTO_EN_ESPERA` si una integración impide completar la evaluación.
 
 ---
 

@@ -20,7 +20,11 @@ import java.util.concurrent.ConcurrentHashMap
 @Component
 class CoreBancarioCliente extends ClienteHttp {
 
-    CoreBancarioCliente(@Value('${credito.integraciones.core-url}') String url) { super(url, 'el core bancario') }
+    CoreBancarioCliente(@Value('${credito.integraciones.core-url}') String url,
+                       @Value('${credito.integraciones.core-conexion-ms}') int conexion,
+                       @Value('${credito.integraciones.core-lectura-ms}') int lectura) {
+        super(url, 'el core bancario', conexion, lectura)
+    }
 
     Map socio(String cedula) { obtener('/socios/{cedula}', cedula) }
 
@@ -43,7 +47,11 @@ class CoreBancarioCliente extends ClienteHttp {
 @Component
 class ServiciosExternosCliente extends ClienteHttp {
 
-    ServiciosExternosCliente(@Value('${credito.integraciones.externos-url}') String url) { super(url, 'los servicios externos') }
+    ServiciosExternosCliente(@Value('${credito.integraciones.externos-url}') String url,
+                            @Value('${credito.integraciones.externos-conexion-ms}') int conexion,
+                            @Value('${credito.integraciones.externos-lectura-ms}') int lectura) {
+        super(url, 'los servicios externos', conexion, lectura)
+    }
 
     Map registroCivil(String cedula) { obtener('/{cedula}/registro-civil', cedula) }
 
@@ -67,7 +75,11 @@ class NubePrivadaCliente extends ClienteHttp {
     private static final Duration TTL = Duration.ofMinutes(5)
     private final Map<String, List> cache = new ConcurrentHashMap<>()
 
-    NubePrivadaCliente(@Value('${credito.integraciones.nube-url}') String url) { super(url, 'la nube privada') }
+    NubePrivadaCliente(@Value('${credito.integraciones.nube-url}') String url,
+                       @Value('${credito.integraciones.nube-conexion-ms}') int conexion,
+                       @Value('${credito.integraciones.nube-lectura-ms}') int lectura) {
+        super(url, 'la nube privada', conexion, lectura)
+    }
 
     Map informacion(String recurso) {
         def guardado = cache[recurso]
@@ -79,7 +91,7 @@ class NubePrivadaCliente extends ClienteHttp {
 
     /** Guarda el archivo en el expediente digital y devuelve su URI. */
     String guardarDocumento(String cedula, Long idSolicitud, String nombre, byte[] contenido, String mime) {
-        Map r = llamar {
+        Map r = llamar(false) {
             http.put().uri('/expediente/{cedula}/{sol}/{nombre}', cedula, idSolicitud, nombre)
                     .contentType(MediaType.parseMediaType(mime ?: 'application/octet-stream'))
                     .body(contenido).retrieve().body(Map)
@@ -92,7 +104,7 @@ class NubePrivadaCliente extends ClienteHttp {
         def m = (uri ?: '') =~ /^nube-privada:\/\/expediente\/(\d{10,13})\/(\d+)\/([\w\-][\w.\-]{0,119})$/
         if (!m.matches()) return null
         String cedula = m.group(1), sol = m.group(2), nombre = m.group(3)
-        llamar {
+        llamar(true) {
             try {
                 def r = http.get().uri('/expediente/{cedula}/{sol}/{nombre}', cedula, sol, nombre)
                         .accept(MediaType.ALL).retrieve().toEntity(byte[].class)

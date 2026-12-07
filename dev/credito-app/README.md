@@ -184,6 +184,10 @@ Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del 
 
 `tests/Services/core-api/IntegrationTests` levanta Oracle con Testcontainers (los mismos scripts del Compose) y reemplaza el core por WireMock para provocar lo que el e2e no puede: error 500, conexión cortada, respuesta más lenta que el timeout y rechazo, en el desembolso y en el pago, con la conciliación posterior. Corre con `./gradlew integrationTest` y en el CI.
 
+El core bancario, los servicios externos y la nube privada tienen circuitos y límites de concurrencia independientes. Cada sistema admite hasta ocho llamadas simultáneas. El circuito abre durante 30 segundos cuando fallan al menos la mitad de las llamadas de su ventana de hasta 20, tras registrar un mínimo de 10. Una lectura con un fallo transitorio puede reintentarse una vez. Los movimientos bancarios siguen el flujo de confirmación y conciliación con su referencia original.
+
+Los tiempos de conexión y lectura se ajustan en `application.yml` con las variables `CREDITO_{CORE,EXTERNOS,NUBE}_{CONEXION,LECTURA}_MS`. Si la evaluación pierde acceso al core o a los servicios externos, la solicitud permanece en su subetapa y la API devuelve `503 PROCESAMIENTO_EN_ESPERA`. El expediente muestra el mensaje para volver a intentar el procesamiento.
+
 `tests/e2e/recorrido_cu01_cu06.py` recorre el flujo completo contra la API real y Oracle: solicitud desde la app, KYC, documentos, motor, comité si corresponde, aceptación, formalización, desembolso, pago con reintento idempotente, cobranza y provisiones, además de comprobar que otro socio y los roles equivocados reciben 404 o 403. Necesita el entorno levantado y crea datos nuevos en cada corrida, por eso no entra en `make test` ni en el CI.
 
 **Hooks de Git** (opcionales: `make hooks`; se deshacen con `git config --unset core.hooksPath`):

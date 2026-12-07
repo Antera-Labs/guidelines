@@ -2,9 +2,13 @@ package com.plataforma.credito
 
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.http.Fault
+import com.github.tomakehurst.wiremock.stubbing.Scenario
+import com.plataforma.credito.comun.ErrorIntegracion
 import com.plataforma.credito.control.CarteraServicio
 import com.plataforma.credito.control.SolicitudServicio
 import com.plataforma.credito.entidad.PagoIntentoRepositorio
+import com.plataforma.credito.integracion.CoreBancarioCliente
+import com.plataforma.credito.integracion.ServiciosExternosCliente
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import org.junit.jupiter.api.BeforeEach
@@ -125,6 +129,39 @@ class FallasDelCoreTest {
         CORE.resetAll()
         CORE.stubFor(get(urlPathMatching('/socios/.*')).willReturn(okJson(JsonOutput.toJson(
                 [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA, saldo: 1000]]]))))
+    }
+
+    @Test
+    void 'reintenta una lectura transitoria y conserva un solo intento por movimiento'() {
+        String rutaSocio = '/socios/socio-reintento'
+        CORE.stubFor(get(urlEqualTo(rutaSocio)).inScenario('lectura')
+            .whenScenarioStateIs(Scenario.STARTED).willSetStateTo('recuperado')
+            .willReturn(serverError()))
+        CORE.stubFor(get(urlEqualTo(rutaSocio)).inScenario('lectura')
+            .whenScenarioStateIs('recuperado').willReturn(okJson('{"cedula":"socio-reintento"}')))
+        String rutaDebito = "/cuentas/${CUENTA}/debitos"
+        CORE.stubFor(post(urlEqualTo(rutaDebito)).willReturn(serverError()))
+
+        def cliente = new CoreBancarioCliente(CORE.baseUrl(), 1000, 1000)
+        assertEquals('socio-reintento', cliente.socio('socio-reintento').cedula)
+        CORE.verify(2, getRequestedFor(urlEqualTo(rutaSocio)))
+        assertThrows(ErrorIntegracion) { cliente.debitar(CUENTA, 10.00G, 'referencia-t13') }
+        CORE.verify(1, postRequestedFor(urlEqualTo(rutaDebito)))
+    }
+
+    @Test
+    void 'un circuito abierto en el core permite consultar a los servicios externos'() {
+        String rutaSocio = '/socios/socio-circuito'
+        CORE.stubFor(get(urlEqualTo(rutaSocio)).willReturn(serverError()))
+        CORE.stubFor(get(urlEqualTo('/socio-circuito/buro')).willReturn(okJson('{"score":720}')))
+        def cliente = new CoreBancarioCliente(CORE.baseUrl(), 1000, 1000)
+        def externos = new ServiciosExternosCliente(CORE.baseUrl(), 1000, 1000)
+
+        5.times { assertThrows(ErrorIntegracion) { cliente.socio('socio-circuito') } }
+        def error = assertThrows(ErrorIntegracion) { cliente.socio('socio-circuito') }
+        assertEquals('Servicio temporalmente degradado.', error.message)
+        CORE.verify(10, getRequestedFor(urlEqualTo(rutaSocio)))
+        assertEquals(720, externos.buro('socio-circuito').score)
     }
 
     // ------------------------------------------------------------------ ayudas

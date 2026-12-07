@@ -48,7 +48,7 @@ class CoreFalso extends CoreBancarioCliente {
     int timeoutsSinAplicar = 0
     boolean fallarReversos = false
 
-    CoreFalso() { super('http://core.invalid') }
+    CoreFalso() { super('http://core.invalid', 3000, 8000) }
 
     private void vigilar(String que) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) llamadasEnTransaccion << que
