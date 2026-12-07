@@ -125,7 +125,7 @@ Las pantallas de ingreso muestran estas cuentas solo cuando el backend corre con
 4. Web Trx como `lburneo`: en ese expediente registra contrato, pagaré y garantías y pulsa **Desembolsar**. El dinero se acredita en la cuenta del core.
 5. En la app: **Pagar cuota** debita la cuenta de ahorros y registra el pago en Oracle.
 6. Como `ajaramillo`: en *Cartera y cobranza* registra una gestión. Como `rceli`: ejecuta el monitoreo (6.1) y calcula las provisiones (6.3).
-7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP, verificas tu identidad con una selfie, subes los documentos y la envías al motor.
+7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP, verificas tu identidad, subes los documentos y la envías al motor. La app abre la cámara para la selfie, pero la foto no se envía: la biometría la resuelve el simulador de servicios externos según la cédula (pendiente de proveedor real, ver abajo).
 
 ## Desarrollo con recarga en caliente
 
