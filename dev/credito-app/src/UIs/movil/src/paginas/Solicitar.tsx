@@ -78,6 +78,10 @@ export function Solicitar() {
   const [ingreso, setIngreso] = useState<number | ''>('');
   const [ingresoConyuge, setIngresoConyuge] = useState<number | ''>('');
   const [ahorros, setAhorros] = useState<number | ''>('');
+  // A5: el motor calcula el endeudamiento con el balance; sin estos campos pasivos quedaba en 0
+  const [inmuebles, setInmuebles] = useState<number | ''>('');
+  const [vehiculos, setVehiculos] = useState<number | ''>('');
+  const [deudas, setDeudas] = useState<number | ''>('');
   const [gastos, setGastos] = useState<Record<string, number | ''>>({});
   const [acepta, setAcepta] = useState(false);
   const [esPep, setEsPep] = useState(false);
@@ -122,6 +126,9 @@ export function Solicitar() {
           ingresos: { principal: Number(ingreso) || 0, conyuge: Number(ingresoConyuge) || 0 },
           egresos: Object.fromEntries(Object.entries(gastos).map(([k, v]) => [k, Number(v) || 0])),
           ahorros: Number(ahorros) || 0,
+          bienesInmuebles: Number(inmuebles) || 0,
+          vehiculos: Number(vehiculos) || 0,
+          deudas: Number(deudas) || 0,
           autorizacion: {
             acepta: true,
             actividadEconomica: CONDICIONES.find((c) => c[0] === condicion)?.[1],
@@ -372,11 +379,35 @@ export function Solicitar() {
                 valor={ingresoConyuge}
                 alCambiar={setIngresoConyuge}
               />
+            </fieldset>
+            <fieldset className="tarjeta pila">
+              <legend className="titulo-seccion">Lo que tienes y lo que debes</legend>
               <Numero
                 id="aho"
                 etiqueta="Ahorros en bancos u otras instituciones financieras"
                 valor={ahorros}
                 alCambiar={setAhorros}
+              />
+              <Numero
+                id="inm"
+                etiqueta="Casas o terrenos"
+                ayuda="Valor aproximado de venta"
+                valor={inmuebles}
+                alCambiar={setInmuebles}
+              />
+              <Numero
+                id="veh"
+                etiqueta="Vehículos"
+                ayuda="Valor aproximado de venta"
+                valor={vehiculos}
+                alCambiar={setVehiculos}
+              />
+              <Numero
+                id="deu"
+                etiqueta="Saldo total de tus deudas"
+                ayuda="Lo que te falta pagar de préstamos y tarjetas, no la cuota del mes"
+                valor={deudas}
+                alCambiar={setDeudas}
               />
             </fieldset>
             <fieldset className="tarjeta gastos">

@@ -91,7 +91,8 @@ class MovilController {
                 ingresoVentas: negocio ? ing.principal : 0, sueldo: negocio ? 0 : ing.principal, sueldoConyuge: ing.conyuge ?: 0, otrosIngresos: ing.otros ?: 0,
                 alimentacion: egr.alimentacion ?: 0, arriendo: egr.arriendo ?: 0, serviciosBasicos: egr.servicios ?: 0, transporte: egr.transporte ?: 0,
                 educacion: egr.educacion ?: 0, salud: egr.salud ?: 0, gastosFinancieros: egr.deudas ?: 0, otrosEgresos: egr.otros ?: 0,
-                bancos: f.ahorros ?: 0, bienesInmuebles: f.bienesInmuebles ?: 0, vehiculos: f.vehiculos ?: 0, otrosActivos: f.otrosActivos ?: 0,
+                // Balance (A5): egresos.deudas es la cuota mensual; f.deudas, el saldo total que el socio debe
+                bancos: f.ahorros ?: 0, bienesInmuebles: f.bienesInmuebles ?: 0, vehiculos: f.vehiculos ?: 0,
                 deudasSfnConsumo: f.deudas ?: 0,
             ],
         ]
