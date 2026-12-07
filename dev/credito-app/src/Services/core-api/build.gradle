@@ -45,10 +45,42 @@ sourceSets {
     test {
         groovy { srcDirs = [file('../../../tests/Services/core-api/UnitTests')] }
     }
+    // Necesitan Docker: no entran en `test` ni en `check`; se corren con `./gradlew integrationTest`
+    integrationTest {
+        groovy { srcDirs = [file('../../../tests/Services/core-api/IntegrationTests')] }
+        compileClasspath += sourceSets.main.output + sourceSets.test.output
+        runtimeClasspath += sourceSets.main.output + sourceSets.test.output
+    }
+}
+
+configurations {
+    integrationTestImplementation.extendsFrom testImplementation
+    integrationTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+
+// Integración: Oracle real en Testcontainers y el core en WireMock (después de declarar el sourceSet)
+dependencies {
+    integrationTestImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    integrationTestImplementation 'org.testcontainers:junit-jupiter'
+    integrationTestImplementation 'org.testcontainers:oracle-free'
+    integrationTestImplementation 'org.wiremock:wiremock-standalone:3.13.1'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
+}
+
+tasks.register('integrationTest', Test) {
+    description = 'Flujos de dinero contra Oracle (Testcontainers) con fallas del core simuladas (WireMock).'
+    group = 'verification'
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    // Los scripts de la base y la inicialización del contenedor, relativos al repo
+    systemProperty 'credito.raiz', file('../../..').canonicalPath
+    // Docker Engine 29+ rechaza la API 1.32 que docker-java pide por defecto (mínimo 1.40)
+    systemProperty 'api.version', '1.44'
+    useJUnitPlatform()
+    shouldRunAfter tasks.named('test')
 }
 
 bootJar {
@@ -105,7 +137,7 @@ tasks.named('spotbugsMain') {
     }
 }
 // Las pruebas no llegan a producción: no se analizan por seguridad.
-tasks.named('spotbugsTest') {
+tasks.matching { it.name in ['spotbugsTest', 'spotbugsIntegrationTest'] }.configureEach {
     enabled = false
 }
 

@@ -7,7 +7,7 @@ COMPOSE     := docker compose -f $(COMPOSE_DIR)/docker-compose.yaml
 INFRA       := docker compose -f $(COMPOSE_DIR)/docker-compose.infrastructure.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil test-e2e datos hooks
+.PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil test-integracion test-e2e datos hooks
 
 help: ## Lista las tareas
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -54,6 +54,9 @@ test-web: ## Prettier, pruebas y compilación de la Web Trx
 
 test-movil: ## Prettier y compilación de la App del socio
 	./scripts/run-tests.sh movil
+
+test-integracion: ## Flujos de dinero contra Oracle (Testcontainers) con fallas del core (WireMock); necesita Docker
+	./scripts/run-tests.sh integracion
 
 test-e2e: ## Recorrido CU-01 → CU-06 contra el entorno levantado (make up)
 	./scripts/run-tests.sh e2e

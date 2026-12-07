@@ -6,6 +6,8 @@
 #    movil  → Prettier, tsc + vite build de la App del socio (src/UIs/movil)
 #    todo   → las tres (por defecto)
 #    contrato → solo verifica el contrato de herramientas (lo usa el CI)
+#    integracion → flujos de dinero contra Oracle (Testcontainers) con fallas del
+#             core simuladas (WireMock). Necesita Docker; no entra en "todo"
 #    e2e    → recorrido CU-01 → CU-06 contra el entorno levantado con
 #             deployments/docker-compose (tests/e2e; no entra en "todo")
 #  Contrato de herramientas, como en el monorepo de referencia:
@@ -124,6 +126,24 @@ compilar_ui() {
   fi
 }
 
+pruebas_integracion() {
+  titulo "core-api · integración con Oracle y WireMock (tests/Services/core-api/IntegrationTests)"
+  local api="$RAIZ/src/Services/core-api"
+  if java_local_ok; then
+    (cd "$api" && ./gradlew integrationTest --no-daemon --console=plain)
+  else
+    echo "    Sin JDK $JAVA_MAYOR local: Docker $GRADLE_IMAGE con acceso al Docker del equipo (Testcontainers)"
+    # Testcontainers crea Oracle como contenedor hermano: se publica en el host, no en este contenedor
+    docker run --rm \
+      -v "$GRADLE_CACHE":/home/gradle/.gradle \
+      -v /var/run/docker.sock:/var/run/docker.sock \
+      -e TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal --add-host=host.docker.internal:host-gateway \
+      -v "$RAIZ":/repo:z -w /repo/src/Services/core-api \
+      "$GRADLE_IMAGE" \
+      sh -c "./gradlew integrationTest --no-daemon --console=plain; rc=\$?; chown -R $(id -u):$(id -g) build .gradle 2>/dev/null; exit \$rc"
+  fi
+}
+
 # Lo mismo que el CI (format:check y test donde existen) antes de compilar.
 CMD_WEB="npm run format:check && npx ng test --watch=false && npx ng build --configuration production"
 CMD_MOVIL="npm run format:check && npm run build"
@@ -140,11 +160,12 @@ case "$QUE" in
     compilar_ui web "$CMD_WEB"
     compilar_ui movil "$CMD_MOVIL"
     ;;
+  integracion) pruebas_integracion ;;
   e2e)
     titulo "recorrido CU-01 → CU-06 (tests/e2e, API en ${CREDITO_API:-http://localhost:8080})"
     python3 -I "$RAIZ/tests/e2e/recorrido_cu01_cu06.py"
     ;;
-  *) echo "Uso: $0 [api|web|movil|todo|contrato|e2e]" >&2; exit 2 ;;
+  *) echo "Uso: $0 [api|web|movil|todo|contrato|integracion|e2e]" >&2; exit 2 ;;
 esac
 
 titulo "OK ($QUE)"

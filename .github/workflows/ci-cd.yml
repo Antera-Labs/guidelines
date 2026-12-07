@@ -161,6 +161,16 @@ jobs:
       - name: Pruebas y CodeNarc
         run: ./gradlew test codenarcMain codenarcTest --no-daemon --console=plain
 
+      # Flujos de dinero contra Oracle real (Testcontainers) con fallas del core
+      # simuladas (WireMock). Solo en los servicios que declaran la tarea.
+      - name: Pruebas de integración
+        run: |
+          if grep -q "register('integrationTest'" build.gradle; then
+            ./gradlew integrationTest --no-daemon --console=plain
+          else
+            echo "Sin tarea integrationTest: se omite."
+          fi
+
       - name: Reportes de pruebas y CodeNarc
         if: failure()
         uses: actions/upload-artifact@v7

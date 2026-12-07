@@ -170,6 +170,7 @@ Si cambias una versión en su origen (Dockerfile, wrapper o `package.json`), act
 ```bash
 make test        # pruebas de core-api + Prettier, pruebas y compilación de la Web Trx y la App del socio
 make test-api    # solo las pruebas unitarias de core-api
+make test-integracion  # desembolso y pago contra Oracle real con fallas del core simuladas (Docker)
 make test-e2e    # recorrido CU-01 → CU-06 contra el entorno levantado (make up)
 ```
 
@@ -180,6 +181,8 @@ make test-e2e    # recorrido CU-01 → CU-06 contra el entorno levantado (make u
 3. Resume el resultado (por ejemplo, `6 pruebas · 0 fallos`).
 
 Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí. Cubren el motor de scoring (con casos límite), la matriz de roles, el aislamiento entre socios, el desembolso y el pago idempotentes, el límite de intentos de ingreso y la configuración segura.
+
+`tests/Services/core-api/IntegrationTests` levanta Oracle con Testcontainers (los mismos scripts del Compose) y reemplaza el core por WireMock para provocar lo que el e2e no puede: error 500, conexión cortada, respuesta más lenta que el timeout y rechazo, en el desembolso y en el pago, con la conciliación posterior. Corre con `./gradlew integrationTest` y en el CI.
 
 `tests/e2e/recorrido_cu01_cu06.py` recorre el flujo completo contra la API real y Oracle: solicitud desde la app, KYC, documentos, motor, comité si corresponde, aceptación, formalización, desembolso, pago con reintento idempotente, cobranza y provisiones, además de comprobar que otro socio y los roles equivocados reciben 404 o 403. Necesita el entorno levantado y crea datos nuevos en cada corrida, por eso no entra en `make test` ni en el CI.
 
@@ -220,6 +223,7 @@ credito-app/
 │       └── movil/              App del socio (React PWA)
 ├── tests/
 │   ├── Services/core-api/UnitTests/   pruebas unitarias y de controlador de core-api
+│   ├── Services/core-api/IntegrationTests/   Oracle (Testcontainers) + core simulado (WireMock)
 │   └── e2e/                    recorrido CU-01 → CU-06 contra el entorno levantado
 ├── .editorconfig · .gitattributes · .gitignore
 ├── CONTRIBUTION.md             dónde va cada cambio y reglas del proyecto

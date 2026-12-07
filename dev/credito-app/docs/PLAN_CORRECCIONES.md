@@ -123,8 +123,8 @@ Hoy `formalizar` solo pasa a 5.2 con contrato, pagaré **y** garantías, pero `p
 **Criterio de aceptación:** un desembolso con garantías pendientes falla con ORA-20020.
 
 ### Pruebas del bloque 1 (parte de T04)
-- [ ] Crear `tests/Services/core-api/IntegrationTests/` y agregarlo al `sourceSets` de `build.gradle`.
-- [ ] Usar Testcontainers (`oracle-free`) que ejecute `src/Database/oracle/*.sql`, y WireMock para el core y el buró con escenarios de timeout, 500 y respuestas lentas.
+- [x] Crear `tests/Services/core-api/IntegrationTests/` y agregarlo al `sourceSets` de `build.gradle`. *(Tarea `integrationTest`, aparte de `test`; corre en el CI y con `make test-integracion`.)*
+- [x] Usar Testcontainers (`oracle-free`) que ejecute `src/Database/oracle/*.sql`, y WireMock para el core y el buró con escenarios de timeout, 500 y respuestas lentas. *(`FallasDelCoreTest`: 8 escenarios de desembolso y pago con su conciliación. Encontró un fallo real: una conexión cortada o un timeout al leer el cuerpo llegaba como `RestClientException` genérico, salía como 500 y el desembolso no quedaba auditado como pendiente. Corregido en `ClienteHttp`.)*
 - [~] Cubrir los criterios de aceptación de T03, T01, T02, C1 y C2. *(Cubiertos con pruebas unitarias con dobles en memoria: `PagoIdempotenteTest`, `DesembolsoTest` y `MotorScoringTest`. Las de integración con Oracle y WireMock quedan para T04, bloque 2.) Actualización bloque 2: el recorrido `tests/e2e` ya ejercita desembolso, pago idempotente y garantías contra Oracle real. **Sigue pendiente:** el arnés Testcontainers + WireMock para los escenarios de falla del core (timeout, 500, respuesta lenta), que el e2e no puede provocar.*
 
 ---

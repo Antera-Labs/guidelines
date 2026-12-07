@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
 /** Base de los clientes de integración: timeouts cortos y errores traducidos. */
@@ -56,6 +57,10 @@ abstract class ClienteHttp {
             throw new ErrorIntegracion(sistema, 'Sin respuesta: ' + e.message, e)
         } catch (RestClientResponseException e) {
             throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", e)
+        } catch (RestClientException e) {
+            // Conexión cortada o timeout mientras se leía el cuerpo: tampoco se sabe si el sistema aplicó la
+            // operación. Sin esto llegaba como 500 genérico y el desembolso no quedaba auditado como pendiente.
+            throw new ErrorIntegracion(sistema, 'Respuesta interrumpida: ' + e.message, e)
         }
     }
 }
