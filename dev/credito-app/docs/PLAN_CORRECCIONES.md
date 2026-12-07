@@ -125,7 +125,7 @@ Hoy `formalizar` solo pasa a 5.2 con contrato, pagaré **y** garantías, pero `p
 ### Pruebas del bloque 1 (parte de T04)
 - [ ] Crear `tests/Services/core-api/IntegrationTests/` y agregarlo al `sourceSets` de `build.gradle`.
 - [ ] Usar Testcontainers (`oracle-free`) que ejecute `src/Database/oracle/*.sql`, y WireMock para el core y el buró con escenarios de timeout, 500 y respuestas lentas.
-- [~] Cubrir los criterios de aceptación de T03, T01, T02, C1 y C2. *(Cubiertos con pruebas unitarias con dobles en memoria: `PagoIdempotenteTest`, `DesembolsoTest` y `MotorScoringTest`. Las de integración con Oracle y WireMock quedan para T04, bloque 2.)*
+- [~] Cubrir los criterios de aceptación de T03, T01, T02, C1 y C2. *(Cubiertos con pruebas unitarias con dobles en memoria: `PagoIdempotenteTest`, `DesembolsoTest` y `MotorScoringTest`. Las de integración con Oracle y WireMock quedan para T04, bloque 2.) Actualización bloque 2: el recorrido `tests/e2e` ya ejercita desembolso, pago idempotente y garantías contra Oracle real. **Sigue pendiente:** el arnés Testcontainers + WireMock para los escenarios de falla del core (timeout, 500, respuesta lenta), que el e2e no puede provocar.*
 
 ---
 
@@ -137,13 +137,13 @@ Hoy `formalizar` solo pasa a 5.2 con contrato, pagaré **y** garantías, pero `p
 Hoy un jar sin variables arranca con el perfil `simulador`, es decir, con `/sim/**` y `/auth/demo` (que devuelve la clave de las cuentas demo), y con el secreto JWT público del repositorio. Cualquiera puede fabricar un token de `ADMIN`.
 
 **Backend**
-- [ ] En `application.yml`, quitar `spring.profiles.default` y los valores por defecto de `CREDITO_JWT_SECRET` y `CREDITO_DB_PASSWORD`.
-- [ ] Crear `application-simulador.yml` con los valores de desarrollo.
-- [ ] Crear `application-produccion.yml` con `server.error.include-message: never`.
-- [ ] En `SeguridadConfig.claveJwt`, fallar al arrancar si el secreto es el de desarrollo y el perfil no es `simulador`.
+- [x] En `application.yml`, quitar `spring.profiles.default` y los valores por defecto de `CREDITO_JWT_SECRET` y `CREDITO_DB_PASSWORD`.
+- [x] Crear `application-simulador.yml` con los valores de desarrollo.
+- [x] Crear `application-produccion.yml` con `server.error.include-message: never`.
+- [x] En `SeguridadConfig.claveJwt`, fallar al arrancar si el secreto es el de desarrollo y el perfil no es `simulador`.
 
 **Entorno de desarrollo** (detectado en la validación)
-- [ ] Fijar `SPRING_PROFILES_ACTIVE=simulador` en la tarea `bootRun` de `.vscode/tasks.json`, en `.devcontainer/docker-compose.yaml` y en `.devcontainer/scripts/post-create.sh`.
+- [x] Fijar `SPRING_PROFILES_ACTIVE=simulador` en la tarea `bootRun` de `.vscode/tasks.json`, en `.devcontainer/docker-compose.yaml` y en `.devcontainer/scripts/post-create.sh`.
 
 **Criterio de aceptación:** `java -jar core-api.jar` sin variables de entorno no arranca.
 
@@ -153,10 +153,10 @@ Hoy un jar sin variables arranca con el perfil `simulador`, es decir, con `/sim/
 Hoy nginx añade la IP real a lo que mande el cliente, y el backend toma el **primer** valor, que es el del cliente. Eso deja evadir el límite por IP de la recuperación de clave y permite falsificar las IPs de `tb_auditoria` y de la firma LOPDP.
 
 **Infraestructura**
-- [ ] En `src/UIs/web/nginx.conf:17` y `src/UIs/movil/nginx.conf:17`, usar `proxy_set_header X-Forwarded-For $remote_addr;`.
+- [x] En `src/UIs/web/nginx.conf:17` y `src/UIs/movil/nginx.conf:17`, usar `proxy_set_header X-Forwarded-For $remote_addr;`.
 
 **Backend**
-- [ ] En `BE/comun/UsuarioActual.groovy:37`, tomar el último salto, o configurar `server.forward-headers-strategy: native` con proxies de confianza.
+- [x] En `BE/comun/UsuarioActual.groovy:37`, tomar el último salto, o configurar `server.forward-headers-strategy: native` con proxies de confianza.
 
 ### 🟠 T05 + M4 · Autorización por rol en cada endpoint
 **Rama:** `fix/autorizacion-por-rol` · **PR:** `fix(core-api): autorización por rol en cada endpoint`
@@ -164,13 +164,13 @@ Hoy nginx añade la IP real a lo que mande el cliente, y el backend toma el **pr
 Hoy la regla `/api/v1/** → hasAnyRole(todos)` (`SeguridadConfig.groovy:84`) deja entrar a cualquier rol del personal, y solo 13 endpoints tienen `@PreAuthorize`. `anyRequest().denyAll()` ya existe (línea 85). Por su parte, `MovilController.pagar` responde 403 ante un crédito ajeno, lo que permite enumerar créditos; la documentación promete 404.
 
 **Backend**
-- [ ] Reemplazar la regla de la línea 84 por reglas por ruta y método, o poner `@PreAuthorize` en todos los endpoints del personal.
-- [ ] Filtrar campos sensibles según el rol (por ejemplo, cobranza no ve el detalle del buró).
-- [ ] Auditar las **lecturas** del expediente (las descargas de documentos ya se auditan).
-- [ ] **M4:** en `MovilController.pagar`, verificar la propiedad antes de pagar y lanzar `noEncontrado('El crédito')`.
+- [x] Reemplazar la regla de la línea 84 por reglas por ruta y método, o poner `@PreAuthorize` en todos los endpoints del personal.
+- [x] Filtrar campos sensibles según el rol (por ejemplo, cobranza no ve el detalle del buró).
+- [x] Auditar las **lecturas** del expediente (las descargas de documentos ya se auditan).
+- [x] **M4:** en `MovilController.pagar`, verificar la propiedad antes de pagar y lanzar `noEncontrado('El crédito')`.
 
 **Documentación**
-- [ ] Escribir la matriz rol × endpoint en `docs/ARQUITECTURA.md`.
+- [x] Escribir la matriz rol × endpoint en `docs/ARQUITECTURA.md`.
 
 **Criterio de aceptación:** una prueba recorre la matriz completa (403 donde corresponde) y otra verifica el 404 ante un crédito ajeno.
 
@@ -180,10 +180,10 @@ Hoy la regla `/api/v1/** → hasAnyRole(todos)` (`SeguridadConfig.groovy:84`) de
 Hoy el login no limita intentos y, cuando el usuario no existe, no calcula el hash, así que el tiempo de respuesta revela qué usuarios existen. La recuperación de clave **ya tiene** límites (3 por usuario y 10 por IP), pero el contador por IP vive en memoria, no se comparte entre instancias, crece sin límite y depende de A1.
 
 **Backend**
-- [ ] Contar los fallos de login por usuario e IP (con `tb_auditoria` o Bucket4j) y bloquear con espera progresiva (5 fallos → 15 min).
-- [ ] Calcular un hash de relleno cuando el usuario no existe.
-- [ ] Mover el contador de `RecuperacionClaveServicio` a un almacén compartido y acotar su tamaño.
-- [ ] Avisar por correo cuando una cuenta se bloquee.
+- [x] Contar los fallos de login por usuario e IP (con `tb_auditoria` o Bucket4j) y bloquear con espera progresiva (5 fallos → 15 min).
+- [x] Calcular un hash de relleno cuando el usuario no existe.
+- [x] Mover el contador de `RecuperacionClaveServicio` a un almacén compartido y acotar su tamaño.
+- [x] Avisar por correo cuando una cuenta se bloquee.
 
 ### 🟠 A3 · Mensaje de KYC según el resultado
 **Rama:** `fix/mensaje-kyc-web` · **PR:** `fix(web): mostrar el resultado real de la validación de identidad`
@@ -191,8 +191,8 @@ Hoy el login no limita intentos y, cuando el usuario no existe, no calcula el ha
 Hoy la Web muestra «Identidad validada…» aunque el backend responda OBSERVADO o RECHAZADO (en este último caso, la solicitud además queda cerrada).
 
 **Frontend Web**
-- [ ] En `src/UIs/web/src/app/paginas/expediente.ts:181-186`, mostrar un mensaje según `r.resultado`, con tipo `error` para OBSERVADO y RECHAZADO, como hace la app móvil.
-- [ ] Agregar su prueba de componente.
+- [x] En `src/UIs/web/src/app/paginas/expediente.ts:181-186`, mostrar un mensaje según `r.resultado`, con tipo `error` para OBSERVADO y RECHAZADO, como hace la app móvil.
+- [x] Agregar su prueba de componente. *Hecho como prueba de la función pura `avisoKyc` en `formato.spec.ts`: cubre los tres resultados sin montar el componente.*
 
 ### 🟠 A4 · El pago sugerido incluye la mora
 **Rama:** `fix/pago-sugerido-mora` · **PR:** `fix: el pago sugerido incluye la mora`
@@ -200,15 +200,15 @@ Hoy la Web muestra «Identidad validada…» aunque el backend responda OBSERVAD
 Hoy los frontends sugieren pagar `pendiente` (capital más interés), pero `registrar_pago` aplica el dinero primero a la mora. Un socio en mora paga lo que le indica la app y sigue en mora.
 
 **Base de datos**
-- [ ] Declarar `mora_cuota` en la especificación de `PKG_CREDITO`.
-- [ ] Agregar `mora` y `pendiente_con_mora` a `v_tabla_amortizacion` (`04_vistas.sql:184`), con su migración.
+- [x] Declarar `mora_cuota` en la especificación de `PKG_CREDITO`.
+- [x] Agregar `mora` y `pendiente_con_mora` a `v_tabla_amortizacion` (`04_vistas.sql:184`), con su migración.
 
 **Frontend Web**
-- [ ] En `paginas/credito.ts:404`, sugerir `pendienteConMora`.
+- [x] En `paginas/credito.ts:404`, sugerir `pendienteConMora`.
 
 **Frontend móvil**
-- [ ] En `paginas/Credito.tsx:50-58`, sugerir `pendienteConMora`.
-- [ ] No mostrar «Gracias por pagar a tiempo» si el crédito sigue en mora.
+- [x] En `paginas/Credito.tsx:50-58`, sugerir `pendienteConMora`.
+- [x] No mostrar «Gracias por pagar a tiempo» si el crédito sigue en mora.
 
 ### 🟠 A5 · Balance completo en el canal móvil
 **Rama:** `fix/balance-canal-movil` · **PR:** `fix: datos patrimoniales del canal móvil para el motor`
@@ -216,35 +216,35 @@ Hoy los frontends sugieren pagar `pendiente` (capital más interés), pero `regi
 Hoy la app solo envía `ahorros`, así que pasivos queda en 0 y activos solo tiene los ahorros. El factor de endeudamiento del score depende casi por completo de si el socio llenó ese campo, y el mismo socio puntúa distinto en la Web.
 
 **Frontend móvil**
-- [ ] En `paginas/Solicitar.tsx`, agregar los campos de deudas totales y bienes (inmuebles y vehículos).
+- [x] En `paginas/Solicitar.tsx`, agregar los campos de deudas totales y bienes (inmuebles y vehículos).
 
 **Backend**
-- [ ] En `MovilController.crear`, mapear esos campos y eliminar el mapeo muerto `f.deudas` (B6). Alternativa: imputarlos en `armarEntrada` y contarlos como imputados.
+- [x] En `MovilController.crear`, mapear esos campos y eliminar el mapeo muerto `f.deudas` (B6). Alternativa: imputarlos en `armarEntrada` y contarlos como imputados. *El controlador ya los mapeaba; faltaban en la app. `f.deudas` ahora es el saldo total (la cuota mensual sigue en `egresos.deudas`); se quitó `otrosActivos`, que nadie enviaba. Prueba: `MovilSocioTest`.*
 
 ### 🟠 T04 · Pruebas de integración y CI (resto)
 **Rama:** `test/flujos-de-dinero` · **PR:** `test(core-api): pruebas de integración de flujos y estados`
 
 **Pruebas**
-- [ ] Recorrido completo del CU-01 al CU-06.
-- [ ] Aislamiento entre socios (`MovilController.propia`).
-- [ ] Casos límite en `MotorScoringTest`: ingreso 0, tasa 0, plazo 1 y edad 75.
+- [x] Recorrido completo del CU-01 al CU-06.
+- [x] Aislamiento entre socios (`MovilController.propia`).
+- [x] Casos límite en `MotorScoringTest`: ingreso 0, tasa 0, plazo 1 y edad 75. *Encontraron dos fallos reales, ya corregidos: con ingreso 0, `BigDecimal.valueOf(Infinity)` lanzaba excepción; con tasa 0, `valorPresente` dividía entre cero.*
 
 **CI**
-- [ ] Hacer que `ci-cd.yml` de la raíz ejecute `dev/credito-app/scripts/run-tests.sh` en los PRs que toquen `dev/credito-app/`. Hoy ningún workflow de la raíz menciona el proyecto (también cubre B4).
+- [x] Hacer que `ci-cd.yml` de la raíz ejecute `dev/credito-app/scripts/run-tests.sh` en los PRs que toquen `dev/credito-app/`. Hoy ningún workflow de la raíz menciona el proyecto (también cubre B4). *Premisa incorrecta: `ci-cd.yml` ya detecta `dev/credito-app` con `devops/scripts/detect-projects.sh` y corre pruebas, CodeNarc, Prettier, lint y typecheck. Se alineó `run-tests.sh` con el CI (ahora corre `format:check` y las pruebas de la web) y se corrigió el README. El recorrido e2e (`tests/e2e`, `make test-e2e`) necesita Oracle levantado y no entra en el CI.*
 
 ### 🟠 T08 · Alinear el SAD y el README con el código y registrar ADRs
 **Rama:** `docs/adrs-y-readme` · **PR:** `docs: ADRs y README alineados con la implementación`
 
 **Documentación**
-- [ ] Crear `docs/adr/` con su plantilla y estos ADR:
+- [x] Crear `docs/adr/` con su plantilla y estos ADR (en `dev/credito-app/docs/adr/`, estado *Propuesta* hasta que el equipo los revise):
   - ADR-001: monolito en capas en lugar de microservicios.
   - ADR-002: PWA en lugar de React Native.
   - ADR-003: logit con coeficientes ilustrativos.
   - ADR-004: lógica transaccional en `PKG_CREDITO`.
   - ADR-005: sin Redis, ESB ni Kubernetes en esta versión.
   - ADR-006: integraciones síncronas.
-- [ ] Reescribir el «Stack Tecnológico» del README de la raíz (líneas 71-141): describir lo construido y mover XGBoost, RAG, las 7 capas, React Native, ESB, Terraform y Kubernetes a una «Hoja de ruta». Quitar `@pjl/shared-contracts` (marca).
-- [ ] Actualizar la vista de implementación del SAD con la estructura real `dev/credito-app/src/...`.
+- [x] Reescribir el «Stack Tecnológico» del README de la raíz (líneas 71-141): describir lo construido y mover XGBoost, RAG, las 7 capas, React Native, ESB, Terraform y Kubernetes a una «Hoja de ruta». Quitar `@pjl/shared-contracts` (marca).
+- [x] Actualizar la vista de implementación del SAD con la estructura real `dev/credito-app/src/...`.
 
 ---
 
