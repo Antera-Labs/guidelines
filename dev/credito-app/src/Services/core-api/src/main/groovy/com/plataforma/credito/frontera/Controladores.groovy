@@ -13,6 +13,7 @@ import com.plataforma.credito.entidad.CatalogoRepositorio
 import com.plataforma.credito.entidad.SocioRepositorio
 import com.plataforma.credito.entidad.SolicitudRepositorio
 import com.plataforma.credito.integracion.CoreBancarioCliente
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.core.env.Environment
 import org.springframework.http.CacheControl
 import org.springframework.http.ContentDisposition
@@ -111,16 +112,23 @@ class PanelController {
     final SolicitudRepositorio solicitudes
     final CoreBancarioCliente core
     final SocioRepositorio socios
+    final int minutosSinConfirmar
 
-    PanelController(CatalogoRepositorio catalogo, CarteraRepositorio cartera, SolicitudRepositorio solicitudes, CoreBancarioCliente core, SocioRepositorio socios) {
+    /** Roles que resuelven desembolsos y pagos sin confirmar con el core. */
+    static final List<String> VEN_OPERACIONES_PENDIENTES = ['OPERACIONES', 'CARTERA', 'ADMIN']
+
+    PanelController(CatalogoRepositorio catalogo, CarteraRepositorio cartera, SolicitudRepositorio solicitudes, CoreBancarioCliente core, SocioRepositorio socios,
+                    @Value('${credito.alertas.minutos-sin-confirmar:15}') int minutosSinConfirmar) {
         this.catalogo = catalogo; this.cartera = cartera; this.solicitudes = solicitudes; this.core = core; this.socios = socios
+        this.minutosSinConfirmar = minutosSinConfirmar
     }
 
     @GetMapping('/panel')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     Map panel() {
         [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(), alertas: cartera.alertas().take(6),
-         recientes: solicitudes.bandeja([activas: true, limite: 6])]
+         recientes: solicitudes.bandeja([activas: true, limite: 6]),
+         sinConfirmar: UsuarioActual.rol() in VEN_OPERACIONES_PENDIENTES ? cartera.operacionesSinConfirmar(minutosSinConfirmar) : []]
     }
 
     @GetMapping('/catalogos/etapas')

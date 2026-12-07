@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { avisoKyc, dinero, enmascarar, porcentaje } from './formato';
+import {
+  OperacionSinConfirmar,
+  avisoKyc,
+  descripcionSinConfirmar,
+  dinero,
+  enmascarar,
+  porcentaje,
+} from './formato';
 
 // Prueba de humo: confirma que el runner (Vitest con @angular/build:unit-test)
 // funciona en local y en el CI. Las pruebas de cada pantalla quedan para el equipo.
@@ -23,5 +30,29 @@ describe('formato', () => {
     expect(avisoKyc('OBSERVADO').texto).toContain('observada');
     expect(avisoKyc('RECHAZADO').texto).toContain('cerrada');
     expect(avisoKyc(undefined).tipo).toBe('error');
+  });
+
+  it('explica cada operación sin confirmar con el core', () => {
+    const base: OperacionSinConfirmar = {
+      tipo: 'PAGO',
+      idSolicitud: null,
+      idCredito: 5,
+      numero: 'OP-00000005',
+      socio: 'Socio',
+      monto: 120,
+      estado: 'REVERSO_PENDIENTE',
+      desde: '2026-12-07T10:00:00',
+      mensaje: null,
+    };
+    expect(descripcionSinConfirmar(base)).toContain('por devolver al socio');
+    expect(descripcionSinConfirmar({ ...base, estado: 'DEBITADO' })).toContain('sin registrar');
+    expect(
+      descripcionSinConfirmar({
+        ...base,
+        tipo: 'DESEMBOLSO',
+        estado: 'DESEMBOLSANDO',
+        monto: 1500,
+      }),
+    ).toContain('Desembolso de $1,500.00');
   });
 });

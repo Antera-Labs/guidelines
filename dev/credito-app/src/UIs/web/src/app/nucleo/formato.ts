@@ -194,6 +194,34 @@ export function avisoKyc(resultado: string | null | undefined): Pick<Aviso, 'tex
   }
 }
 
+/** Desembolso o pago que el core no confirmó y la conciliación no resolvió (panel de Operaciones). */
+export interface OperacionSinConfirmar {
+  tipo: 'DESEMBOLSO' | 'PAGO';
+  idSolicitud: number | null;
+  idCredito: number | null;
+  numero: string;
+  socio: string;
+  monto: number;
+  estado: 'DESEMBOLSANDO' | 'PENDIENTE' | 'DEBITADO' | 'REVERSO_PENDIENTE';
+  desde: string;
+  mensaje: string | null;
+}
+
+/** Qué pasó y qué hacer con una operación sin confirmar. */
+export function descripcionSinConfirmar(o: OperacionSinConfirmar): string {
+  const desde = fecha(o.desde, true);
+  switch (o.estado) {
+    case 'DESEMBOLSANDO':
+      return `Desembolso de ${dinero(o.monto)} sin confirmar por el core desde ${desde}. Verifica en el core si se acreditó antes de reintentar.`;
+    case 'REVERSO_PENDIENTE':
+      return `Débito de ${dinero(o.monto)} por devolver al socio desde ${desde}: el reverso falló y se reintenta solo.`;
+    case 'DEBITADO':
+      return `Pago de ${dinero(o.monto)} debitado en el core pero sin registrar desde ${desde}.`;
+    default:
+      return `Pago de ${dinero(o.monto)} sin respuesta del core desde ${desde}.`;
+  }
+}
+
 /** Avisos efímeros (toasts) en una región aria-live. */
 @Injectable({ providedIn: 'root' })
 export class Avisos {

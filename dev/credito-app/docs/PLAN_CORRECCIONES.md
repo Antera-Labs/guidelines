@@ -64,7 +64,7 @@ Hoy, si el core acredita pero tarda más de 8 s, o si falla el commit después d
 - [x] **Paso 1, transacción corta:** `repo.bloquear(id)`, verificar `APROBADA`, guardar la clave `DES-<id>-<aleatorio>` y pasar a `DESEMBOLSANDO`. *(Clave nueva por intento y no `DES-<id>` fija: si el core rechaza y luego se reintenta, una referencia ya usada no debe devolver la operación anterior.)*
 - [x] **Paso 2, sin transacción:** `core.acreditar(cuenta, monto, clave)`.
 - [x] **Paso 3, transacción corta:** `pkg_credito.desembolsar`, auditoría y estado final.
-- [~] Si el paso 2 termina en timeout o error desconocido: **no revertir**. Dejar `DESEMBOLSANDO`. *(Hecho: 504 `DESEMBOLSO_PENDIENTE`, auditoría `DESEMBOLSO_SIN_CONFIRMAR` y log. Pendiente: alerta visible para operaciones, porque `tb_alerta_cartera` exige `id_credito`.)*
+- [x] Si el paso 2 termina en timeout o error desconocido: **no revertir**. Dejar `DESEMBOLSANDO`. *(Hecho: 504 `DESEMBOLSO_PENDIENTE`, auditoría `DESEMBOLSO_SIN_CONFIRMAR` y log. Alerta: el panel de Operaciones, Cartera y Admin lista lo que la conciliación no resolvió en `credito.alertas.minutos-sin-confirmar` (15 min); sin tabla nueva, porque `tb_alerta_cartera` exige `id_credito`.)*
 - [x] Crear la conciliación (job programado y botón de operaciones) que consulte al core por la clave y complete o anule el desembolso. *(Job `Conciliacion` cada `credito.conciliacion.cada-ms`. El botón es «Reintentar desembolso» en el expediente.)*
 - [x] Agregar a `BE/integracion/Clientes.groovy` la consulta de una operación por clave.
 
@@ -89,7 +89,7 @@ Hoy el pago debita en el core y después registra en Oracle. Si el registro fall
 **Backend** (`CarteraServicio.pagar` y `MovilController.pagar`)
 - [x] Leer el header `Idempotency-Key`. Si la clave ya existe, devolver el resultado guardado sin volver a debitar.
 - [x] Usar la clave como referencia ante el core y eliminar `currentTimeMillis`.
-- [~] Si falla el reverso: estado `REVERSO_PENDIENTE` y reintento automático. *(Hecho. Pendiente: alerta visible para operaciones; hoy solo queda en el log.)*
+- [x] Si falla el reverso: estado `REVERSO_PENDIENTE` y reintento automático. *(Hecho. Alerta en el mismo panel de operaciones sin confirmar; prueba `PanelSinConfirmarTest`.)*
 - [x] Incluir estos intentos en la conciliación de T01.
 
 **Frontend móvil** (`src/UIs/movil/src/api.ts` y `paginas/Credito.tsx`)

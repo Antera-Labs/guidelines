@@ -143,6 +143,24 @@ class CarteraRepositorio {
                      WHERE g.id_credito = :id ORDER BY g.fecha DESC''', [id: id])
     }
 
+    /**
+     * Movimientos con el core que la conciliación no resolvió en `minutos`: desembolsos en
+     * DESEMBOLSANDO e intentos de pago PENDIENTE, DEBITADO o REVERSO_PENDIENTE (T01, T02).
+     * No van a tb_alerta_cartera porque un desembolso pendiente todavía no tiene crédito.
+     */
+    List<Map> operacionesSinConfirmar(int minutos) {
+        bd.lista('''SELECT 'DESEMBOLSO' AS tipo, b.id_solicitud, CAST(NULL AS NUMBER) AS id_credito, b.numero, b.socio,
+                           b.monto_aprobado AS monto, s.estado, s.inicio_desembolso AS desde, CAST(NULL AS VARCHAR2(300)) AS mensaje
+                      FROM tb_solicitud_credito s JOIN v_bandeja_solicitudes b ON b.id_solicitud = s.id_solicitud
+                     WHERE s.estado = 'DESEMBOLSANDO' AND s.inicio_desembolso < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                    UNION ALL
+                    SELECT 'PAGO', NULL, i.id_credito, c.numero_operacion, c.socio, i.monto, i.estado, i.fecha_creacion, i.mensaje
+                      FROM tb_pago_intento i JOIN v_cartera c ON c.id_credito = i.id_credito
+                     WHERE i.estado IN ('PENDIENTE','DEBITADO','REVERSO_PENDIENTE')
+                       AND i.fecha_actualizacion < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                    ORDER BY desde FETCH FIRST 50 ROWS ONLY''', [m: minutos])
+    }
+
     List<Map> alertas(Map f = [:]) {
         def where = f.idCredito ? 'a.id_credito = :id' : "a.atendida = 'N'"
         bd.lista("""SELECT a.*, c.numero_operacion, c.socio, c.dias_mora, c.saldo_capital FROM tb_alerta_cartera a
