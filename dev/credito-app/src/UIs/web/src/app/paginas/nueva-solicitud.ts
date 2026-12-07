@@ -464,6 +464,19 @@ export class NuevaSolicitud {
       if (!String(m['conyuge']['nombres']).trim() || !String(m['conyuge']['apellidos']).trim())
         e['conyuge'] = 'Ingresa nombres y apellidos del cónyuge.';
     }
+    if (paso === 6) {
+      // M3: tb_bien exige valor_comercial >= 0; sin esto el alta fallaba con 503.
+      // Mismo criterio que el backend: solo se guardan los bienes con tipo y descripción.
+      (m['bienes'] as Record<string, unknown>[]).forEach((b, i) => {
+        const v = b['valorComercial'];
+        if (
+          b['tipo'] &&
+          String(b['descripcion'] ?? '').trim() &&
+          (v === null || v === '' || Number(v) < 0)
+        )
+          e['bv' + i] = 'Ingresa el valor comercial (0 o más).';
+      });
+    }
     if (paso === 7) {
       if (this.totales().ingresos <= 0) e['ingresos'] = 'Registra al menos un ingreso mensual.';
     }

@@ -85,11 +85,24 @@ class SolicitudServicio {
             throw ErrorNegocio.regla("El plazo máximo de ${producto.nombre} es ${producto.plazoMaximoMeses} meses.")
         }
         if (!(f.destino as String)?.trim()) throw ErrorNegocio.regla('Indica el destino del crédito.')
+        bienesDeclarados(f)
 
         // Socio nuevo: el core se consulta antes de abrir la transacción
         Map enCore = socios.porCedula(cedula) ? null : core.socio(cedula)
         Long id = tx.en { registrarSolicitud(f, canal, cedula, producto, monto, plazo, enCore) }
         repo.cabecera(id)
+    }
+
+    /**
+     * Bienes que se guardan: los que tienen tipo y descripción. M3: valor_comercial es obligatorio y >= 0
+     * en tb_bien; sin esta validación el alta fallaba con 503 al violar la restricción.
+     */
+    static List<Map> bienesDeclarados(Map f) {
+        List<Map> bienes = ((f.bienes ?: []) as List<Map>).findAll { it.tipo && it.descripcion }
+        if (bienes.any { !(it.valorComercial?.toString()?.isBigDecimal()) || new BigDecimal(it.valorComercial.toString()) < 0.0G }) {
+            throw ErrorNegocio.regla('Cada bien declarado necesita su valor comercial (0 o más).')
+        }
+        bienes
     }
 
     private Long registrarSolicitud(Map f, String canal, String cedula, Map producto, BigDecimal monto, int plazo, Map enCore) {
@@ -123,7 +136,7 @@ class SolicitudServicio {
         }
         if (f.conyuge && (f.conyuge as Map).nombres) bd.insertar('tb_conyuge', columnas(f.conyuge as Map, CONYUGE) + [id_solicitud: id])
         ((f.referencias ?: []) as List<Map>).findAll { it.nombre }.each { bd.insertar('tb_referencia', columnas(it, REFERENCIA) + [id_solicitud: id]) }
-        ((f.bienes ?: []) as List<Map>).findAll { it.tipo && it.descripcion }.each { bd.insertar('tb_bien', columnas(it, BIEN) + [id_solicitud: id]) }
+        bienesDeclarados(f).each { bd.insertar('tb_bien', columnas(it, BIEN) + [id_solicitud: id]) }
         bd.insertar('tb_situacion_financiera', columnas((f.situacion ?: [:]) as Map, SITUACION, true) + [id_solicitud: id])
 
         String actor = canal == 'MOVIL' ? 'Socio (app móvil)' : UsuarioActual.nombre()

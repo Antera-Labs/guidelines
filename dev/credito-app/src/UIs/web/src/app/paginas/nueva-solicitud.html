@@ -911,8 +911,13 @@
                     min="0"
                     [name]="'bv' + i"
                     [(ngModel)]="b['valorComercial']"
+                    [attr.aria-invalid]="!!errores()['bv' + i]"
+                    [attr.aria-describedby]="errores()['bv' + i] ? 'e-bv' + i : null"
                   />
                 </div>
+                @if (errores()['bv' + i]) {
+                  <span class="error" [id]="'e-bv' + i">{{ errores()['bv' + i] }}</span>
+                }
               </div>
               <div class="c3 casilla-campo">
                 <label class="casilla"
