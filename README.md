@@ -52,8 +52,7 @@ Somos un grupo multidisciplinario de profesionales enfocados en entregar solucio
 
 ## Proyecto Destacado: Sistema de Scoring de Crédito Predictivo
 
-* **Cliente / Partner**: Cooperativa de Ahorro y Crédito Padre Julián Lorente
-* **Docente Responsable**: Armando Augusto Cabrera Silva (UTPL - Reto Empresarial Nro. 1 Ascendere)
+* **Contexto académico**: Reto Empresarial Nro. 1 Ascendere (UTPL).
 * **Objetivo del Reto**: Reducir en un **40%** el tiempo de respuesta en la colocación de créditos de consumo y microcréditos para comerciantes del sur del Ecuador, combinando información de buró tradicional con variables alternativas locales (comportamiento transaccional y socioeconómico regional) bajo estricto cumplimiento de la **Ley Orgánica de Protección de Datos Personales (LOPDP)**.
 
 ---
