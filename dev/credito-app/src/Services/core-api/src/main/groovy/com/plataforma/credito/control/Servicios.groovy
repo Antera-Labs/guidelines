@@ -322,24 +322,58 @@ class CarteraServicio {
     }
 }
 
-/** Autenticación con JWT firmado (HS256). */
+/**
+ * Autenticación con JWT firmado (HS256), con límite de intentos (T06):
+ *  - 5 fallos de un usuario en 15 minutos (o 10 en una hora) lo bloquean; el contador se reinicia con un ingreso correcto;
+ *  - 30 fallos desde una IP en 15 minutos bloquean esa IP;
+ *  - los fallos se cuentan en tb_auditoria, así el límite se comparte entre instancias;
+ *  - si el usuario no existe igual se calcula un hash, para que el tiempo no revele qué usuarios existen.
+ */
+@Slf4j
 @Service
 class AutenticacionServicio {
+
+    static final int MAX_FALLOS_15_MIN = 5
+    static final int MAX_FALLOS_HORA = 10
+    static final int MAX_FALLOS_IP = 30
+    static final String INTENTOS = '''
+        WITH exito AS (SELECT NVL(MAX(fecha), TIMESTAMP '1970-01-01 00:00:00') f FROM tb_auditoria
+                        WHERE accion = 'LOGIN' AND usuario = :u AND fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(60, 'MINUTE'))
+        SELECT COUNT(CASE WHEN a.usuario = :u AND a.fecha > e.f AND a.fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE') THEN 1 END) AS usuario15,
+               COUNT(CASE WHEN a.usuario = :u AND a.fecha > e.f THEN 1 END) AS usuario60,
+               COUNT(CASE WHEN a.ip_origen = :ip AND a.fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE') THEN 1 END) AS ip15
+          FROM tb_auditoria a CROSS JOIN exito e
+         WHERE a.accion = 'LOGIN_FALLIDO' AND a.fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(60, 'MINUTE')'''
 
     final SocioRepositorio socios
     final PasswordEncoder encoder
     final JwtEncoder jwt
     final Bd bd
+    final RecuperacionClaveServicio correos
     final long minutos
+    /** Hash de relleno: se compara cuando el usuario no existe, con el mismo costo que uno real. */
+    private final String hashRelleno
 
-    AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, @Value('${credito.jwt.minutos:480}') long minutos) {
-        this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.minutos = minutos
+    AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, RecuperacionClaveServicio correos,
+                          @Value('${credito.jwt.minutos:480}') long minutos) {
+        this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.correos = correos; this.minutos = minutos
+        this.hashRelleno = encoder.encode(UUID.randomUUID().toString())
     }
 
     Map login(String usuario, String clave, String app) {
+        String nombre = usuario?.trim()?.take(40) ?: '-'
+        String ip = UsuarioActual.ip()
+        Map intentos = bd.uno(INTENTOS, [u: nombre, ip: ip]) ?: [:]
+        if (bloqueado(intentos)) {
+            bd.auditar(nombre, 'LOGIN_BLOQUEADO', 'USUARIO', null, app, ip)
+            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS',
+                    'Demasiados intentos fallidos. Espera 15 minutos o restablece tu clave.')
+        }
         Map u = usuario ? socios.usuario(usuario.trim()) : null
-        if (!u || !clave || !encoder.matches(clave, u.claveHash as String)) {
-            bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', null, app, UsuarioActual.ip())
+        boolean claveOk = encoder.matches(clave ?: '', (u?.claveHash ?: hashRelleno) as String)
+        if (!u || !clave || !claveOk) {
+            bd.auditar(nombre, 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
+            if (u && ((intentos.usuario15 ?: 0) as int) + 1 == MAX_FALLOS_15_MIN) avisarBloqueo(u, ip)
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES', 'Usuario o clave incorrectos.')
         }
         boolean esSocio = u.rol == 'SOCIO'
@@ -353,9 +387,19 @@ class AutenticacionServicio {
         if (u.idSocio) claims.claim('idSocio', u.idSocio)
         String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).tokenValue
         bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
-        bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
+        bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, ip)
         [token: token, expiraEn: minutos * 60,
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
+    }
+
+    static boolean bloqueado(Map intentos) {
+        ((intentos.usuario15 ?: 0) as int) >= MAX_FALLOS_15_MIN || ((intentos.usuario60 ?: 0) as int) >= MAX_FALLOS_HORA ||
+                ((intentos.ip15 ?: 0) as int) >= MAX_FALLOS_IP
+    }
+
+    private void avisarBloqueo(Map u, String ip) {
+        bd.auditar(u.usuario as String, 'CUENTA_BLOQUEADA', 'USUARIO', u.idUsuario, "${MAX_FALLOS_15_MIN} intentos fallidos", ip)
+        if (u.correo) correos.avisarBloqueo(u.correo as String, u.nombreCompleto as String)
     }
 }
 
