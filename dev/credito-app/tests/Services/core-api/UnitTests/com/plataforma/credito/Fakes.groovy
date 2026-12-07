@@ -140,8 +140,10 @@ class BdFalsa extends Bd {
     @Override
     void avanzarEtapa(Long idSolicitud, String subetapa, String evento, String detalle, String actor, boolean visibleSocio) { escrituras++ }
 
+    List<String> auditorias = []
+
     @Override
-    void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) {}
+    void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { auditorias << accion }
 }
 
 class SolicitudesFalsas extends SolicitudRepositorio {
@@ -159,6 +161,10 @@ class SolicitudesFalsas extends SolicitudRepositorio {
     @Override Map cabecera(Long id) { new LinkedHashMap(fila) }
 
     @Override Map condicion(Long id) { new LinkedHashMap(condicionFila) }
+
+    @Override Map expediente(Long id) { [idSolicitud: id, estado: fila.estado] }
+
+    @Override Map detalle(Long id) { [externos: [[fuente: 'BURO_CREDITO', scoreBuro: 780]], documentos: []] }
 
     @Override List<Long> desembolsosSinConfirmar(int minutos) { fila.estado == 'DESEMBOLSANDO' ? [fila.idSolicitud as Long] : [] }
 }

@@ -61,6 +61,16 @@ class SolicitudServicio {
         repo.expediente(id) + repo.detalle(id)
     }
 
+    /** Roles que no reciben el detalle del buró y de la central de riesgos (T05). */
+    static final List<String> SIN_DETALLE_BURO = ['COBRANZA']
+
+    /** Lectura del expediente por el personal: queda en la bitácora y se filtra según el rol (T05). */
+    Map consultarExpediente(Long id) {
+        Map e = expedienteCompleto(id)
+        bd.auditar(UsuarioActual.usuario(), 'LECTURA_EXPEDIENTE', 'SOLICITUD', id, null, UsuarioActual.ip())
+        UsuarioActual.rol() in SIN_DETALLE_BURO ? e.findAll { it.key != 'externos' } : e
+    }
+
     // ================================================================ 1.1 Recepción de solicitud
     Map crear(Map f, String canal) {
         String cedula = (f.cedula as String)?.trim()

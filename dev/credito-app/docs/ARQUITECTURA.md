@@ -68,4 +68,31 @@ Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histór
 | Inyección | SQL con parámetros nombrados; filtros armados solo desde fragmentos fijos |
 | Diseño inseguro | El consentimiento LOPDP es precondición del buró, también en la base (FK) |
 | Configuración | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/sim/**` solo con el perfil `simulador` |
-| Registro y monitoreo | `tb_auditoria` (login, KYC, motor, comité, desembolso, pagos, consentimientos) |
+| Registro y monitoreo | `tb_auditoria` (login, KYC, motor, comité, desembolso, pagos, consentimientos, lecturas del expediente y descargas de documentos) |
+
+### Matriz de roles del personal
+
+Cada endpoint del personal declara sus roles con `@PreAuthorize`; la regla general de `SeguridadConfig` solo admite roles del personal y `anyRequest()` niega el resto. `MatrizRolesTest` recorre esta tabla con un token por rol (403 donde no hay ✓, 401 sin token) y falla si aparece un endpoint que no está en ella.
+
+| Endpoint | ASESOR | ANALISTA | RIESGO | COMITE | OPERACIONES | CARTERA | COBRANZA |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `GET /panel`, `GET /catalogos/*` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `GET /core/socios/{cedula}` | ✓ | ✓ | | | | | |
+| `GET /solicitudes`, `GET /solicitudes/{id}` ¹ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /solicitudes`, `…/identidad`, `…/documentos` | ✓ | ✓ | | | | | |
+| `GET …/documentos/{id}/archivo` | ✓ | ✓ | ✓ | ✓ | ✓ | | ✓ |
+| `POST …/procesamiento` | ✓ | ✓ | ✓ | | | | |
+| `POST …/resolucion-comite` | | | | ✓ | | | |
+| `PUT …/condiciones` | | ✓ | ✓ | ✓ | | | |
+| `POST …/formalizacion`, `…/desembolso` | | | | | ✓ | | |
+| `GET /cartera`, `GET /cartera/{id}` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `POST /cartera/{id}/pagos` | | | | | ✓ | ✓ | ✓ |
+| `POST /cartera/{id}/gestiones` | | | | | | ✓ | ✓ |
+| `POST /cartera/monitoreo`, `POST /provisiones/calculo` | | | ✓ | | | ✓ | |
+| `GET /alertas` | | | ✓ | | | ✓ | ✓ |
+| `POST /alertas/{id}/atencion` | | | ✓ | | | ✓ | ✓ |
+| `GET /provisiones` | | | ✓ | ✓ | | ✓ | |
+
+ADMIN puede todo. SOCIO solo usa `/movil/**`, donde cada recurso se filtra por el `idSocio` del token y uno ajeno responde 404, igual que uno inexistente.
+
+¹ La lectura del expediente queda en `tb_auditoria` (`LECTURA_EXPEDIENTE`) y COBRANZA no recibe el detalle del buró ni de la central de riesgos (`externos`).

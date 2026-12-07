@@ -113,6 +113,14 @@ class PagoIdempotenteTest {
     }
 
     @Test
+    void creditoAjenoRespondeComoInexistente() {
+        // M4: 404 y no 403, para no revelar que el crédito existe
+        def e = assertThrows(ErrorNegocio) { servicio.pagar(1L, 50.0G, 'MOVIL', 99L, 'clave-0008') }
+        assertEquals(HttpStatus.NOT_FOUND, e.estado)
+        assertEquals(0, core.debitosAplicados)
+    }
+
+    @Test
     void ventanillaSinClaveGeneraUna() {
         Map r = servicio.pagar(1L, 20.0G, 'VENTANILLA', null, null)
         assertTrue((r.referencia as String).startsWith('VEN-'))

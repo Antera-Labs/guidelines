@@ -117,17 +117,23 @@ class PanelController {
     }
 
     @GetMapping('/panel')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     Map panel() {
         [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(), alertas: cartera.alertas().take(6),
          recientes: solicitudes.bandeja([activas: true, limite: 6])]
     }
 
-    @GetMapping('/catalogos/etapas') List<Map> etapas() { catalogo.etapas() }
+    @GetMapping('/catalogos/etapas')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    List<Map> etapas() { catalogo.etapas() }
 
-    @GetMapping('/catalogos/productos') List<Map> productos() { catalogo.tarifario() }
+    @GetMapping('/catalogos/productos')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    List<Map> productos() { catalogo.tarifario() }
 
     /** Prellenado del formulario: datos del core (API) + ficha local + estado LOPDP. */
     @GetMapping('/core/socios/{cedula}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     Map socio(@PathVariable String cedula) {
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
         Map c = core.socio(cedula)
@@ -147,11 +153,15 @@ class SolicitudController {
     SolicitudController(SolicitudServicio servicio, SolicitudRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     List<Map> bandeja(@RequestParam Map<String, String> f) {
         repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
     }
 
-    @GetMapping('/{id}') Map expediente(@PathVariable Long id) { servicio.expedienteCompleto(id) }
+    /** Lectura auditada; cobranza no recibe el detalle del buró ni de la central de riesgos. */
+    @GetMapping('/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    Map expediente(@PathVariable Long id) { servicio.consultarExpediente(id) }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
@@ -168,7 +178,9 @@ class SolicitudController {
         servicio.registrarDocumento(id, tipo, archivo)
     }
 
+    /** Documentos con datos personales (LOPDP): cartera no los necesita; cobranza sí (pagaré para la demanda). */
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','COBRANZA','ADMIN')")
     ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
         Map a = servicio.descargarDocumento(id, idDocumento)
         ResponseEntity.ok()
@@ -213,11 +225,14 @@ class CarteraController {
     CarteraController(CarteraServicio servicio, CarteraRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping('/cartera')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     List<Map> cartera(@RequestParam Map<String, String> f) {
         repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
-    @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
+    @GetMapping('/cartera/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    Map credito(@PathVariable Long id) { servicio.detalle(id) }
 
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
@@ -233,14 +248,18 @@ class CarteraController {
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
     Map monitoreo() { servicio.monitorear() }
 
-    @GetMapping('/alertas') List<Map> alertas() { repo.alertas() }
+    @GetMapping('/alertas')
+    @PreAuthorize("hasAnyRole('CARTERA','COBRANZA','RIESGO','ADMIN')")
+    List<Map> alertas() { repo.alertas() }
 
     @PostMapping('/alertas/{id}/atencion')
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO','ADMIN')")
     void atender(@PathVariable Long id) { servicio.atenderAlerta(id) }
 
-    @GetMapping('/provisiones') Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
+    @GetMapping('/provisiones')
+    @PreAuthorize("hasAnyRole('CARTERA','RIESGO','COMITE','ADMIN')")
+    Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
 
     @PostMapping('/provisiones/calculo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")

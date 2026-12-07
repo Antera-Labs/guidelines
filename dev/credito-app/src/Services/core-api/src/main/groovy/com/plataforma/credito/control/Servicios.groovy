@@ -110,7 +110,8 @@ class CarteraServicio {
         }
         if (!(clave ==~ CLAVE_VALIDA)) throw new IllegalArgumentException('Idempotency-Key debe tener de 8 a 36 letras, números o guiones.')
         Map cr = repo.credito(idCredito)
-        if (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.prohibido('Este crédito no te pertenece.')
+        // M4: un crédito ajeno responde igual que uno inexistente (404), así no se pueden enumerar
+        if (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.noEncontrado('El crédito')
         if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
         monto = monto.setScale(2, RoundingMode.HALF_UP)
 
