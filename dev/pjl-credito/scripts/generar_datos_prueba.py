@@ -84,7 +84,7 @@ ARQUETIPOS = [
 PROFESIONES = {"EMPLEADO_PUBLICO": "Licenciatura", "HONORARIOS": "Contador público", "JUBILADO": "Bachiller"}
 
 ETAPA_DE = {"1.1": 1, "1.2": 1, "1.3": 1, "2.1": 2, "2.2": 2, "2.3": 2, "3.1": 3, "3.2": 3, "3.3": 3, "3.4": 3,
-            "4.1": 4, "4.2": 4, "4.3": 4, "5.1": 5, "5.2": 5, "6.1": 6, "6.2": 6, "6.3": 6}
+            "4.1": 4, "4.2": 4, "4.3": 4, "5.1": 5, "5.2": 5, "5.3": 5, "6.1": 6, "6.2": 6, "6.3": 6}
 ORDEN = list(ETAPA_DE.keys())
 
 STAFF = [  # id, usuario, nombre, rol, agencia
@@ -708,7 +708,7 @@ def main():
                     "ip_origen": "10.20.1." + str(R.randint(2, 250)) if canal == "AGENCIA" else "190.95." + str(R.randint(1, 250)) + "." + str(R.randint(1, 250)),
                     "fecha_otorgamiento": Raw(hace(t0 - 0.01)), "vigente_hasta": Raw(f"ADD_MONTHS(TRUNC(SYSDATE) - {int(t0)}, 24)"),
                 }))
-        etapa_final = "5.1" if meta == "6.1" else ("4.1" if rechazada and hasta == "4.1" else hasta)
+        etapa_final = "5.2" if meta == "6.1" else ("4.1" if rechazada and hasta == "4.1" else hasta)
         estado = ("RECHAZADA" if rechazada else "EN_COMITE" if meta == "4.2" else
                   "APROBADA" if meta in ("4.3", "5.1", "5.2", "6.1") else "EN_PROCESO")
         dictamen = None
@@ -949,9 +949,11 @@ def main():
                 hist.append(("4.3", "Condiciones definidas", f"${cond['monto']:,.2f} a {cond['plazo']} meses, tasa {cond['tasa']:.2f} %, cuota ${cond['cuota']:,.2f}.".replace(f"{cond['tasa']:.2f}", f"{cond['tasa']:.2f}".replace(".", ",")), "Paola Espinosa", "S", t_evento(ORDEN.index("4.3"))))
                 hist.append(("5.1", "Oferta enviada al socio", "Revisa y acepta las condiciones para continuar.", "Sistema", "S", t_evento(ORDEN.index("4.3")) - 0.001))
             if aceptada:
-                hist.append(("5.1", "Oferta aceptada y documentos firmados", "Contrato, pagaré y garantías formalizados.", "Socio", "S", t_evento(ORDEN.index("5.1"))))
-                if meta == "5.2":
-                    hist.append(("5.2", "Listo para desembolso", "Operaciones verifica el expediente y acredita los fondos.", "Sistema", "S", t_evento(ORDEN.index("5.1")) - 0.001))
+                # CU-5.1 Validar expediente y CU-5.2 Instrumentar y firmar (el desembolso, CU-5.3, lo registra pkg_credito)
+                t51 = t_evento(ORDEN.index("5.1"))
+                hist.append(("5.1", "Oferta aceptada por el socio", "Acércate a tu agencia para firmar el contrato y el pagaré, o espera la visita de tu asesor.", "Socio (app móvil)", "S", t51 + 0.002))
+                hist.append(("5.1", "Expediente validado", "Aprobación verificada; ficha del socio revisada en el core; situación económica y declaraciones conformes.", "Luis Burneo", "N", t51 + 0.001))
+                hist.append(("5.2", "Operación instrumentada y firmada", "Contrato, pagaré, garantías y tabla de amortización firmados; firmas validadas con la cédula. Listo para desembolso.", "Luis Burneo", "S", t51))
             if meta == "6.1":
                 creditos.append({"sol": sol_id, "socio": s, "perfil": p["perfil"], "dias": p["dias_desembolso"], "cond": cond, "skip": p["skip"]})
         if rechazada:

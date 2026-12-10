@@ -54,7 +54,7 @@ flowchart LR
 Reglas que pidió la cooperativa, y cómo se cumplen:
 
 1. **Las vistas consumen de la base de datos.** Toda lectura del proceso sale de vistas Oracle, las «Listas SQL controladas» del SAD (`V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_KPI_ETAPAS`, `V_INDICADORES`, `V_CARTERA`, `V_TABLA_AMORTIZACION`, `V_PROVISIONES_RESUMEN`, `V_LINEA_TIEMPO`, `V_TARIFARIO`) y las listas que nombra el SAD (`LST_SOCIOS`, `LST_CARTERA_ACTIVA`, `LST_MORA_4M`) en el esquema `SCORE_PJL`. La base trae datos de prueba.
-2. **La API consume del core de la empresa.** `CoreBancarioCliente` obtiene socios, cuentas, saldos e historial interno (etapa 2.1), acredita los desembolsos (5.2) y debita los pagos hechos desde la app.
+2. **La API consume del core de la empresa.** `CoreBancarioCliente` obtiene socios, cuentas, saldos e historial interno (etapa 2.1), acredita los desembolsos (5.3) y debita los pagos hechos desde la app.
 3. **Web y móvil: la información viene de la nube privada; las transacciones, de la base.** `/api/v1/info/**` (productos, tarifario publicado, simulador, agencias, avisos) lee de la nube privada con caché. Todo cambio de estado (solicitudes, consentimientos, evaluaciones, decisiones, desembolsos, pagos, cobranza, provisiones) se escribe en Oracle; las operaciones de dinero pasan por `PKG_CREDITO`.
 4. **Oracle relacional:** 29 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 12 vistas (9 `V_*` y 3 `LST_*`) y un paquete PL/SQL.
 5. **Nube privada:** contenido informativo y repositorio del expediente digital (los documentos subidos en la etapa 1.3).

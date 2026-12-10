@@ -183,10 +183,14 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
        SET estado = 'DESEMBOLSADA', fecha_cierre = v_momento
      WHERE id_solicitud = p_id_solicitud;
 
-    avanzar_etapa(p_id_solicitud, '5.2', 'Desembolso acreditado',
+    -- CU-5.3: acreditación, verificación del crédito desembolsado y entrega del pagaré para su legalización
+    avanzar_etapa(p_id_solicitud, '5.3', 'Desembolso acreditado',
                   'Se acreditaron $' || TO_CHAR(v_cond.monto_aprobado, 'FM999G999G990D00', 'NLS_NUMERIC_CHARACTERS=''.,''') ||
                   ' en la cuenta ' || SUBSTR(p_cuenta, 1, 3) || '****' || SUBSTR(p_cuenta, -3) || '.',
                   p_actor, 'S', v_momento);
+    avanzar_etapa(p_id_solicitud, '5.3', 'Pagaré en legalización',
+                  'Crédito verificado como desembolsado. El pagaré pasa al jefe de agencia para su legalización y carga al cierre del día.',
+                  p_actor, 'N', v_momento);
     avanzar_etapa(p_id_solicitud, '6.1', 'Crédito en seguimiento',
                   'Operación activa; tabla de amortización de ' || v_cond.plazo_meses || ' cuotas generada.',
                   'Sistema', 'S', v_momento + INTERVAL '1' SECOND);

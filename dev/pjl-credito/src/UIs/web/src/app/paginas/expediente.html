@@ -267,7 +267,7 @@
             }
           } @else if (!formalizado()) {
             <div class="sig-texto">
-              <h2 id="sig-titulo">Formalización</h2>
+              <h2 id="sig-titulo">Validar expediente e instrumentar la operación</h2>
               <p>
                 {{ e['montoAprobado'] | dinero }} a {{ e['plazoAprobado'] }} meses, cuota
                 {{ e['cuotaMensual'] | dinero }}. Garantía: {{ e['detalleGarantia'] }}.
@@ -276,6 +276,12 @@
                     ? 'El socio aceptó la oferta desde la app.'
                     : 'Si el socio acepta, registra la firma de contrato, pagaré y garantías.'
                 }}
+              </p>
+              <p class="suave">
+                Al registrar, el sistema valida el expediente: aprobación de la fábrica o del
+                comité, ficha del socio en el core y declaraciones (PEPS, licitud de fondos). No
+                rehace la capacidad de pago. Si hay inconsistencias, devuelve el expediente al
+                asesor.
               </p>
             </div>
             @if (sesion.puede('OPERACIONES')) {
@@ -296,7 +302,7 @@
                   @if (trabajando() === 'formal') {
                     <span class="giro"></span>
                   }
-                  Registrar aceptación y firmas
+                  Validar expediente y registrar firmas
                 </button>
               </form>
             } @else {

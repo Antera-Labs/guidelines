@@ -28,7 +28,7 @@ import java.time.LocalDate
 @Service
 class SolicitudServicio {
 
-    static final List<String> ORDEN = ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '4.1', '4.2', '4.3', '5.1', '5.2', '6.1', '6.2', '6.3']
+    static final List<String> ORDEN = ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '4.1', '4.2', '4.3', '5.1', '5.2', '5.3', '6.1', '6.2', '6.3']
     static final List<String> TIPOS_DOCUMENTO = ['CEDULA', 'ROL_PAGOS', 'DECLARACION_SRI', 'RUC_RISE', 'PLANILLA_SERVICIO', 'RESPALDO_GARANTIA', 'CONTRATO', 'PAGARE', 'OTRO']
     static final List<String> MIME_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 
@@ -556,7 +556,8 @@ class SolicitudServicio {
         expedienteCompleto(id)
     }
 
-    // ================================================================ 5.1 Aceptación del cliente
+    // ================================================================ 5.1 Oferta y aceptación del socio
+    /** POST /movil/solicitudes/{id}/aceptacion: el socio acepta la oferta desde la app mientras operaciones valida el expediente. */
     @Transactional
     Map aceptarOferta(Long id, Long idSocio) {
         Map s = repo.bloquear(id)
@@ -573,8 +574,9 @@ class SolicitudServicio {
     }
 
     /**
-     * POST /formalizaciones (SD-05, [cliente acepta]): registra la aceptación del socio, la firma del contrato y
-     * del pagaré y la constitución de las garantías; con todo firmado habilita el desembolso.
+     * POST /formalizaciones (SD-05, [cliente acepta]). Cubre dos subcasos del CU-05:
+     * CU-5.1 Validar expediente (la primera vez) y CU-5.2 Instrumentar y firmar operación: aceptación del socio,
+     * contrato, pagaré y garantías. Con todo firmado, la solicitud pasa a la 5.2 y habilita el desembolso (CU-5.3).
      */
     @Transactional
     Map formalizar(Long id, Map f) {
@@ -582,6 +584,7 @@ class SolicitudServicio {
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
+        if (!expedienteValidado(id)) validarExpediente(id, s)
         bd.ejecutar('''UPDATE tb_condicion_credito SET contrato_firmado = :c, pagare_firmado = :p, garantias_constituidas = :g,
                               aceptada_socio = 'S', fecha_aceptacion = NVL(fecha_aceptacion, LOCALTIMESTAMP)
                        WHERE id_solicitud = :id''',
@@ -590,10 +593,45 @@ class SolicitudServicio {
             bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio', 'El socio aceptó las condiciones en agencia.', UsuarioActual.nombre())
         }
         if (f.contratoFirmado && f.pagareFirmado && f.garantiasConstituidas) {
-            bd.avanzarEtapa(id, '5.2', 'Contrato y pagaré firmados', 'Garantías constituidas. Listo para desembolso.', UsuarioActual.nombre())
+            bd.avanzarEtapa(id, '5.2', 'Operación instrumentada y firmada',
+                    'Contrato, pagaré, garantías y tabla de amortización firmados; firmas validadas con la cédula. Listo para desembolso.',
+                    UsuarioActual.nombre())
         }
         bd.auditar(UsuarioActual.usuario(), 'FORMALIZACION', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)
+    }
+
+    private boolean expedienteValidado(Long id) {
+        (bd.valor("SELECT COUNT(*) n FROM tb_historial_solicitud WHERE id_solicitud = :id AND id_subetapa = '5.1' AND evento = 'Expediente validado'",
+                [id: id]) as Number) > 0
+    }
+
+    /**
+     * CU-5.1 Validar expediente: verifica la aprobación (fábrica o comité), revisa en el core la ficha del socio sin
+     * modificarla y controla la situación económica y las declaraciones (PEPS, licitud de fondos). No rehace la
+     * capacidad de pago de la etapa 3. Si hay inconsistencias, el expediente vuelve al asesor antes del desembolso.
+     */
+    private void validarExpediente(Long id, Map s) {
+        List<String> fallas = []
+        Map decision = bd.uno('''SELECT instancia, dictamen FROM tb_decision WHERE id_solicitud = :id
+                                ORDER BY fecha DESC, id_decision DESC FETCH FIRST 1 ROWS ONLY''', [id: id])
+        if (s.dictamen != 'APROBADO' || decision?.dictamen != 'APROBADO') fallas << 'no tiene la aprobación de la matriz o del comité'
+        Map socio = socios.porId(s.idSocio as Long)
+        Map ficha = core.socio(socio.cedula as String)
+        if (!ficha) fallas << 'el core no tiene la ficha del socio'
+        else if (ficha.estado && ficha.estado != 'ACTIVO') fallas << "el socio está ${(ficha.estado as String).toLowerCase()} en el core".toString()
+        if (repo.kyc(id)?.resultado != 'APROBADO') fallas << 'la identidad no está validada'
+        if (!repo.situacion(id)) fallas << 'falta la situación económica del socio'
+        Map decl = bd.uno('SELECT es_pep, declara_licitud FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])
+        if (!decl?.declaraLicitud) fallas << 'falta la declaración de licitud de fondos'
+        if (fallas) {
+            throw ErrorNegocio.conflicto("El expediente tiene inconsistencias: ${fallas.join('; ')}. Devuélvelo al asesor antes del desembolso.".toString())
+        }
+        boolean pep = decl.esPep as boolean
+        String instancia = decision.instancia == 'COMITE' ? 'comité' : decision.instancia == 'ANALISTA' ? 'analista' : 'fábrica de crédito'
+        bd.avanzarEtapa(id, '5.1', 'Expediente validado',
+                "Aprobación de ${instancia} verificada; ficha del socio revisada en el core; situación económica y declaraciones ${pep ? '(socio PEP, con declaración registrada) ' : ''}conformes.".toString(),
+                UsuarioActual.nombre(), false)
     }
 
     /**
@@ -617,7 +655,7 @@ class SolicitudServicio {
         repo.cabecera(id)
     }
 
-    // ================================================================ 5.2 Desembolso
+    // ================================================================ 5.3 Desembolsar y legalizar (CU-5.3)
     @Transactional
     Map desembolsar(Long id) {
         Map s = repo.cabecera(id)
