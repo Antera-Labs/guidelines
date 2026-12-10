@@ -6,7 +6,7 @@
 **Marco de Trabajo**: Aprendizaje Basado en Retos (CBL) - Proyecto Bimestral Ascendere  
 **Estándar de Documentación**: ISO/IEC/IEEE 42010:2022 | Modelo 4+1 Vistas de Philippe Kruchten  
 **Organización / Repositorio**: Antera Labs / UTPL (`Antera Labs / Proyecto-Ascendere`)  
-**Versión**: 1.4.0 (Oficial)  
+**Versión**: 1.5.0 (Oficial)  
 **Estado**: Aprobado para Desarrollo y Prototipado UAT  
 
 ---
@@ -39,13 +39,14 @@
 | 1.2.0 | 25/11/2026 | Ronald | Actualización de la vista de implementación y diagrama de componentes de desarrollo e interpretación (Arquitectura EAI) |
 | 1.3.0 | 25/11/2026 | Josué | Actualización de la Vista de Casos de Uso (CU-01 a CU-06) según el modelo ArchiMate v4 (Consulta AVAL), los diagramas de casos de uso corregidos V2 y la Especificación de Casos de Uso v4.0.0: el Score se obtiene del Buró AVAL (se elimina el scoring con LLM y RAG), CU-04 pasa al Asesor de Negocios y CU-05 y CU-06 se reestructuran en tres subcasos alineados a las subfases del modelo. |
 | 1.4.0 | 25/11/2026 | Alberto | Actualización de la Vista de Procesos (sección 7) según el Diagrama de Secuencia v2: siete diagramas SD-00 a SD-06 trazados a CU-01…CU-06 y DC-01…DC-06, con tabla de trazabilidad, fragmentos de concurrencia y control (alt, opt, par, loop, break) y endpoints de la CoreAPI. Reemplaza el diagrama único de evaluación con XGBoost. |
+| 1.5.0 | 01/12/2026 | Andrés | Actualización integral de la Vista de Despliegue Física (Sección 9) alineada a la Nube Privada IaaS y stack adaptado de la cooperativa (Angular SPA, React Native/PWA, NGINX/WAF, API Manager + LOPDP, Groovy/JVM, Oracle BD de Listas, Core Bancario App Core, Buró AVAL y Redis opcional). |
 
 ---
 
 ## 1. INTRODUCCIÓN
 
 ### 1.1. Propósito
-Este Documento de Arquitectura de Software (SAD) proporciona una visión integral, rigurosa y formal de la estructura del sistema de Scoring de Crédito para la Cooperativa de Ahorro y Crédito Padre Julián Lorente. Utiliza el Modelo de 4+1 Vistas de Philippe Kruchten y cumple strictly con el estándar internacional ISO/IEC/IEEE 42010:2022. Su objetivo es transmitir las decisiones arquitectónicas significativas a las partes interesadas (docente evaluador, directivos de la cooperativa, analistas de crédito y equipo de desarrollo), garantizando la trazabilidad entre los requisitos de negocio y la implementación en software.
+Este Documento de Arquitectura de Software (SAD) proporciona una visión integral, rigurosa y formal de la estructura del sistema de Scoring de Crédito para la Cooperativa de Ahorro y Crédito Padre Julián Lorente. Utiliza el Modelo de 4+1 Vistas de Philippe Kruchten y cumple estrictamente con el estándar internacional ISO/IEC/IEEE 42010:2022. Su objetivo es transmitir las decisiones arquitectónicas significativas a las partes interesadas (docente evaluador, directivos de la cooperativa, analistas de crédito y equipo de desarrollo), garantizando la trazabilidad entre los requisitos de negocio y la implementación en software.
 
 ### 1.2. Alcance
 El sistema abarca la automatización inteligente del proceso de evaluación de riesgo crediticio para créditos de consumo y microcréditos. Integra la ingesta de información proveniente de burós tradicionales con variables alternativas locales (comportamiento transaccional, estabilidad de actividad comercial y patrones socioeconómicos regionales del sur del Ecuador). Incluye la clasificación de riesgo en tiempo real, la emisión de dictámenes automáticos (Aprobado, Rechazado o Sujeto a Verificación), la recomendación de límites crediticios y una interfaz de explicabilidad agéntica para el analista humano, todo operando bajo el estricto cumplimiento de la Ley Orgánica de Protección de Datos Personales (LOPDP) del Ecuador.
@@ -66,11 +67,14 @@ A continuación, el documento detalla la representación arquitectónica, los ob
 ---
 
 ## 2. REPRESENTACIÓN ARQUITECTÓNICA
-La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, diseñado para soportar analítica predictiva e integración agéntica de IA. Se organiza bajo el patrón Borde-Control-Entidad (BCE) e integra los arquetipos de diseño del Microsoft Application Architecture Guide v2:
-* **Capa de Presentación (Objetos Borde / Boundary)**: Clientes independientes adaptados a su entorno (App Móvil en Flutter, Portal Web en Next.js y Dashboard Analítico UAT en Streamlit).
-* **Capa de Negocio y Analítica (Objetos Control / Control)**: Microservicios asíncronos en FastAPI, Motor de ML (Scikit-Learn/XGBoost) y Servidores del Model Context Protocol (MCP) para la Malla Agéntica.
-* **Capa de Persistencia y Datos (Objetos Entidad / Entity)**: Esquema híbrido compuesto por PostgreSQL (ACID), Redis (Feature Store en memoria para variables alternativas) y Qdrant (Base Vectorial RAG).
-* **Capa de Infraestructura y Despliegue**: Empaquetamiento inmutable en Contenedores Docker con despliegue físico desacoplado para web y móvil.
+La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, organizado como un System-Monorepo de 7 capas que se despliega en la Nube Privada IaaS de la cooperativa. Está diseñada para soportar analítica predictiva con explicabilidad (RAG) y una integración controlada con el Core Bancario. Se organiza bajo el patrón Borde-Control-Entidad (BCE) e integra los arquetipos de diseño del Microsoft Application Architecture Guide v2:
+* **Capa de Presentación (Objetos Borde / Boundary)**: Clientes independientes adaptados a su entorno: App Móvil de Socios en React Native (.apk/.ipa) y Portal Web SPA en Angular, con módulos lazy-loaded por etapa (CU-01 a CU-06). Ambos clientes usan Guards RBAC e Interceptores JWT y consumen únicamente Web Services en HTTPS/JSON, sin lógica transaccional crítica.
+* **Capa de Negocio y Analítica (Objetos Control / Control)**: Backend Principal en Groovy sobre JVM (controladores REST, servicios y DTOs) con las reglas crediticias, los filtros knock-out y el cálculo de capacidad de pago. Incluye un Motor de ML Scoring y RAG en Python (Scikit-Learn/XGBoost) que calcula la PD y el Score (0–1000) con explicabilidad, y un Orquestador BPMN para las 6 etapas del flujo de valor.
+* **Capa de Plataforma y Seguridad Transversal**: Reverse Proxy con WAF, Identity Server (SSO con SAML2/OAuth2/JWT e integración LDAP/AD), API Manager para el gobierno de los Web Services y Guardrail LOPDP. La completan un ESB y un Message Queue para la mediación hacia App Core, Buró AVAL, Registro Civil y PLA/FT.
+* **Capa de Persistencia y Datos (Objetos Entidad / Entity)**: Oracle como base relacional principal, con acceso desacoplado mediante Listas SQL controladas (LST_SOCIOS, LST_CARTERA_ACTIVA, LST_MORA_4M) que protegen al Core Bancario. Redis funciona como caché opcional, sin dependencia NoSQL, y existe un Repositorio BI / Reporting y Auditoría LOPDP (PD × LGD × EAD).
+* **Capa de Componentes Compartidos**: Contratos OpenAPI (openapi-v1.yaml), biblioteca JVM shared-core-security.jar y paquete NPM interno @pjl/shared-contracts. Esta capa centraliza los DTOs, las entidades de seguridad y los códigos de error.
+* **Capa de Infraestructura y Despliegue**: Nube Privada IaaS aprovisionada con Terraform/Ansible y contenedores Docker orquestados con Docker Compose / Kubernetes para escalar horizontalmente. Cuenta con monitoreo APM y Log Storage, y con despliegue físico desacoplado para web y móvil.
+* **Capa DevOps (CI/CD DevSecOps)**: Pipelines automatizados (.github/workflows/ci-cd.yml) con análisis estático en SonarQube, pruebas SAST/DAST, pruebas unitarias y de integración, verificación de LOPDP y release/rollback automatizado hacia QA y producción.
 
 ---
 
@@ -91,6 +95,11 @@ La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, d
 Los casos de uso del sistema se derivan directamente del Mapa de Capacidades y Flujo de Valor del proceso crediticio de la Cooperativa (Consulta AVAL), modelado en ArchiMate 3.2 (Value Stream + Capability) en `modelo_score_crediticio_v4.archimate`: **6 etapas de negocio (CU-01 a CU-06), 18 subfases (tres por etapa) y sus capacidades asociadas**. Cada subfase del modelo se corresponde con un caso de uso base (CU-X.Y) y sus actividades con los subcasos «include» o «extend» de los diagramas. El Score crediticio no se calcula con un modelo propio: **se obtiene del Buró AVAL** en la validación de datos externos (CU-02) y se utiliza en la segmentación automática de riesgo (CU-03) y en la matriz de decisión (CU-04).
 
 **Figura 4.0.** Vista General: Value Stream (Fases y Subfases) + Capability (Funcionalidades) — `modelo_score_crediticio_v4.archimate`
+
+![Figura 4.0 — Value Stream + Capability (ArchiMate v4)](<V7/img/fig-4.0-value-stream.png>)
+
+<details>
+<summary>Versión en Mermaid de la Figura 4.0</summary>
 
 ```mermaid
 ---
@@ -397,10 +406,12 @@ flowchart TB
   linkStyle 39,40,41,42,43,44,45,46,47,49,50,51,52,53,54,55,57,58,59,61,62,63,64,65,66,67,68,69,70,71,72,73,74 stroke:#5b4a1f,stroke-width:1.2px
 ```
 
+</details>
+
 ### 4.1. Especificación de Casos de Uso
 | **Código** | **Caso de Uso Clave** | **Actor Principal** | **Impacto y Requisito Arquitectónico** |
 | :--- | :--- | :--- | :--- |
-| CU-01 | Solicitud y Captación | SocioSolicitante (Socio Solicitante), AsesorNegocios (Asesor de Negocios - Captación) | Casos base: CU-1.1 Recepción de solicitud, CU-1.2 Validación de identidad (KYC), CU-1.3 Recolección documental. Actores secundarios / motores: BDSolicitudes (Base de Datos de Solicitudes — registro centralizado del socio), ServicioBiometricoRegCivil (Servicio Biométrico y Registro Civil), OficialCumplimientoPLAFT (Oficial de Cumplimiento / Listas PLA-FT), RepositorioExpedienteDigital (Repositorio de Expediente Digital). |
+| CU-01 | Solicitud y Captación | SocioSolicitante (Socio Solicitante), AsesorNegocios (Asesor de Negocios - Captación) | Casos base: CU-1.1 Recepción de solicitud, CU-1.2 Validación de identidad (KYC), CU-1.3 Recolección documental. Actores secundarios / motores: BDSolicitudes (Base de Datos de Solicitudes — registro centralizado del socio), ServicioRegistroCivil (Servicio de Consulta al Registro Civil), OficialCumplimientoPLAFT (Oficial de Cumplimiento / Listas PLA-FT), RepositorioExpedienteDigital (Repositorio de Expediente Digital). |
 | CU-02 | Recolección y Consolidación de Datos | AnalistaCreditoDatos (Analista de Crédito / Datos) | Casos base: CU-2.1 Validar datos internos, CU-2.2 Validar datos externos (AVAL), CU-2.3 Centralizar y limpiar datos. Actores secundarios / motores: CoreCooperativaDatosInternos (Core de la Cooperativa — BD de Datos Internos), BuroAVALCentralRiesgos (Buró AVAL y Central de Riesgos (SB/SEPS)), MotorIntegracionDatosConsolidados (Motor de Integración y BD de Datos Consolidados). |
 | CU-03 | Evaluación y Cálculo del Score (AVAL) | AnalistaRiesgoCrediticio (Analista de Riesgo Crediticio — recibe y supervisa la calificación de riesgo calculada automáticamente por el sistema) | Casos base: CU-3.1 Aplicar filtros de política (Automático por el Sistema), CU-3.2 Analizar capacidad de pago (Automático por el Sistema), CU-3.3 Segmentar riesgo (AVAL) (Automático por el Sistema). Actores secundarios / motores: MotorReglasPoliticas (Motor de Reglas y BD de Políticas), MotorFinancieroCapacidad (Motor Financiero y BD de Capacidad de Pago), MotorSegmentacionRiesgo (Motor de Segmentación y BD de Calificaciones de Riesgo (AVAL)). |
 | CU-04 | Decisión Crediticia | AsesorNegocios (Asesor de Negocios — acceso directo a la matriz automatizada), ComiteCreditoJefeCredito (Comité de Crédito / Jefe de Crédito) | Casos base: CU-4.1 Evaluar en matriz de decisión automatizada, CU-4.2 Realizar revisión manual / comité, CU-4.3 Definir condiciones por línea. Actores secundarios / motores: MotorMatrizDecision (Motor de Matriz de Decisión (BD Dictámenes)), BDResolucionesActasComite (BD de Resoluciones y Actas de Comité), BDTarifarioCondiciones (BD de Tarifario y Condiciones por Línea de Crédito). |
@@ -414,19 +425,19 @@ flowchart TB
 | **ID del Caso de Uso** | CU-01 |
 | **Límite del Sistema** | CU-01 — Sistema de Originación y Captación Crediticia — Etapa 1: Solicitud y Captación |
 | **Actor Principal** | SocioSolicitante (Socio Solicitante), AsesorNegocios (Asesor de Negocios - Captación) |
-| **Actor Secundario / Motores del Sistema** | BDSolicitudes (Base de Datos de Solicitudes — registro centralizado del socio), ServicioBiometricoRegCivil (Servicio Biométrico y Registro Civil), OficialCumplimientoPLAFT (Oficial de Cumplimiento / Listas PLA-FT), RepositorioExpedienteDigital (Repositorio de Expediente Digital) |
-| **Casos de Uso Base y Subcasos** | • CU-1.1 Recepción de solicitud: «include» Registro de datos del cliente, «include» Definición de monto y plazo, «include» Registro de destino del crédito<br> • CU-1.2 Validación de identidad (KYC): «include» Verificación de cédula de identidad, «include» Validación biométrica del solicitante, «include» Consulta en listas restrictivas (PLA/FT)<br> • CU-1.3 Recolección documental: «include» Recolección de ingresos y roles de pago, «include» Recepción de declaraciones tributarias, «extend» Registro de respaldos y garantías |
+| **Actor Secundario / Motores del Sistema** | BDSolicitudes (Base de Datos de Solicitudes — registro centralizado del socio), ServicioRegistroCivil (Servicio de Consulta al Registro Civil), OficialCumplimientoPLAFT (Oficial de Cumplimiento / Listas PLA-FT), RepositorioExpedienteDigital (Repositorio de Expediente Digital) |
+| **Casos de Uso Base y Subcasos** | • CU-1.1 Recepción de solicitud: «include» Registro de datos del cliente, «include» Definición de monto y plazo, «include» Registro de destino del crédito<br> • CU-1.2 Validación de identidad (KYC): «include» Verificación de cédula de identidad, «include» Validación de datos del solicitante, «include» Consulta en listas restrictivas (PLA/FT)<br> • CU-1.3 Recolección documental: «include» Recolección de ingresos y roles de pago, «include» Recepción de declaraciones tributarias, «extend» Registro de respaldos y garantías |
 | **Prioridad** | Alta (Must) |
 
 **Descripción**
 
-Primera etapa del flujo de valor del proceso crediticio de la Cooperativa, en la que el SocioSolicitante y el AsesorNegocios realizan el caso de uso CU-1.1 Recepción de solicitud (registro de datos del cliente, definición de monto y plazo con selección de línea de consumo o vivienda, y registro de destino del crédito con validación del presupuesto de línea) registrando la información de forma centralizada en la BDSolicitudes, lo que permite la atención simultánea del socio. A continuación, se ejecuta el caso de uso CU-1.2 Validación de identidad (KYC) mediante la verificación de cédula de identidad y la validación biométrica del solicitante en el ServicioBiometricoRegCivil, que incluye la autorización de la consulta al Buró AVAL, junto con la consulta en listas restrictivas (PLA/FT) por el OficialCumplimientoPLAFT. Finalmente, se ejecuta el caso de uso CU-1.3 Recolección documental mediante la recolección de ingresos y roles de pago, la recepción de declaraciones tributarias (con declaraciones y seguros unificados para reducir la cantidad de documentos solicitados) y el registro de respaldos y garantías en el RepositorioExpedienteDigital. **Entregables de la etapa:** solicitud registrada, cliente validado y expediente digital.
+Primera etapa del flujo de valor del proceso crediticio de la Cooperativa, en la que el SocioSolicitante y el AsesorNegocios realizan el caso de uso CU-1.1 Recepción de solicitud (registro de datos del cliente, definición de monto y plazo con selección de línea de consumo o vivienda, y registro de destino del crédito con validación del presupuesto de línea) registrando la información de forma centralizada en la BDSolicitudes, lo que permite la atención simultánea del socio. A continuación, se ejecuta el caso de uso CU-1.2 Validación de identidad (KYC) mediante la verificación de cédula de identidad y la validación de datos del solicitante (nombres, fecha de nacimiento y vigencia de la cédula) contra el ServicioRegistroCivil, que incluye la autorización de la consulta al Buró AVAL, junto con la consulta en listas restrictivas (PLA/FT) por el OficialCumplimientoPLAFT. Finalmente, se ejecuta el caso de uso CU-1.3 Recolección documental mediante la recolección de ingresos y roles de pago, la recepción de declaraciones tributarias (con declaraciones y seguros unificados para reducir la cantidad de documentos solicitados) y el registro de respaldos y garantías en el RepositorioExpedienteDigital. **Entregables de la etapa:** solicitud registrada, cliente validado y expediente digital.
 
 **Precondiciones**
 
 - El SocioSolicitante acude o ingresa al canal de atención de la Cooperativa para presentar su solicitud junto al AsesorNegocios.
 
-- La BDSolicitudes, el ServicioBiometricoRegCivil, el OficialCumplimientoPLAFT y el RepositorioExpedienteDigital deben encontrarse operativos.
+- La BDSolicitudes, el ServicioRegistroCivil, el OficialCumplimientoPLAFT y el RepositorioExpedienteDigital deben encontrarse operativos.
 
 **Flujo Principal (Escenario de Éxito)**
 
@@ -435,8 +446,8 @@ Primera etapa del flujo de valor del proceso crediticio de la Cooperativa, en la
 | **1** | El SocioSolicitante inicia el caso de uso recepción de solicitud proporcionando la información para el registro de datos del cliente, la definición de monto y plazo y el registro de destino del crédito ante el AsesorNegocios. |
 | **2** | El AsesorNegocios ejecuta la recepción de solicitud completando el registro de datos del cliente, la definición de monto y plazo y el registro de destino del crédito en la BDSolicitudes. |
 | **3** | La BDSolicitudes almacena el registro de datos del cliente, la definición de monto y plazo y el registro de destino del crédito y habilita el caso de uso validación de identidad (KYC) al AsesorNegocios. |
-| **4** | El AsesorNegocios inicia el caso de uso validación de identidad (KYC) solicitando la verificación de cédula de identidad y la validación biométrica del solicitante en el ServicioBiometricoRegCivil. |
-| **5** | El ServicioBiometricoRegCivil procesa automáticamente la verificación de cédula de identidad y la validación biométrica del solicitante, registra la autorización de consulta al Buró AVAL y remite la validación de identidad (KYC) al OficialCumplimientoPLAFT. |
+| **4** | El AsesorNegocios inicia el caso de uso validación de identidad (KYC) solicitando la verificación de cédula de identidad y la validación de datos del solicitante en el ServicioRegistroCivil. |
+| **5** | El ServicioRegistroCivil contrasta automáticamente el número de cédula y los datos personales registrados con la información oficial, completando la verificación de cédula de identidad y la validación de datos del solicitante; registra la autorización de consulta al Buró AVAL y remite la validación de identidad (KYC) al OficialCumplimientoPLAFT. |
 | **6** | El OficialCumplimientoPLAFT completa la validación de identidad (KYC) realizando la consulta en listas restrictivas (PLA/FT) y habilita el caso de uso recolección documental al SocioSolicitante. |
 | **7** | El SocioSolicitante realiza el caso de uso recolección documental entregando la recolección de ingresos y roles de pago, la recepción de declaraciones tributarias y el registro de respaldos y garantías en el RepositorioExpedienteDigital. |
 
@@ -444,7 +455,7 @@ Primera etapa del flujo de valor del proceso crediticio de la Cooperativa, en la
 
 - Queda registrada la recepción de solicitud con el registro de datos del cliente, la definición de monto y plazo y el registro de destino del crédito en la BDSolicitudes (CU-1.1).
 
-- Queda completada la validación de identidad (KYC) mediante la verificación de cédula de identidad, la validación biométrica del solicitante y la consulta en listas restrictivas (PLA/FT) (CU-1.2).
+- Queda completada la validación de identidad (KYC) mediante la verificación de cédula de identidad, la validación de datos del solicitante y la consulta en listas restrictivas (PLA/FT) (CU-1.2).
 
 - Queda almacenado el expediente digital con la recolección de ingresos y roles de pago, declaraciones tributarias y respaldos y garantías en el RepositorioExpedienteDigital (CU-1.3).
 
@@ -719,6 +730,8 @@ flowchart LR
   style SYS fill:transparent,stroke:#64748b
 ```
 
+<sub>Figura original del SAD v7: [fig-4.1-cu-01.png](<V7/img/fig-4.1-cu-01.png>)</sub>
+
 **Figura 4.2.** CU-02: Recolección y Consolidación de Datos
 
 ```mermaid
@@ -786,6 +799,8 @@ flowchart LR
   linkStyle 13,14,15,16,17,18,19,20 stroke:#b45309,stroke-width:1.5px
   style SYS fill:transparent,stroke:#64748b
 ```
+
+<sub>Figura original del SAD v7: [fig-4.2-cu-02.png](<V7/img/fig-4.2-cu-02.png>)</sub>
 
 **Figura 4.3.** CU-03: Evaluación y Cálculo del Score (AVAL)
 
@@ -855,6 +870,8 @@ flowchart LR
   style SYS fill:transparent,stroke:#64748b
 ```
 
+<sub>Figura original del SAD v7: [fig-4.3-cu-03.png](<V7/img/fig-4.3-cu-03.png>)</sub>
+
 **Figura 4.4.** CU-04: Decisión Crediticia
 
 ```mermaid
@@ -920,6 +937,8 @@ flowchart LR
   linkStyle 13,14,15,16,17,18,19,20 stroke:#b45309,stroke-width:1.5px
   style SYS fill:transparent,stroke:#64748b
 ```
+
+<sub>Figura original del SAD v7: [fig-4.4-cu-04.png](<V7/img/fig-4.4-cu-04.png>)</sub>
 
 **Figura 4.5.** CU-05: Formalización y Desembolso
 
@@ -988,6 +1007,8 @@ flowchart LR
   linkStyle 14,15,16,17,18,19,20,21,22 stroke:#b45309,stroke-width:1.5px
   style SYS fill:transparent,stroke:#64748b
 ```
+
+<sub>Figura original del SAD v7: [fig-4.5-cu-05.png](<V7/img/fig-4.5-cu-05.png>)</sub>
 
 **Figura 4.6.** CU-06: Seguimiento y Cobranza
 
@@ -1065,6 +1086,8 @@ flowchart LR
   style SYS fill:transparent,stroke:#64748b
   style X1 fill:#1d4ed8,stroke:#1d4ed8
 ```
+
+<sub>Figura original del SAD v7: [fig-4.6-cu-06.png](<V7/img/fig-4.6-cu-06.png>)</sub>
 
 ---
 
@@ -1177,6 +1200,8 @@ flowchart TB
   style L6 fill:transparent,stroke:#475569
 ```
 
+<sub>Figura original del SAD v7: [fig-6.0-dc-00.png](<V7/img/fig-6.0-dc-00.png>)</sub>
+
 **Figura 6.1.** DC-01: 1. Solicitud y captación
 
 ```mermaid
@@ -1286,6 +1311,8 @@ direction TB
   style RepositorioExpedienteDigital fill:#dcfce7,stroke:#15803d,color:#111
 ```
 
+<sub>Figura original del SAD v7: [fig-6.1-dc-01.png](<V7/img/fig-6.1-dc-01.png>)</sub>
+
 **Figura 6.2.** DC-02: 2. Recolección y consolidación de datos
 
 ```mermaid
@@ -1376,6 +1403,8 @@ direction TB
   style BuroCentralRiesgosSBSEPS fill:#dcfce7,stroke:#15803d,color:#111
   style MotorIntegracionDatos fill:#dcfce7,stroke:#15803d,color:#111
 ```
+
+<sub>Figura original del SAD v7: [fig-6.2-dc-02.png](<V7/img/fig-6.2-dc-02.png>)</sub>
 
 **Figura 6.3.** DC-03: 3. Evaluación y cálculo del score
 
@@ -1482,6 +1511,8 @@ direction TB
   style MotorSegmentacionRiesgo fill:#dcfce7,stroke:#15803d,color:#111
 ```
 
+<sub>Figura original del SAD v7: [fig-6.3-dc-03.png](<V7/img/fig-6.3-dc-03.png>)</sub>
+
 **Figura 6.4.** DC-04: 4. Decisión crediticia
 
 ```mermaid
@@ -1581,6 +1612,8 @@ direction TB
   style BDTarifarioCondiciones fill:#dcfce7,stroke:#15803d,color:#111
 ```
 
+<sub>Figura original del SAD v7: [fig-6.4-dc-04.png](<V7/img/fig-6.4-dc-04.png>)</sub>
+
 **Figura 6.5.** DC-05: 5. Formalización y desembolso
 
 ```mermaid
@@ -1655,6 +1688,8 @@ direction TB
   style SistemaContratosBDGarantias fill:#dcfce7,stroke:#15803d,color:#111
   style CoreBancarioCuentasCartera fill:#dcfce7,stroke:#15803d,color:#111
 ```
+
+<sub>Figura original del SAD v7: [fig-6.5-dc-05.png](<V7/img/fig-6.5-dc-05.png>)</sub>
 
 **Figura 6.6.** DC-06: 6. Seguimiento y cobranza
 
@@ -1748,6 +1783,8 @@ direction TB
   style SistemaCobranzaClienteDeudor fill:#dcfce7,stroke:#15803d,color:#111
   style SistemaContableBDProvisiones fill:#dcfce7,stroke:#15803d,color:#111
 ```
+
+<sub>Figura original del SAD v7: [fig-6.6-dc-06.png](<V7/img/fig-6.6-dc-06.png>)</sub>
 
 ### 6.3. Diccionario de Clases
 Modelo de dominio estandarizado en **5 columnas uniformes (`Entidad`, `Atributos`, `Operación`, `Tipo de relación`, `Entidad relacionada`)** para las **6 etapas del flujo de valor crediticio (`CU-01` a `CU-06`)**, reflejando en `DC-03` el cálculo automático de scoring con **LLM y RAG**.
@@ -1938,6 +1975,8 @@ sequenceDiagram
     end
 ```
 
+<sub>Figura original del SAD v7: [fig-7.0-sd-00.png](<V7/img/fig-7.0-sd-00.png>)</sub>
+
 #### SD-01: Solicitud y Captación (CU-01)
 Participan ClienteSolicitante, AsesorNegocios, InterfazCaptacion (Next.js / Flutter), CoreAPI, GuardrailLOPDP, RecepcionDeSolicitud, BDSolicitudes, ValidacionDeIdentidadKYC, ServicioBiometricoRegCivil, OficialCumplimientoPLAFT, RecoleccionDocumental y RepositorioExpedienteDigital.
 * **CU-1.1 Recepción de solicitud (F1.1)**: el cliente invoca `solicitarCredito(monto, plazo, destino)`; el asesor ejecuta la recepción y la interfaz envía `POST /api/v1/solicitudes`. El GuardrailLOPDP registra el consentimiento (`idCliente`, `finalidad`) y cifra los datos. Fragmento `alt`: con consentimiento, RecepcionDeSolicitud registra los datos del cliente, define monto y plazo, registra el destino, almacena en BDSolicitudes y devuelve el `idRecepcionSolicitud` (`201 Created`, habilita KYC); sin consentimiento LOPDP la respuesta es `403 · consentimiento requerido`.
@@ -2013,6 +2052,8 @@ sequenceDiagram
     Note over API: Expediente completo → habilita SD-02 (CU-02)
 ```
 
+<sub>Figura original del SAD v7: [fig-7.1-sd-01.png](<V7/img/fig-7.1-sd-01.png>)</sub>
+
 #### SD-02: Recolección y Consolidación de Datos (CU-02)
 Participan AnalistaCreditoDatos, InterfazAnalista (Streamlit / Next.js), CoreAPI, GuardrailLOPDP, RecoleccionDatosInternos, CoreBancarioDatosInternos, ConsultaDatosExternos, BuroCentralRiesgosSBSEPS, IntegracionYLimpiezaDatos y MotorIntegracionDatos.
 * **CU-2.1 Recolectar datos internos (F2.1)**: `POST /api/v1/solicitudes/{id}/datos-internos`. RecoleccionDatosInternos consulta el historial con la entidad en el Core Bancario (historial, saldos, pagos), evalúa saldos y ahorros, analiza el comportamiento de pago interno y devuelve el `idRecoleccionInterna`.
@@ -2077,6 +2118,8 @@ sequenceDiagram
     UI-->>ACD: recibirDatosConsolidados()
     Note over API: Evento «DatosConsolidados» → dispara SD-03 (CU-03) automáticamente
 ```
+
+<sub>Figura original del SAD v7: [fig-7.2-sd-02.png](<V7/img/fig-7.2-sd-02.png>)</sub>
 
 #### SD-03: Evaluación y Cálculo del Score (CU-03)
 Flujo completamente automático. Participan AnalistaRiesgoCrediticio, InterfazAnalista, CoreAPI, FiltroPolitica, MotorReglasPoliticas, AnalisisCapacidadDePago, MotorFinancieroCapacidad, AplicacionModeloScoring, Feature Store (Redis), MotorScoringLLMRAG, SegmentacionRiesgoCrediticio y MotorSegmentacionRiesgo. La CoreAPI inicia con `iniciarEvaluacionAutomatica(idSolicitud)` al recibir el evento «DatosConsolidados»; el analista no inicia ni calcula el modelo.
@@ -2148,6 +2191,8 @@ sequenceDiagram
     UI-->>ARC: recibirCalificacionYScoreDelSistema()
     Note over API: Score y categoría → habilitan SD-04 (CU-04)
 ```
+
+<sub>Figura original del SAD v7: [fig-7.3-sd-03.png](<V7/img/fig-7.3-sd-03.png>)</sub>
 
 #### SD-04: Decisión Crediticia (CU-04)
 Participan AnalistaCredito, ComiteCredito, InterfazAnalista, CoreAPI, EvaluacionMatrizDecision, MotorMatrizDecisionBDDictamenes, RevisionManualComite, BDResolucionesActasComite, DefinicionCondicionesCrediticias y BDTarifarioCondiciones. Inicia cuando la CoreAPI recibe `recibirResultadoScoring(score, categoría)`.
@@ -2221,6 +2266,8 @@ sequenceDiagram
     Note over API: Condiciones aprobadas → habilitan SD-05 (CU-05)
 ```
 
+<sub>Figura original del SAD v7: [fig-7.4-sd-04.png](<V7/img/fig-7.4-sd-04.png>)</sub>
+
 #### SD-05: Formalización y Desembolso (CU-05)
 Participan ClienteSolicitante, OficialOperaciones, InterfazOperaciones (Next.js / Flutter), CoreAPI, GestionAceptacionCliente, SistemaContratosBDGarantias, EjecucionDesembolsoCredito y CoreBancarioCuentasCartera. El oficial presenta al cliente las condiciones, el contrato y el pagaré, y el flujo se divide en un fragmento `alt` según la respuesta del cliente.
 * **CU-5.1 Gestionar aceptación del cliente (F5.1), [cliente acepta]**: `POST /api/v1/formalizaciones`; GestionAceptacionCliente firma contrato y pagaré, constituye formalmente las garantías y las registra en el SistemaContratosBDGarantias; la aceptación registrada habilita el desembolso.
@@ -2272,6 +2319,8 @@ sequenceDiagram
         UI-->>OO: solicitud cerrada
     end
 ```
+
+<sub>Figura original del SAD v7: [fig-7.5-sd-05.png](<V7/img/fig-7.5-sd-05.png>)</sub>
 
 #### SD-06: Seguimiento y Cobranza (CU-06)
 Participan AnalistaCarteraRiesgos, GestorCobranza, InterfazCartera (Streamlit / Next.js), CoreAPI (FastAPI con scheduler), MonitoreoCarteraActiva, BDMonitoreoCarteraAlertas, EjecucionGestionCobranza, SistemaCobranzaClienteDeudor, CalculoProvisionesContables y SistemaContableBDProvisiones.
@@ -2336,6 +2385,8 @@ sequenceDiagram
     API-)UI: publicar reporte de provisiones
     UI-->>ACR: recibirProvisionesContables()
 ```
+
+<sub>Figura original del SAD v7: [fig-7.6-sd-06.png](<V7/img/fig-7.6-sd-06.png>)</sub>
 
 ### 7.3. Concurrencia, Sincronización y Control del Flujo
 Los diagramas expresan la concurrencia y las decisiones en tiempo de ejecución mediante fragmentos combinados y eventos. La Tabla 7.2 reúne todos los puntos de control del flujo, con su condición de guarda y el efecto en la ejecución.
@@ -2404,7 +2455,7 @@ Cada capa del System-Monorepo agrupa componentes con responsabilidades arquitect
 ### 8.3. Diagrama de Componentes de Desarrollo e Interpretación (Arquitectura EAI)
 El siguiente diagrama representa la interacción estática y de integración entre los componentes del System-Monorepo bajo el patrón Enterprise Application Integration (EAI), ubicando tanto los servicios base de la cooperativa (LDAP/AD, Core Bancario App Core y Fuentes Externas) como la gestión de Web Services (WS) dentro de la Nube Privada IaaS, conectando la persistencia principal a la Base de Datos Oracle de Listas y delimitando con borde punteado el componente opcional de caché (Redis):
 
-**Figura 8.1.** Diagrama de Componentes de Desarrollo bajo Arquitectura EAI y System-Monorepo (Nube Privada IaaS Cooperativa PJL, Oracle DB de Listas y Cache Redis Opcional)
+**Figura 8.1** — Diagrama de Componentes de Desarrollo bajo Arquitectura EAI y System-Monorepo (Nube Privada IaaS Cooperativa PJL, Oracle DB de Listas y Cache Redis Opcional).
 
 ```mermaid
 ---
@@ -2495,6 +2546,8 @@ flowchart TB
   style OPS fill:#f8fafc,stroke:#64748b,stroke-dasharray:6 4
 ```
 
+<sub>Figura original del SAD v7: [fig-8.1-componentes-eai.png](<V7/img/fig-8.1-componentes-eai.png>)</sub>
+
 **Interpretación del Flujo de Interacción en el Diagrama de Componentes**
 1. **Perímetro, Seguridad y Acceso de Clientes (Rojo y Amarillo)**: Toda solicitud proveniente de Usuarios Web (Angular), App Móvil (React Native) o socios externos (Buró AVAL, Registro Civil, SB/SEPS) atraviesa el Reverse Proxy / Balanceador. Las sesiones humanas se autentican vía SSO/JWT en el Identity Server (respaldado por el directorio LDAP/AD en la Nube Privada de la cooperativa) y cada llamada a Web Services (WS) es validada, autorizada y auditada en el API Manager.
 2. **Procesamiento de Negocio, Integración App Core y Desacoplamiento (Verde y Azul)**: Desde el API Manager, el tráfico ingresa a la capa de servicios donde el Backend Groovy ejecuta controladores, validaciones de DTOs y lógica crediticia; el ESB media hacia las APIs del Core Bancario (App Core) en la Nube Privada de la cooperativa y hacia servicios externos; el Business Process Server coordina las 6 etapas; el microservicio Python calcula el score y la explicación RAG; y el Message Queue absorbe picos de carga mediante eventos asíncronos (notificaciones de cobranza y disparo automático de evaluación).
@@ -2533,66 +2586,54 @@ Dentro del modelo 4+1 de Kruchten, la Vista de Implementación (Desarrollo) mate
 ## 9. VISTA DE DESPLIEGUE
 
 ### 9.1. Visión General
-Fundamentado en el Microsoft Application Architecture Guide v2, el sistema adopta una arquitectura de contenedores Docker cloud-native. Para evitar acoplamientos innecesarios, se separan físicamente las topologías de despliegue de la Plataforma Web y de la Plataforma Móvil.
+La Vista de Despliegue (Física) describe la distribución de los artefactos de software definidos en la Vista de Implementación (Sección 8) sobre los nodos físicos, entornos virtualizados y contenedores de la Nube Privada IaaS de la Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda. Esta topología consolida el stack tecnológico oficialmente adaptado con la cooperativa, priorizando el aislamiento de red, el cumplimiento de la Ley Orgánica de Protección de Datos Personales (LOPDP) y la protección operativa del Core Bancario.
 
-### 9.2. Diagrama de Despliegue
+* **Segmentación de red en tres zonas**: Subred DMZ (NGINX Reverse Proxy/WAF, API Manager y servicio de identidad), Subred Privada de Aplicación (contenedores Docker para el backend Groovy/JVM, Motor de Scoring ML, Orquestador BPMN, ESB y Message Queue) y Subred Privada de Datos (Oracle Database y sistemas existentes de la cooperativa).
+* **Despliegue contenerizado e Infraestructura como Código**: Los servicios de negocio y plataforma se empaquetan como imágenes OCI/Docker orquestadas mediante Docker Compose / Kubernetes sobre máquinas virtuales de la Nube Privada IaaS, aprovisionadas con Terraform y Ansible.
+* **Persistencia relacional Oracle sin NoSQL obligatorio**: Toda la operación transaccional, auditoría LOPDP y analítica diaria se centraliza en la Base de Datos Oracle de Listas (tablas LST_SOCIOS, LST_CARTERA_ACTIVA, LST_MORA_4M y paquete PL/SQL PKG_CREDITO), evitando consultas directas sobre el Core Bancario. El nodo Cache Server (Redis) se representa con borde punteado como evolución opcional, dado que la cooperativa no maneja bases de datos NoSQL actualmente.
+* **Integración externa segura**: Las consultas hacia el Buró AVAL, Central de Riesgos (SB/SEPS), Registro Civil / Biometría y Listas UAFE / PLA-FT se canalizan exclusivamente a través del ESB mediante túneles VPN cifrados con TLS 1.3.
 
-#### Topología de Despliegue Web (Web Application Archetype):
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. BROWSER CLIENT TIER (Navegador del Usuario)                                         │
-│    • Next.js App (React / TypeScript) + Tailwind CSS / Shadcn UI                      │
-│    • Streamlit Analytics Dashboard (Interface de prueba UAT para Analistas)            │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ HTTPS / TLS 1.3 / WebSockets
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 2. WEB SERVER TIER (Capa de Servidor Frontend en Contenedor)                           │
-│    • Node.js Container: Server-Side Rendering (SSR) & Static Site Generation (SSG)    │
-│    • NGINX Reverse Proxy Container (SSL Termination & Ingress Enrutamiento)             │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ Red Privada Interna de Contenedores
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 3. APPLICATION & BUSINESS TIER (Capa de Servicios de Negocio y ML)                     │
-│    • FastAPI Core API (Python)                                                         │
-│    • Motor Analítico ML: Scikit-Learn / XGBoost (Inferencia de Scoring < 300 ms)       │
-│    • Integración Agéntica: Servidores MCP (Model Context Protocol)                     │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ Consultas SQL / Feature Queries / Vectors
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 4. DATA TIER (Capa de Datos e Infraestructura)                                         │
-│    • PostgreSQL (Base Relacional Transaccional ACID)                                   │
-│    • Redis (Feature Store & Caché de Variables Alternativas Locales < 50 ms)           │
-│    • Qdrant (Base Vectorial de Políticas Crediticias para RAG)                         │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+### 9.2. Diagrama de Despliegue Físico (Nodos y Nube Privada IaaS)
+La Figura 9.1 ilustra el diagrama UML de despliegue físico del sistema, detallando los dispositivos cliente, los nodos de ejecución en la Nube Privada IaaS, los artefactos desplegados en cada nodo, los sistemas heredados de la cooperativa (Core Bancario App Core y LDAP/Active Directory), la capa de observabilidad y los enlaces seguros hacia servicios externos.
 
-#### Topología de Despliegue Móvil (Rich Mobile Client Archetype):
-```text
-┌────────────────────────────────────────────────────────────────────────────────────────┐
-│ 1. HANDHELD MOBILE TIER (Dispositivo Móvil del Socio / Comerciante)                   │
-│    • Flutter App (Dart AOT compilado a código máquina nativo ARM para iOS / Android)   │
-│    • Almacenamiento Seguro Local: iOS Keychain / Android Keystore (Tokens JWT)         │
-│    • Sensores & Hardware: Biometría (FaceID/Huella), Cámara (Escaneo de Documentos)    │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ HTTPS / REST API / TLS 1.3
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 2. API GATEWAY & SECURITY TIER (Puerta de Entrada Móvil)                               │
-│    • NGINX API Gateway (Validación de Headers, Rate Limiting, Filtro Móvil)            │
-│    • Agente Guardián LOPDP: Verificación de Consentimiento Firmado por el Socio        │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ Red Privada Interna de Contenedores
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 3. APPLICATION & BUSINESS TIER (Capa de Servicios de Negocio y ML)                     │
-│    • FastAPI Core API (Python)                                                         │
-│    • Motor Analítico ML: Scikit-Learn / XGBoost (Inferencia de Scoring)                │
-└───────────────────────────────────────────┬────────────────────────────────────────────┘
-                                            │ Consultas SQL / Feature Queries
-┌───────────────────────────────────────────▼────────────────────────────────────────────┐
-│ 4. DATA TIER (Capa de Datos e Infraestructura)                                         │
-│    • PostgreSQL (Base Relacional Transaccional)                                        │
-│    • Redis (Feature Store & Caché de Variables Alternativas Locales)                   │
-└────────────────────────────────────────────────────────────────────────────────────────┘
-```
+![Figura 9.1 — Despliegue físico sobre la Nube Privada IaaS](<V7/img/fig-9.1-despliegue-fisico.png>)
+
+**Figura 9.1.** Diagrama UML de Despliegue Físico del Sistema de Evaluación y Scoring Crediticio sobre la Nube Privada IaaS de la Cooperativa Padre Julián Lorente Ltda.
+
+**Tabla 9.1.** Catálogo de Nodos Físicos/Virtuales, Entornos de Ejecución y Artefactos Desplegados.
+
+| **Zona / Red** | **Nodo / Entorno de Ejecución** | **Artefactos Desplegados** | **Responsabilidad Principal** |
+| :--- | :--- | :--- | :--- |
+| Clientes (Intranet / Internet) | Estaciones de Trabajo y Dispositivos Móviles | dist/ Angular SPA (HTML5/TS/CSS); app-socios.apk / .ipa / React PWA | Interfaz operativa (CU-01 a CU-06) para personal interno y autoservicio para socios sin lógica crítica local. |
+| Subred DMZ (Nube Privada IaaS) | Nodo Perimetral NGINX Reverse Proxy / WAF | nginx.conf, certificados TLS 1.3, reglas OWASP WAF, estáticos Angular | Terminación TLS 1.3, balanceo de carga, protección perimetral y entrega del portal SPA. |
+| Subred DMZ (Nube Privada IaaS) | API Manager (WS) + Identity Server (Docker) | gateway-policies.yaml, emisor JWT/SAML2/OAuth2 | Autenticación SSO federada con LDAP/AD, RBAC, rate-limiting y validación obligatoria de consentimiento LOPDP. |
+| Subred Privada Aplicación (Docker) | Backend Principal (Groovy / Spring Boot JVM) | credit-scoring-core.jar (.war), controladores REST, servicios BCE | Reglas crediticias, filtros knock-out, capacidad de pago, cálculo de provisiones y orquestación de Buró AVAL. |
+| Subred Privada Aplicación (Docker) | Motor Scoring ML & Orquestador BPMN (OCI) | scoring-engine:oci, workflow-credito.bpmn (6 etapas) | Scoring predictivo explicable (integrado con Score Buró AVAL) y control de estados de la cadena de valor. |
+| Subred Privada Aplicación (Docker) | ESB / Integración & Message Queue (EAI) | esb-mediador:oci, message-broker:oci | Mediación hacia Core Bancario y servicios externos (AVAL, SB/SEPS, Reg. Civil, UAFE); eventos «DatosConsolidados». |
+| Subred Privada de Datos | Servidor Oracle Database (BD de Listas) | Esquema SCORE_PJL, PKG_CREDITO (PL/SQL), tablas LST_* y vistas V_* | Persistencia relacional principal, auditoría LOPDP y cálculo PD×LGD×EAD aislando al Core Bancario. |
+| Subred Privada de Datos | Core Bancario (App Core) & LDAP/AD | APIs Core Bancario, Directorio Activo corporativo | Registro oficial de socios/desembolsos (vía ESB) y directorio maestro de usuarios internos (LDAPS). |
+| Subred Privada de Datos (Opcional) | Cache Server — Redis (Evolución Futura) | redis-cache:oci (deshabilitado en v1.5) | Componente opcional reservado para caché de alta demanda; la cooperativa no opera bases NoSQL actualmente. |
+| Observabilidad y Analítica | Monitoring APM, Log Storage & Motor BI | Agentes APM, repositorio inmutable de logs LOPDP, vistas BI | Telemetría de nodos JVM/Oracle, trazabilidad normativa de decisiones y reportes ejecutivos de cartera. |
+
+### 9.3. Topologías de Despliegue por Canal (Web y Móvil)
+Ambos canales de atención —Portal Web interno en Angular y App Móvil para socios en React Native / PWA— convergen sobre la misma arquitectura física de cuatro niveles en la Nube Privada IaaS. Esto garantiza coherencia en las reglas de negocio, reutilización de los servicios Groovy/JVM y aislamiento estricto de la Base de Datos Oracle y el Core Bancario (Figura 9.2).
+
+![Figura 9.2 — Topologías de cuatro niveles por canal](<V7/img/fig-9.2-topologias-canal.png>)
+
+**Figura 9.2.** Topologías Físicas de Cuatro Niveles para el Canal Web (Angular SPA) y Canal Móvil (React Native / PWA) sobre la infraestructura de la Cooperativa.
+
+**Tabla 9.2.** Matriz de Comunicación, Protocolos, Puertos y Controles de Seguridad entre Nodos.
+
+| **Origen** | **Destino** | **Protocolo / Puerto** | **Control de Seguridad y Cumplimiento** |
+| :--- | :--- | :--- | :--- |
+| Portal Web (Angular) / App Móvil (RN/PWA) | NGINX Reverse Proxy / WAF (DMZ) | HTTPS / TLS 1.3 (443) | Cifrado extremo a extremo, reglas OWASP WAF y Certificate Pinning en canal móvil. |
+| NGINX / WAF (DMZ) | API Manager (WS) + Guardrail LOPDP | HTTP/2 interno (8443) | Validación de firma JWT, throttling por usuario/dispositivo y verificación de consentimiento LOPDP. |
+| Identity Server (DMZ) | LDAP / Active Directory Cooperativa | LDAPS / TLS (636) | Federación de credenciales corporativas y asignación de roles RBAC sin exposición a Internet. |
+| API Manager (DMZ) | Backend Groovy (JVM) & Scoring/BPMN | REST / JSON interno (8080/8443) | Segmentación por firewall de subred; propagación de contexto de usuario y trazabilidad de sesión. |
+| Backend Groovy (JVM) | Oracle Database (BD de Listas) | JDBC sobre SSL/TLS (1521/2484) | Credenciales rotadas en bóveda segura, mínimo privilegio sobre PKG_CREDITO y vistas V_*. |
+| ESB / Integración | Core Bancario (App Core) | REST / SOAP interno (Red Privada) | Aislamiento total del Core frente a Web/Móvil; reintentos controlados mediante Message Queue. |
+| ESB / Integración | Buró AVAL, SB/SEPS, Reg. Civil, UAFE | VPN Site-to-Site / HTTPS TLS 1.3 | Autenticación mutua (mTLS / API Key), auditoría inmutable en Log Storage por cada consulta externa. |
+| Motor BI / Reporting | Oracle Database (BD de Listas) | JDBC Solo Lectura (1521/2484) | Acceso exclusivo a vistas analíticas V_* y reportes diarios de cartera, mora y provisiones. |
 
 ---
 
