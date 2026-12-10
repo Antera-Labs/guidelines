@@ -8,7 +8,7 @@
 #   pipeline   true|false                                                               cambió .github/ o devops/
 #
 # Producto = carpeta organizada según el manual del equipo: dev/<producto>/ (hoy
-# dev/credito-app) o la raíz si algún día el sistema vive ahí. Dentro:
+# dev/pjl-credito) o la raíz si algún día el sistema vive ahí. Dentro:
 #   src/UIs/<app>          apps (Angular, React…), con su package.json
 #   src/Services/<svc>     servicios (Groovy/Gradle), con su gradlew
 #   tests/Services/<svc>   pruebas del servicio, fuera de su carpeta
@@ -59,11 +59,11 @@ cambio_en() {
   return 1
 }
 
-# "dev/credito-app" → "dev/credito-app/"; la raíz → "" (prefijo vacío).
+# "dev/pjl-credito" → "dev/pjl-credito/"; la raíz → "" (prefijo vacío).
 prefijo_de() { if [[ "$1" == "." ]]; then echo ""; else echo "$1/"; fi; }
 
 # Nombre para artefactos, imágenes y jobs: <producto>-<proyecto>
-# (dev/credito-app + src/UIs/web → credito-app-web).
+# (dev/pjl-credito + src/UIs/web → pjl-credito-web).
 nombre_de() {
   local producto="$1" dir="$2"
   if [[ "$producto" == "." ]]; then basename "$dir"; else echo "$(basename "$producto")-$(basename "$dir")"; fi
