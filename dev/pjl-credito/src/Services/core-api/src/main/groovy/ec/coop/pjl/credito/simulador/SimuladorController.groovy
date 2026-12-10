@@ -84,9 +84,6 @@ class SimuladorController {
     @GetMapping('/externos/{cedula}/registro-civil')
     Map registroCivil(@PathVariable String cedula) { externo(cedula).registroCivil as Map }
 
-    @GetMapping('/externos/{cedula}/biometria')
-    Map biometria(@PathVariable String cedula) { externo(cedula).biometria as Map }
-
     @GetMapping('/externos/{cedula}/listas')
     Map listas(@PathVariable String cedula) { externo(cedula).listas as Map }
 
@@ -105,8 +102,7 @@ class SimuladorController {
     private Map externo(String cedula) {
         externos[cedula] ?: {
             int h = Math.abs(cedula.hashCode())
-            [registroCivil: [cedula: cedula, nombre: null, estadoCedula: 'VIGENTE', condicion: 'CIUDADANO'],
-             biometria    : [similitud: 92 + (h % 70) / 10.0],
+            [registroCivil: [cedula: cedula, nombre: null, fechaNacimiento: null, estadoCedula: 'VIGENTE', condicion: 'CIUDADANO'],
              listas       : [uafe: 'SATISFACTORIO', ofac: 'SATISFACTORIO', onu: 'SATISFACTORIO'],
              buro         : [score: 620 + h % 200, operacionesActivas: h % 3, deudaTotal: 0, deudaVencida: 0,
                              cuotaMensual: 0, peorCalificacion: 'A1', maxDiasMora24m: 0, demandaJudicial: false]]

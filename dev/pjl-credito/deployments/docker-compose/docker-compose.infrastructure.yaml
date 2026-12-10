@@ -1,5 +1,5 @@
 # PJL Crédito · solo infraestructura (Oracle y buzón de correo de desarrollo)
-#   localhost:1521         Oracle Free (servicio FREEPDB1, esquema PJL_CREDITO)
+#   localhost:1521         Oracle Free (servicio FREEPDB1, esquema SCORE_PJL)
 #   http://localhost:8025  Buzón de correo de desarrollo (Mailpit): recuperación de clave
 # Sola sirve para desarrollar sin Compose las apps y la API:
 #   docker compose -f deployments/docker-compose/docker-compose.infrastructure.yaml up -d
@@ -11,7 +11,7 @@ services:
     image: gvenzl/oracle-free:23-slim-faststart
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:-PjlSys2026}
-      APP_USER: PJL_CREDITO
+      APP_USER: SCORE_PJL
       APP_USER_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
       NLS_LANG: AMERICAN_AMERICA.AL32UTF8
       TZ: America/Guayaquil

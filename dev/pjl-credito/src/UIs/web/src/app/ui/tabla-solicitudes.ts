@@ -34,6 +34,7 @@ export const ESTADOS: Record<string, { texto: string; clase: string }> = {
   APROBADA: { texto: 'Aprobada', clase: 'ok' },
   RECHAZADA: { texto: 'Rechazada', clase: 'peligro' },
   DESEMBOLSADA: { texto: 'Desembolsada', clase: 'neutro' },
+  DESISTIDA: { texto: 'Desistida', clase: 'neutro' },
   ANULADA: { texto: 'Anulada', clase: 'neutro' },
 };
 

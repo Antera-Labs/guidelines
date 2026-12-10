@@ -3,7 +3,8 @@ name: CI/CD
 # Pipeline del System-Monorepo (SAD § 8.2, capa 7 DevOps):
 #   PR y push   CI por proyecto afectado (devops/scripts/detect-projects.sh):
 #               apps (Prettier, typecheck, pruebas), servicios (pruebas y
-#               CodeNarc), contrato de herramientas, Compose y seguridad/LOPDP.
+#               CodeNarc), servicios Python (pytest), contrato de herramientas,
+#               Compose y seguridad/LOPDP.
 #   push main   además, el release: tag vX.Y.Z, notas y artefactos (release.yml
 #               → build.yml). El build solo se genera ahí: no hay deploy.
 #
@@ -45,6 +46,7 @@ jobs:
     outputs:
       ui: ${{ steps.detect.outputs.ui }}
       servicios: ${{ steps.detect.outputs.servicios }}
+      python: ${{ steps.detect.outputs.python }}
       productos: ${{ steps.detect.outputs.productos }}
       pipeline: ${{ steps.detect.outputs.pipeline }}
     steps:
@@ -171,6 +173,36 @@ jobs:
             ${{ matrix.svc.dir }}/build/test-results/
           if-no-files-found: ignore
 
+  # Servicios Python (Motor ML Scoring & RAG): pytest con la versión de la imagen
+  # del servicio. Las pruebas viven en tests/Services/<svc>, fuera de su carpeta.
+  python:
+    needs: detect
+    if: needs.detect.outputs.python != '[]'
+    name: python (${{ matrix.svc.nombre }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        svc: ${{ fromJSON(needs.detect.outputs.python) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.svc.python }}
+          cache: pip
+          cache-dependency-path: ${{ matrix.svc.dir }}/requirements*.txt
+      - name: Dependencias
+        run: python -m pip install --disable-pip-version-check -r "${{ matrix.svc.dir }}/requirements-dev.txt"
+      - name: Pruebas
+        env:
+          PYTHONPATH: ${{ github.workspace }}/${{ matrix.svc.dir }}
+          PYTHONDONTWRITEBYTECODE: "1"
+        working-directory: ${{ matrix.svc.dir }}
+        run: python -m pytest "$GITHUB_WORKSPACE/${{ matrix.svc.pruebas }}" -q -p no:cacheprovider
+
   producto:
     needs: detect
     if: needs.detect.outputs.productos != '[]'
@@ -283,7 +315,7 @@ jobs:
   # (proyecto sin cambios) cuentan como OK.
   ci-ok:
     if: always()
-    needs: [detect, ui, servicio, producto, pipeline, seguridad]
+    needs: [detect, ui, servicio, python, producto, pipeline, seguridad]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

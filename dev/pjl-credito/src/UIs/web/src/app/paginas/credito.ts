@@ -171,57 +171,116 @@ type Mapa = Record<string, any>;
                   <h2>Gestión de cobranza</h2>
                   <span class="insignia aviso">{{ c['faseCobranza'] | etiqueta }}</span>
                 </div>
-                <form class="panel-cuerpo pila" (ngSubmit)="gestionar()">
-                  <div class="campo">
-                    <label for="acc">Acción</label>
-                    <select id="acc" class="entrada" name="acc" [(ngModel)]="gestion.accion">
-                      <option value="LLAMADA">Llamada</option>
-                      <option value="MENSAJE">Mensaje</option>
-                      <option value="VISITA">Visita</option>
-                      <option value="NOTIFICACION">Notificación</option>
-                      <option value="ACUERDO_PAGO">Acuerdo de pago</option>
-                      <option value="DEMANDA">Demanda judicial</option>
-                    </select>
-                  </div>
-                  <div class="campo">
-                    <label for="res">Resultado</label>
-                    <select id="res" class="entrada" name="res" [(ngModel)]="gestion.resultado">
-                      <option value="CONTACTADO">Contactado</option>
-                      <option value="NO_CONTACTADO">No contactado</option>
-                      <option value="PROMESA_PAGO">Promesa de pago</option>
-                      <option value="PAGO_REALIZADO">Pago realizado</option>
-                      <option value="RENUENTE">Renuente</option>
-                    </select>
-                  </div>
-                  @if (gestion.resultado === 'PROMESA_PAGO') {
-                    <div class="campo">
-                      <label for="fc">Fecha del compromiso</label
-                      ><input
-                        id="fc"
-                        class="entrada"
-                        type="date"
-                        name="fc"
-                        [(ngModel)]="gestion.fechaCompromiso"
-                      />
-                    </div>
+                @if (!pendiente()) {
+                  @if (sesion.puede('CARTERA')) {
+                    <form class="panel-cuerpo pila" (ngSubmit)="asignar()">
+                      <p class="muted">
+                        Asigna el caso a un gestor de cobranza (CU-6.2). Lo ejecutará desde su
+                        bandeja.
+                      </p>
+                      <div class="campo">
+                        <label for="gst">Gestor</label>
+                        <select
+                          id="gst"
+                          class="entrada"
+                          name="gst"
+                          [(ngModel)]="asignacion.idGestor"
+                        >
+                          @for (g of gestores(); track g['idUsuario']) {
+                            <option [ngValue]="g['idUsuario']">{{ g['nombreCompleto'] }}</option>
+                          }
+                        </select>
+                      </div>
+                      <div class="campo">
+                        <label for="fas">Fase</label>
+                        <select id="fas" class="entrada" name="fas" [(ngModel)]="asignacion.fase">
+                          <option value="PREVENTIVA">Preventiva</option>
+                          <option value="TEMPRANA">Temprana</option>
+                          <option value="JUDICIAL">Judicial</option>
+                        </select>
+                      </div>
+                      <div class="campo">
+                        <label for="oba">Indicaciones</label
+                        ><textarea
+                          id="oba"
+                          class="entrada"
+                          name="oba"
+                          rows="2"
+                          [(ngModel)]="asignacion.observacion"
+                        ></textarea>
+                      </div>
+                      <button class="btn" type="submit" [disabled]="!!trabajando()">
+                        @if (trabajando() === 'asignar') {
+                          <span class="giro"></span>
+                        }
+                        Asignar a cobranza
+                      </button>
+                    </form>
+                  } @else {
+                    <p class="panel-cuerpo muted">
+                      Sin casos asignados. El analista de cartera asigna la gestión.
+                    </p>
                   }
-                  <div class="campo">
-                    <label for="ob">Observación</label
-                    ><textarea
-                      id="ob"
-                      class="entrada"
-                      name="ob"
-                      rows="2"
-                      [(ngModel)]="gestion.observacion"
-                    ></textarea>
-                  </div>
-                  <button class="btn" type="submit" [disabled]="!!trabajando()">
-                    @if (trabajando() === 'gestion') {
-                      <span class="giro"></span>
+                } @else {
+                  <form class="panel-cuerpo pila" (ngSubmit)="gestionar()">
+                    <p class="muted">
+                      Asignada a {{ pendiente()!['gestor'] }} ·
+                      {{ pendiente()!['fechaAsignacion'] | fecha: true }}
+                      @if (pendiente()!['observacion']) {
+                        · {{ pendiente()!['observacion'] }}
+                      }
+                    </p>
+                    <div class="campo">
+                      <label for="acc">Acción</label>
+                      <select id="acc" class="entrada" name="acc" [(ngModel)]="gestion.accion">
+                        <option value="LLAMADA">Llamada</option>
+                        <option value="MENSAJE">Mensaje</option>
+                        <option value="VISITA">Visita</option>
+                        <option value="NOTIFICACION">Notificación</option>
+                        <option value="ACUERDO_PAGO">Acuerdo de pago</option>
+                        <option value="DEMANDA">Demanda judicial</option>
+                      </select>
+                    </div>
+                    <div class="campo">
+                      <label for="res">Resultado</label>
+                      <select id="res" class="entrada" name="res" [(ngModel)]="gestion.resultado">
+                        <option value="CONTACTADO">Contactado</option>
+                        <option value="NO_CONTACTADO">No contactado</option>
+                        <option value="PROMESA_PAGO">Promesa de pago</option>
+                        <option value="PAGO_REALIZADO">Pago realizado</option>
+                        <option value="RENUENTE">Renuente</option>
+                      </select>
+                    </div>
+                    @if (gestion.resultado === 'PROMESA_PAGO') {
+                      <div class="campo">
+                        <label for="fc">Fecha del compromiso</label
+                        ><input
+                          id="fc"
+                          class="entrada"
+                          type="date"
+                          name="fc"
+                          [(ngModel)]="gestion.fechaCompromiso"
+                        />
+                      </div>
                     }
-                    Registrar gestión
-                  </button>
-                </form>
+                    <div class="campo">
+                      <label for="ob">Observación</label
+                      ><textarea
+                        id="ob"
+                        class="entrada"
+                        name="ob"
+                        rows="2"
+                        [(ngModel)]="gestion.observacion"
+                      ></textarea>
+                    </div>
+                    <button class="btn" type="submit" [disabled]="!!trabajando()">
+                      @if (trabajando() === 'gestion') {
+                        <span class="giro"></span>
+                      }
+                      Registrar gestión
+                    </button>
+                  </form>
+                }
               </section>
             }
             @if (errorAccion()) {
@@ -232,8 +291,11 @@ type Mapa = Record<string, any>;
               <ul class="historial">
                 @for (g of c['gestiones']; track g['idGestion']) {
                   <li>
-                    <strong>{{ g['accion'] | etiqueta }} · {{ g['resultado'] | etiqueta }}</strong
-                    ><span>{{ g['observacion'] }}</span
+                    <strong>{{
+                      g['estado'] === 'ASIGNADA'
+                        ? 'Asignada a cobranza · ' + (g['fase'] | etiqueta)
+                        : (g['accion'] | etiqueta) + ' · ' + (g['resultado'] | etiqueta)
+                    }}</strong><span>{{ g['observacion'] }}</span
                     ><span class="muted">{{ g['gestor'] }} · {{ g['fecha'] | fecha: true }}</span>
                   </li>
                 }
@@ -383,6 +445,11 @@ export class Credito {
   ]);
   protected readonly vista = signal('tabla');
   protected montoPago: number | null = null;
+  protected readonly pendiente = computed<Mapa | null>(
+    () => (this.c()?.['gestiones'] ?? []).find((g: Mapa) => g['estado'] === 'ASIGNADA') ?? null,
+  );
+  protected readonly gestores = signal<Mapa[]>([]);
+  protected asignacion = { idGestor: null as number | null, fase: 'PREVENTIVA', observacion: '' };
   protected gestion = {
     accion: 'LLAMADA',
     resultado: 'CONTACTADO',
@@ -402,6 +469,12 @@ export class Credito {
       this.c.set(c);
       const prox = (c['tabla'] as Mapa[]).find((q) => q['estado'] !== 'PAGADA');
       this.montoPago = prox ? Math.round(prox['pendiente'] * 100) / 100 : null;
+      this.asignacion.fase = c['faseCobranza'] ?? 'PREVENTIVA';
+      if (this.sesion.puede('CARTERA') && !this.gestores().length) {
+        const g = await this.api.get<Mapa[]>('/cobranzas/gestores');
+        this.gestores.set(g);
+        this.asignacion.idGestor = g[0]?.['idUsuario'] ?? null;
+      }
     } catch (e) {
       this.error.set(mensajeError(e));
     }
@@ -432,7 +505,7 @@ export class Credito {
     return this.hacer(
       'gestion',
       async () => {
-        await this.api.post(`/cartera/${this.id()}/gestiones`, {
+        await this.api.put(`/cobranzas/${this.pendiente()!['idGestion']}`, {
           ...this.gestion,
           fechaCompromiso: this.gestion.fechaCompromiso || null,
           montoCompromiso: this.c()?.['cuotaMensual'],
@@ -445,6 +518,21 @@ export class Credito {
         };
       },
       'Gestión de cobranza registrada.',
+    );
+  }
+  /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */
+  protected asignar() {
+    const alerta = (this.c()?.['alertas'] ?? []).find((a: Mapa) => !a['atendida']);
+    return this.hacer(
+      'asignar',
+      () =>
+        this.api.post('/cobranzas', {
+          idCredito: this.id(),
+          idAlerta: alerta?.['idAlerta'] ?? null,
+          ...this.asignacion,
+          observacion: this.asignacion.observacion || null,
+        }),
+      'Caso asignado al gestor de cobranza.',
     );
   }
 }

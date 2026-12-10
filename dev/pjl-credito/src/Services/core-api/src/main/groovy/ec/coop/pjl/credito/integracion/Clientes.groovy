@@ -30,7 +30,7 @@ class CoreBancarioCliente extends ClienteHttp {
 }
 
 /**
- * Servicios externos: Registro Civil y biometría (CU-1.2), listas PLA/FT (UAFE, OFAC, ONU),
+ * Servicios externos: Registro Civil (cédula y datos del solicitante, CU-1.2), listas PLA/FT (UAFE, OFAC, ONU),
  * buró de crédito y central de riesgos SB/SEPS (CU-2.2).
  */
 @Component
@@ -39,8 +39,6 @@ class ServiciosExternosCliente extends ClienteHttp {
     ServiciosExternosCliente(@Value('${pjl.integraciones.externos-url}') String url) { super(url, 'los servicios externos') }
 
     Map registroCivil(String cedula) { obtener('/{cedula}/registro-civil', cedula) }
-
-    Map biometria(String cedula) { obtener('/{cedula}/biometria', cedula) }
 
     Map listasRestrictivas(String cedula) { obtener('/{cedula}/listas', cedula) }
 

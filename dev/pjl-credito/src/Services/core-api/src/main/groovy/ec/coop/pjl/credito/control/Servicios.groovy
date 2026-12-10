@@ -13,7 +13,7 @@ import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
@@ -116,24 +116,62 @@ class CarteraServicio {
         }
     }
 
+    /**
+     * POST /cobranzas (SD-06, CU-6.2): el analista de cartera asigna el caso a un gestor de cobranza,
+     * normalmente a partir de una alerta de deterioro.
+     */
     @Transactional
-    Map gestionar(Long idCredito, Map g) {
+    Map asignarCobranza(Map a) {
+        Long idCredito = a?.idCredito as Long
+        if (!idCredito) throw ErrorNegocio.regla('Indica el crédito (idCredito).')
         Map cr = repo.credito(idCredito)
+        if (!cr) throw ErrorNegocio.noEncontrado('El crédito')
         if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado.')
+        Long gestor = (a.idGestor as Long) ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
+        if (!gestor || !bd.uno("SELECT 1 AS ok FROM tb_usuario WHERE id_usuario = :u AND rol = 'COBRANZA' AND activo = 'S'", [u: gestor])) {
+            throw ErrorNegocio.regla('El gestor indicado no tiene el rol de cobranza.')
+        }
+        Long idAlerta = a.idAlerta as Long
+        if (idAlerta && !bd.uno('SELECT 1 AS ok FROM tb_alerta_cartera WHERE id_alerta = :a AND id_credito = :c', [a: idAlerta, c: idCredito])) {
+            throw ErrorNegocio.noEncontrado('La alerta')
+        }
+        String fase = a.fase ?: (cr.faseCobranza ?: 'PREVENTIVA')
+        if (!(fase in ['PREVENTIVA', 'TEMPRANA', 'JUDICIAL'])) throw ErrorNegocio.regla('Fase de cobranza no válida.')
+        Long id = bd.insertar('tb_gestion_cobranza', [
+            id_credito: idCredito, id_alerta: idAlerta, fase: fase, estado: 'ASIGNADA', id_usuario: gestor,
+            id_asignado_por: UsuarioActual.idUsuario(), fecha_asignacion: java.time.LocalDateTime.now(),
+            observacion: (a.observacion as String)?.take(500),
+        ], 'ID_GESTION')
+        bd.auditar(UsuarioActual.usuario(), 'ASIGNAR_COBRANZA', 'CREDITO', idCredito, "Gestión ${id}".toString(), UsuarioActual.ip())
+        repo.gestion(id)
+    }
+
+    /** PUT /cobranzas/{id} (SD-06, CU-6.2): el gestor ejecuta la gestión preventiva, temprana o judicial. */
+    @Transactional
+    Map ejecutarCobranza(Long idGestion, Map g) {
+        Map gestion = repo.gestion(idGestion)
+        if (!gestion) throw ErrorNegocio.noEncontrado('La gestión de cobranza')
+        if (gestion.estado != 'ASIGNADA') throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
+        if (UsuarioActual.rol() == 'COBRANZA' && (gestion.idUsuario as Long) != UsuarioActual.idUsuario()) {
+            throw ErrorNegocio.prohibido('Este caso está asignado a otro gestor.')
+        }
+        Long idCredito = gestion.idCredito as Long
         if (!(g.accion in ['LLAMADA', 'MENSAJE', 'VISITA', 'NOTIFICACION', 'ACUERDO_PAGO', 'DEMANDA'])) throw ErrorNegocio.regla('Acción de cobranza no válida.')
         if (!(g.resultado in ['CONTACTADO', 'NO_CONTACTADO', 'PROMESA_PAGO', 'PAGO_REALIZADO', 'RENUENTE'])) throw ErrorNegocio.regla('Resultado no válido.')
-        String fase = g.fase ?: (cr.faseCobranza ?: 'PREVENTIVA')
         if (g.resultado == 'PROMESA_PAGO' && !g.fechaCompromiso) throw ErrorNegocio.regla('Indica la fecha del compromiso de pago.')
-        bd.insertar('tb_gestion_cobranza', [
-            id_credito: idCredito, fase: g.accion == 'DEMANDA' ? 'JUDICIAL' : fase, accion: g.accion, resultado: g.resultado,
-            fecha_compromiso: g.fechaCompromiso ? LocalDate.parse(g.fechaCompromiso as String) : null,
-            monto_compromiso: g.montoCompromiso, observacion: (g.observacion as String)?.take(500), id_usuario: UsuarioActual.idUsuario(),
-        ])
+        bd.ejecutar('''UPDATE tb_gestion_cobranza SET estado = 'EJECUTADA', fase = :f, accion = :a, resultado = :r, fecha_compromiso = :fc,
+                              monto_compromiso = :mc, observacion = NVL(:o, observacion), id_usuario = NVL(:u, id_usuario), fecha = LOCALTIMESTAMP
+                       WHERE id_gestion = :id''',
+                [f: g.accion == 'DEMANDA' ? 'JUDICIAL' : (g.fase ?: gestion.fase), a: g.accion, r: g.resultado,
+                 fc: g.fechaCompromiso ? LocalDate.parse(g.fechaCompromiso as String) : null, mc: g.montoCompromiso,
+                 o: (g.observacion as String)?.take(500), u: UsuarioActual.rol() == 'COBRANZA' ? UsuarioActual.idUsuario() : null, id: idGestion])
         if (g.accion == 'DEMANDA') bd.ejecutar("UPDATE tb_credito SET estado = 'JUDICIAL' WHERE id_credito = :id", [id: idCredito])
+        if (gestion.idAlerta) bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S' WHERE id_alerta = :a", [a: gestion.idAlerta])
         if (g.resultado in ['PROMESA_PAGO', 'PAGO_REALIZADO']) {
             bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S' WHERE id_credito = :id AND atendida = 'N'", [id: idCredito])
         }
-        detalle(idCredito)
+        bd.auditar(UsuarioActual.usuario(), 'EJECUTAR_COBRANZA', 'CREDITO', idCredito, "Gestión ${idGestion}".toString(), UsuarioActual.ip())
+        repo.gestion(idGestion)
     }
 
     @Transactional
@@ -165,7 +203,7 @@ class CarteraServicio {
     }
 }
 
-/** Autenticación con JWT firmado (HS256). */
+/** Autenticación con JWT firmado con RSA (RS256, SAD §12.1). */
 @Service
 class AutenticacionServicio {
 
@@ -194,7 +232,7 @@ class AutenticacionServicio {
                 .claim('rol', u.rol).claim('nombre', u.nombreCompleto).claim('idUsuario', u.idUsuario)
                 .claim('agencia', u.agencia ?: '')
         if (u.idSocio) claims.claim('idSocio', u.idSocio)
-        String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build())).tokenValue
+        String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build())).tokenValue
         bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
         [token: token, expiraEn: minutos * 60,

@@ -70,7 +70,7 @@ class MovilController {
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id), kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'similitudBiometrica']),
+        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id), kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados']),
              lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
     }
 
@@ -82,6 +82,7 @@ class MovilController {
         Map ing = (f.ingresos ?: [:]) as Map
         Map egr = (f.egresos ?: [:]) as Map
         Map act = (f.actividad ?: [:]) as Map
+        if (!act.condicion) throw ErrorNegocio.regla('Indica tu actividad económica.')
         boolean negocio = act.condicion in ['COMERCIANTE', 'NEGOCIO_PROPIO', 'HONORARIOS']
         Map formulario = [
             cedula     : ficha.cedula, idProducto: f.idProducto, monto: f.monto, plazoMeses: f.plazoMeses, destino: f.destino,
@@ -98,8 +99,16 @@ class MovilController {
         solicitudes.crear(formulario, 'MOVIL')
     }
 
-    @PostMapping('/solicitudes/{id}/identidad')
-    Map identidad(@PathVariable Long id) { propia(id); solicitudes.validarIdentidad(id) }
+    @PostMapping('/solicitudes/{id}/kyc')
+    Map identidad(@PathVariable Long id) {
+        propia(id)
+        // Al socio solo se le informa el resultado: el detalle de las listas PLA/FT queda para el personal.
+        solicitudes.validarIdentidad(id).subMap(['resultado', 'datosValidados'])
+    }
+
+    /** SD-05 [cliente rechaza]: el socio rechaza las condiciones o retira su solicitud (estado DESISTIDA). */
+    @PatchMapping('/solicitudes/{id}')
+    Map desistir(@PathVariable Long id, @RequestBody Map d) { solicitudes.desistir(id, d, socio()) }
 
     @PostMapping(path = '/solicitudes/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo) {

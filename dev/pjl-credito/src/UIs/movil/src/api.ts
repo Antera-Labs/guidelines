@@ -1,4 +1,5 @@
 /** Cliente de core-api para la app del socio. La sesión vive solo en esta pestaña (sessionStorage). */
+import type { Dictamen, EstadoSolicitud } from './contratos';
 const BASE = '/api/v1';
 const CLAVE = 'pjl.movil.sesion';
 
@@ -133,8 +134,8 @@ export interface SolicitudResumen {
   etapa: string;
   idSubetapa: string;
   subetapa: string;
-  estado: string;
-  dictamen: string | null;
+  estado: EstadoSolicitud;
+  dictamen: Dictamen | null;
   fechaSolicitud: string;
   montoAprobado: number | null;
   cuotaMensual: number | null;

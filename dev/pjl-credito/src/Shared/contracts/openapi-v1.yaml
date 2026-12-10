@@ -1,0 +1,2374 @@
+# Contrato OpenAPI de core-api (SAD v7 §2 y §8). Generado por scripts/generar_contratos.py: no editar a mano.
+openapi: "3.1.0"
+info:
+  title: "PJL Crédito · core-api"
+  version: "1.0.0"
+  description: "Contrato de los Web Services de core-api (SAD v7, §2 «Capa de Componentes Compartidos» y §7.4). Generado por scripts/generar_contratos.py; la prueba ContratoOpenApiTest verifica que cubre todos los endpoints."
+servers:
+  - url: "/api/v1"
+security:
+  - jwt: []
+paths:
+  "/auth/login":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Ingreso: devuelve un JWT RS256"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Login"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/yo":
+    get:
+      tags:
+        - "Autenticación"
+      summary: "Datos de la sesión"
+      description: "Roles: autenticado."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/demo":
+    get:
+      tags:
+        - "Autenticación"
+      summary: "Cuentas de demostración (perfil simulador)"
+      description: "Roles: público."
+      security: []
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/recuperar":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Pide el enlace para crear una clave nueva"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "202":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/recuperar/verificar":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Comprueba el enlace"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/recuperar/restablecer":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Guarda la clave nueva"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/info/productos":
+    get:
+      tags:
+        - "Información"
+      summary: "Productos publicados en la nube privada"
+      description: "Roles: público."
+      security: []
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/info/agencias":
+    get:
+      tags:
+        - "Información"
+      summary: "Agencias"
+      description: "Roles: público."
+      security: []
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/info/avisos":
+    get:
+      tags:
+        - "Información"
+      summary: "Avisos"
+      description: "Roles: público."
+      security: []
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/info/simulacion":
+    post:
+      tags:
+        - "Información"
+      summary: "Simulador de cuota"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/panel":
+    get:
+      tags:
+        - "Web Trx"
+      summary: "Indicadores, KPI por etapa y alertas"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/catalogos/etapas":
+    get:
+      tags:
+        - "Web Trx"
+      summary: "Etapas y subetapas del Value Stream"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/catalogos/productos":
+    get:
+      tags:
+        - "Web Trx"
+      summary: "Tarifario vigente"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/core/socios/{cedula}":
+    get:
+      tags:
+        - "Web Trx"
+      summary: "Prellenado: core bancario, ficha y LOPDP"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      parameters:
+        - name: "cedula"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes":
+    get:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "Bandeja de solicitudes"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.1 Recepción de solicitud"
+      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Solicitud"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}":
+    get:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "Expediente completo"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    patch:
+      tags:
+        - "CU-05 Formalización y desembolso"
+      summary: "[cliente rechaza] Marca la solicitud como DESISTIDA"
+      description: "Roles: ASESOR, ANALISTA, OPERACIONES, ADMIN. Diagrama: SD-05."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Desistimiento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/kyc":
+    post:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.2 KYC: cédula y datos contra el Registro Civil, listas PLA/FT"
+      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/documentos":
+    post:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.3 Recolección documental (multipart: tipo, archivo)"
+      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              "$ref": "#/components/schemas/Documento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/documentos/{idDocumento}/archivo":
+    get:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "Descarga un documento del expediente digital"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "idDocumento"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/datos-internos":
+    post:
+      tags:
+        - "CU-02 Recolección y consolidación"
+      summary: "CU-2.1 Validar datos internos (core)"
+      description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/datos-externos":
+    post:
+      tags:
+        - "CU-02 Recolección y consolidación"
+      summary: "CU-2.2 y CU-2.3 (con LOPDP); encadena SD-03 y CU-4.1"
+      description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/decisiones/{id}/comite":
+    post:
+      tags:
+        - "CU-04 Decisión crediticia"
+      summary: "CU-4.2 Deriva el caso al comité"
+      description: "Roles: ANALISTA, RIESGO, ADMIN. Diagrama: SD-04."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Derivacion"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/decisiones/{id}/comite/fallo":
+    put:
+      tags:
+        - "CU-04 Decisión crediticia"
+      summary: "CU-4.2 Fallo del comité"
+      description: "Roles: COMITE, ADMIN. Diagrama: SD-04."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Fallo"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/decisiones/{id}/condiciones":
+    put:
+      tags:
+        - "CU-04 Decisión crediticia"
+      summary: "CU-4.3 Define tasa, plazo, cupo y garantías"
+      description: "Roles: ANALISTA, RIESGO, COMITE, ADMIN. Diagrama: SD-04."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: false
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Condiciones"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/formalizaciones":
+    post:
+      tags:
+        - "CU-05 Formalización y desembolso"
+      summary: "CU-5.1 [cliente acepta] Contrato, pagaré y garantías"
+      description: "Roles: OPERACIONES, ADMIN. Diagrama: SD-05."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Formalizacion"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/desembolsos":
+    post:
+      tags:
+        - "CU-05 Formalización y desembolso"
+      summary: "CU-5.2 Acredita en el core y genera la tabla de amortización"
+      description: "Roles: OPERACIONES, ADMIN. Diagrama: SD-05."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Desembolso"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cartera":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cartera/{id}":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Detalle del crédito"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cartera/{id}/pagos":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Pago en ventanilla"
+      description: "Roles: OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Pago"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cartera/monitoreo":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.1 Monitoreo de cartera (también lo ejecuta el scheduler a diario)"
+      description: "Roles: CARTERA, RIESGO, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cobranzas":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.2 Asigna el caso a un gestor"
+      description: "Roles: CARTERA, ADMIN. Diagrama: SD-06."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Asignacion"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cobranzas/{id}":
+    put:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.2 El gestor ejecuta la gestión"
+      description: "Roles: COBRANZA, CARTERA, ADMIN. Diagrama: SD-06."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Gestion"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cobranzas/gestores":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Gestores de cobranza activos"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cobranzas/visitas":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/alertas":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Alertas tempranas abiertas"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/alertas/{id}/atencion":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Marca una alerta como atendida"
+      description: "Roles: COBRANZA, CARTERA, RIESGO, ADMIN."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "204":
+          description: "Correcto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/provisiones":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.3 Provisiones del período"
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/provisiones/calculo":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.3 Calcula PD × LGD × EAD (también a diario)"
+      description: "Roles: CARTERA, RIESGO, ADMIN."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/inicio":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Inicio del socio"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Solicitudes del socio"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "CU-1.1 Solicitud desde la app, con la firma LOPDP"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes/{id}":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Detalle de una solicitud propia"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    patch:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "[cliente rechaza] El socio desiste"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Desistimiento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes/{id}/kyc":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "CU-1.2 KYC desde la app"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes/{id}/documentos":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "CU-1.3 Documentos desde la app"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "multipart/form-data":
+            schema:
+              "$ref": "#/components/schemas/Documento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes/{id}/envio":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Envía la solicitud: SD-02, SD-03 y CU-4.1"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/solicitudes/{id}/aceptacion":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "El socio acepta la oferta"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/creditos/{id}":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Crédito del socio"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/creditos/{id}/pagos":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Pago desde la app (débito en el core)"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Pago"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/consentimientos":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Autorizaciones LOPDP"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Firma la autorización LOPDP"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/consentimientos/{id}/revocacion":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Revoca la autorización LOPDP"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+components:
+  securitySchemes:
+    jwt:
+      type: "http"
+      scheme: "bearer"
+      bearerFormat: "JWT (RS256)"
+  schemas:
+    Objeto:
+      type: "object"
+      additionalProperties: true
+    Error:
+      type: "object"
+      description: "application/problem+json"
+      properties:
+        type:
+          type: "string"
+        title:
+          type: "string"
+        status:
+          type: "integer"
+        detail:
+          type: "string"
+        codigo:
+          type: "string"
+    Login:
+      type: "object"
+      required:
+        - "usuario"
+        - "clave"
+      properties:
+        usuario:
+          type: "string"
+        clave:
+          type: "string"
+          format: "password"
+        app:
+          type: "string"
+          enum:
+            - "web"
+            - "movil"
+    Solicitud:
+      type: "object"
+      required:
+        - "cedula"
+        - "idProducto"
+        - "monto"
+        - "plazoMeses"
+        - "destino"
+      properties:
+        cedula:
+          type: "string"
+          pattern: "^\\d{10}$"
+        idProducto:
+          type: "integer"
+        monto:
+          type: "number"
+        plazoMeses:
+          type: "integer"
+        destino:
+          type: "string"
+        autorizacion:
+          "$ref": "#/components/schemas/Objeto"
+        socio:
+          "$ref": "#/components/schemas/Objeto"
+        actividades:
+          type: "array"
+          items:
+            "$ref": "#/components/schemas/Objeto"
+        situacion:
+          "$ref": "#/components/schemas/Objeto"
+    Documento:
+      type: "object"
+      required:
+        - "tipo"
+        - "archivo"
+      properties:
+        tipo:
+          type: "string"
+          enum:
+            - "CEDULA"
+            - "ROL_PAGOS"
+            - "DECLARACION_SRI"
+            - "RUC_RISE"
+            - "PLANILLA_SERVICIO"
+            - "RESPALDO_GARANTIA"
+            - "CONTRATO"
+            - "PAGARE"
+            - "OTRO"
+        archivo:
+          type: "string"
+          format: "binary"
+    Desistimiento:
+      type: "object"
+      required:
+        - "estado"
+      properties:
+        estado:
+          type: "string"
+          enum:
+            - "DESISTIDA"
+        motivo:
+          type: "string"
+    Derivacion:
+      type: "object"
+      properties:
+        motivo:
+          type: "string"
+    Fallo:
+      type: "object"
+      required:
+        - "dictamen"
+        - "motivo"
+      properties:
+        dictamen:
+          type: "string"
+          enum:
+            - "APROBADO"
+            - "RECHAZADO"
+        motivo:
+          type: "string"
+          minLength: 10
+        acta:
+          type: "string"
+        votosFavor:
+          type: "integer"
+        votosContra:
+          type: "integer"
+    Condiciones:
+      type: "object"
+      properties:
+        montoAprobado:
+          type: "number"
+        plazoMeses:
+          type: "integer"
+        tipoGarantia:
+          type: "string"
+          enum:
+            - "SOBRE_FIRMAS"
+            - "GARANTE_PERSONAL"
+            - "HIPOTECARIA"
+            - "PRENDARIA"
+            - "AHORRO_ENCAJE"
+        detalleGarantia:
+          type: "string"
+    Formalizacion:
+      type: "object"
+      required:
+        - "idSolicitud"
+      properties:
+        idSolicitud:
+          type: "integer"
+        contratoFirmado:
+          type: "boolean"
+        pagareFirmado:
+          type: "boolean"
+        garantiasConstituidas:
+          type: "boolean"
+    Desembolso:
+      type: "object"
+      required:
+        - "idSolicitud"
+      properties:
+        idSolicitud:
+          type: "integer"
+    Pago:
+      type: "object"
+      properties:
+        monto:
+          type: "number"
+    Asignacion:
+      type: "object"
+      required:
+        - "idCredito"
+      properties:
+        idCredito:
+          type: "integer"
+        idGestor:
+          type: "integer"
+        idAlerta:
+          type: "integer"
+        fase:
+          type: "string"
+          enum:
+            - "PREVENTIVA"
+            - "TEMPRANA"
+            - "JUDICIAL"
+        observacion:
+          type: "string"
+    Gestion:
+      type: "object"
+      required:
+        - "accion"
+        - "resultado"
+      properties:
+        accion:
+          type: "string"
+          enum:
+            - "LLAMADA"
+            - "MENSAJE"
+            - "VISITA"
+            - "NOTIFICACION"
+            - "ACUERDO_PAGO"
+            - "DEMANDA"
+        resultado:
+          type: "string"
+          enum:
+            - "CONTACTADO"
+            - "NO_CONTACTADO"
+            - "PROMESA_PAGO"
+            - "PAGO_REALIZADO"
+            - "RENUENTE"
+        fechaCompromiso:
+          type: "string"
+          format: "date"
+        montoCompromiso:
+          type: "number"
+        observacion:
+          type: "string"
+    Rol:
+      type: "string"
+      enum:
+        - "ASESOR"
+        - "ANALISTA"
+        - "RIESGO"
+        - "COMITE"
+        - "OPERACIONES"
+        - "CARTERA"
+        - "COBRANZA"
+        - "ADMIN"
+        - "SOCIO"
+    EstadoSolicitud:
+      type: "string"
+      enum:
+        - "EN_PROCESO"
+        - "EN_COMITE"
+        - "APROBADA"
+        - "RECHAZADA"
+        - "DESEMBOLSADA"
+        - "DESISTIDA"
+        - "ANULADA"
+    Dictamen:
+      type: "string"
+      enum:
+        - "APROBADO"
+        - "SUJETO_VERIFICACION"
+        - "RECHAZADO"

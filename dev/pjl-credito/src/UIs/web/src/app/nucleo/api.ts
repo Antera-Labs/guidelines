@@ -1,6 +1,7 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@angular/common/http';
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
+import type { RolPersonal } from './contratos';
 import { catchError, firstValueFrom, throwError } from 'rxjs';
 
 /** Cliente de core-api. Rutas relativas: en desarrollo el proxy y en producción nginx envían /api al backend. */
@@ -25,6 +26,10 @@ export class Api {
 
   put<T>(ruta: string, cuerpo: unknown): Promise<T> {
     return firstValueFrom(this.http.put<T>(this.base + ruta, cuerpo));
+  }
+
+  patch<T>(ruta: string, cuerpo: unknown): Promise<T> {
+    return firstValueFrom(this.http.patch<T>(this.base + ruta, cuerpo));
   }
 
   subir<T>(ruta: string, datos: FormData): Promise<T> {
@@ -76,8 +81,8 @@ export function mensajeError(e: unknown): string {
   return 'Ocurrió un error inesperado.';
 }
 
-export type Rol =
-  'ASESOR' | 'ANALISTA' | 'RIESGO' | 'COMITE' | 'OPERACIONES' | 'CARTERA' | 'COBRANZA' | 'ADMIN';
+/** Roles del personal: vienen del contrato compartido (@pjl/shared-contracts). */
+export type Rol = RolPersonal;
 export interface Usuario {
   usuario: string;
   nombre: string;

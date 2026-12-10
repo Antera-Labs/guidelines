@@ -99,7 +99,8 @@ class CarteraRepositorio {
         def p = [:]
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
-        else if (!f.incluirCancelados) where << "estado <> 'CANCELADO'"
+        // Cartera vigente: Lista SQL controlada LST_CARTERA_ACTIVA (SAD §9); con cancelados, V_CARTERA
+        String fuente = (f.incluirCancelados || f.estado == 'CANCELADO') ? 'v_cartera' : 'lst_cartera_activa'
         if (f.fase) { where << 'fase_cobranza = :fase'; p.fase = f.fase }
         if (f.categoria) { where << 'categoria_riesgo = :cat'; p.cat = f.categoria }
         if (f.enMora) where << 'dias_mora > 0'
@@ -107,8 +108,11 @@ class CarteraRepositorio {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
-        bd.lista("SELECT * FROM v_cartera WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
+        bd.lista("SELECT * FROM ${fuente} WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
     }
+
+    /** LST_MORA_4M: deudores con más de 90 días de mora y su domicilio, para la visita del gestor (CU-6.2). */
+    List<Map> moraCuatroMeses() { bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:]) }
 
     Map credito(Long id) {
         def c = bd.uno('SELECT * FROM v_cartera WHERE id_credito = :id', [id: id])
@@ -122,7 +126,17 @@ class CarteraRepositorio {
 
     List<Map> gestiones(Long id) {
         bd.lista('''SELECT g.*, u.nombre_completo AS gestor FROM tb_gestion_cobranza g JOIN tb_usuario u ON u.id_usuario = g.id_usuario
-                     WHERE g.id_credito = :id ORDER BY g.fecha DESC''', [id: id])
+                     WHERE g.id_credito = :id ORDER BY CASE g.estado WHEN 'ASIGNADA' THEN 0 ELSE 1 END, g.fecha DESC''', [id: id])
+    }
+
+    Map gestion(Long idGestion) {
+        bd.uno('''SELECT g.*, u.nombre_completo AS gestor FROM tb_gestion_cobranza g JOIN tb_usuario u ON u.id_usuario = g.id_usuario
+                   WHERE g.id_gestion = :id''', [id: idGestion])
+    }
+
+    /** Gestores de cobranza activos (para asignar casos, CU-6.2). */
+    List<Map> gestores() {
+        bd.lista("SELECT id_usuario, nombre_completo, agencia FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S' ORDER BY nombre_completo", [:])
     }
 
     List<Map> alertas(Map f = [:]) {

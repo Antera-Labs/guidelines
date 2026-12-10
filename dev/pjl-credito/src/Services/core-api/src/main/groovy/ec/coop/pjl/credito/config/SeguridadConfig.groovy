@@ -1,6 +1,9 @@
 package ec.coop.pjl.credito.config
 
-import com.nimbusds.jose.jwk.source.ImmutableSecret
+import com.nimbusds.jose.jwk.JWKSet
+import com.nimbusds.jose.jwk.RSAKey
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -13,7 +16,7 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.MacAlgorithm
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtEncoder
@@ -26,35 +29,72 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 
-import javax.crypto.SecretKey
-import javax.crypto.spec.SecretKeySpec
-import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPrivateKey
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 
 /**
- * Seguridad: JWT HS256 sin estado, roles por claim "rol", CORS para las dos apps.
+ * Seguridad: JWT RS256 sin estado (SAD §12.1), roles por claim "rol", CORS para las dos apps.
  * - /api/v1/movil/**  solo SOCIO
  * - /api/v1/info/**   público (información de la nube privada)
  * - resto de /api/v1  personal de la cooperativa
+ * core-api firma con la clave privada y valida con la pública; otro servicio (API Manager, Identity
+ * Server) puede validar los tokens solo con la pública.
  */
+@Slf4j
 @Configuration
 @EnableMethodSecurity
 class SeguridadConfig {
 
     static final List<String> ROLES_PERSONAL = ['ASESOR', 'ANALISTA', 'RIESGO', 'COMITE', 'OPERACIONES', 'CARTERA', 'COBRANZA', 'ADMIN']
 
+    /**
+     * Par de claves RSA del JWT. PJL_JWT_CLAVE_PRIVADA (PKCS#8) y PJL_JWT_CLAVE_PUBLICA (X.509) aceptan el
+     * PEM, el DER en Base64 o la ruta de un archivo. Sin ellas solo arranca con el perfil simulador: genera
+     * un par de 2048 bits y las sesiones se pierden al reiniciar.
+     */
     @Bean
-    SecretKey claveJwt(@Value('${pjl.jwt.secreto}') String secreto) {
-        byte[] bytes = secreto.getBytes(StandardCharsets.UTF_8)
-        if (bytes.length < 32) throw new IllegalStateException('PJL_JWT_SECRET debe tener al menos 32 bytes.')
-        new SecretKeySpec(bytes, 'HmacSHA256')
+    KeyPair clavesJwt(@Value('${pjl.jwt.clave-privada:}') String privada, @Value('${pjl.jwt.clave-publica:}') String publica, Environment env) {
+        if (privada?.trim() && publica?.trim()) {
+            def kf = KeyFactory.getInstance('RSA')
+            def pub = (RSAPublicKey) kf.generatePublic(new X509EncodedKeySpec(der(publica)))
+            def priv = (RSAPrivateKey) kf.generatePrivate(new PKCS8EncodedKeySpec(der(privada)))
+            if (pub.modulus.bitLength() < 2048) throw new IllegalStateException('La clave RSA del JWT debe tener 2048 bits o más.')
+            return new KeyPair(pub, priv)
+        }
+        if (!env.matchesProfiles('simulador')) {
+            throw new IllegalStateException('Faltan PJL_JWT_CLAVE_PRIVADA y PJL_JWT_CLAVE_PUBLICA (RSA, 2048 bits o más).')
+        }
+        log.warn('JWT: sin claves RSA configuradas; se genera un par temporal (solo desarrollo).')
+        def gen = KeyPairGenerator.getInstance('RSA')
+        gen.initialize(2048)
+        gen.generateKeyPair()
+    }
+
+    /** PEM, DER en Base64 o ruta de archivo → bytes DER. */
+    static byte[] der(String valor) {
+        String texto = valor.trim()
+        if (!texto.contains('-----BEGIN') && texto.length() < 400 && Files.isRegularFile(Path.of(texto))) {
+            texto = Files.readString(Path.of(texto))
+        }
+        Base64.mimeDecoder.decode(texto.replaceAll(/-----(BEGIN|END)[^-]*-----/, '').replaceAll(/\s/, ''))
     }
 
     @Bean
-    JwtEncoder jwtEncoder(SecretKey clave) { new NimbusJwtEncoder(new ImmutableSecret<>(clave)) }
+    JwtEncoder jwtEncoder(KeyPair claves) {
+        def jwk = new RSAKey.Builder((RSAPublicKey) claves.public).privateKey((RSAPrivateKey) claves.private).keyID('pjl-core-api').build()
+        new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)))
+    }
 
     @Bean
-    JwtDecoder jwtDecoder(SecretKey clave) {
-        NimbusJwtDecoder.withSecretKey(clave).macAlgorithm(MacAlgorithm.HS256).build()
+    JwtDecoder jwtDecoder(KeyPair claves) {
+        NimbusJwtDecoder.withPublicKey((RSAPublicKey) claves.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
     }
 
     @Bean

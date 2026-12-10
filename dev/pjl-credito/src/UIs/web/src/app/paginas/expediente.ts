@@ -15,6 +15,7 @@ import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
 import { ESTADOS } from '../ui/tabla-solicitudes';
+import { Metodologia } from '../ui/metodologia';
 
 type Exp = Record<string, any>;
 type Pestana = 'evaluacion' | 'solicitud' | 'datos' | 'documentos' | 'linea';
@@ -33,9 +34,15 @@ const FILTROS = [
     clave: 'filtroEdad',
     texto: 'Edad y plazo dentro de la política (18 a 75 años al vencimiento)',
   },
-  { clave: 'filtroCapacidadMinima', texto: 'Flujo disponible positivo después de la cuota' },
-  { clave: 'filtroMoraVigente', texto: 'Sin deuda vencida en el sistema financiero' },
-  { clave: 'filtroSobreendeudamiento', texto: 'Cuota/ingreso total hasta 50 %' },
+  {
+    clave: 'filtroCapacidadMinima',
+    texto: 'Cuota dentro de la máxima permisible del ingreso líquido (60 % consumo, 50 % micro)',
+  },
+  {
+    clave: 'filtroMoraVigente',
+    texto: 'Sin deuda vencida ni demanda judicial en el sistema financiero',
+  },
+  { clave: 'filtroSobreendeudamiento', texto: 'Endeudamiento proyectado hasta 70 %' },
   { clave: 'filtroListas', texto: 'Listas UAFE, OFAC y ONU satisfactorias' },
 ];
 const CORTES = [
@@ -49,7 +56,7 @@ const CORTES = [
 @Component({
   selector: 'pjl-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, ...FORMATOS],
+  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, Metodologia, ...FORMATOS],
   templateUrl: './expediente.html',
   styleUrl: './expediente.css',
 })
@@ -89,9 +96,10 @@ export class Expediente {
     acta: '',
     votosFavor: 3,
     votosContra: 0,
-    montoAprobado: null as number | null,
-    plazoMeses: null as number | null,
   };
+  protected motivoDerivacion = '';
+  protected motivoDesistimiento = '';
+  protected readonly desistiendo = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
   protected formal = { contratoFirmado: false, pagareFirmado: false, garantiasConstituidas: false };
   protected tipoDoc = 'CEDULA';
@@ -116,6 +124,13 @@ export class Expediente {
     const f: Exp[] = this.exp()?.['factores'] ?? [];
     const max = Math.max(...f.map((x) => Math.abs(x['aporte'])), 0.01);
     return f.map((x): Exp => ({ ...x, ancho: Math.round((Math.abs(x['aporte']) / max) * 100) }));
+  });
+  /** Metodología KISS GLM v15 o nanocrédito v2 (tb_evaluacion.detalle). */
+  protected readonly det = computed<Exp | null>(() => this.exp()?.['detalleEvaluacion'] ?? null);
+  protected readonly usoCuota = computed(() => {
+    const c = this.det()?.['capacidad'];
+    if (!c?.['cuotaMaxima']) return null;
+    return Math.round((Number(c['cuota']) / Number(c['cuotaMaxima'])) * 1000) / 10;
   });
   protected readonly marcador = computed(() =>
     Math.min(100, Math.max(0, (Number(this.exp()?.['score'] ?? 0) / 1000) * 100)),
@@ -181,25 +196,35 @@ export class Expediente {
   protected validarIdentidad() {
     return this.accion(
       'kyc',
-      () => this.api.post(`/solicitudes/${this.id()}/identidad`),
-      'Identidad validada en Registro Civil, biometría y listas restrictivas.',
+      () => this.api.post(`/solicitudes/${this.id()}/kyc`),
+      'Identidad validada en el Registro Civil y en las listas restrictivas.',
     );
   }
 
-  protected async procesar() {
+  /** SD-02 · CU-2.1: datos internos del core. */
+  protected datosInternos() {
+    return this.accion(
+      'internos',
+      () => this.api.post(`/solicitudes/${this.id()}/datos-internos`),
+      'Datos internos consultados en el core de la cooperativa.',
+    );
+  }
+
+  /** SD-02 · CU-2.2 y CU-2.3; el motor encadena SD-03 (score) y CU-4.1 (matriz). */
+  protected async datosExternos() {
     this.trabajando.set('motor');
     this.errorAccion.set(null);
     try {
-      const r = await this.api.post<{ resultado: Exp }>(`/solicitudes/${this.id()}/procesamiento`);
+      const r = await this.api.post<{ resultado: Exp }>(`/solicitudes/${this.id()}/datos-externos`);
       await this.cargar();
       this.verVista('evaluacion');
       const d = r.resultado['dictamen'];
       this.avisos.mostrar(
         d === 'APROBADO'
-          ? `Aprobada automáticamente · score ${r.resultado['score']}`
+          ? `Aprobada por la matriz · score ${r.resultado['score']}. Define las condiciones.`
           : d === 'RECHAZADO'
             ? 'La matriz rechazó la solicitud. Revisa los factores.'
-            : 'Derivada a comité por la matriz de decisión.',
+            : 'Zona gris: deriva el caso al comité.',
         d === 'RECHAZADO' ? 'info' : 'ok',
       );
     } catch (err) {
@@ -209,22 +234,44 @@ export class Expediente {
     }
   }
 
+  /** SD-04 · CU-4.2: el analista deriva el caso al comité. */
+  protected derivarComite() {
+    return this.accion(
+      'derivar',
+      () =>
+        this.api.post(`/decisiones/${this.id()}/comite`, {
+          motivo: this.motivoDerivacion.trim() || null,
+        }),
+      'Caso derivado al comité de crédito.',
+    );
+  }
+
+  /** SD-05 [cliente rechaza]: la solicitud queda desistida. */
+  protected desistir() {
+    return this.accion(
+      'desistir',
+      async () => {
+        await this.api.patch(`/solicitudes/${this.id()}`, {
+          estado: 'DESISTIDA',
+          motivo: this.motivoDesistimiento.trim() || null,
+        });
+        this.desistiendo.set(false);
+      },
+      'Solicitud desistida: el proceso terminó.',
+    );
+  }
+
   protected resolverComite() {
     if (this.comite.motivo.trim().length < 10) {
       this.errorAccion.set('Escribe el motivo de la resolución (mínimo 10 caracteres).');
       return;
     }
-    const c = {
-      ...this.comite,
-      montoAprobado: this.comite.montoAprobado || null,
-      plazoMeses: this.comite.plazoMeses || null,
-    };
     return this.accion(
       'comite',
-      () => this.api.post(`/solicitudes/${this.id()}/resolucion-comite`, c),
+      () => this.api.put(`/decisiones/${this.id()}/comite/fallo`, this.comite),
       this.comite.dictamen === 'APROBADO'
-        ? 'Resolución registrada: aprobado. La oferta se envió al socio.'
-        : 'Resolución registrada: rechazado.',
+        ? 'Fallo registrado: aprobado. El analista define las condiciones.'
+        : 'Fallo registrado: rechazado.',
     );
   }
 
@@ -232,17 +279,21 @@ export class Expediente {
     return this.accion(
       'ajuste',
       async () => {
-        await this.api.put(`/solicitudes/${this.id()}/condiciones`, this.ajuste);
+        await this.api.put(`/decisiones/${this.id()}/condiciones`, {
+          ...this.ajuste,
+          tipoGarantia: this.ajuste.tipoGarantia || null,
+          detalleGarantia: this.ajuste.detalleGarantia || null,
+        });
         this.ajustando.set(false);
       },
-      'Condiciones actualizadas y enviadas al socio.',
+      'Condiciones definidas y enviadas al socio.',
     );
   }
 
   protected formalizar() {
     return this.accion(
       'formal',
-      () => this.api.post(`/solicitudes/${this.id()}/formalizacion`, this.formal),
+      () => this.api.post('/formalizaciones', { idSolicitud: this.id(), ...this.formal }),
       'Formalización guardada.',
     );
   }
@@ -250,7 +301,7 @@ export class Expediente {
   protected desembolsar() {
     return this.accion(
       'desembolso',
-      () => this.api.post(`/solicitudes/${this.id()}/desembolso`),
+      () => this.api.post('/desembolsos', { idSolicitud: this.id() }),
       'Desembolso acreditado en la cuenta del socio.',
     );
   }

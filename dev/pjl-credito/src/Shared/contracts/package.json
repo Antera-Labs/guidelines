@@ -1,0 +1,13 @@
+{
+  "name": "@pjl/shared-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Contratos de core-api (openapi-v1.yaml) y sus tipos TypeScript para la Web Trx y la App del socio (SAD v7 §2 y §8.2).",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./openapi-v1.yaml": "./openapi-v1.yaml"
+  },
+  "files": ["src", "openapi-v1.yaml"]
+}

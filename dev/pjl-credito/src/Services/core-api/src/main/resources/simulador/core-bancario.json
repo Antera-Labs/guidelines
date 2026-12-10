@@ -263,8 +263,8 @@
   "historial": {
    "creditosAnteriores": 0,
    "creditosCancelados": 0,
-   "maxDiasMoraHistorico": 30,
-   "promedioDiasMora": 10.0,
+   "maxDiasMoraHistorico": 0,
+   "promedioDiasMora": 0.0,
    "comportamiento": "SIN_HISTORIAL"
   }
  },
@@ -555,8 +555,8 @@
   "historial": {
    "creditosAnteriores": 0,
    "creditosCancelados": 0,
-   "maxDiasMoraHistorico": 34,
-   "promedioDiasMora": 11.33,
+   "maxDiasMoraHistorico": 0,
+   "promedioDiasMora": 0.0,
    "comportamiento": "SIN_HISTORIAL"
   }
  },
@@ -628,8 +628,8 @@
   "historial": {
    "creditosAnteriores": 0,
    "creditosCancelados": 0,
-   "maxDiasMoraHistorico": 16,
-   "promedioDiasMora": 5.33,
+   "maxDiasMoraHistorico": 0,
+   "promedioDiasMora": 0.0,
    "comportamiento": "SIN_HISTORIAL"
   }
  },
@@ -1294,9 +1294,9 @@
   "historial": {
    "creditosAnteriores": 4,
    "creditosCancelados": 4,
-   "maxDiasMoraHistorico": 26,
-   "promedioDiasMora": 8.67,
-   "comportamiento": "REGULAR"
+   "maxDiasMoraHistorico": 0,
+   "promedioDiasMora": 0.0,
+   "comportamiento": "EXCELENTE"
   }
  },
  "1110652102": {

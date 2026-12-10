@@ -2,6 +2,7 @@
 #   http://localhost:8081  Web Trx (Angular, personal)
 #   http://localhost:8082  App del socio (React PWA)
 #   http://localhost:8080  core-api (Groovy / Spring Boot)
+#   scoring-ml:8090        Motor ML Scoring & RAG (Python, XGBoost): interno, solo lo llama core-api
 # Depende de docker-compose.infrastructure.yaml (oracle, correo): se levanta con docker-compose.yaml.
 # Las rutas son relativas a esta carpeta (deployments/docker-compose).
 name: pjl-credito
@@ -12,14 +13,18 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-simulador}
       PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
-      PJL_DB_USER: PJL_CREDITO
+      PJL_DB_USER: SCORE_PJL
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
-      PJL_JWT_SECRET: ${PJL_JWT_SECRET:-desarrollo-pjl-credito-clave-jwt-hs256-solo-local-2026}
+      # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
+      PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
+      PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
       PJL_CORS: http://localhost:8081,http://localhost:8082
       # Integraciones: en producción apuntan al core, buró y nube privada reales
       PJL_CORE_URL: http://localhost:8080/sim/core
       PJL_EXTERNOS_URL: http://localhost:8080/sim/externos
       PJL_NUBE_URL: http://localhost:8080/sim/nube
+      # Motor ML Scoring & RAG (SAD §2): si no responde, el motor sigue con el GLM v15 institucional
+      PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8090}
       # Correo saliente: en desarrollo, Mailpit; en producción, el SMTP de la cooperativa
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:-correo}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:-1025}
@@ -30,6 +35,16 @@ services:
     depends_on:
       oracle: { condition: service_healthy }
       correo: { condition: service_started }
+      scoring-ml: { condition: service_started }
+    restart: unless-stopped
+
+  scoring-ml:
+    build: ../../src/Services/scoring-ml
+    expose: ["8090"]
+    volumes:
+      # Modelo entrenado con la cartera real (no se versiona): si la carpeta no lo tiene,
+      # el servicio usa el modelo base de la imagen, entrenado con una cartera sintética.
+      - ../../src/Services/scoring-ml/modelos:/app/modelos:ro
     restart: unless-stopped
 
   web:

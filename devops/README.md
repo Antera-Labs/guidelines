@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | Workflows YAML (`.github/workflows/ci-cd.yml`) | `ci-cd.yml` como pipeline principal, más los workflows especializados | Hecho |
 | Compilación | Solo en el release (`build.yml`), por decisión del equipo: los PRs no generan builds | Hecho |
-| Pruebas unitarias/integración | `npm test` (Vitest) y `./gradlew test` en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
+| Pruebas unitarias/integración | `npm test` (Vitest), `./gradlew test` y `pytest` (servicios Python) en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
 | Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) | Hecho, falta el token (§ Puesta en marcha) |
 | Reportes de calidad/seguridad (SAST) | CodeQL, CodeNarc y SpotBugs + FindSecBugs en *Security*; Sonar | Hecho |
 | Reportes de cobertura | `test:coverage` (lcov) en SonarQube Cloud y como artefacto | Hecho (web). movil y core-api: pendiente |
@@ -61,7 +61,7 @@ flowchart LR
 |---|---|---|---|
 | Angular / React (`src/UIs`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
 | Groovy (`src/Services/core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
-| Python (`scripts/`) | CodeQL | SonarQube Cloud | — |
+| Python (`scripts/`, `src/Services/scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
 | Workflows de Actions | CodeQL | actionlint | — |
 | Dockerfiles / Compose | Trivy (imágenes, en el release) | SonarQube Cloud | — |
 | PL/SQL (Oracle) | — | — (solo planes de pago) | — |
@@ -81,8 +81,8 @@ flowchart LR
 
 1. **SpotBugs se caía en silencio.** El plugin `io.spring.dependency-management` aplica el BOM de Spring Boot también a las configuraciones de las herramientas, y bajaba `commons-lang3` de 3.21.0 a 3.17.0 (`NoClassDefFoundError`). Como el build usa `ignoreFailures`, salía en verde y sin hallazgos. Corregido en `build.gradle`: las herramientas resuelven las versiones que piden.
 2. **FindSecBugs no ve el SQL armado con GString.** En Groovy dinámico, `jdbc.query(sql)` pasa por `CallSite`, y FindSecBugs no lo reconoce como sumidero. Por eso no reporta `Bd` ni los repositorios. Recomendación al backend: `@CompileStatic` en `entidad/` (la capa SQL). Con eso FindSecBugs ve las llamadas y reportará el SQL dinámico para revisarlo.
-3. **`application.yml` trae secretos de desarrollo por defecto** (`CREDITO_JWT_SECRET`, `CREDITO_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
-4. **`dev/credito-app/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `credito-app` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
+3. **`application.yml` trae secretos de desarrollo por defecto** (`PJL_JWT_SECRET`, `PJL_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
+4. **`dev/pjl-credito/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `pjl-credito` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
 5. **Prettier y las plantillas embebidas de Angular:** a veces hace falta correr `npm run format` dos veces para que quede estable.
 
 ## Puesta en marcha

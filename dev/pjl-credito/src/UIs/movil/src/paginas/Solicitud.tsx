@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Camera, CircleCheck, FileUp, ScanFace, Send } from 'lucide-react';
+import { ArrowLeft, Camera, CircleCheck, FileUp, IdCard, Send } from 'lucide-react';
 import { api, mensaje, type SolicitudResumen } from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
@@ -52,7 +52,7 @@ export function Solicitud() {
 
   const identidad = useMutation({
     mutationFn: () =>
-      api<{ resultado: string }>(`/movil/solicitudes/${id}/identidad`, { metodo: 'POST' }),
+      api<{ resultado: string }>(`/movil/solicitudes/${id}/kyc`, { metodo: 'POST' }),
     onSuccess: (r) => {
       refrescar();
       aviso(
@@ -73,9 +73,9 @@ export function Solicitud() {
       const d = r.resultado.dictamen;
       aviso(
         d === 'APROBADO'
-          ? '¡Tu crédito fue aprobado! Revisa la oferta.'
+          ? '¡Tu solicitud fue preaprobada! Tu asesor define las condiciones.'
           : d === 'SUJETO_VERIFICACION'
-            ? 'Tu solicitud pasó a revisión del comité.'
+            ? 'Tu solicitud necesita una revisión adicional del comité.'
             : 'Tu solicitud no fue aprobada esta vez.',
         d === 'RECHAZADO' ? 'error' : 'ok',
       );
@@ -87,6 +87,19 @@ export function Solicitud() {
       setOfertaAbierta(false);
       refrescar();
       aviso('Oferta aceptada. Te esperamos en la agencia para firmar.');
+    },
+  });
+  // SD-05 [cliente rechaza]: PATCH con estado DESISTIDA
+  const rechazar = useMutation({
+    mutationFn: () =>
+      api(`/movil/solicitudes/${id}`, {
+        metodo: 'PATCH',
+        cuerpo: { estado: 'DESISTIDA', motivo: 'El socio rechazó las condiciones desde la app.' },
+      }),
+    onSuccess: () => {
+      setOfertaAbierta(false);
+      refrescar();
+      aviso('Rechazaste la oferta. Tu solicitud quedó cerrada.');
     },
   });
 
@@ -191,7 +204,9 @@ export function Solicitud() {
                       <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
                     </div>
                   </dl>
-                  {aceptar.isError && <ErrorCaja texto={mensaje(aceptar.error)} />}
+                  {(aceptar.isError || rechazar.isError) && (
+                    <ErrorCaja texto={mensaje(aceptar.error ?? rechazar.error)} />
+                  )}
                   <button
                     type="button"
                     className="btn btn-primario btn-bloque btn-grande"
@@ -199,6 +214,14 @@ export function Solicitud() {
                     onClick={() => aceptar.mutate()}
                   >
                     {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-bloque"
+                    disabled={rechazar.isPending || aceptar.isPending}
+                    onClick={() => rechazar.mutate()}
+                  >
+                    {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
                   </button>
                   <p className="muted centro">
                     Después firmas el contrato y el pagaré en tu agencia y recibes el dinero en tu
@@ -245,7 +268,17 @@ function PasoSiguiente({
         icono
       />
     );
-  if (s.estado === 'EN_COMITE')
+  if (s.estado === 'DESISTIDA')
+    return (
+      <Texto
+        t="Solicitud cerrada"
+        d="Rechazaste las condiciones o retiraste la solicitud. Puedes solicitar un nuevo crédito cuando quieras."
+      />
+    );
+  if (
+    s.estado === 'EN_COMITE' ||
+    (s.estado === 'EN_PROCESO' && s.dictamen === 'SUJETO_VERIFICACION')
+  )
     return (
       <Texto
         t="En revisión del comité de crédito"
@@ -253,7 +286,15 @@ function PasoSiguiente({
       />
     );
   if (s.estado === 'APROBADA') {
-    if (s.condicion && !s.condicion.aceptadaSocio) {
+    if (!s.condicion)
+      return (
+        <Texto
+          t="¡Tu solicitud fue preaprobada!"
+          d="Tu asesor está definiendo el monto, la tasa y el plazo. Te avisaremos cuando tengas tu oferta."
+          icono
+        />
+      );
+    if (!s.condicion.aceptadaSocio) {
       return (
         <>
           <Texto
@@ -288,21 +329,16 @@ function PasoSiguiente({
       <>
         <Texto
           t="Verifica tu identidad"
-          d="Comparamos tu selfie con tu foto del Registro Civil y revisamos listas de control. Toma menos de un minuto."
+          d="Confirmamos tu cédula, tus nombres y tu fecha de nacimiento en el Registro Civil y revisamos listas de control. Toma menos de un minuto."
         />
-        <label className="btn btn-primario btn-bloque btn-grande selfie">
-          <ScanFace size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Tomar selfie y verificar'}
-          <input
-            type="file"
-            accept="image/*"
-            capture="user"
-            className="sr-only"
-            disabled={ocupado}
-            onChange={(e) => {
-              if (e.target.files?.length) onIdentidad();
-            }}
-          />
-        </label>
+        <button
+          type="button"
+          className="btn btn-primario btn-bloque btn-grande"
+          disabled={ocupado}
+          onClick={onIdentidad}
+        >
+          <IdCard size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Verificar mis datos'}
+        </button>
       </>
     );
   }

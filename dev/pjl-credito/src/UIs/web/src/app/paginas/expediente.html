@@ -165,33 +165,6 @@
                   [(ngModel)]="comite.votosContra"
                 />
               </div>
-              @if (comite.dictamen === 'APROBADO') {
-                <div class="campo c3">
-                  <label for="mc">Monto a aprobar</label>
-                  <div class="entrada-prefijo">
-                    <span>$</span
-                    ><input
-                      id="mc"
-                      class="entrada num"
-                      type="number"
-                      name="mc"
-                      [(ngModel)]="comite.montoAprobado"
-                      [placeholder]="e['montoSolicitado']"
-                    />
-                  </div>
-                </div>
-                <div class="campo c2">
-                  <label for="pc">Plazo (meses)</label
-                  ><input
-                    id="pc"
-                    class="entrada num"
-                    type="number"
-                    name="pc"
-                    [(ngModel)]="comite.plazoMeses"
-                    [placeholder]="e['plazoMeses']"
-                  />
-                </div>
-              }
               <div class="c12 acciones">
                 <button
                   class="btn"
@@ -215,82 +188,101 @@
           }
         }
         @case ('APROBADA') {
-          @if (!e['aceptadaSocio']) {
+          @if (!e['montoAprobado'] || ajustando()) {
             <div class="sig-texto">
-              <h2 id="sig-titulo">Oferta enviada al socio</h2>
+              <h2 id="sig-titulo">Definir condiciones crediticias</h2>
               <p>
-                {{ e['montoAprobado'] | dinero }} a {{ e['plazoAprobado'] }} meses, cuota
-                {{ e['cuotaMensual'] | dinero }}. Garantía: {{ e['detalleGarantia'] }}. El socio la
-                acepta desde la app o en agencia.
+                Dictamen final aprobado. Se asigna la tasa según la categoría de riesgo y el
+                tarifario; ajusta el cupo, el plazo y la garantía si hace falta.
               </p>
             </div>
             @if (sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
-              @if (!ajustando()) {
-                <button class="btn" type="button" (click)="ajustando.set(true)">
-                  Ajustar condiciones
-                </button>
-              } @else {
-                <form class="formulario sig-form" (ngSubmit)="guardarAjuste()">
-                  <div class="campo c3">
-                    <label for="am">Monto aprobado</label>
-                    <div class="entrada-prefijo">
-                      <span>$</span
-                      ><input
-                        id="am"
-                        class="entrada num"
-                        type="number"
-                        name="am"
-                        [(ngModel)]="ajuste.montoAprobado"
-                      />
-                    </div>
-                  </div>
-                  <div class="campo c2">
-                    <label for="ap">Plazo (meses)</label
+              <form class="formulario sig-form" (ngSubmit)="guardarAjuste()">
+                <div class="campo c3">
+                  <label for="am">Monto aprobado</label>
+                  <div class="entrada-prefijo">
+                    <span>$</span
                     ><input
-                      id="ap"
+                      id="am"
                       class="entrada num"
                       type="number"
-                      name="ap"
-                      [(ngModel)]="ajuste.plazoMeses"
+                      name="am"
+                      [(ngModel)]="ajuste.montoAprobado"
                     />
                   </div>
-                  <div class="campo c3">
-                    <label for="ag">Garantía</label>
-                    <select id="ag" class="entrada" name="ag" [(ngModel)]="ajuste.tipoGarantia">
-                      <option value="SOBRE_FIRMAS">Sobre firmas</option>
-                      <option value="GARANTE_PERSONAL">Garante personal</option>
-                      <option value="HIPOTECARIA">Hipotecaria</option>
-                      <option value="PRENDARIA">Prendaria</option>
-                      <option value="AHORRO_ENCAJE">Encaje de ahorro</option>
-                    </select>
-                  </div>
-                  <div class="campo c4">
-                    <label for="ad">Detalle de la garantía</label
-                    ><input
-                      id="ad"
-                      class="entrada"
-                      name="ad"
-                      [(ngModel)]="ajuste.detalleGarantia"
-                    />
-                  </div>
-                  <div class="c12 acciones">
-                    <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
-                      @if (trabajando() === 'ajuste') {
-                        <span class="giro"></span>
-                      }
-                      Guardar condiciones
-                    </button>
+                </div>
+                <div class="campo c2">
+                  <label for="ap">Plazo (meses)</label
+                  ><input
+                    id="ap"
+                    class="entrada num"
+                    type="number"
+                    name="ap"
+                    [(ngModel)]="ajuste.plazoMeses"
+                  />
+                </div>
+                <div class="campo c3">
+                  <label for="ag">Garantía</label>
+                  <select id="ag" class="entrada" name="ag" [(ngModel)]="ajuste.tipoGarantia">
+                    <option value="">Según el monto y los bienes</option>
+                    <option value="SOBRE_FIRMAS">Sobre firmas</option>
+                    <option value="GARANTE_PERSONAL">Garante personal</option>
+                    <option value="HIPOTECARIA">Hipotecaria</option>
+                    <option value="PRENDARIA">Prendaria</option>
+                    <option value="AHORRO_ENCAJE">Encaje de ahorro</option>
+                  </select>
+                </div>
+                <div class="campo c4">
+                  <label for="ad">Detalle de la garantía</label
+                  ><input id="ad" class="entrada" name="ad" [(ngModel)]="ajuste.detalleGarantia" />
+                </div>
+                <div class="c12 acciones">
+                  <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
+                    @if (trabajando() === 'ajuste') {
+                      <span class="giro"></span>
+                    }
+                    Definir condiciones
+                  </button>
+                  @if (ajustando()) {
                     <button class="btn btn-fantasma" type="button" (click)="ajustando.set(false)">
                       Cancelar
                     </button>
-                  </div>
-                </form>
-              }
+                  }
+                </div>
+              </form>
+            } @else {
+              <p class="suave">El analista de crédito define las condiciones.</p>
+            }
+            @if (!e['montoAprobado'] && sesion.puede('ANALISTA', 'RIESGO')) {
+              <div class="sig-form">
+                <button
+                  class="btn"
+                  type="button"
+                  (click)="derivarComite()"
+                  [disabled]="!!trabajando()"
+                >
+                  <pjl-icono nombre="comite" /> Derivar al comité (monto alto)
+                </button>
+              </div>
             }
           } @else if (!formalizado()) {
             <div class="sig-texto">
-              <h2 id="sig-titulo">Formalización</h2>
-              <p>El socio aceptó la oferta. Registra la firma de contrato, pagaré y garantías.</p>
+              <h2 id="sig-titulo">Validar expediente e instrumentar la operación</h2>
+              <p>
+                {{ e['montoAprobado'] | dinero }} a {{ e['plazoAprobado'] }} meses, cuota
+                {{ e['cuotaMensual'] | dinero }}. Garantía: {{ e['detalleGarantia'] }}.
+                {{
+                  e['aceptadaSocio']
+                    ? 'El socio aceptó la oferta desde la app.'
+                    : 'Si el socio acepta, registra la firma de contrato, pagaré y garantías.'
+                }}
+              </p>
+              <p class="suave">
+                Al registrar, el sistema valida el expediente: aprobación de la fábrica o del
+                comité, ficha del socio en el core y declaraciones (PEPS, licitud de fondos). No
+                rehace la capacidad de pago. Si hay inconsistencias, devuelve el expediente al
+                asesor.
+              </p>
             </div>
             @if (sesion.puede('OPERACIONES')) {
               <form class="sig-form checks" (ngSubmit)="formalizar()">
@@ -310,12 +302,51 @@
                   @if (trabajando() === 'formal') {
                     <span class="giro"></span>
                   }
-                  Guardar formalización
+                  Validar expediente y registrar firmas
                 </button>
               </form>
             } @else {
               <p class="suave">Operaciones registra la formalización.</p>
             }
+            <div class="sig-form acciones">
+              @if (!e['aceptadaSocio'] && sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
+                <button class="btn" type="button" (click)="ajustando.set(true)">
+                  Ajustar condiciones
+                </button>
+              }
+              @if (sesion.puede('ASESOR', 'ANALISTA', 'OPERACIONES')) {
+                @if (!desistiendo()) {
+                  <button class="btn btn-fantasma" type="button" (click)="desistiendo.set(true)">
+                    El socio rechaza las condiciones
+                  </button>
+                } @else {
+                  <form class="formulario" (ngSubmit)="desistir()">
+                    <div class="campo c8">
+                      <label for="md">Motivo del desistimiento</label
+                      ><input
+                        id="md"
+                        class="entrada"
+                        name="md"
+                        [(ngModel)]="motivoDesistimiento"
+                        placeholder="El socio rechazó la tasa ofrecida"
+                      />
+                    </div>
+                    <div class="c12 acciones">
+                      <button class="btn btn-peligro" type="submit" [disabled]="!!trabajando()">
+                        Registrar desistimiento
+                      </button>
+                      <button
+                        class="btn btn-fantasma"
+                        type="button"
+                        (click)="desistiendo.set(false)"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                }
+              }
+            </div>
           } @else {
             <div class="sig-texto">
               <h2 id="sig-titulo">Listo para desembolso</h2>
@@ -343,13 +374,19 @@
             }
           }
         }
+        @case ('DESISTIDA') {
+          <div class="sig-texto">
+            <h2 id="sig-titulo">Solicitud desistida</h2>
+            <p>El socio rechazó las condiciones o retiró la solicitud. El proceso terminó.</p>
+          </div>
+        }
         @default {
           @if (sub() === '1.1' || sub() === '1.2') {
             <div class="sig-texto">
               <h2 id="sig-titulo">Validar identidad (KYC)</h2>
               <p>
-                Consulta la cédula en el Registro Civil, la biometría y las listas restrictivas
-                UAFE, OFAC y ONU.
+                Contrasta la cédula, los nombres y la fecha de nacimiento con el Registro Civil y
+                consulta las listas restrictivas UAFE, OFAC y ONU.
               </p>
             </div>
             @if (sesion.puede('ASESOR', 'ANALISTA')) {
@@ -367,22 +404,56 @@
                 Validar identidad
               </button>
             }
+          } @else if (e['dictamen'] === 'SUJETO_VERIFICACION') {
+            <div class="sig-texto">
+              <h2 id="sig-titulo">Zona gris: derivar al comité</h2>
+              <p>{{ ultimaDecision()?.['motivo'] }}</p>
+            </div>
+            @if (sesion.puede('ANALISTA', 'RIESGO')) {
+              <form class="formulario sig-form" (ngSubmit)="derivarComite()">
+                <div class="campo c8">
+                  <label for="mdc">Motivo de la derivación</label
+                  ><input
+                    id="mdc"
+                    class="entrada"
+                    name="mdc"
+                    [(ngModel)]="motivoDerivacion"
+                    placeholder="Dictamen de la matriz: sujeto a verificación"
+                  />
+                </div>
+                <div class="c12 acciones">
+                  <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
+                    @if (trabajando() === 'derivar') {
+                      <span class="giro"></span>
+                    }
+                    <pjl-icono nombre="comite" /> Derivar al comité
+                  </button>
+                </div>
+              </form>
+            } @else {
+              <p class="suave">El analista deriva el caso al comité de crédito.</p>
+            }
           } @else {
             <div class="sig-texto">
               <h2 id="sig-titulo">
                 {{
                   sub() === '1.3'
                     ? 'Recolección documental'
-                    : 'Evaluación automática (etapas 2 a 4)'
+                    : sub() === '2.1'
+                      ? 'Validar datos internos'
+                      : 'Validar datos externos y evaluar (etapas 2 a 4)'
                 }}
               </h2>
               <p>
                 @if (sub() === '1.3') {
                   Sube los respaldos al expediente digital. Con la cédula, la planilla y un respaldo
                   de ingresos se habilita el motor.
+                } @else if (sub() === '2.1') {
+                  Consulta en el core el historial, los saldos y el comportamiento de pago del
+                  socio.
                 } @else {
-                  El motor consulta el core, el buró y la central de riesgos, aplica filtros,
-                  capacidad de pago, score y matriz de decisión.
+                  Con la autorización LOPDP consulta el buró y la central de riesgos, integra los
+                  datos y el motor aplica filtros, capacidad de pago, score y matriz de decisión.
                 }
               </p>
               @if (!e['tieneConsentimiento']) {
@@ -428,19 +499,36 @@
                   <pjl-icono nombre="subir" /> Subir documentos
                 </button>
               }
-              @if (sesion.puede('ASESOR', 'ANALISTA', 'RIESGO')) {
-                <button
-                  class="btn btn-primario"
-                  type="button"
-                  (click)="procesar()"
-                  [disabled]="!!trabajando() || (sub() === '1.3' && !docsCompletos())"
-                >
-                  @if (trabajando() === 'motor') {
-                    <span class="giro"></span> Evaluando…
-                  } @else {
-                    <pjl-icono nombre="motor" /> Ejecutar motor de evaluación
-                  }
-                </button>
+              @if (sesion.puede('ANALISTA')) {
+                @if (sub() === '1.3' || sub() === '2.1') {
+                  <button
+                    class="btn btn-primario"
+                    type="button"
+                    (click)="datosInternos()"
+                    [disabled]="!!trabajando() || (sub() === '1.3' && !docsCompletos())"
+                  >
+                    @if (trabajando() === 'internos') {
+                      <span class="giro"></span> Consultando…
+                    } @else {
+                      <pjl-icono nombre="motor" /> Validar datos internos
+                    }
+                  </button>
+                } @else {
+                  <button
+                    class="btn btn-primario"
+                    type="button"
+                    (click)="datosExternos()"
+                    [disabled]="!!trabajando()"
+                  >
+                    @if (trabajando() === 'motor') {
+                      <span class="giro"></span> Evaluando…
+                    } @else {
+                      <pjl-icono nombre="motor" /> Validar datos externos y calcular el score
+                    }
+                  </button>
+                }
+              } @else {
+                <p class="suave">El analista de crédito valida los datos y ejecuta el motor.</p>
               }
             </div>
           }
@@ -548,57 +636,83 @@
                     <dd class="num">{{ e['ingresoMensual'] | dinero }}</dd>
                   </div>
                   <div>
-                    <dt>Gasto mensual</dt>
+                    <dt>Gasto familiar (piso INEC)</dt>
                     <dd class="num">{{ e['gastoMensual'] | dinero }}</dd>
-                  </div>
-                  <div>
-                    <dt>Cuota propuesta</dt>
-                    <dd class="num">{{ e['cuotaPropuesta'] | dinero }}</dd>
                   </div>
                   <div>
                     <dt>Cuotas en el sistema</dt>
                     <dd class="num">{{ e['cuotasSfn'] | dinero }}</dd>
                   </div>
+                  @if (det()?.['capacidad']?.['ingresoLiquido'] != null) {
+                    <div>
+                      <dt>Ingreso líquido</dt>
+                      <dd class="num" [class.negativo]="det()!['capacidad']['ingresoLiquido'] < 0">
+                        {{ det()!['capacidad']['ingresoLiquido'] | dinero }}
+                      </dd>
+                    </div>
+                  }
                   <div>
-                    <dt>Flujo disponible</dt>
-                    <dd class="num" [class.negativo]="e['flujoDisponible'] < 0">
-                      {{ e['flujoDisponible'] | dinero }}
+                    <dt>Cuota propuesta</dt>
+                    <dd class="num">{{ e['cuotaPropuesta'] | dinero }}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      {{
+                        det()?.['solvencia'] ? 'Endeudamiento proyectado' : 'Carga financiera total'
+                      }}
+                    </dt>
+                    <dd
+                      class="num"
+                      [class.negativo]="
+                        e['nivelEndeudamiento'] > (det()?.['solvencia'] ? 0.7 : 0.6)
+                      "
+                    >
+                      {{ e['nivelEndeudamiento'] | pct: 1 : true }}
                     </dd>
                   </div>
-                  <div>
-                    <dt>Endeudamiento</dt>
-                    <dd class="num">{{ e['nivelEndeudamiento'] | pct: 1 : true }}</dd>
-                  </div>
                 </dl>
-                <div class="rci">
-                  <div class="rci-cab">
-                    <span>Cuota / ingreso</span
-                    ><strong class="num">{{ e['ratioCuotaIngreso'] | pct: 1 : true }}</strong>
+                @if (usoCuota() !== null) {
+                  <div class="rci">
+                    <div class="rci-cab">
+                      <span
+                        >Cuota sobre la máxima permisible ({{
+                          det()!['capacidad']['cuotaMaxima'] | dinero
+                        }})</span
+                      ><strong class="num">{{ usoCuota() }} %</strong>
+                    </div>
+                    <div
+                      class="rci-barra"
+                      role="img"
+                      [attr.aria-label]="
+                        'La cuota usa el ' +
+                        usoCuota() +
+                        ' por ciento de la cuota máxima permisible'
+                      "
+                    >
+                      <i [style.width.%]="usoCuota()! / 1.5" [class.alto]="usoCuota()! > 100"></i>
+                      <span class="tope ko" style="left: 66.6%">100 %</span>
+                    </div>
                   </div>
-                  <div
-                    class="rci-barra"
-                    role="img"
-                    [attr.aria-label]="
-                      'Cuota sobre ingreso ' +
-                      (e['ratioCuotaIngreso'] * 100).toFixed(1) +
-                      ' por ciento; límite automático 40, knock-out 50'
-                    "
-                  >
-                    <i
-                      [style.width.%]="(e['ratioCuotaIngreso'] * 100) / 0.6"
-                      [class.alto]="e['ratioCuotaIngreso'] > 0.4"
-                    ></i>
-                    <span class="tope" style="left: 66.6%">40 %</span
-                    ><span class="tope ko" style="left: 83.3%">50 %</span>
+                } @else {
+                  <div class="rci">
+                    <div class="rci-cab">
+                      <span>Cuota / ingreso</span
+                      ><strong class="num">{{ e['ratioCuotaIngreso'] | pct: 1 : true }}</strong>
+                    </div>
                   </div>
-                </div>
+                }
               </section>
+
+              @if (det(); as d) {
+                <pjl-metodologia [detalle]="d" />
+              }
 
               <section aria-labelledby="t-fact">
                 <h3 id="t-fact">Por qué este score</h3>
                 <p class="suave nota">
-                  Aporte de cada variable a la probabilidad de default (regresión logística). A la
-                  izquierda reduce el riesgo; a la derecha lo eleva.
+                  Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
+                  cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
+                  derecha lo eleva.
                 </p>
                 <ul class="factores">
                   @for (f of factores(); track f['factor']) {
@@ -1077,8 +1191,8 @@
                     <dd>{{ e['cedulaVerificada'] ? 'Vigente' : 'No verificada' }}</dd>
                   </div>
                   <div>
-                    <dt>Similitud biométrica</dt>
-                    <dd class="num">{{ e['similitudBiometrica'] | pct: 1 }}</dd>
+                    <dt>Nombres y fecha de nacimiento</dt>
+                    <dd>{{ e['datosValidados'] ? 'Coinciden' : 'No coinciden' }}</dd>
                   </div>
                   <div>
                     <dt>UAFE · OFAC · ONU</dt>

@@ -158,9 +158,15 @@ class SolicitudController {
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     Map crear(@RequestBody Map f) { servicio.crear(f, 'AGENCIA') }
 
-    @PostMapping('/{id}/identidad')
+    /** SD-05 [cliente rechaza]: PATCH con estado DESISTIDA; la solicitud se cierra. */
+    @PatchMapping('/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','OPERACIONES','ADMIN')")
+    Map desistir(@PathVariable Long id, @RequestBody Map d) { servicio.desistir(id, d) }
+
+    /** SD-01 · CU-1.2: cédula y datos del solicitante contra el Registro Civil y listas PLA/FT. */
+    @PostMapping('/{id}/kyc')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
-    Map identidad(@PathVariable Long id) { servicio.validarIdentidad(id) }
+    Map kyc(@PathVariable Long id) { servicio.validarIdentidad(id) }
 
     @PostMapping(path = '/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
@@ -179,25 +185,70 @@ class SolicitudController {
                 .body(a.contenido as byte[])
     }
 
-    @PostMapping('/{id}/procesamiento')
-    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','RIESGO','ADMIN')")
-    Map procesar(@PathVariable Long id) { servicio.procesar(id) }
+    /** SD-02 · CU-2.1: datos internos del core. */
+    @PostMapping('/{id}/datos-internos')
+    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    Map datosInternos(@PathVariable Long id) { servicio.validarDatosInternos(id) }
 
-    @PostMapping('/{id}/resolucion-comite')
+    /** SD-02 · CU-2.2 y CU-2.3 (con consentimiento LOPDP); encadena SD-03 y CU-4.1. */
+    @PostMapping('/{id}/datos-externos')
+    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    Map datosExternos(@PathVariable Long id) { servicio.validarDatosExternos(id) }
+}
+
+// =====================================================================
+//  Decisión crediticia (SD-04 · CU-04)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/decisiones')
+class DecisionController {
+
+    final SolicitudServicio servicio
+
+    DecisionController(SolicitudServicio servicio) { this.servicio = servicio }
+
+    /** CU-4.2: el analista deriva el caso al comité (zona gris o monto alto). */
+    @PostMapping('/{id}/comite')
+    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','ADMIN')")
+    Map derivar(@PathVariable Long id, @RequestBody(required = false) Map d) { servicio.derivarComite(id, d) }
+
+    /** CU-4.2: fallo del comité con acta y votos. */
+    @PutMapping('/{id}/comite/fallo')
     @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
-    Map comite(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
+    Map fallo(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
 
+    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. */
     @PutMapping('/{id}/condiciones')
     @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
-    Map condiciones(@PathVariable Long id, @RequestBody Map c) { servicio.ajustarCondiciones(id, c) }
+    Map condiciones(@PathVariable Long id, @RequestBody(required = false) Map c) { servicio.definirCondiciones(id, c) }
+}
 
-    @PostMapping('/{id}/formalizacion')
-    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
-    Map formalizar(@PathVariable Long id, @RequestBody Map f) { servicio.formalizar(id, f) }
+// =====================================================================
+//  Formalización y desembolso (SD-05 · CU-05)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1')
+class FormalizacionController {
 
-    @PostMapping('/{id}/desembolso')
+    final SolicitudServicio servicio
+
+    FormalizacionController(SolicitudServicio servicio) { this.servicio = servicio }
+
+    /** CU-5.1 [cliente acepta]: aceptación, contrato, pagaré y garantías. */
+    @PostMapping('/formalizaciones')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
-    Map desembolsar(@PathVariable Long id) { servicio.desembolsar(id) }
+    Map formalizar(@RequestBody Map f) { servicio.formalizar(idSolicitud(f), f) }
+
+    /** CU-5.2: acredita en el core y genera la tabla de amortización → 201 Created. */
+    @PostMapping('/desembolsos')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    Map desembolsar(@RequestBody Map d) { servicio.desembolsar(idSolicitud(d)) }
+
+    private static Long idSolicitud(Map m) {
+        if (!(m?.idSolicitud)) throw ErrorNegocio.regla('Indica la solicitud (idSolicitud).')
+        m.idSolicitud as Long
+    }
 }
 
 // =====================================================================
@@ -225,9 +276,21 @@ class CarteraController {
         servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
     }
 
-    @PostMapping('/cartera/{id}/gestiones')
+    /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */
+    @PostMapping('/cobranzas')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('CARTERA','ADMIN')")
+    Map asignar(@RequestBody Map a) { servicio.asignarCobranza(a) }
+
+    /** SD-06 · CU-6.2: el gestor ejecuta la gestión (preventiva, temprana o judicial). */
+    @PutMapping('/cobranzas/{id}')
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
-    Map gestion(@PathVariable Long id, @RequestBody Map g) { servicio.gestionar(id, g) }
+    Map ejecutar(@PathVariable Long id, @RequestBody Map g) { servicio.ejecutarCobranza(id, g) }
+
+    @GetMapping('/cobranzas/gestores') List<Map> gestores() { repo.gestores() }
+
+    /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
+    @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
 
     @PostMapping('/cartera/monitoreo')
     @PreAuthorize("hasAnyRole('CARTERA','RIESGO','ADMIN')")
