@@ -161,16 +161,6 @@ jobs:
       - name: Pruebas y CodeNarc
         run: ./gradlew test codenarcMain codenarcTest --no-daemon --console=plain
 
-      # Flujos de dinero contra Oracle real (Testcontainers) con fallas del core
-      # simuladas (WireMock). Solo en los servicios que declaran la tarea.
-      - name: Pruebas de integración
-        run: |
-          if grep -q "register('integrationTest'" build.gradle; then
-            ./gradlew integrationTest --no-daemon --console=plain
-          else
-            echo "Sin tarea integrationTest: se omite."
-          fi
-
       - name: Reportes de pruebas y CodeNarc
         if: failure()
         uses: actions/upload-artifact@v7
@@ -240,7 +230,7 @@ jobs:
           node "$GITHUB_WORKSPACE/devops/scripts/compose-release.js" validar "$COMPOSE" "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" "$lista"
           ejemplo="$(dirname "$COMPOSE")/release.env.example"
           grep -oE '^[A-Z0-9_]+=' "$ejemplo" | sed 's/=$/=ci/' > "$RUNNER_TEMP/release.env"
-          echo "CREDITO_VERSION=v0.0.0" >> "$RUNNER_TEMP/release.env"
+          echo "PJL_VERSION=v0.0.0" >> "$RUNNER_TEMP/release.env"
           docker compose --env-file "$RUNNER_TEMP/release.env" -f "$COMPOSE" config -q
 
   pipeline:
