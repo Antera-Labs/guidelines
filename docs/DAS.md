@@ -88,8 +88,8 @@ La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, o
 | Presentación | Implementado, parcial | Web Trx en Angular (`src/UIs/web`) con rutas *lazy-loaded*, guards de sesión e interceptor JWT; App del socio en React como PWA instalable (`src/UIs/movil`). | App nativa React Native (`.apk`/`.ipa`). |
 | Negocio y Analítica | Implementado, parcial | `core-api` en Groovy 4 + Spring Boot 3 (`frontera`, `control`, `entidad`, `integracion`). El score lo calcula `MotorScoring.groovy` con regresión logística (`logit-pjl-v1.2`) y guarda el aporte de cada variable. | Motor de ML y RAG en Python (XGBoost); Orquestador BPMN. Hoy el flujo avanza con `PKG_CREDITO.AVANZAR_ETAPA`. |
 | Plataforma y Seguridad | Objetivo | nginx por app (SPA, proxy de `/api`, CSP); JWT emitido por `core-api`; consentimiento LOPDP exigido en `core-api` y en Oracle; integraciones REST directas. | Reverse Proxy con WAF, Identity Server (SSO + LDAP/AD), API Manager, ESB y Message Queue. |
-| Persistencia y Datos | Implementado | Oracle, esquema `PJL_CREDITO`: 28 tablas `tb_*`, 9 vistas `V_*` (las «Listas SQL controladas») y el paquete `PKG_CREDITO`. Sin Redis. | Esquema `SCORE_PJL` con listas `LST_*`; Redis opcional; repositorio BI. |
-| Componentes Compartidos | Objetivo | Contratos en los controladores de `core-api` y en el cliente HTTP de cada app. | `openapi-v1.yaml`, `shared-core-security.jar`, `@pjl/shared-contracts`. |
+| Persistencia y Datos | Implementado | Oracle, esquema `SCORE_PJL`: 29 tablas `tb_*`, 9 vistas `V_*` y las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M` (las «Listas SQL controladas») y el paquete `PKG_CREDITO`. Sin Redis. | Redis opcional; repositorio BI. |
+| Componentes Compartidos | Implementado, parcial | `src/Shared/contracts`: `openapi-v1.yaml` (54 operaciones) y `@pjl/shared-contracts` (tipos TypeScript que usan la Web Trx y la App del socio), generados por `scripts/generar_contratos.py` y comparados con los controladores por `ContratoOpenApiTest`. | `shared-core-security.jar` (la seguridad vive en `core-api`). |
 | Infraestructura y Despliegue | Implementado, parcial | Imágenes Docker y Docker Compose (`deployments/docker-compose`): Oracle Free, `core-api`, Web, Móvil y Mailpit. | Nube Privada IaaS con 3 subredes, Kubernetes, Terraform/Ansible, APM y Log Storage. |
 | DevOps | Implementado, parcial | Workflows en `.github/workflows` (CI/CD, build con Trivy, SAST con CodeQL y CodeNarc, SonarQube, release y rollback). | Pruebas DAST. |
 
@@ -1886,7 +1886,7 @@ Modelo de dominio estandarizado en **5 columnas uniformes (`Entidad`, `Atributos
 
 ## 7. VISTA DE PROCESOS
 
-> **Nota de adecuación.** Los diagramas SD-00 a SD-06 se conservan como en el Word (1.4.0). Sus participantes corresponden así a los del prototipo: `InterfazCaptacion`, `InterfazAnalista`, `InterfazOperaciones` e `InterfazCartera` (Next.js / Flutter / Streamlit en el Word) → **Web Trx (Angular)** y **App del socio (React PWA)**; `CoreAPI (FastAPI)` → **`core-api` (Groovy / Spring Boot)**; `FeatureStore (Redis)` y `MotorScoring LLMRAG` → **Objetivo**. Los endpoints reales están en la sección 7.4.
+> **Nota de adecuación.** Los diagramas SD-00 a SD-06 se conservan como en el Word (1.4.0). Sus participantes corresponden así a los del prototipo: `InterfazCaptacion`, `InterfazAnalista`, `InterfazOperaciones` e `InterfazCartera` (Next.js / Flutter / Streamlit en el Word) → **Web Trx (Angular)** y **App del socio (React PWA)**; `CoreAPI (FastAPI)` → **`core-api` (Groovy / Spring Boot)**; `FeatureStore (Redis)` → **`tb_feature_vector_local` en Oracle** (Redis sigue opcional); `MotorScoring LLMRAG` → **`MotorScoring.groovy`** (el motor Python con RAG es Objetivo). Los endpoints son los de los diagramas; la sección 7.4 los lista con sus roles.
 
 ### 7.1. Visión General
 La Vista de Procesos aborda el comportamiento dinámico en tiempo de ejecución, la concurrencia y la sincronización de tareas asíncronas durante el ciclo de vida del otorgamiento de crédito. Se modela con **siete diagramas de secuencia UML**: un diagrama de vista general (`SD-00`) y un diagrama por cada etapa del flujo de valor crediticio (`SD-01` a `SD-06`). Cada diagrama se traza a los casos de uso `CU-01` a `CU-06` (Vista de Casos de Uso), a los paquetes de clases `DC-01` a `DC-06` (Vista Lógica) y a las capacidades de negocio `F1.1` a `F6.3`.
@@ -2436,32 +2436,37 @@ Los diagramas expresan la concurrencia y las decisiones en tiempo de ejecución 
 | SD-00 | `opt` y `loop` | [dictamen = Verificación o monto alto] · [periódico: cierre diario / mensual] | Resumen de los fragmentos de comité (SD-04) y de monitoreo periódico (SD-06). |
 
 ### 7.4. Interfaces de la core-api Invocadas en los Flujos
-La Web Trx (Angular) y la App del socio (React PWA) solo se comunican con `core-api`. La Tabla 7.3 lista los endpoints que implementa el prototipo en el orden del flujo de valor, con su equivalente en los diagramas de secuencia del Word. Todos cuelgan de `/api/v1`. Los roles se verifican en cada endpoint con `@PreAuthorize`, y `/api/v1/movil/**` exige el rol `SOCIO` y filtra por el socio del token.
+La Web Trx (Angular) y la App del socio (React PWA) solo se comunican con `core-api`. La Tabla 7.3 lista los endpoints que implementa el prototipo en el orden del flujo de valor. Los de los diagramas SD-01 a SD-06 son los mismos que define el Word. Todos cuelgan de `/api/v1`, y el contrato completo está en `dev/pjl-credito/src/Shared/contracts/openapi-v1.yaml`. Los roles se verifican en cada endpoint con `@PreAuthorize`, y `/api/v1/movil/**` exige el rol `SOCIO` y filtra por el socio del token.
 
 **Tabla 7.3.** Endpoints REST de `core-api` (Groovy / Spring Boot) y su equivalente en el SAD
 
 | **Método y recurso** | **CU / SD** | **Roles** | **Equivalente en el SAD** | **Propósito** |
 | :--- | :--- | :--- | :--- | :--- |
-| `POST /solicitudes` | CU-1.1 · SD-01 | ASESOR, ANALISTA, ADMIN | `POST /api/v1/solicitudes` | Registra la solicitud en agencia (formulario de 10 secciones) → 201 Created. |
+| `POST /solicitudes` | CU-1.1 · SD-01 | ASESOR, ANALISTA, ADMIN | Igual | Registra la solicitud en agencia (formulario de 10 secciones) → 201 Created. |
 | `POST /movil/solicitudes` | CU-1.1 · SD-01 | SOCIO | `POST /api/v1/solicitudes` | Solicitud desde la app, con la firma de la autorización LOPDP. |
-| `POST /solicitudes/{id}/identidad` · `POST /movil/solicitudes/{id}/identidad` | CU-1.2 · SD-01 | ASESOR, ANALISTA, ADMIN · SOCIO | `POST /api/v1/solicitudes/{id}/kyc` | Cédula y datos contra el Registro Civil, biometría simulada y listas UAFE/OFAC/ONU → `tb_validacion_kyc`. |
-| `POST /solicitudes/{id}/documentos` · `POST /movil/solicitudes/{id}/documentos` | CU-1.3 · SD-01 | ASESOR, ANALISTA, ADMIN · SOCIO | `POST /api/v1/solicitudes/{id}/documentos` | Carga al expediente digital de la nube privada, con hash SHA-256 → `tb_documento`. |
-| `POST /solicitudes/{id}/procesamiento` · `POST /movil/solicitudes/{id}/envio` | CU-02, CU-03 y CU-4.1 · SD-02, SD-03, SD-04 | ASESOR, ANALISTA, RIESGO, ADMIN · SOCIO | `POST …/datos-internos` + `POST …/datos-externos` (el SAD no expone endpoints para SD-03 ni para CU-4.1) | Ejecuta en secuencia: datos internos del core, buró y SB/SEPS con consentimiento, integración, filtros, capacidad, modelo, segmentación y matriz de decisión. |
-| `POST /solicitudes/{id}/resolucion-comite` | CU-4.2 · SD-04 | COMITE, ADMIN | `POST /api/v1/decisiones/{id}/comite` + `PUT /api/v1/decisiones/{id}/comite/fallo` | Registra el fallo del comité, con acta y votos → `tb_decision`. La derivación al comité la hace la matriz dentro del procesamiento. |
-| `PUT /solicitudes/{id}/condiciones` | CU-4.3 · SD-04 | ANALISTA, RIESGO, COMITE, ADMIN | `PUT /api/v1/decisiones/{id}/condiciones` | Ajusta tasa, plazo, cupo y garantía → `tb_condicion_credito`. |
+| `POST /solicitudes/{id}/kyc` · `POST /movil/solicitudes/{id}/kyc` | CU-1.2 · SD-01 | ASESOR, ANALISTA, ADMIN · SOCIO | Igual | Cédula, nombres y fecha de nacimiento contra el Registro Civil, sin biometría (v7), y listas UAFE/OFAC/ONU → `tb_validacion_kyc`. |
+| `POST /solicitudes/{id}/documentos` · `POST /movil/solicitudes/{id}/documentos` | CU-1.3 · SD-01 | ASESOR, ANALISTA, ADMIN · SOCIO | Igual | Carga al expediente digital de la nube privada, con hash SHA-256 → `tb_documento`. |
+| `POST /solicitudes/{id}/datos-internos` | CU-2.1 · SD-02 | ANALISTA, ADMIN | Igual | Historial del socio en el core → `tb_datos_internos`; deja la solicitud en 2.2. |
+| `POST /solicitudes/{id}/datos-externos` | CU-2.2, CU-2.3, CU-03 y CU-4.1 · SD-02, SD-03, SD-04 | ANALISTA, ADMIN | Igual (el SAD no expone endpoints para SD-03 ni para CU-4.1) | Buró y SB/SEPS con consentimiento, vector consolidado (`tb_feature_vector_local`), filtros, capacidad, modelo, segmentación y matriz → `tb_consulta_externa`, `tb_evaluacion`, `tb_decision`. |
+| `POST /movil/solicitudes/{id}/envio` | CU-02, CU-03 y CU-4.1 | SOCIO | Sin endpoint en el SAD | El socio envía la solicitud: ejecuta los dos pasos anteriores en secuencia. |
+| `POST /decisiones/{id}/comite` | CU-4.2 · SD-04 | ANALISTA, RIESGO, ADMIN | Igual | El analista deriva al comité un caso `SUJETO_VERIFICACION` (zona gris) o aprobado por un monto alto. |
+| `PUT /decisiones/{id}/comite/fallo` | CU-4.2 · SD-04 | COMITE, ADMIN | Igual | Fallo del comité, con acta y votos → `tb_decision`. |
+| `PUT /decisiones/{id}/condiciones` | CU-4.3 · SD-04 | ANALISTA, RIESGO, COMITE, ADMIN | Igual | Define tasa, plazo, cupo y garantía → `tb_condicion_credito`; la oferta pasa a 5.1. |
 | `POST /movil/solicitudes/{id}/aceptacion` | CU-5.2 · SD-05 | SOCIO | Sin endpoint en el SAD (en SD-05 el socio firma en agencia) | El socio acepta la oferta desde la app. |
-| `POST /solicitudes/{id}/formalizacion` | CU-5.1 · CU-5.2 · SD-05 | OPERACIONES, ADMIN | `POST /api/v1/formalizaciones` | Contrato, pagaré y garantías; habilita el desembolso. |
-| `POST /solicitudes/{id}/desembolso` | CU-5.3 · SD-05 | OPERACIONES, ADMIN | `POST /api/v1/desembolsos` | Acredita en el core y genera la tabla de amortización con `PKG_CREDITO.DESEMBOLSAR`. |
-| `GET /cartera` · `GET /cartera/{id}` · `POST /cartera/monitoreo` | CU-6.1 · SD-06 | Personal · CARTERA, RIESGO, ADMIN | Sin endpoint en el SAD (lo dispara el scheduler) | Cartera activa (`V_CARTERA`) y actualización de mora, categoría y alertas con `PKG_CREDITO.ACTUALIZAR_CARTERA`. |
+| `POST /formalizaciones` | CU-5.1 · CU-5.2 · SD-05 [cliente acepta] | OPERACIONES, ADMIN | Igual | Aceptación, contrato, pagaré y garantías; habilita el desembolso. |
+| `PATCH /solicitudes/{id}` · `PATCH /movil/solicitudes/{id}` | SD-05 [cliente rechaza] | ASESOR, ANALISTA, OPERACIONES, ADMIN · SOCIO | Igual | Marca la solicitud como `DESISTIDA` (cuerpo `{"estado":"DESISTIDA"}`); no se admite con el contrato firmado. |
+| `POST /desembolsos` | CU-5.3 · SD-05 | OPERACIONES, ADMIN | Igual | Acredita en el core y genera la tabla de amortización con `PKG_CREDITO.DESEMBOLSAR` → 201 Created. |
+| `GET /cartera` · `GET /cartera/{id}` · `POST /cartera/monitoreo` | CU-6.1 · SD-06 | Personal · CARTERA, RIESGO, ADMIN | Sin endpoint en el SAD (lo dispara el scheduler) | Cartera activa (`LST_CARTERA_ACTIVA`) y actualización de mora, categoría y alertas con `PKG_CREDITO.ACTUALIZAR_CARTERA`. El scheduler `Programador` lo ejecuta a diario a las 02:00. |
 | `GET /alertas` · `POST /alertas/{id}/atencion` | CU-6.1 · CU-6.2 | Personal · COBRANZA, CARTERA, RIESGO, ADMIN | Sin endpoint en el SAD | Alertas tempranas y su atención → `tb_alerta_cartera`. |
-| `POST /cartera/{id}/gestiones` | CU-6.2 · SD-06 | COBRANZA, CARTERA, ADMIN | `POST /api/v1/cobranzas` + `PUT /api/v1/cobranzas/{id}` | Registra la gestión de cobranza → `tb_gestion_cobranza`. |
+| `POST /cobranzas` | CU-6.2 · SD-06 | CARTERA, ADMIN | Igual | Cartera asigna el caso a un gestor, con la alerta que lo origina → `tb_gestion_cobranza` (`ASIGNADA`). |
+| `PUT /cobranzas/{id}` | CU-6.2 · SD-06 | COBRANZA, CARTERA, ADMIN | Igual | El gestor registra la acción y el resultado (`EJECUTADA`); una demanda pasa el crédito a judicial. |
+| `GET /cobranzas/gestores` · `GET /cobranzas/visitas` | CU-6.2 | Personal | Sin endpoint en el SAD | Gestores activos y deudores con más de 90 días para visitar (`LST_MORA_4M`). |
 | `POST /cartera/{id}/pagos` · `POST /movil/creditos/{id}/pagos` | CU-06 | OPERACIONES, CARTERA, COBRANZA, ADMIN · SOCIO | Sin endpoint en el SAD | Pago en ventanilla o desde la app (débito en el core) con `PKG_CREDITO.REGISTRAR_PAGO`. |
-| `GET /provisiones` · `POST /provisiones/calculo` | CU-6.3 · SD-06 | Personal · CARTERA, RIESGO, ADMIN | Sin endpoint en el SAD (lo dispara el scheduler) | Pérdida esperada PD × LGD × EAD con `PKG_CREDITO.CALCULAR_PROVISIONES`. |
+| `GET /provisiones` · `POST /provisiones/calculo` | CU-6.3 · SD-06 | Personal · CARTERA, RIESGO, ADMIN | Sin endpoint en el SAD (lo dispara el scheduler) | Pérdida esperada PD × LGD × EAD con `PKG_CREDITO.CALCULAR_PROVISIONES`; el scheduler la calcula a diario a las 02:30. |
 | `GET /movil/consentimientos` · `POST /movil/consentimientos` · `POST /movil/consentimientos/{id}/revocacion` | LOPDP (GuardrailLOPDP) | SOCIO | Sin endpoint en el SAD | Consulta, firma y revocación de la autorización LOPDP. |
 
 **Endpoints de soporte** (sin correspondencia en los diagramas de secuencia): `/auth/**` (ingreso, sesión y recuperación de clave), `/info/**` (productos, agencias, avisos y simulador, leídos de la nube privada), `GET /panel`, `GET /catalogos/etapas`, `GET /catalogos/productos`, `GET /core/socios/{cedula}`, `GET /solicitudes` (bandeja), `GET /solicitudes/{id}` (expediente), `GET /solicitudes/{id}/documentos/{idDocumento}/archivo`, y en la app `GET /movil/inicio`, `GET /movil/solicitudes`, `GET /movil/solicitudes/{id}` y `GET /movil/creditos/{id}`. Con el perfil `simulador`, `/sim/**` reemplaza al core bancario, a los servicios externos y a la nube privada.
 
-**Solo en el SAD (Objetivo):** `PATCH /api/v1/solicitudes/{id}` para marcar una solicitud como Desistida cuando el cliente rechaza las condiciones; el prototipo no tiene ese estado (los estados están en `tb_solicitud_credito.estado`). El monitoreo de cartera y el cálculo de provisiones no tienen scheduler: se disparan con los endpoints de la tabla.
 
 ---
 
@@ -2634,13 +2639,13 @@ El prototipo no usa las carpetas `/apps`, `/services`, `/platform`, `/infra`, `/
 | **Componente (Word)** | **Estado** | **Quién cumple hoy su función** |
 | :--- | :--- | :--- |
 | Reverse Proxy / Balancer con WAF | Implementado, parcial | nginx de cada app (`:8081`, `:8082`): sirve la SPA, hace proxy de `/api` y añade CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy`. Sin WAF ni balanceo. |
-| Identity Server (SSO, LDAP/AD) | Objetivo | `core-api` emite y valida JWT HS256 (`AutenticacionServicio`, `SeguridadConfig`); las cuentas están en `tb_usuario`. |
+| Identity Server (SSO, LDAP/AD) | Objetivo | `core-api` emite y valida JWT RS256 (`AutenticacionServicio`, `SeguridadConfig`); las cuentas están en `tb_usuario`. Otro servicio puede validar los tokens solo con la clave pública. |
 | API Manager y Guardrail LOPDP | Objetivo (API Manager) · Implementado (LOPDP) | `core-api`: roles por endpoint, CORS restringido y errores uniformes (`ManejoErrores`). El consentimiento LOPDP lo exigen `core-api` y la FK de Oracle. |
 | ESB y conectores App Core | Objetivo | Clientes REST directos en `integracion/` (`CoreBancarioCliente`, `ServiciosExternosCliente`, `NubePrivadaCliente`), con timeouts de 3 s y 8 s y errores traducidos. |
-| Message Queue | Objetivo | Llamadas síncronas. El evento «DatosConsolidados» se reemplaza por la secuencia de `SolicitudServicio.procesar`. |
-| Business Process Server (BPMN) | Objetivo | `PKG_CREDITO.AVANZAR_ETAPA` registra cada transición en `tb_historial_solicitud`. |
+| Message Queue | Objetivo | Llamadas síncronas. El evento «DatosConsolidados» se reemplaza por la llamada `POST …/datos-externos`, que consolida el vector y encadena SD-03 y CU-4.1. |
+| Business Process Server (BPMN) | Objetivo | `PKG_CREDITO.AVANZAR_ETAPA` registra cada transición en `tb_historial_solicitud`; el scheduler `Programador` de `core-api` ejecuta a diario el monitoreo (02:00) y las provisiones (02:30) de SD-06. |
 | Services (Backend Groovy + ML Scoring) | Implementado (Groovy) · Objetivo (Python) | `core-api`; el score lo calcula `MotorScoring.groovy` (`logit-pjl-v1.2`). |
-| Data Stores (Oracle de Listas) | Implementado | Oracle, esquema `PJL_CREDITO`; las «Listas SQL controladas» son las vistas `V_*` (sección 10). |
+| Data Stores (Oracle de Listas) | Implementado | Oracle, esquema `SCORE_PJL`; las «Listas SQL controladas» son las vistas `V_*` y `LST_*` (sección 10). |
 | Cache Server (Redis) | Objetivo, opcional | No se usa. `/info/**` guarda en memoria lo que lee de la nube privada. |
 | BI / Reporting, Monitoring y Log Storage | Implementado, parcial | Vistas `V_KPI_ETAPAS`, `V_INDICADORES` y `V_PROVISIONES_RESUMEN` para el panel; `/actuator/health`; bitácora en `tb_auditoria`. APM y Log Storage: Objetivo. |
 | Contratos OpenAPI y bibliotecas compartidas | Objetivo | Los contratos están en los controladores de `core-api` y en el cliente HTTP de cada app. |
@@ -2720,7 +2725,7 @@ flowchart TB
     A[core-api :8080 · Groovy / Spring Boot · JWT]
   end
   subgraph Datos
-    O[(Oracle Free :1521 · PJL_CREDITO\ntablas, vistas V_*, PKG_CREDITO)]
+    O[(Oracle Free :1521 · SCORE_PJL\ntablas, vistas V_* y LST_*, PKG_CREDITO)]
   end
   subgraph Sistemas de la cooperativa
     C[Core bancario · API]
@@ -2745,11 +2750,11 @@ flowchart TB
 | :--- | :--- |
 | Estaciones de trabajo y dispositivos móviles | Navegador con la Web Trx; teléfono con la PWA instalable. Sin `.apk` ni `.ipa`. |
 | NGINX Reverse Proxy / WAF | Un contenedor nginx por app (`web` en `:8081`, `movil` en `:8082`), sin WAF. TLS: delante de nginx en producción. |
-| API Manager + Identity Server | Dentro de `core-api` (JWT HS256, roles por endpoint). |
+| API Manager + Identity Server | Dentro de `core-api` (JWT RS256, roles por endpoint). |
 | Backend Principal (Groovy / Spring Boot JVM) | Contenedor `core-api` en `:8080`. |
 | Motor Scoring ML & Orquestador BPMN | Dentro de `core-api` (`MotorScoring.groovy`) y de Oracle (`PKG_CREDITO.AVANZAR_ETAPA`). |
 | ESB / Message Queue | Clientes REST de `core-api` (`integracion/`). |
-| Servidor Oracle Database | Contenedor Oracle Free 23 (`gvenzl/oracle-free`) en `:1521`, esquema `PJL_CREDITO`. |
+| Servidor Oracle Database | Contenedor Oracle Free 23 (`gvenzl/oracle-free`) en `:1521`, esquema `SCORE_PJL`. |
 | Core Bancario & LDAP/AD | Simulador del core en `core-api`; sin LDAP/AD. |
 | Cache Server (Redis) | No se despliega. |
 | Monitoring APM, Log Storage & BI | `/actuator/health`, `tb_auditoria` y las vistas del panel; Mailpit (`:8025`) recibe los correos en desarrollo. |
@@ -2759,9 +2764,9 @@ flowchart TB
 ## 10. VISTA DE DATOS
 
 ### 10.1. Visión General
-El sistema persiste toda su información en una base relacional Oracle (esquema `PJL_CREDITO`), sin bases NoSQL ni vectoriales, bajo la norma ISO/IEC 25012 de Calidad de Datos. Las lecturas del proceso salen de 9 vistas `V_*`: son las «Listas SQL controladas» del SAD, que desacoplan a la Web y la App de las tablas. Las operaciones de dinero y las transiciones de etapa pasan por el paquete PL/SQL `PKG_CREDITO`. El core bancario no se consulta desde Oracle: `core-api` lo lee por API y guarda lo necesario en `tb_datos_internos`.
+El sistema persiste toda su información en una base relacional Oracle (esquema `SCORE_PJL`), sin bases NoSQL ni vectoriales, bajo la norma ISO/IEC 25012 de Calidad de Datos. Las lecturas del proceso salen de 12 vistas: las 9 `V_*` y las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M` de la sección 9. Son las «Listas SQL controladas» del SAD, que desacoplan a la Web y la App de las tablas. Las operaciones de dinero y las transiciones de etapa pasan por el paquete PL/SQL `PKG_CREDITO`. El core bancario no se consulta desde Oracle: `core-api` lo lee por API y guarda lo necesario en `tb_datos_internos`.
 
-> **Adecuación (Anexo A, fila A-04).** El Word (1.0.0) describía tres motores de persistencia con cinco tablas e identificadores `UUID`, y la sección 9 (1.5.0) un esquema `SCORE_PJL` con las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. Esta sección se generó desde `dev/pjl-credito/src/Database/oracle/01_esquema.sql` y `04_vistas.sql`. Equivalencias: `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `tb_feature_vector_local` → `tb_datos_internos` + `tb_consulta_externa`; `UUID` → `NUMBER` con identidad. Las listas `LST_*` y el esquema `SCORE_PJL` quedan como **Objetivo**.
+> **Adecuación (Anexo A, fila A-04).** El Word (1.0.0) describía tres motores de persistencia con cinco tablas e identificadores `UUID`, y la sección 9 (1.5.0) un esquema `SCORE_PJL` con las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. Esta sección se generó desde `dev/pjl-credito/src/Database/oracle/01_esquema.sql` y `04_vistas.sql`. El esquema `SCORE_PJL`, las listas `LST_*` y `tb_feature_vector_local` (el vector consolidado de CU-2.3) siguen el Word. Equivalencias: `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `UUID` → `NUMBER` con identidad.
 
 ### 10.2. Modelo de Datos
 El modelo gira en torno a `tb_solicitud_credito`: la solicitud pertenece a un `tb_socio`, se ampara en un `tb_consentimiento_lopdp` y avanza por las subetapas de `tb_subetapa`. Cada etapa del Value Stream deja sus propias tablas, y el desembolso crea un `tb_credito` con su tabla de amortización (`tb_cuota`), pagos, alertas, gestiones de cobranza y provisiones. `tb_auditoria` no tiene claves foráneas.
@@ -2789,6 +2794,7 @@ erDiagram
   TB_SOLICITUD_CREDITO ||--o{ TB_DOCUMENTO : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o| TB_DATOS_INTERNOS : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o{ TB_CONSULTA_EXTERNA : "id_solicitud"
+  TB_SOLICITUD_CREDITO ||--o| TB_FEATURE_VECTOR_LOCAL : "id_solicitud"
   TB_CONSENTIMIENTO_LOPDP ||--o{ TB_CONSULTA_EXTERNA : "id_consentimiento"
   TB_SOLICITUD_CREDITO ||--o| TB_EVALUACION : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o{ TB_DECISION : "id_solicitud"
@@ -2809,15 +2815,16 @@ erDiagram
   TB_CREDITO ||--o{ TB_PAGO : "id_credito"
   TB_CREDITO ||--o{ TB_ALERTA_CARTERA : "id_credito"
   TB_CREDITO ||--o{ TB_GESTION_COBRANZA : "id_credito"
+  TB_ALERTA_CARTERA ||--o{ TB_GESTION_COBRANZA : "id_alerta"
   TB_CREDITO ||--o{ TB_PROVISION : "id_credito"
 ```
 
-Las figuras omiten las claves foráneas que solo registran qué usuario hizo cada acción; todas apuntan a `tb_usuario`: `tb_solicitud_credito.id_asesor`, `tb_validacion_kyc.id_usuario`, `tb_decision.id_usuario`, `tb_condicion_credito.definido_por`, `tb_gestion_cobranza.id_usuario`.
+Las figuras omiten las claves foráneas que solo registran qué usuario hizo cada acción; todas apuntan a `tb_usuario`: `tb_solicitud_credito.id_asesor`, `tb_validacion_kyc.id_usuario`, `tb_decision.id_usuario`, `tb_condicion_credito.definido_por`, `tb_gestion_cobranza.id_usuario` (gestor) y `tb_gestion_cobranza.id_asignado_por`.
 
 ### 10.3. Diccionarios de Datos
-El esquema tiene 28 tablas. Para cada una se indican la etapa o el caso de uso que la llena y, desplegando su nombre, sus columnas con tipo, nulabilidad, claves y restricciones, tal como están en `01_esquema.sql`.
+El esquema tiene 29 tablas. Para cada una se indican la etapa o el caso de uso que la llena y, desplegando su nombre, sus columnas con tipo, nulabilidad, claves y restricciones, tal como están en `01_esquema.sql`.
 
-**Tabla 10.1.** Tablas del esquema `PJL_CREDITO`
+**Tabla 10.1.** Tablas del esquema `SCORE_PJL`
 
 | **Tabla** | **Etapa / CU** | **Contenido** |
 | :--- | :--- | :--- |
@@ -2834,10 +2841,11 @@ El esquema tiene 28 tablas. Para cada una se indican la etapa o el caso de uso q
 | `tb_referencia` | CU-1.1 | Referencias bancarias, comerciales y personales. |
 | `tb_bien` | CU-1.1 / CU-1.3 | Bienes declarados, con su valor comercial (respaldo de garantías). |
 | `tb_situacion_financiera` | CU-1.1 | Activos, pasivos, ingresos y egresos mensuales; totales y disponible como columnas virtuales. |
-| `tb_validacion_kyc` | CU-1.2 | Resultado del KYC: cédula, Registro Civil, biometría y listas UAFE/OFAC/ONU. |
+| `tb_validacion_kyc` | CU-1.2 | Resultado del KYC: cédula, nombres y fecha de nacimiento contra el Registro Civil (sin biometría) y listas UAFE/OFAC/ONU. |
 | `tb_documento` | CU-1.3 | Documentos del expediente digital (URI en la nube privada y hash SHA-256). |
 | `tb_datos_internos` | CU-2.1 | Historial del socio en la cooperativa, leído del core bancario. |
 | `tb_consulta_externa` | CU-2.2 | Consulta al buró y a la central de riesgos SB/SEPS; exige consentimiento LOPDP (FK). |
+| `tb_feature_vector_local` | CU-2.3 | Vector de variables consolidado e imputado que entra al modelo (versión `vars-pjl-v1`). |
 | `tb_evaluacion` | CU-2.3 · CU-03 | Integración de datos, filtros knock-out, capacidad de pago, PD, score, categoría y factores del modelo. |
 | `tb_decision` | CU-4.1 · CU-4.2 | Dictámenes de la matriz automática, del analista y del comité (con acta y votos). |
 | `tb_condicion_credito` | CU-4.3 · CU-05 | Condiciones aprobadas y su aceptación, contrato, pagaré y garantías. |
@@ -2845,7 +2853,7 @@ El esquema tiene 28 tablas. Para cada una se indican la etapa o el caso de uso q
 | `tb_cuota` | CU-5.3 · CU-06 | Tabla de amortización (cuota francesa) y lo pagado de cada cuota. |
 | `tb_pago` | CU-06 | Pagos recibidos y cómo se aplicaron a capital, interés y mora. |
 | `tb_alerta_cartera` | CU-6.1 | Alertas tempranas de deterioro de la cartera. |
-| `tb_gestion_cobranza` | CU-6.2 | Gestiones de cobranza preventiva, temprana y judicial. |
+| `tb_gestion_cobranza` | CU-6.2 | Casos de cobranza: Cartera los asigna a un gestor (ASIGNADA) y el gestor registra la acción (EJECUTADA). |
 | `tb_provision` | CU-6.3 | Provisiones por período: pérdida esperada = PD × LGD × EAD (columna virtual). |
 | `tb_historial_solicitud` | Trazabilidad | Cada transición de subetapa; alimenta la línea de tiempo del personal y del socio. |
 | `tb_auditoria` | Trazabilidad | Bitácora de acciones: login, KYC, motor, comité, desembolso, pagos y consentimientos. |
@@ -3026,7 +3034,7 @@ Restricciones de tabla: `CONSTRAINT ck_usuario_socio CHECK ((rol = 'SOCIO' AND i
 | `id_asesor` | NUMBER(8) | Sí | FK → `tb_usuario` | — |
 | `id_etapa` | NUMBER(1) | No | FK → `tb_etapa` | Por defecto `1` |
 | `id_subetapa` | VARCHAR2(4) | No | FK → `tb_subetapa` | Por defecto `'1.1'` |
-| `estado` | VARCHAR2(15) | No | — | Por defecto `'EN_PROCESO'`; Valores: EN_PROCESO, EN_COMITE, APROBADA, RECHAZADA, DESEMBOLSADA, ANULADA |
+| `estado` | VARCHAR2(15) | No | — | Por defecto `'EN_PROCESO'`; Valores: EN_PROCESO, EN_COMITE, APROBADA, RECHAZADA, DESEMBOLSADA, DESISTIDA, ANULADA |
 | `dictamen` | VARCHAR2(20) | Sí | — | Valores: APROBADO, RECHAZADO, SUJETO_VERIFICACION |
 | `es_pep` | CHAR(1) | No | — | Por defecto `'N'`; Valores: S, N |
 | `declara_licitud` | CHAR(1) | No | — | Por defecto `'S'`; Valores: S, N |
@@ -3194,8 +3202,8 @@ Restricciones de tabla: `CONSTRAINT uk_conyuge_solicitud UNIQUE (id_solicitud)`
 | `id_solicitud` | NUMBER(10) | No | FK → `tb_solicitud_credito` | Borrado en cascada |
 | `cedula_verificada` | CHAR(1) | No | — | Valores: S, N |
 | `nombre_registro_civil` | VARCHAR2(150) | Sí | — | — |
-| `biometria_validada` | CHAR(1) | No | — | Valores: S, N |
-| `similitud_biometrica` | NUMBER(5,2) | Sí | — | — |
+| `fecha_nacimiento_rc` | DATE | Sí | — | — |
+| `datos_validados` | CHAR(1) | No | — | Valores: S, N |
 | `lista_uafe` | VARCHAR2(16) | No | — | Valores: SATISFACTORIO, NO_SATISFACTORIO |
 | `lista_ofac` | VARCHAR2(16) | No | — | Valores: SATISFACTORIO, NO_SATISFACTORIO |
 | `lista_onu` | VARCHAR2(16) | No | — | Valores: SATISFACTORIO, NO_SATISFACTORIO |
@@ -3266,6 +3274,22 @@ Restricciones de tabla: `CONSTRAINT uk_kyc_solicitud UNIQUE (id_solicitud)`
 | `fecha_consulta` | TIMESTAMP | No | — | Por defecto `LOCALTIMESTAMP` |
 
 Restricciones de tabla: `CONSTRAINT uk_cext UNIQUE (id_solicitud, fuente)`
+
+</details>
+
+<details>
+<summary><code>tb_feature_vector_local</code> · CU-2.3 · 6 columnas</summary>
+
+| **Campo** | **Tipo de dato** | **Null** | **Clave** | **Restricciones y notas** |
+| :--- | :--- | :--- | :--- | :--- |
+| `id_vector` | NUMBER(10) | No | PK | Identidad |
+| `id_solicitud` | NUMBER(10) | No | FK → `tb_solicitud_credito` | Borrado en cascada |
+| `version_variables` | VARCHAR2(20) | No | — | — |
+| `variables` | CLOB | No | — | Check: `variables IS JSON` |
+| `valores_imputados` | NUMBER(2) | No | — | Por defecto `0` |
+| `fecha` | TIMESTAMP | No | — | Por defecto `LOCALTIMESTAMP` |
+
+Restricciones de tabla: `CONSTRAINT uk_vector_solicitud UNIQUE (id_solicitud)`
 
 </details>
 
@@ -3431,20 +3455,26 @@ Restricciones de tabla: `CONSTRAINT uk_cuota UNIQUE (id_credito, numero)`
 </details>
 
 <details>
-<summary><code>tb_gestion_cobranza</code> · CU-6.2 · 10 columnas</summary>
+<summary><code>tb_gestion_cobranza</code> · CU-6.2 · 14 columnas</summary>
 
 | **Campo** | **Tipo de dato** | **Null** | **Clave** | **Restricciones y notas** |
 | :--- | :--- | :--- | :--- | :--- |
 | `id_gestion` | NUMBER(10) | No | PK | Identidad |
 | `id_credito` | NUMBER(10) | No | FK → `tb_credito` | Borrado en cascada |
+| `id_alerta` | NUMBER(10) | Sí | FK → `tb_alerta_cartera` | — |
+| `estado` | VARCHAR2(10) | No | — | Por defecto `'EJECUTADA'`; Valores: ASIGNADA, EJECUTADA |
 | `fase` | VARCHAR2(10) | No | — | Valores: PREVENTIVA, TEMPRANA, JUDICIAL |
-| `accion` | VARCHAR2(15) | No | — | Valores: LLAMADA, MENSAJE, VISITA, NOTIFICACION, ACUERDO_PAGO, DEMANDA |
-| `resultado` | VARCHAR2(15) | No | — | Valores: CONTACTADO, NO_CONTACTADO, PROMESA_PAGO, PAGO_REALIZADO, RENUENTE |
+| `accion` | VARCHAR2(15) | Sí | — | Valores: LLAMADA, MENSAJE, VISITA, NOTIFICACION, ACUERDO_PAGO, DEMANDA |
+| `resultado` | VARCHAR2(15) | Sí | — | Valores: CONTACTADO, NO_CONTACTADO, PROMESA_PAGO, PAGO_REALIZADO, RENUENTE |
 | `fecha_compromiso` | DATE | Sí | — | — |
 | `monto_compromiso` | NUMBER(12,2) | Sí | — | — |
 | `observacion` | VARCHAR2(500) | Sí | — | — |
 | `id_usuario` | NUMBER(8) | No | FK → `tb_usuario` | — |
+| `id_asignado_por` | NUMBER(8) | Sí | FK → `tb_usuario` | — |
+| `fecha_asignacion` | TIMESTAMP | Sí | — | — |
 | `fecha` | TIMESTAMP | No | — | Por defecto `LOCALTIMESTAMP` |
+
+Restricciones de tabla: `CONSTRAINT ck_gestion_ejecutada CHECK (estado = 'ASIGNADA' OR (accion IS NOT NULL AND resultado IS NOT NULL))`
 
 </details>
 
@@ -3501,7 +3531,7 @@ Restricciones de tabla: `CONSTRAINT uk_provision UNIQUE (periodo, id_credito)`
 
 ### 10.4. Vistas (Listas SQL Controladas)
 
-**Tabla 10.2.** Vistas de `04_vistas.sql`
+**Tabla 10.2.** Vistas y listas de `04_vistas.sql`
 
 | **Vista** | **Uso** |
 | :--- | :--- |
@@ -3514,6 +3544,9 @@ Restricciones de tabla: `CONSTRAINT uk_provision UNIQUE (periodo, id_credito)`
 | `V_TABLA_AMORTIZACION` | Tabla de amortización de cada crédito. |
 | `V_PROVISIONES_RESUMEN` | Provisiones del período por categoría (CU-6.3). |
 | `V_TARIFARIO` | Tarifario vigente. |
+| `LST_SOCIOS` | Ficha mínima del socio, consentimiento LOPDP vigente y créditos activos (sección 9). |
+| `LST_CARTERA_ACTIVA` | Cartera no cancelada con su asesor; la lee `GET /cartera` (CU-6.1). |
+| `LST_MORA_4M` | Deudores con más de 90 días de mora y su dirección, para las visitas de cobranza (CU-6.2, `GET /cobranzas/visitas`). |
 
 ### 10.5. Paquete `PKG_CREDITO`
 
@@ -3547,13 +3580,13 @@ El producto de software se evalúa formalmente bajo el estándar ISO/IEC 25010 (
 ## 12. SEGURIDAD
 
 ### 12.1. Visión General
-La arquitectura aplica principios de Seguridad por Diseño (Security by Design). En el prototipo, la autenticación usa JWT sin estado firmado con **HS256** y los roles se verifican en cada endpoint. Las claves se guardan con PBKDF2 o BCrypt, cada documento y cada firma LOPDP llevan su hash SHA-256, y el consentimiento LOPDP es precondición de la consulta al buró, también en la base. **Objetivo:** TLS 1.3 de extremo a extremo (hoy se pone delante de nginx al pasar a producción), cifrado AES-256 en reposo, JWT firmado con RSA emitido por el Identity Server (SSO) y verificación LOPDP en el pipeline CI/CD (Anexo A, filas A-06 y A-16).
+La arquitectura aplica principios de Seguridad por Diseño (Security by Design). En el prototipo, la autenticación usa JWT sin estado firmado con **RSA (RS256)** y los roles se verifican en cada endpoint. Las claves se guardan con PBKDF2 o BCrypt, cada documento y cada firma LOPDP llevan su hash SHA-256, y el consentimiento LOPDP es precondición de la consulta al buró, también en la base. **Objetivo:** TLS 1.3 de extremo a extremo (hoy se pone delante de nginx al pasar a producción), cifrado AES-256 en reposo, JWT emitido por el Identity Server (SSO) y verificación LOPDP en el pipeline CI/CD (Anexo A, filas A-06 y A-16).
 
 ### 12.2. Seguridad de Aplicaciones Web OWASP (OWASP Top 10 Web 2021)
 | **Riesgo OWASP Web** | **Descripción del Riesgo** | **Medida de Mitigación en la Arquitectura** |
 | :--- | :--- | :--- |
 | A01: Broken Access Control | Accesos no autorizados a datos de otros socios. | Roles por endpoint con `@PreAuthorize`; en `/movil/**` todo se filtra por el socio del token y un recurso ajeno responde 404. |
-| A02: Cryptographic Failures | Exposición de datos sensibles en tránsito o reposo. | JWT HS256 con secreto de 32 bytes o más; claves con PBKDF2 o BCrypt; hash SHA-256 de documentos, firmas LOPDP y tokens de recuperación; cédulas enmascaradas en la app del socio. **Objetivo:** TLS 1.3 interno y AES-256 en columnas sensibles de Oracle. |
+| A02: Cryptographic Failures | Exposición de datos sensibles en tránsito o reposo. | JWT RS256 con clave RSA de 2048 bits o más; claves con PBKDF2 o BCrypt; hash SHA-256 de documentos, firmas LOPDP y tokens de recuperación; cédulas enmascaradas en la app del socio. **Objetivo:** TLS 1.3 interno y AES-256 en columnas sensibles de Oracle. |
 | A03: Injection | Inyección de código SQL. | SQL con parámetros nombrados; los filtros dinámicos se arman solo con fragmentos fijos. |
 | A04: Insecure Design | Consulta al buró sin autorización del socio. | El consentimiento LOPDP es precondición del buró en `core-api` y en Oracle (FK obligatoria `tb_consulta_externa.id_consentimiento`); el socio puede revocarlo. |
 | A05: Security Misconfiguration | Configuraciones por defecto inseguras. | CSP, `X-Frame-Options`, `nosniff` y `Referrer-Policy` en nginx; CORS cerrado; `/sim/**` solo con el perfil `simulador`. Análisis automatizado en GitHub Actions: SonarQube, CodeQL, CodeNarc y Trivy. |
@@ -3591,24 +3624,24 @@ Este anexo registra cada diferencia entre el Word v7 (1.5.0) y este documento, p
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A-01 | §3 Objetivos (columna «Mecanismo») | Redis Feature Store, FastAPI asíncrono, Guardrail Agents, protocolo MCP y Terraform. | Motor en la capa control de `core-api`, lecturas desde vistas `V_*`, consentimiento exigido por FK, modelo versionado, imágenes Docker del release. Las metas (ASR) no cambian. | §3 es de 1.0.0 y contradice §2, §8 y §9 (Groovy/JVM, Oracle, Redis opcional). | Sí |
 | A-02 | §4 CU-02/CU-03 y §2, §8 (origen del score) | §4: el score viene del Buró AVAL, sin modelo propio. §2 y §8: motor de ML en Python (XGBoost) con RAG. | Score híbrido: el buró es un insumo y la regresión logística de `core-api` (`logit-pjl-v1.2`) calcula PD y score (0–1000). XGBoost y RAG: Objetivo. Nota en §4. | Decisión D1. Coincide con el código (`MotorScoring.groovy`). | Sí |
-| A-03 | §7.4 Interfaces | «CoreAPI (FastAPI)»; interfaces Next.js, Flutter y Streamlit; endpoints `/kyc`, `/datos-internos`, `/datos-externos`, `/decisiones/{id}/comite`, `/comite/fallo`, `/formalizaciones`, `/desembolsos`, `/cobranzas`. | `core-api` (Groovy/Spring Boot), Web Trx (Angular) y App del socio (React PWA). La Tabla 7.3 lista los endpoints reales con su equivalente en el SAD; los que solo existen en el SAD quedan como Objetivo. | §9 (1.5.0) y el código. | Sí |
-| A-04 | §10 Datos | PostgreSQL, Redis y Qdrant; 5 tablas con `UUID` (`tb_feature_vector_local`, `tb_dictamen_scoring`). §9: esquema `SCORE_PJL` con `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. | Oracle, esquema `PJL_CREDITO`: 28 tablas, 9 vistas `V_*` (= «Listas SQL controladas») y `PKG_CREDITO`, generados desde `01_esquema.sql` y `04_vistas.sql`. `SCORE_PJL` y `LST_*`: Objetivo. | §9 (1.5.0) y el código. | Sí |
+| A-03 | §7.4 Interfaces | «CoreAPI (FastAPI)»; interfaces Next.js, Flutter y Streamlit; endpoints `/kyc`, `/datos-internos`, `/datos-externos`, `/decisiones/{id}/comite`, `/comite/fallo`, `/formalizaciones`, `/desembolsos`, `/cobranzas`. | `core-api` (Groovy/Spring Boot), Web Trx (Angular) y App del socio (React PWA). Los endpoints de SD-01 a SD-06 son los del Word (Tabla 7.3) y el contrato está en `openapi-v1.yaml`; la tabla marca también los que el Word no tiene. | §9 (1.5.0) y el código. | Sí |
+| A-04 | §10 Datos | PostgreSQL, Redis y Qdrant; 5 tablas con `UUID` (`tb_feature_vector_local`, `tb_dictamen_scoring`). §9: esquema `SCORE_PJL` con `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. | Oracle, esquema `SCORE_PJL`: 29 tablas (incluida `tb_feature_vector_local`), 9 vistas `V_*`, las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`, y `PKG_CREDITO`, generados desde `01_esquema.sql` y `04_vistas.sql`. `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `UUID` → `NUMBER` con identidad. | §9 (1.5.0) y el código. | Sí |
 | A-05 | §11 Calidad | Dashboard Streamlit; explicabilidad con la Malla Agéntica RAG. | Web Trx y App del socio; explicabilidad con el aporte de cada variable guardado en `tb_evaluacion.factores`. RAG: Objetivo. | §9 (1.5.0) y el código. | Sí |
-| A-06 | §12 Seguridad | AES-256 en PostgreSQL, ORM SQLAlchemy, inyección de prompts, SSL Pinning en Flutter, Keychain/Keystore y biometría nativa. | Controles reales (JWT HS256, PBKDF2/BCrypt, SQL con parámetros nombrados, CSP en nginx, SHA-256, `tb_auditoria`, FK de consentimiento). AES-256, pinning, Keychain/Keystore y biometría: Objetivo. | El prototipo es Oracle + PWA, sin ORM ni LLM. | Sí |
+| A-06 | §12 Seguridad | AES-256 en PostgreSQL, ORM SQLAlchemy, inyección de prompts, SSL Pinning en Flutter, Keychain/Keystore y biometría nativa. | Controles reales (JWT RS256, PBKDF2/BCrypt, SQL con parámetros nombrados, CSP en nginx, SHA-256, `tb_auditoria`, FK de consentimiento). AES-256, pinning, Keychain/Keystore y biometría: Objetivo. | El prototipo es Oracle + PWA, sin ORM ni LLM. | Sí |
 | A-07 | Revisores | Anthony: «Malla Agéntica MCP». Martín: «DBA & Feature Store». Josué: «Next.js, Flutter, Streamlit». | Anthony: «core-api Groovy». Martín: «DBA Oracle». Josué: «Angular, React PWA». | El stack que se usa. Pendiente de confirmar con Anthony, Martín, Josué y Andrés. | Sí |
 | A-08 | §1.1 (errata) | «cumple strictly con» | «cumple estrictamente con» | Errata. | Sí |
 | A-09 | §13 (errata) | `ascardenas5@utol.edu.ec` | `ascardenas5@utpl.edu.ec` | Errata en el dominio de la UTPL. Pendiente de confirmar. | Sí |
 | A-10 | §9.2 (errata) | La Figura 9.1 está insertada a mitad de una palabra del párrafo («l[imagen]os nodos»). | El párrafo va completo y la figura después. | Errata de maquetación. | Sí |
 | A-11 | §4 CU-03 frente a `tb_subetapa` | Subcasos 3.1 Filtros · 3.2 Capacidad · 3.3 Segmentar riesgo (AVAL). | Se conservan los CU del Word. `ARQUITECTURA.md` documenta la correspondencia: CU-3.3 = subetapas 3.3 (Modelo) + 3.4 (Segmentación). | Decisión D4: solo documentar; cambiar el catálogo sería un cambio de código con migración. | No (ver A-19) |
-| A-12 | §4 CU-05 frente a `tb_subetapa` | 5.1 Validar expediente · 5.2 Instrumentar y firmar · 5.3 Desembolsar y legalizar. | Correspondencia: CU-5.1 → validación previa a `formalizacion`; CU-5.2 → `aceptacion` + `formalizacion` (subetapa 5.1); CU-5.3 → `desembolso` (subetapa 5.2). | Decisión D4. | No |
+| A-12 | §4 CU-05 frente a `tb_subetapa` | 5.1 Validar expediente · 5.2 Instrumentar y firmar · 5.3 Desembolsar y legalizar. | Correspondencia: CU-5.1 → validación previa a `POST /formalizaciones`; CU-5.2 → `aceptacion` + `formalizaciones` (subetapa 5.1); CU-5.3 → `POST /desembolsos` (subetapa 5.2). | Decisión D4. | No |
 | A-13 | §8.2 y §8.5 (estructura del monorepo) | `/apps`, `/services`, `/platform`, `/infra`, `/database`, `/shared`, `/.github` y `/devops`. | Tabla 8.6 con la ruta real de cada capa; `/platform` y `/shared` quedan como Objetivo. | El código. | Sí, como tabla de correspondencia |
-| A-14 | §2 y §8.4 (plataforma) | Identity Server SSO + LDAP/AD, API Manager, ESB, Message Queue, Orquestador BPMN, `openapi-v1.yaml`, `@pjl/shared-contracts`. | Tabla 8.7: cada componente con su estado y quién cumple hoy su función (JWT de `core-api`, clientes REST de `integracion/`, `PKG_CREDITO.AVANZAR_ETAPA`). | El código. | Sí |
+| A-14 | §2 y §8.4 (plataforma) | Identity Server SSO + LDAP/AD, API Manager, ESB, Message Queue, Orquestador BPMN, `openapi-v1.yaml`, `@pjl/shared-contracts`. | Tabla 8.7: cada componente con su estado y quién cumple hoy su función (JWT RS256 de `core-api`, clientes REST de `integracion/`, `PKG_CREDITO.AVANZAR_ETAPA` y el scheduler `Programador`). `openapi-v1.yaml` y `@pjl/shared-contracts` ya existen en `src/Shared/contracts`. | El código. | Sí |
 | A-15 | §9 Despliegue | Nube Privada IaaS con 3 subredes, Docker Compose/Kubernetes, Terraform/Ansible, `.apk`/`.ipa`. | §9.1–9.3 como topología objetivo, sin cambios; §9.4 nueva con la topología del prototipo UAT (Docker Compose, Oracle Free, Mailpit, `core-api` :8080, Web :8081, Móvil :8082). | El código. | Sí, la §9.4 |
-| A-16 | §12.1 (firma del JWT) | JWT con firma RSA. | JWT HS256 implementado; RSA como Objetivo junto con el Identity Server (SSO). | Decisión D2. | Sí |
+| A-16 | §12.1 (firma del JWT) | JWT con firma RSA. | JWT RS256 implementado en `core-api` (`PJL_JWT_CLAVE_PRIVADA` y `PJL_JWT_CLAVE_PUBLICA`). Que lo emita el Identity Server (SSO) sigue como Objetivo. | Decisión D2, ya cumplida en el código. | No: coincide con el Word |
 | A-17 | §4 Actores frente a roles | AsesorNegocios, AnalistaCreditoDatos, AnalistaRiesgoCrediticio, ComiteCreditoJefeCredito, OficialOperaciones, JefeAgencia, AnalistaCarteraRiesgos, GestorCobranza. | Sin cambios en el DAS. `PRODUCT.md` y el README del proyecto usan los nombres del SAD con el rol y el usuario demo al lado. JefeAgencia no tiene rol: Objetivo. | El código (`tb_usuario.rol`). | No |
 | A-18 | Figuras | 24 figuras incrustadas en el Word. | PNG en `docs/V7/img/`; Mermaid donde ya existía (CU, DC, SD, componentes) con enlace a la figura original; PNG para la Figura 4.0 (ArchiMate) y las 9.1 y 9.2 (despliegue). | Formato Markdown. | No |
 | A-19 | §4 frente a §6 y §7 (contradicción interna) | §4 (1.3.0): CU-03 con 3 subcasos y score del buró. §6 (1.1.0) y §7 (1.4.0): 4 subcasos (3.1 a 3.4) con `AplicacionModeloScoring`. | Nota en §4: por el criterio 1, §7 gana a §4; coincide con el prototipo y con D1. El texto de §4 no cambia. | Contradicción del propio Word. | Sí: alinear §4 a 4 subcasos o §6/§7 a 3 |
-| A-20 | §4 frente a Fig. 4.0, Fig. 4.1, §6, §7, §9 (KYC) | El v7 cambió la §4: el KYC valida datos contra el `ServicioRegistroCivil`, sin biometría. Las figuras 4.0 y 4.1, el DC-01 (§6), el SD-01 (§7) y la §9 (texto, Tabla 9.1 y Figura 9.1) siguen con biometría (`ServicioBiometricoRegCivil`). | Se copia cada sección como está en el Word. El prototipo mantiene una biometría simulada (`tb_validacion_kyc.biometria_validada`, selfie en la app). | Cambio del v7 aplicado solo en la §4. | Sí: completar el cambio en figuras, §6, §7 y §9 |
+| A-20 | §4 frente a Fig. 4.0, Fig. 4.1, §6, §7, §9 (KYC) | El v7 cambió la §4: el KYC valida datos contra el `ServicioRegistroCivil`, sin biometría. Las figuras 4.0 y 4.1, el DC-01 (§6), el SD-01 (§7) y la §9 (texto, Tabla 9.1 y Figura 9.1) siguen con biometría (`ServicioBiometricoRegCivil`). | Se copia cada sección como está en el Word. El prototipo ya sigue la §4 v7: valida cédula, nombres y fecha de nacimiento contra el Registro Civil, sin biometría (`tb_validacion_kyc.datos_validados`; «Verificar mis datos» en la app). | Cambio del v7 aplicado solo en la §4. | Sí: completar el cambio en figuras, §6, §7 y §9 |
 | A-21 | §6 Vista lógica | Claves `UUID`; `AplicacionModeloScoring «Automático LLM y RAG»`. | Sin cambios, con una nota: en el prototipo las claves son `NUMBER` con identidad y el modelo es la regresión logística. | §6 es de 1.1.0. | Sí |
 | A-22 | §7.1–7.3 Vista de procesos | Participantes `Interfaz…` (Next.js / Flutter / Streamlit), `CoreAPI (FastAPI)`, `FeatureStore (Redis)` y `MotorScoring LLMRAG`. | Sin cambios en los diagramas, con una nota que indica a qué pieza del prototipo corresponde cada participante. | §7 es de 1.4.0 y §9 (1.5.0) cambió el stack. | Sí |
 | A-23 | §2 Representación arquitectónica | Las 7 capas, sin estado. | Texto del Word más una tabla con el estado de cada capa (Implementado / Objetivo). | Regla de Objetivo frente a Implementado. | Sí |
