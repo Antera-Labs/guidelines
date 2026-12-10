@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | Workflows YAML (`.github/workflows/ci-cd.yml`) | `ci-cd.yml` como pipeline principal, más los workflows especializados | Hecho |
 | Compilación | Solo en el release (`build.yml`), por decisión del equipo: los PRs no generan builds | Hecho |
-| Pruebas unitarias/integración | `npm test` (Vitest) y `./gradlew test` en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
+| Pruebas unitarias/integración | `npm test` (Vitest), `./gradlew test` y `pytest` (servicios Python) en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
 | Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) | Hecho, falta el token (§ Puesta en marcha) |
 | Reportes de calidad/seguridad (SAST) | CodeQL, CodeNarc y SpotBugs + FindSecBugs en *Security*; Sonar | Hecho |
 | Reportes de cobertura | `test:coverage` (lcov) en SonarQube Cloud y como artefacto | Hecho (web). movil y core-api: pendiente |
@@ -61,7 +61,7 @@ flowchart LR
 |---|---|---|---|
 | Angular / React (`src/UIs`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
 | Groovy (`src/Services/core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
-| Python (`scripts/`) | CodeQL | SonarQube Cloud | — |
+| Python (`scripts/`, `src/Services/scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
 | Workflows de Actions | CodeQL | actionlint | — |
 | Dockerfiles / Compose | Trivy (imágenes, en el release) | SonarQube Cloud | — |
 | PL/SQL (Oracle) | — | — (solo planes de pago) | — |

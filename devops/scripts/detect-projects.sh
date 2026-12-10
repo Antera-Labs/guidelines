@@ -4,13 +4,14 @@
 # (listas JSON):
 #   ui         [{"dir","nombre","producto","mise","lock","imagen"}]                     src/UIs/<app>/package.json
 #   servicios  [{"dir","nombre","producto","mise","java","imagen"}]                     src/Services/<svc>/gradlew
+#   python     [{"dir","nombre","producto","python","pruebas","imagen"}]                src/Services/<svc>/requirements.txt
 #   productos  [{"dir","nombre","mise","contrato","compose","release","tokens"}]
 #   pipeline   true|false                                                               cambió .github/ o devops/
 #
 # Producto = carpeta organizada según el manual del equipo: dev/<producto>/ (hoy
 # dev/pjl-credito) o la raíz si algún día el sistema vive ahí. Dentro:
 #   src/UIs/<app>          apps (Angular, React…), con su package.json
-#   src/Services/<svc>     servicios (Groovy/Gradle), con su gradlew
+#   src/Services/<svc>     servicios (Groovy/Gradle), con su gradlew, o Python, con su requirements.txt
 #   tests/Services/<svc>   pruebas del servicio, fuera de su carpeta
 #   mise.toml y .config/   runtimes y contrato de herramientas del producto
 #   deployments/           Compose de desarrollo y del release
@@ -84,6 +85,7 @@ if [[ -d src/UIs || -d src/Services ]]; then productos_dirs+=("."); fi
 
 ui=()
 servicios=()
+python=()
 productos=()
 filas=()
 for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
@@ -123,9 +125,21 @@ for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
         servicios+=("{\"dir\":\"$dir\",\"nombre\":\"$nombre\",\"producto\":\"$producto\",\"mise\":$mise,\"java\":\"$java\",\"imagen\":$imagen}")
         filas+=("| \`$dir\` | gradle (Java $java) | se verifica |")
         ;;
+      requirements.txt)
+        pruebas="${p}tests/Services/$(basename "$dir")"
+        if ! cambio_en "$dir/" "${comunes[@]}" "$pruebas/"; then
+          filas+=("| \`$dir\` | python | — sin cambios |")
+          continue
+        fi
+        # Python: la versión de la imagen del servicio (FROM python:X.Y), la misma que usa run-tests.sh.
+        py="$(grep -hoE '^FROM python:[0-9]+\.[0-9]+' "$dir/Dockerfile" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+' | head -n 1 || true)"
+        py="${py:-3.12}"
+        python+=("{\"dir\":\"$dir\",\"nombre\":\"$nombre\",\"producto\":\"$producto\",\"python\":\"$py\",\"pruebas\":\"$pruebas\",\"imagen\":$imagen}")
+        filas+=("| \`$dir\` | python $py | se verifica |")
+        ;;
     esac
   done < <(find "${p}src/UIs" "${p}src/Services" -mindepth 2 -maxdepth 2 \
-    \( -name package.json -o -name gradlew \) 2>/dev/null | sort)
+    \( -name package.json -o -name gradlew -o -name requirements.txt \) 2>/dev/null | sort)
 
   if cambio_en "$p"; then
     compose="" release=""
@@ -145,6 +159,7 @@ fi
 {
   echo "ui=$(json ${ui[@]+"${ui[@]}"})"
   echo "servicios=$(json ${servicios[@]+"${servicios[@]}"})"
+  echo "python=$(json ${python[@]+"${python[@]}"})"
   echo "productos=$(json ${productos[@]+"${productos[@]}"})"
   echo "pipeline=$pipeline"
 } >>"$SALIDA"

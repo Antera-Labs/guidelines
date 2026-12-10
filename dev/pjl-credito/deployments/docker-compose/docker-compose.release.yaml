@@ -23,8 +23,8 @@ services:
       PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
       PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
       PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}
-      # Motor ML Scoring & RAG (SAD §2). Vacío: el motor usa solo el GLM v15 institucional.
-      PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-}
+      # Motor ML Scoring & RAG (SAD §2). Si no responde en 3 s, el motor usa el GLM v15 institucional.
+      PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8090}
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:?Falta PJL_SMTP_HOST}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:?Falta PJL_SMTP_PORT}
       PJL_SMTP_USUARIO: ${PJL_SMTP_USUARIO:-}
@@ -36,6 +36,16 @@ services:
     ports: ["8080:8080"]
     volumes:
       - expediente:/var/pjl/expediente
+    depends_on: [scoring-ml]
+    restart: unless-stopped
+
+  # Motor ML Scoring & RAG (Python). Solo lo llama core-api: no publica puertos.
+  # El modelo entrenado con la cartera de la cooperativa no viene en la imagen ni en el
+  # release: se monta desde PJL_MODELO_DIR. Sin él, usa el modelo base de la imagen.
+  scoring-ml:
+    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-scoring-ml:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    volumes:
+      - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
     restart: unless-stopped
 
   web:

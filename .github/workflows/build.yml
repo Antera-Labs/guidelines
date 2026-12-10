@@ -4,7 +4,8 @@ name: Build del release
 # versión nueva) y rollback.yml (si una versión anterior no tiene artefactos).
 # Construye todo el código del tag, no solo lo que cambió:
 #   apps       <producto>-<app>-vX.Y.Z.zip          bundle estático (nginx)
-#   servicios  <producto>-<svc>-vX.Y.Z.jar          jar ejecutable
+#   servicios  <producto>-<svc>-vX.Y.Z.jar          jar ejecutable (Gradle); los
+#              servicios Python se publican solo como imagen
 #   producto   <producto>-database-vX.Y.Z.zip       DDL y migraciones, sin datos de prueba
 #              <producto>-deployments-vX.Y.Z.zip    Compose del release + .env.example
 #   imágenes   ghcr.io/<owner>/<producto>-<proyecto>:vX.Y.Z y :<sha del commit>,
@@ -41,6 +42,7 @@ jobs:
     outputs:
       ui: ${{ steps.detect.outputs.ui }}
       servicios: ${{ steps.detect.outputs.servicios }}
+      python: ${{ steps.detect.outputs.python }}
       productos: ${{ steps.detect.outputs.productos }}
       imagenes: ${{ steps.imagenes.outputs.lista }}
       sha: ${{ steps.imagenes.outputs.sha }}
@@ -62,8 +64,9 @@ jobs:
         env:
           UI: ${{ steps.detect.outputs.ui }}
           SERVICIOS: ${{ steps.detect.outputs.servicios }}
+          PYTHON: ${{ steps.detect.outputs.python }}
         run: |
-          echo "lista=$(jq -cn --argjson a "$UI" --argjson b "$SERVICIOS" '[$a[], $b[] | select(.imagen) | {dir, nombre}]')" >> "$GITHUB_OUTPUT"
+          echo "lista=$(jq -cn --argjson a "$UI" --argjson b "$SERVICIOS" --argjson c "$PYTHON" '[$a[], $b[], $c[] | select(.imagen) | {dir, nombre}]')" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   ui:
