@@ -107,7 +107,7 @@ class SolicitudServicio {
         String actor = canal == 'MOVIL' ? 'Socio (app móvil)' : UsuarioActual.nombre()
         bd.avanzarEtapa(id, '1.1', 'Solicitud registrada',
                 String.format('%s por $%,.2f a %d meses. Canal: %s.', producto.nombre, monto, plazo, canal == 'MOVIL' ? 'app móvil' : 'agencia'), actor)
-        bd.avanzarEtapa(id, '1.2', 'Validación de identidad (KYC)', 'Pendiente de verificación de cédula, biometría y listas restrictivas.', actor)
+        bd.avanzarEtapa(id, '1.2', 'Validación de identidad (KYC)', 'Pendiente de verificación de cédula, datos del solicitante y listas restrictivas.', actor)
         bd.auditar(UsuarioActual.usuario(), 'CREAR_SOLICITUD', 'SOLICITUD', id, "Socio ${Cedula.enmascarar(cedula)}", UsuarioActual.ip())
         repo.cabecera(id)
     }
@@ -141,37 +141,43 @@ class SolicitudServicio {
         Map socio = socios.porId(s.idSocio as Long)
         String cedula = socio.cedula
 
+        // CU-1.2 (SAD v7): cédula vigente y datos del solicitante (nombres y fecha de nacimiento) contra el Registro Civil
         Map rc = externos.registroCivil(cedula) ?: [:]
-        Map bio = externos.biometria(cedula) ?: [:]
         Map listas = externos.listasRestrictivas(cedula) ?: [:]
         boolean cedulaOk = rc.estadoCedula == 'VIGENTE'
-        BigDecimal similitud = bio.similitud != null ? new BigDecimal(bio.similitud.toString()) : 0.0G
-        boolean bioOk = similitud >= 90.0G
+        LocalDate nacimientoRc = rc.fechaNacimiento ? LocalDate.parse(rc.fechaNacimiento as String) : null
+        boolean nombreOk = Cedula.mismoNombre(rc.nombre as String, "${socio.apellidoPaterno ?: ''} ${socio.apellidoMaterno ?: ''} ${socio.nombres ?: ''}")
+        boolean fechaOk = nacimientoRc != null && nacimientoRc == fechaLocal(socio.fechaNacimiento)
+        boolean datosOk = nombreOk && fechaOk
         boolean listasOk = ['uafe', 'ofac', 'onu'].every { listas[it] == 'SATISFACTORIO' }
-        String resultado = !listasOk ? 'RECHAZADO' : (cedulaOk && bioOk ? 'APROBADO' : 'OBSERVADO')
+        String resultado = !listasOk ? 'RECHAZADO' : (cedulaOk && datosOk ? 'APROBADO' : 'OBSERVADO')
+        List<String> diferencias = []
+        if (!cedulaOk) diferencias << 'la cédula no está vigente'
+        if (!nombreOk) diferencias << 'los nombres no coinciden'
+        if (!fechaOk) diferencias << 'la fecha de nacimiento no coincide'
 
         bd.ejecutar('DELETE FROM tb_validacion_kyc WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_validacion_kyc', [
-            id_solicitud : id, cedula_verificada: cedulaOk, nombre_registro_civil: rc.nombre, biometria_validada: bioOk,
-            similitud_biometrica: similitud, lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
+            id_solicitud : id, cedula_verificada: cedulaOk, nombre_registro_civil: rc.nombre, fecha_nacimiento_rc: nacimientoRc,
+            datos_validados: datosOk, lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
             lista_onu    : listas.onu ?: 'NO_SATISFACTORIO', resultado: resultado, id_usuario: UsuarioActual.idUsuario(),
-            observaciones: resultado == 'OBSERVADO' ? 'Requiere verificación presencial de identidad.' : null,
+            observaciones: resultado == 'OBSERVADO' ? "Registro Civil: ${diferencias.join(', ')}. Requiere verificación presencial.".toString() : null,
         ])
         String actor = UsuarioActual.rol() == 'SOCIO' ? 'Socio (app móvil)' : UsuarioActual.nombre()
         switch (resultado) {
             case 'APROBADO':
                 bd.avanzarEtapa(id, '1.3', 'Identidad verificada',
-                        String.format('Cédula vigente, biometría %.1f %%, listas UAFE/OFAC/ONU satisfactorias.', similitud), actor)
+                        'Cédula vigente, nombres y fecha de nacimiento confirmados en el Registro Civil, listas UAFE/OFAC/ONU satisfactorias.', actor)
                 break
             case 'OBSERVADO':
-                bd.avanzarEtapa(id, '1.2', 'Identidad observada', 'No se pudo confirmar la identidad en línea. Acércate a tu agencia con tu cédula.', actor)
+                bd.avanzarEtapa(id, '1.2', 'Identidad observada', 'No se pudo confirmar tus datos en el Registro Civil. Acércate a tu agencia con tu cédula.', actor)
                 break
             default:
                 cerrar(id, 'RECHAZADO')
                 bd.avanzarEtapa(id, '1.2', 'Solicitud cerrada', 'La solicitud no puede continuar. Tu asesor te explicará las alternativas.', 'Oficial de cumplimiento')
         }
         bd.auditar(UsuarioActual.usuario(), 'KYC', 'SOLICITUD', id, "Resultado ${resultado}", UsuarioActual.ip())
-        [resultado: resultado, cedulaVerificada: cedulaOk, similitudBiometrica: similitud, listas: listas, solicitud: repo.cabecera(id)]
+        [resultado: resultado, cedulaVerificada: cedulaOk, datosValidados: datosOk, listas: listas, solicitud: repo.cabecera(id)]
     }
 
     // ================================================================ 1.3 Recolección documental
@@ -331,8 +337,7 @@ class SolicitudServicio {
         Integer tiempo = repo.tiempoTrabajo(id)
         if (!tiempo) { imputados++; tiempo = 12 }
         def peor = (buro.peorCalificacion as String)?.take(1)
-        def fn = socio.fechaNacimiento
-        LocalDate nacimiento = fn instanceof LocalDate ? (LocalDate) fn : ((java.time.LocalDateTime) fn).toLocalDate()
+        LocalDate nacimiento = fechaLocal(socio.fechaNacimiento)
         int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
         def e = new MotorScoring.Entrada(
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer, tasa: producto.tasaReferencial as BigDecimal,
@@ -484,6 +489,10 @@ class SolicitudServicio {
     }
 
     // ================================================================ utilidades
+    static LocalDate fechaLocal(Object f) {
+        f == null ? null : f instanceof LocalDate ? (LocalDate) f : ((java.time.LocalDateTime) f).toLocalDate()
+    }
+
     private void cerrar(Long id, String dictamen) {
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'RECHAZADA', dictamen = :d, fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id",
                 [d: dictamen, id: id])

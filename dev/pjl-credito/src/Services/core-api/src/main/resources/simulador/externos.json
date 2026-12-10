@@ -3,11 +3,9 @@
   "registroCivil": {
    "cedula": "1145525752",
    "nombre": "JIMÉNEZ OCHOA MARÍA FERNANDA",
+   "fechaNacimiento": "1985-02-09",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.89
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -29,11 +27,9 @@
   "registroCivil": {
    "cedula": "1104244296",
    "nombre": "ORDÓÑEZ AGUIRRE GLORIA ESPERANZA",
+   "fechaNacimiento": "2003-05-31",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.83
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -55,11 +51,9 @@
   "registroCivil": {
    "cedula": "1130181835",
    "nombre": "OCHOA RAMÓN MILTON RODRIGO",
+   "fechaNacimiento": "1991-09-20",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.53
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -81,11 +75,9 @@
   "registroCivil": {
    "cedula": "1107517433",
    "nombre": "TINOCO JIMÉNEZ DARWIN PATRICIO",
+   "fechaNacimiento": "1987-07-14",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.13
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -107,11 +99,9 @@
   "registroCivil": {
    "cedula": "1112574411",
    "nombre": "VIVANCO TORRES JUAN PABLO",
+   "fechaNacimiento": "1964-04-03",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.89
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -133,11 +123,9 @@
   "registroCivil": {
    "cedula": "1941394312",
    "nombre": "VEGA EGUIGUREN ROSARIO DEL PILAR",
+   "fechaNacimiento": "1974-10-21",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.61
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -159,11 +147,9 @@
   "registroCivil": {
    "cedula": "1106709585",
    "nombre": "EGUIGUREN GRANDA MANUEL AGUSTÍN",
+   "fechaNacimiento": "2003-07-31",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.95
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -185,11 +171,9 @@
   "registroCivil": {
    "cedula": "1117124873",
    "nombre": "RIOFRÍO SOTO RÓMULO EFRAÍN",
+   "fechaNacimiento": "1984-10-12",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.62
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -211,11 +195,9 @@
   "registroCivil": {
    "cedula": "1153281728",
    "nombre": "GRANDA OJEDA PAOLA ANDREA",
+   "fechaNacimiento": "1999-01-24",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.81
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -237,11 +219,9 @@
   "registroCivil": {
    "cedula": "1130294901",
    "nombre": "OJEDA SÁNCHEZ SANDRA PATRICIA",
+   "fechaNacimiento": "2001-08-21",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.44
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -263,11 +243,9 @@
   "registroCivil": {
    "cedula": "1117264372",
    "nombre": "GUARNIZO TINOCO HERNÁN GONZALO",
+   "fechaNacimiento": "1992-01-20",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.04
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -289,11 +267,9 @@
   "registroCivil": {
    "cedula": "1117941821",
    "nombre": "MEDINA ABAD CARMEN LUCÍA",
+   "fechaNacimiento": "1984-05-12",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.28
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -315,11 +291,9 @@
   "registroCivil": {
    "cedula": "1133285526",
    "nombre": "ORDÓÑEZ CASTILLO LUZ MARINA",
+   "fechaNacimiento": "1992-03-13",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.47
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -341,11 +315,9 @@
   "registroCivil": {
    "cedula": "1122138678",
    "nombre": "QUIZHPE TORRES CARMEN LUCÍA",
+   "fechaNacimiento": "1972-02-29",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.5
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -367,11 +339,9 @@
   "registroCivil": {
    "cedula": "1121138711",
    "nombre": "LUDEÑA MONTESINOS GLORIA ESPERANZA",
+   "fechaNacimiento": "1966-11-19",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.28
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -393,11 +363,9 @@
   "registroCivil": {
    "cedula": "1116054279",
    "nombre": "VALDIVIESO JIMÉNEZ FRANKLIN GEOVANNY",
+   "fechaNacimiento": "1981-02-06",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.77
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -419,11 +387,9 @@
   "registroCivil": {
    "cedula": "1102472584",
    "nombre": "TINOCO PALADINES CARMEN LUCÍA",
+   "fechaNacimiento": "1967-08-21",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.52
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -445,11 +411,9 @@
   "registroCivil": {
    "cedula": "1920674965",
    "nombre": "BRAVO ABAD CRISTINA ALEJANDRA",
+   "fechaNacimiento": "1996-02-25",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.98
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -471,11 +435,9 @@
   "registroCivil": {
    "cedula": "1133156024",
    "nombre": "LOAIZA LUDEÑA MANUEL AGUSTÍN",
+   "fechaNacimiento": "1980-12-04",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.57
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -497,11 +459,9 @@
   "registroCivil": {
    "cedula": "1146005739",
    "nombre": "CORREA OCHOA CRISTINA ALEJANDRA",
+   "fechaNacimiento": "2001-05-04",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.21
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -523,11 +483,9 @@
   "registroCivil": {
    "cedula": "1108382274",
    "nombre": "CASTILLO QUIZHPE BYRON FABRICIO",
+   "fechaNacimiento": "1993-06-26",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.01
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -549,11 +507,9 @@
   "registroCivil": {
    "cedula": "1138836281",
    "nombre": "GUARNIZO CHAMBA BYRON FABRICIO",
+   "fechaNacimiento": "1981-10-03",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.85
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -575,11 +531,9 @@
   "registroCivil": {
    "cedula": "1925731570",
    "nombre": "LOAIZA ABAD WASHINGTON DARÍO",
+   "fechaNacimiento": "1983-01-27",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.33
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -601,11 +555,9 @@
   "registroCivil": {
    "cedula": "1143517918",
    "nombre": "CUENCA LUDEÑA NANCY BEATRIZ",
+   "fechaNacimiento": "1965-09-13",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.73
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -627,11 +579,9 @@
   "registroCivil": {
    "cedula": "1147599326",
    "nombre": "GUARNIZO ZHUNAULA HERNÁN GONZALO",
+   "fechaNacimiento": "2002-12-03",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.1
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -653,11 +603,9 @@
   "registroCivil": {
    "cedula": "1147497067",
    "nombre": "TINOCO OJEDA DIEGO ARMANDO",
+   "fechaNacimiento": "1977-06-08",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.82
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -679,11 +627,9 @@
   "registroCivil": {
    "cedula": "1137514574",
    "nombre": "RIOFRÍO GUARNIZO VERÓNICA DEL CISNE",
+   "fechaNacimiento": "2002-03-01",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.53
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -705,11 +651,9 @@
   "registroCivil": {
    "cedula": "1130359233",
    "nombre": "CHAMBA VEGA JENNY MARIBEL",
+   "fechaNacimiento": "1981-07-15",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.68
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -731,11 +675,9 @@
   "registroCivil": {
    "cedula": "1147938250",
    "nombre": "CHAMBA CUENCA CARLOS EDUARDO",
+   "fechaNacimiento": "1967-07-08",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.48
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -757,11 +699,9 @@
   "registroCivil": {
    "cedula": "1156986877",
    "nombre": "QUIZHPE CUENCA HERNÁN GONZALO",
+   "fechaNacimiento": "1976-08-09",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.05
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -783,11 +723,9 @@
   "registroCivil": {
    "cedula": "1124244318",
    "nombre": "TORRES IÑIGUEZ TERESA DE JESÚS",
+   "fechaNacimiento": "1986-09-04",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.23
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -809,11 +747,9 @@
   "registroCivil": {
    "cedula": "1123257303",
    "nombre": "LOAIZA VIVANCO SANDRA PATRICIA",
+   "fechaNacimiento": "2003-08-25",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.9
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -835,11 +771,9 @@
   "registroCivil": {
    "cedula": "1135203915",
    "nombre": "MERINO ARMIJOS KLEVER RICARDO",
+   "fechaNacimiento": "1977-10-23",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.31
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -861,11 +795,9 @@
   "registroCivil": {
    "cedula": "1106633595",
    "nombre": "AGUIRRE ARMIJOS GLORIA ESPERANZA",
+   "fechaNacimiento": "1974-05-01",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.81
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -887,11 +819,9 @@
   "registroCivil": {
    "cedula": "1130805318",
    "nombre": "TORRES OCHOA VERÓNICA DEL CISNE",
+   "fechaNacimiento": "1994-10-07",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.64
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -913,11 +843,9 @@
   "registroCivil": {
    "cedula": "1110652102",
    "nombre": "CUEVA AGUIRRE SANDRA PATRICIA",
+   "fechaNacimiento": "1981-09-25",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.41
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -939,11 +867,9 @@
   "registroCivil": {
    "cedula": "1122891029",
    "nombre": "IÑIGUEZ TINOCO WILSON RAMIRO",
+   "fechaNacimiento": "1968-04-19",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.62
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -965,11 +891,9 @@
   "registroCivil": {
    "cedula": "1119656781",
    "nombre": "ARMIJOS QUIZHPE MARCO VINICIO",
+   "fechaNacimiento": "1975-08-07",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.04
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -991,11 +915,9 @@
   "registroCivil": {
    "cedula": "1131655324",
    "nombre": "RIOFRÍO CUENCA MÓNICA ALEXANDRA",
+   "fechaNacimiento": "1994-10-29",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.85
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1017,11 +939,9 @@
   "registroCivil": {
    "cedula": "1123110742",
    "nombre": "AGUIRRE VALDIVIESO MILTON RODRIGO",
+   "fechaNacimiento": "1983-04-19",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.28
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1043,11 +963,9 @@
   "registroCivil": {
    "cedula": "1152165989",
    "nombre": "PALADINES SARANGO VERÓNICA DEL CISNE",
+   "fechaNacimiento": "1985-11-11",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.21
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1069,11 +987,9 @@
   "registroCivil": {
    "cedula": "1105995201",
    "nombre": "CUENCA JIMÉNEZ DIANA CAROLINA",
+   "fechaNacimiento": "1988-10-29",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.96
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1095,11 +1011,9 @@
   "registroCivil": {
    "cedula": "1118963113",
    "nombre": "CUEVA AGUIRRE MARTHA CECILIA",
+   "fechaNacimiento": "1977-06-29",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 99.3
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1121,11 +1035,9 @@
   "registroCivil": {
    "cedula": "1115891986",
    "nombre": "VEGA TINOCO FAUSTO LEONARDO",
+   "fechaNacimiento": "1985-07-07",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.79
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1147,11 +1059,9 @@
   "registroCivil": {
    "cedula": "1126567435",
    "nombre": "CORREA SÁNCHEZ BYRON FABRICIO",
+   "fechaNacimiento": "1973-02-18",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 98.3
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1173,11 +1083,9 @@
   "registroCivil": {
    "cedula": "1118202553",
    "nombre": "LUDEÑA CUENCA PAOLA ANDREA",
+   "fechaNacimiento": "1984-01-31",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 96.2
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1199,11 +1107,9 @@
   "registroCivil": {
    "cedula": "1150342382",
    "nombre": "SOTO VEGA NANCY BEATRIZ",
+   "fechaNacimiento": "1974-07-17",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 93.68
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1225,11 +1131,9 @@
   "registroCivil": {
    "cedula": "1144838099",
    "nombre": "PALADINES TINOCO ROSA ELVIRA",
+   "fechaNacimiento": "1966-02-14",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.65
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1251,11 +1155,9 @@
   "registroCivil": {
    "cedula": "1143139242",
    "nombre": "GRANDA CORREA MILTON RODRIGO",
+   "fechaNacimiento": "1995-05-16",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.33
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1277,11 +1179,9 @@
   "registroCivil": {
    "cedula": "1134076460",
    "nombre": "TORRES GUARNIZO BLANCA AZUCENA",
+   "fechaNacimiento": "1967-07-30",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.89
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1303,11 +1203,9 @@
   "registroCivil": {
    "cedula": "1101182911",
    "nombre": "VEGA OJEDA MERCEDES ROSARIO",
+   "fechaNacimiento": "1975-12-13",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.02
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1329,11 +1227,9 @@
   "registroCivil": {
    "cedula": "1914685605",
    "nombre": "ZHUNAULA VIVANCO MARCO VINICIO",
+   "fechaNacimiento": "2000-08-23",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.89
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1355,11 +1251,9 @@
   "registroCivil": {
    "cedula": "1150847141",
    "nombre": "BRAVO OJEDA ROCÍO ELIZABETH",
+   "fechaNacimiento": "1996-07-24",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.26
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1381,11 +1275,9 @@
   "registroCivil": {
    "cedula": "1926671031",
    "nombre": "SARANGO MEDINA JOHANNA KATHERINE",
+   "fechaNacimiento": "1993-09-28",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.57
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1407,11 +1299,9 @@
   "registroCivil": {
    "cedula": "1149451815",
    "nombre": "VEGA BRAVO DIANA CAROLINA",
+   "fechaNacimiento": "1993-10-20",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.6
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1433,11 +1323,9 @@
   "registroCivil": {
    "cedula": "1140874619",
    "nombre": "ZHUNAULA MEDINA MARCO VINICIO",
+   "fechaNacimiento": "1964-08-05",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.58
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1459,11 +1347,9 @@
   "registroCivil": {
    "cedula": "1128065032",
    "nombre": "OCHOA MEDINA KLEVER RICARDO",
+   "fechaNacimiento": "1983-07-11",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 99.09
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1485,11 +1371,9 @@
   "registroCivil": {
    "cedula": "1126367083",
    "nombre": "RIOFRÍO VALDIVIESO CARMEN LUCÍA",
+   "fechaNacimiento": "1967-11-28",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 95.13
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1511,11 +1395,9 @@
   "registroCivil": {
    "cedula": "1133516516",
    "nombre": "RIOFRÍO AGUIRRE LUZ MARINA",
+   "fechaNacimiento": "1989-10-16",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 97.99
   },
   "listas": {
    "uafe": "SATISFACTORIO",
@@ -1537,11 +1419,9 @@
   "registroCivil": {
    "cedula": "1124053826",
    "nombre": "GRANDA ABAD PAOLA ANDREA",
+   "fechaNacimiento": "1988-02-04",
    "estadoCedula": "VIGENTE",
    "condicion": "CIUDADANO"
-  },
-  "biometria": {
-   "similitud": 94.14
   },
   "listas": {
    "uafe": "SATISFACTORIO",

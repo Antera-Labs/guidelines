@@ -62,4 +62,14 @@ class MotorScoringTest {
         assertFalse(Cedula.valida('9910034065'))
         assertEquals('******4065', Cedula.enmascarar('1710034065'))
     }
+
+    @Test
+    void comparaNombresContraElRegistroCivil() {
+        assertTrue(Cedula.mismoNombre('JIMÉNEZ OCHOA MARÍA FERNANDA', 'Jiménez Ochoa María Fernanda'))
+        assertTrue(Cedula.mismoNombre('JIMENEZ OCHOA MARIA FERNANDA', 'María Fernanda Jiménez Ochoa'))
+        assertFalse(Cedula.mismoNombre('JIMENEZ OCHOA MARIA', 'Jiménez Ochoa María Fernanda'))
+        assertFalse(Cedula.mismoNombre(null, 'Jiménez Ochoa María Fernanda'))
+        assertFalse(Cedula.mismoNombre('', ''))
+    }
+
 }

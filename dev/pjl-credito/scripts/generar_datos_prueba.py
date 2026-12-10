@@ -16,6 +16,7 @@ import json
 import math
 import random
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ SALIDA_SQL = RAIZ / "src/Database/oracle/05_datos_prueba.sql"
 SIM = RAIZ / "src/Services/core-api/src/main/resources/simulador"
 
 R = random.Random(20261115)
+HOY = date.today()
 CLAVE_DEMO = "Pjl.2026"
 
 # ---------------------------------------------------------------- catálogos
@@ -331,9 +333,10 @@ def main():
         }
         socios.append(s)
         calle = R.choice(ubic[5])
+        s["nacimiento"] = HOY - timedelta(days=edad * 365 + R.randint(10, 350))
         w(insert("tb_socio", {
             "id_socio": i, "numero_socio": s["numero"], "cedula": ced, "apellido_paterno": ap1, "apellido_materno": ap2,
-            "nombres": nombres, "fecha_nacimiento": Raw(fecha(edad * 365 + R.randint(10, 350))), "sexo": sexo,
+            "nombres": nombres, "fecha_nacimiento": Raw(f"DATE '{s['nacimiento'].isoformat()}'"), "sexo": sexo,
             "estado_civil": civil, "nacionalidad": "ECUATORIANA", "cargas_familiares": R.randint(0, 4),
             "separacion_bienes": "N",
             "instruccion": R.choice(["PRIMARIA", "SECUNDARIA", "SECUNDARIA", "TECNICO", "UNIVERSITARIO"]) if arq[0] not in ("EMPLEADO_PUBLICO", "HONORARIOS") else "UNIVERSITARIO",
@@ -377,9 +380,10 @@ def main():
                           "maxDiasMoraHistorico": mora_hist, "promedioDiasMora": round(mora_hist / 3, 2), "comportamiento": comp},
         }
         sb = R.randint(690, 860) if bueno else R.randint(520, 700)
+        R.uniform(93.5, 99.6)  # antes, similitud biométrica: se consume para no alterar el resto de la secuencia
         externos[s["cedula"]] = {
-            "registroCivil": {"cedula": s["cedula"], "nombre": f"{s['ap1'].upper()} {s['ap2'].upper()} {s['nombres'].upper()}", "estadoCedula": "VIGENTE", "condicion": "CIUDADANO"},
-            "biometria": {"similitud": round(R.uniform(93.5, 99.6), 2)},
+            "registroCivil": {"cedula": s["cedula"], "nombre": f"{s['ap1'].upper()} {s['ap2'].upper()} {s['nombres'].upper()}",
+                              "fechaNacimiento": s["nacimiento"].isoformat(), "estadoCedula": "VIGENTE", "condicion": "CIUDADANO"},
             "listas": {"uafe": "SATISFACTORIO", "ofac": "SATISFACTORIO", "onu": "SATISFACTORIO"},
             "buro": {"score": sb, "operacionesActivas": R.randint(0, 3), "deudaTotal": 0.0, "deudaVencida": 0.0,
                      "cuotaMensual": 0.0, "peorCalificacion": "A1" if bueno else R.choice(["A2", "B1", "B2"]), "maxDiasMora24m": 0 if bueno else R.randint(0, 25), "demandaJudicial": False},
@@ -649,16 +653,16 @@ def main():
         evento("1.1", "Solicitud registrada", f"{prod['nombre']} por ${ctx['monto']:,.2f} a {ctx['plazo']} meses. Canal: {'app móvil' if canal == 'MOVIL' else 'agencia ' + s['agencia']}.", actor_asesor)
         x = externos[s["cedula"]]
         if n_hasta >= ORDEN.index("1.2"):
-            evento("1.2", "Validación de identidad (KYC)", "Pendiente de verificación biométrica y listas restrictivas.", STAFF[asesor - 1][2])
+            evento("1.2", "Validación de identidad (KYC)", "Pendiente de verificación de cédula, datos del solicitante y listas restrictivas.", STAFF[asesor - 1][2])
         if n_hasta >= ORDEN.index("1.3"):
             id_kyc += 1
             w(insert("tb_validacion_kyc", {
                 "id_kyc": id_kyc, "id_solicitud": sol_id, "cedula_verificada": "S", "nombre_registro_civil": x["registroCivil"]["nombre"],
-                "biometria_validada": "S", "similitud_biometrica": x["biometria"]["similitud"], "lista_uafe": "SATISFACTORIO",
+                "fecha_nacimiento_rc": Raw(f"DATE '{x['registroCivil']['fechaNacimiento']}'"), "datos_validados": "S", "lista_uafe": "SATISFACTORIO",
                 "lista_ofac": "SATISFACTORIO", "lista_onu": "SATISFACTORIO", "resultado": "APROBADO",
                 "id_usuario": asesor, "fecha": Raw(hace(t_evento(ORDEN.index("1.3")))),
             }))
-            evento("1.3", "Identidad verificada", f"Cédula vigente, biometría {x['biometria']['similitud']:.1f} %, listas UAFE, OFAC y ONU satisfactorias.".replace(".", ",", 1) if False else f"Cédula vigente, biometría {x['biometria']['similitud']:.1f} %, listas UAFE/OFAC/ONU satisfactorias.", STAFF[asesor - 1][2])
+            evento("1.3", "Identidad verificada", "Cédula vigente, nombres y fecha de nacimiento confirmados en el Registro Civil, listas UAFE/OFAC/ONU satisfactorias.", STAFF[asesor - 1][2])
             docs = ["CEDULA", "PLANILLA_SERVICIO"] + (["RUC_RISE", "DECLARACION_SRI"] if independiente else ["ROL_PAGOS"])
             if n_hasta < ORDEN.index("2.1") and R.random() < 0.5:
                 docs = docs[:2]

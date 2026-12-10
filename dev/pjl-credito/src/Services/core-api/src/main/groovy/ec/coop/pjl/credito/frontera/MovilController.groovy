@@ -70,7 +70,7 @@ class MovilController {
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id), kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'similitudBiometrica']),
+        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id), kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados']),
              lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
     }
 

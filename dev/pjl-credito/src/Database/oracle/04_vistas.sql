@@ -68,7 +68,7 @@ SELECT b.*,
        -- Situación financiera
        sf.total_activos, sf.total_pasivos, sf.patrimonio, sf.total_ingresos, sf.total_egresos, sf.disponible,
        -- KYC
-       k.cedula_verificada, k.biometria_validada, k.similitud_biometrica, k.lista_uafe, k.lista_ofac, k.lista_onu,
+       k.cedula_verificada, k.datos_validados, k.nombre_registro_civil, k.lista_uafe, k.lista_ofac, k.lista_onu,
        k.resultado AS kyc_resultado, k.fecha AS kyc_fecha,
        -- Datos internos (core)
        di.antiguedad_meses, di.saldo_ahorros, di.saldo_certificados, di.saldo_plazo_fijo, di.creditos_anteriores,

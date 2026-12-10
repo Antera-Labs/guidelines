@@ -348,8 +348,8 @@
             <div class="sig-texto">
               <h2 id="sig-titulo">Validar identidad (KYC)</h2>
               <p>
-                Consulta la cédula en el Registro Civil, la biometría y las listas restrictivas
-                UAFE, OFAC y ONU.
+                Contrasta la cédula, los nombres y la fecha de nacimiento con el Registro Civil y
+                consulta las listas restrictivas UAFE, OFAC y ONU.
               </p>
             </div>
             @if (sesion.puede('ASESOR', 'ANALISTA')) {
@@ -1077,8 +1077,8 @@
                     <dd>{{ e['cedulaVerificada'] ? 'Vigente' : 'No verificada' }}</dd>
                   </div>
                   <div>
-                    <dt>Similitud biométrica</dt>
-                    <dd class="num">{{ e['similitudBiometrica'] | pct: 1 }}</dd>
+                    <dt>Nombres y fecha de nacimiento</dt>
+                    <dd>{{ e['datosValidados'] ? 'Coinciden' : 'No coinciden' }}</dd>
                   </div>
                   <div>
                     <dt>UAFE · OFAC · ONU</dt>

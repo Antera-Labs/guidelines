@@ -182,7 +182,7 @@ export class Expediente {
     return this.accion(
       'kyc',
       () => this.api.post(`/solicitudes/${this.id()}/identidad`),
-      'Identidad validada en Registro Civil, biometría y listas restrictivas.',
+      'Identidad validada en el Registro Civil y en las listas restrictivas.',
     );
   }
 

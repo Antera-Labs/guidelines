@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Camera, CircleCheck, FileUp, ScanFace, Send } from 'lucide-react';
+import { ArrowLeft, Camera, CircleCheck, FileUp, IdCard, Send } from 'lucide-react';
 import { api, mensaje, type SolicitudResumen } from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
@@ -288,21 +288,16 @@ function PasoSiguiente({
       <>
         <Texto
           t="Verifica tu identidad"
-          d="Comparamos tu selfie con tu foto del Registro Civil y revisamos listas de control. Toma menos de un minuto."
+          d="Confirmamos tu cédula, tus nombres y tu fecha de nacimiento en el Registro Civil y revisamos listas de control. Toma menos de un minuto."
         />
-        <label className="btn btn-primario btn-bloque btn-grande selfie">
-          <ScanFace size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Tomar selfie y verificar'}
-          <input
-            type="file"
-            accept="image/*"
-            capture="user"
-            className="sr-only"
-            disabled={ocupado}
-            onChange={(e) => {
-              if (e.target.files?.length) onIdentidad();
-            }}
-          />
-        </label>
+        <button
+          type="button"
+          className="btn btn-primario btn-bloque btn-grande"
+          disabled={ocupado}
+          onClick={onIdentidad}
+        >
+          <IdCard size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Verificar mis datos'}
+        </button>
       </>
     );
   }
