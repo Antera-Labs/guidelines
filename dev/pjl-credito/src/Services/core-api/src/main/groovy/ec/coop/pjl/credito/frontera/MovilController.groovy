@@ -82,6 +82,7 @@ class MovilController {
         Map ing = (f.ingresos ?: [:]) as Map
         Map egr = (f.egresos ?: [:]) as Map
         Map act = (f.actividad ?: [:]) as Map
+        if (!act.condicion) throw ErrorNegocio.regla('Indica tu actividad económica.')
         boolean negocio = act.condicion in ['COMERCIANTE', 'NEGOCIO_PROPIO', 'HONORARIOS']
         Map formulario = [
             cedula     : ficha.cedula, idProducto: f.idProducto, monto: f.monto, plazoMeses: f.plazoMeses, destino: f.destino,
@@ -99,7 +100,11 @@ class MovilController {
     }
 
     @PostMapping('/solicitudes/{id}/kyc')
-    Map identidad(@PathVariable Long id) { propia(id); solicitudes.validarIdentidad(id) }
+    Map identidad(@PathVariable Long id) {
+        propia(id)
+        // Al socio solo se le informa el resultado: el detalle de las listas PLA/FT queda para el personal.
+        solicitudes.validarIdentidad(id).subMap(['resultado', 'datosValidados'])
+    }
 
     /** SD-05 [cliente rechaza]: el socio rechaza las condiciones o retira su solicitud (estado DESISTIDA). */
     @PatchMapping('/solicitudes/{id}')
