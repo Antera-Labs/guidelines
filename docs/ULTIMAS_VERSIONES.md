@@ -18,12 +18,12 @@ _Última actualización: 10/12/2026_
 | Modelo entidad-relación | **V1** | [modelo_entidad_relacion_v1.drawio](<V1/ModelodeEntidadRelacion_v1/modelo_entidad_relacion_v1.drawio>)<br>[Modelo de datos_V1.docx](<V1/ModelodeEntidadRelacion_v1/Modelo de datos_V1.docx>) |
 | Linaje de datos | **V1** | [Reporte de Linaje de Datos — Evaluación e Historial Crediticio (v1) (1).docx](<V1/LinajeDeDatos_v1/Reporte de Linaje de Datos — Evaluación e Historial Crediticio (v1) (1).docx>)<br>[linaje_datos.md](<V1/linaje_datos.md>) |
 | Componentes y capacidades | **V1** | [componentes_capacidades.md](<V1/componentes_capacidades.md>) |
-| SAD en Markdown (DAS) | **1.5.0** | [DAS.md](<DAS.md>) |
+| SAD en Markdown (DAS) | **1.6.0** | [DAS.md](<DAS.md>) |
 
 ## Notas
 
 - El **SAD en Word** (`V7`, versión 1.5.0 del 01/12/2026) es la versión más reciente del documento de arquitectura. Sus 24 figuras están en [`V7/img/`](<V7/img/>), nombradas con su número de figura (`fig-4.0-…` a `fig-9.2-…`).
-- [DAS.md](<DAS.md>) es la versión en Markdown y declara la **1.5.0**: su texto coincide con el Word V7 (salvo la errata «strictly» de la sección 1.1). Pasará a la **1.6.0** cuando incorpore las adecuaciones al prototipo `dev/pjl-credito`, que quedarán registradas en su Anexo A.
+- [DAS.md](<DAS.md>) es la versión en Markdown y declara la **1.6.0**: el contenido del Word V7 (1.5.0) más las adecuaciones al prototipo `dev/pjl-credito`, marcadas como *Implementado* u *Objetivo*. Cada adecuación está en su [Anexo A](<DAS.md#anexo-a-adecuaciones-respecto-al-sad-word>), para llevarla al Word v8.
 - La `V6` y la `V7` declaran la misma versión (1.5.0) en el Resumen de Cambios. La V7 reemplaza la validación biométrica del KYC (CU-1.2, `ServicioBiometricoRegCivil`) por la validación de datos contra el Registro Civil (`ServicioRegistroCivil`); el resto del texto es igual.
 - Los artefactos que se quedan en **V1** (clases, entidad-relación, linaje de datos, componentes y capacidades) no se modificaron en las versiones siguientes.
 - La V3 del diagrama de robustez reemplaza a las de V1 y V2. La V4 del mapa de capacidades reemplaza a la de V3.
