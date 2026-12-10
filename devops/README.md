@@ -81,8 +81,8 @@ flowchart LR
 
 1. **SpotBugs se caía en silencio.** El plugin `io.spring.dependency-management` aplica el BOM de Spring Boot también a las configuraciones de las herramientas, y bajaba `commons-lang3` de 3.21.0 a 3.17.0 (`NoClassDefFoundError`). Como el build usa `ignoreFailures`, salía en verde y sin hallazgos. Corregido en `build.gradle`: las herramientas resuelven las versiones que piden.
 2. **FindSecBugs no ve el SQL armado con GString.** En Groovy dinámico, `jdbc.query(sql)` pasa por `CallSite`, y FindSecBugs no lo reconoce como sumidero. Por eso no reporta `Bd` ni los repositorios. Recomendación al backend: `@CompileStatic` en `entidad/` (la capa SQL). Con eso FindSecBugs ve las llamadas y reportará el SQL dinámico para revisarlo.
-3. **`application.yml` trae secretos de desarrollo por defecto** (`CREDITO_JWT_SECRET`, `CREDITO_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
-4. **`dev/credito-app/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `credito-app` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
+3. **`application.yml` trae secretos de desarrollo por defecto** (`PJL_JWT_SECRET`, `PJL_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
+4. **`dev/pjl-credito/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `pjl-credito` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
 5. **Prettier y las plantillas embebidas de Angular:** a veces hace falta correr `npm run format` dos veces para que quede estable.
 
 ## Puesta en marcha
