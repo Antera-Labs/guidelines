@@ -13,7 +13,7 @@ spring:
     default: simulador
   datasource:
     url: ${PJL_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
-    username: ${PJL_DB_USER:PJL_CREDITO}
+    username: ${PJL_DB_USER:SCORE_PJL}
     password: ${PJL_DB_PASSWORD:PjlCredito2026}
     hikari:
       maximum-pool-size: 10
@@ -46,8 +46,10 @@ spring:
 
 pjl:
   jwt:
-    # Solo desarrollo. En producción: PJL_JWT_SECRET con 32 bytes o más.
-    secreto: ${PJL_JWT_SECRET:desarrollo-pjl-credito-clave-jwt-hs256-solo-local-2026}
+    # RS256 (SAD §12.1): PEM, DER en Base64 o ruta de archivo. Sin claves solo arranca con el perfil
+    # simulador, que genera un par temporal.
+    clave-privada: ${PJL_JWT_CLAVE_PRIVADA:}
+    clave-publica: ${PJL_JWT_CLAVE_PUBLICA:}
     minutos: 480
   cors: ${PJL_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
   integraciones:
@@ -65,6 +67,12 @@ pjl:
   motor:
     umbral-automatico: 20000
     modelo: logit-pjl-v1.2
+  # Scheduler de SD-06: monitoreo de cartera (CU-6.1) y provisiones (CU-6.3) al cierre diario
+  programador:
+    activo: ${PJL_PROGRAMADOR_ACTIVO:true}
+    zona: America/Guayaquil
+    monitoreo: "0 0 2 * * *"
+    provisiones: "0 30 2 * * *"
 
 management:
   health:

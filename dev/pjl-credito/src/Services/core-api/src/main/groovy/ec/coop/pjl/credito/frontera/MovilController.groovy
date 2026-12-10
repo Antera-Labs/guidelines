@@ -98,8 +98,12 @@ class MovilController {
         solicitudes.crear(formulario, 'MOVIL')
     }
 
-    @PostMapping('/solicitudes/{id}/identidad')
+    @PostMapping('/solicitudes/{id}/kyc')
     Map identidad(@PathVariable Long id) { propia(id); solicitudes.validarIdentidad(id) }
+
+    /** SD-05 [cliente rechaza]: el socio rechaza las condiciones o retira su solicitud (estado DESISTIDA). */
+    @PatchMapping('/solicitudes/{id}')
+    Map desistir(@PathVariable Long id, @RequestBody Map d) { solicitudes.desistir(id, d, socio()) }
 
     @PostMapping(path = '/solicitudes/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo) {

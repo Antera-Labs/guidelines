@@ -12,9 +12,11 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-simulador}
       PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
-      PJL_DB_USER: PJL_CREDITO
+      PJL_DB_USER: SCORE_PJL
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
-      PJL_JWT_SECRET: ${PJL_JWT_SECRET:-desarrollo-pjl-credito-clave-jwt-hs256-solo-local-2026}
+      # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
+      PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
+      PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
       PJL_CORS: http://localhost:8081,http://localhost:8082
       # Integraciones: en producción apuntan al core, buró y nube privada reales
       PJL_CORE_URL: http://localhost:8080/sim/core

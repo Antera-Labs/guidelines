@@ -72,6 +72,8 @@ node_local_ok() {
 
 pruebas_api() {
   titulo "core-api · pruebas unitarias (tests/Services/core-api)"
+  # Contratos compartidos (src/Shared/contracts): el YAML y los tipos deben estar al día.
+  python3 -I "$RAIZ/scripts/generar_contratos.py" --verificar
   local api="$RAIZ/src/Services/core-api"
   if java_local_ok; then
     echo "    JDK $JAVA_MAYOR local"

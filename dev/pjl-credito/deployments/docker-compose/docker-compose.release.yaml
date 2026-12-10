@@ -17,7 +17,8 @@ services:
       PJL_DB_URL: ${PJL_DB_URL:?Falta PJL_DB_URL (Oracle de la cooperativa)}
       PJL_DB_USER: ${PJL_DB_USER:?Falta PJL_DB_USER}
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
-      PJL_JWT_SECRET: ${PJL_JWT_SECRET:?Falta PJL_JWT_SECRET (32 bytes o más)}
+      PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:?Falta PJL_JWT_CLAVE_PRIVADA (RSA PKCS#8, 2048 bits o más)}
+      PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:?Falta PJL_JWT_CLAVE_PUBLICA (RSA X.509)}
       PJL_CORS: ${PJL_CORS:?Falta PJL_CORS (orígenes de la web y la app)}
       PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
       PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}

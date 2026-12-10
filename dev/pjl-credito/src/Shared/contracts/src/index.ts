@@ -1,0 +1,140 @@
+// @pjl/shared-contracts: tipos del contrato de core-api (openapi-v1.yaml).
+// Generado por scripts/generar_contratos.py: no editar a mano.
+
+export type Objeto = Record<string, unknown>;
+export interface ProblemaApi {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  codigo?: string;
+}
+export interface Login {
+  usuario: string;
+  clave: string;
+  app?: "web" | "movil";
+}
+export interface Solicitud {
+  cedula: string;
+  idProducto: number;
+  monto: number;
+  plazoMeses: number;
+  destino: string;
+  autorizacion?: Objeto;
+  socio?: Objeto;
+  actividades?: Objeto[];
+  situacion?: Objeto;
+}
+export interface Documento {
+  tipo: "CEDULA" | "ROL_PAGOS" | "DECLARACION_SRI" | "RUC_RISE" | "PLANILLA_SERVICIO" | "RESPALDO_GARANTIA" | "CONTRATO" | "PAGARE" | "OTRO";
+  archivo: Blob | File;
+}
+export interface Desistimiento {
+  estado: "DESISTIDA";
+  motivo?: string;
+}
+export interface Derivacion {
+  motivo?: string;
+}
+export interface Fallo {
+  dictamen: "APROBADO" | "RECHAZADO";
+  motivo: string;
+  acta?: string;
+  votosFavor?: number;
+  votosContra?: number;
+}
+export interface Condiciones {
+  montoAprobado?: number;
+  plazoMeses?: number;
+  tipoGarantia?: "SOBRE_FIRMAS" | "GARANTE_PERSONAL" | "HIPOTECARIA" | "PRENDARIA" | "AHORRO_ENCAJE";
+  detalleGarantia?: string;
+}
+export interface Formalizacion {
+  idSolicitud: number;
+  contratoFirmado?: boolean;
+  pagareFirmado?: boolean;
+  garantiasConstituidas?: boolean;
+}
+export interface Desembolso {
+  idSolicitud: number;
+}
+export interface Pago {
+  monto?: number;
+}
+export interface Asignacion {
+  idCredito: number;
+  idGestor?: number;
+  idAlerta?: number;
+  fase?: "PREVENTIVA" | "TEMPRANA" | "JUDICIAL";
+  observacion?: string;
+}
+export interface Gestion {
+  accion: "LLAMADA" | "MENSAJE" | "VISITA" | "NOTIFICACION" | "ACUERDO_PAGO" | "DEMANDA";
+  resultado: "CONTACTADO" | "NO_CONTACTADO" | "PROMESA_PAGO" | "PAGO_REALIZADO" | "RENUENTE";
+  fechaCompromiso?: string;
+  montoCompromiso?: number;
+  observacion?: string;
+}
+export type Rol = "ASESOR" | "ANALISTA" | "RIESGO" | "COMITE" | "OPERACIONES" | "CARTERA" | "COBRANZA" | "ADMIN" | "SOCIO";
+export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "RECHAZADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA";
+export type Dictamen = "APROBADO" | "SUJETO_VERIFICACION" | "RECHAZADO";
+export type RolPersonal = Exclude<Rol, "SOCIO">;
+
+/** Operaciones de core-api: método y ruta relativos a /api/v1. */
+export const OPERACIONES = {
+  "POST /auth/login": "Ingreso: devuelve un JWT RS256",
+  "GET /auth/yo": "Datos de la sesión",
+  "GET /auth/demo": "Cuentas de demostración (perfil simulador)",
+  "POST /auth/recuperar": "Pide el enlace para crear una clave nueva",
+  "POST /auth/recuperar/verificar": "Comprueba el enlace",
+  "POST /auth/recuperar/restablecer": "Guarda la clave nueva",
+  "GET /info/productos": "Productos publicados en la nube privada",
+  "GET /info/agencias": "Agencias",
+  "GET /info/avisos": "Avisos",
+  "POST /info/simulacion": "Simulador de cuota",
+  "GET /panel": "Indicadores, KPI por etapa y alertas",
+  "GET /catalogos/etapas": "Etapas y subetapas del Value Stream",
+  "GET /catalogos/productos": "Tarifario vigente",
+  "GET /core/socios/{cedula}": "Prellenado: core bancario, ficha y LOPDP",
+  "GET /solicitudes": "Bandeja de solicitudes",
+  "POST /solicitudes": "CU-1.1 Recepción de solicitud",
+  "GET /solicitudes/{id}": "Expediente completo",
+  "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
+  "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y datos contra el Registro Civil, listas PLA/FT",
+  "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo)",
+  "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
+  "POST /solicitudes/{id}/datos-internos": "CU-2.1 Validar datos internos (core)",
+  "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3 (con LOPDP); encadena SD-03 y CU-4.1",
+  "POST /decisiones/{id}/comite": "CU-4.2 Deriva el caso al comité",
+  "PUT /decisiones/{id}/comite/fallo": "CU-4.2 Fallo del comité",
+  "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías",
+  "POST /formalizaciones": "CU-5.1 [cliente acepta] Contrato, pagaré y garantías",
+  "POST /desembolsos": "CU-5.2 Acredita en el core y genera la tabla de amortización",
+  "GET /cartera": "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)",
+  "GET /cartera/{id}": "Detalle del crédito",
+  "POST /cartera/{id}/pagos": "Pago en ventanilla",
+  "POST /cartera/monitoreo": "CU-6.1 Monitoreo de cartera (también lo ejecuta el scheduler a diario)",
+  "POST /cobranzas": "CU-6.2 Asigna el caso a un gestor",
+  "PUT /cobranzas/{id}": "CU-6.2 El gestor ejecuta la gestión",
+  "GET /cobranzas/gestores": "Gestores de cobranza activos",
+  "GET /cobranzas/visitas": "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)",
+  "GET /alertas": "Alertas tempranas abiertas",
+  "POST /alertas/{id}/atencion": "Marca una alerta como atendida",
+  "GET /provisiones": "CU-6.3 Provisiones del período",
+  "POST /provisiones/calculo": "CU-6.3 Calcula PD × LGD × EAD (también a diario)",
+  "GET /movil/inicio": "Inicio del socio",
+  "GET /movil/solicitudes": "Solicitudes del socio",
+  "GET /movil/solicitudes/{id}": "Detalle de una solicitud propia",
+  "POST /movil/solicitudes": "CU-1.1 Solicitud desde la app, con la firma LOPDP",
+  "PATCH /movil/solicitudes/{id}": "[cliente rechaza] El socio desiste",
+  "POST /movil/solicitudes/{id}/kyc": "CU-1.2 KYC desde la app",
+  "POST /movil/solicitudes/{id}/documentos": "CU-1.3 Documentos desde la app",
+  "POST /movil/solicitudes/{id}/envio": "Envía la solicitud: SD-02, SD-03 y CU-4.1",
+  "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
+  "GET /movil/creditos/{id}": "Crédito del socio",
+  "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
+  "GET /movil/consentimientos": "Autorizaciones LOPDP",
+  "POST /movil/consentimientos": "Firma la autorización LOPDP",
+  "POST /movil/consentimientos/{id}/revocacion": "Revoca la autorización LOPDP",
+} as const;
+export type Operacion = keyof typeof OPERACIONES;

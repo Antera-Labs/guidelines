@@ -45,7 +45,7 @@ function segmento(r: number, t0: number, t1: number): string {
  */
 export function ArcoEtapas({ etapa, subetapa, estado, tam = 220, claro = false }: Props) {
   const desembolsada = estado === 'DESEMBOLSADA';
-  const cerrada = estado === 'RECHAZADA' || estado === 'ANULADA';
+  const cerrada = estado === 'RECHAZADA' || estado === 'DESISTIDA' || estado === 'ANULADA';
   const actual = desembolsada ? 6 : etapa;
   const avance = desembolsada
     ? 1

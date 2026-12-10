@@ -23,6 +23,8 @@ import java.math.RoundingMode
 @Component
 class MotorScoring {
 
+    /** Versión del vector de variables que guarda CU-2.3 en tb_feature_vector_local. */
+    static final String VERSION_VARIABLES = 'vars-pjl-v1'
     static final List<List> CORTES = [['A', 720], ['B', 650], ['C', 580], ['D', 500], ['E', 0]]
     static final Map<String, BigDecimal> AJUSTE_TASA = [A: -0.50G, B: 0.0G, C: 0.75G, D: 1.50G, E: 0.0G]
     static final BigDecimal RCI_MAXIMO = 0.40G

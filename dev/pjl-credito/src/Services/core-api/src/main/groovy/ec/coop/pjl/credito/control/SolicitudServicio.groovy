@@ -215,16 +215,34 @@ class SolicitudServicio {
     }
 
     // ================================================================ 2 → 3 → 4.1 Motor automático
+    /** SD-02 · CU-2.1: valida los documentos y consulta los datos internos en el core (POST …/datos-internos). */
+    @Transactional
+    Map validarDatosInternos(Long id) { ejecutar(id, '2.2') }
+
     /**
-     * Ejecuta, desde la subetapa actual, la recolección de datos internos (core), la consulta externa
-     * (buró y SB/SEPS, solo con consentimiento LOPDP), la integración, el scoring y la matriz de decisión.
+     * SD-02 · CU-2.2 y CU-2.3: buró y SB/SEPS (solo con consentimiento LOPDP), integración y limpieza; encadena
+     * automáticamente SD-03 (filtros, capacidad, modelo y segmentación) y CU-4.1 (matriz). POST …/datos-externos.
      */
     @Transactional
-    Map procesar(Long id) {
+    Map validarDatosExternos(Long id) {
+        Map s = repo.cabecera(id)
+        if (s.estado == 'EN_PROCESO' && idx(s.idSubetapa as String) < idx('2.2')) {
+            throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
+        }
+        ejecutar(id, null)
+    }
+
+    /** Canal móvil: el socio envía su solicitud y se ejecutan SD-02, SD-03 y CU-4.1 en secuencia. */
+    @Transactional
+    Map procesar(Long id) { ejecutar(id, null) }
+
+    /** Avanza desde la subetapa actual; con {@code hasta} = '2.2' se detiene tras los datos internos. */
+    private Map ejecutar(Long id, String hasta) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'EN_PROCESO')
         String sub = s.idSubetapa
         if (idx(sub) < idx('1.3')) throw ErrorNegocio.regla('Primero valida la identidad del socio (KYC).')
+        if (idx(sub) >= idx('4.1')) throw ErrorNegocio.conflicto('La solicitud ya fue evaluada por el motor.')
         Map socio = socios.porId(s.idSocio as Long)
         String cedula = socio.cedula
         String actorAuto = 'Motor de decisión'
@@ -258,6 +276,10 @@ class SolicitudServicio {
                     "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${((h.comportamiento ?: 'sin historial') as String).replace('_', ' ').toLowerCase()}.", actorAuto)
             sub = '2.2'
         }
+        if (hasta == '2.2') {
+            bd.auditar(UsuarioActual.usuario(), 'DATOS_INTERNOS', 'SOLICITUD', id, null, UsuarioActual.ip())
+            return [resultado: null, datosInternos: repo.datosInternos(id), solicitud: repo.cabecera(id)]
+        }
         if (idx(sub) <= idx('2.2')) {
             // Guardián LOPDP: sin autorización vigente no se consulta información externa
             Map consentimiento = socios.consentimientoVigente(s.idSocio as Long)
@@ -279,13 +301,16 @@ class SolicitudServicio {
             bd.avanzarEtapa(id, '2.3', 'Buró y central de riesgos consultados', 'Consulta autorizada por el socio (LOPDP).', actorAuto)
             sub = '2.3'
         }
+        // ---- 2.3 Centralizar y limpiar datos: vector de variables del modelo (tb_feature_vector_local)
+        Map entradaYCalidad = armarEntrada(id, s, socio)
+        MotorScoring.Entrada e = entradaYCalidad.entrada as MotorScoring.Entrada
+        guardarVector(id, e, entradaYCalidad)
         if (idx(sub) <= idx('2.3')) {
-            bd.avanzarEtapa(id, '3.1', 'Datos integrados y depurados', 'Variables normalizadas para el modelo.', actorAuto)
+            bd.avanzarEtapa(id, '3.1', 'Datos integrados y depurados',
+                    "Variables normalizadas para el modelo; ${entradaYCalidad.imputados} valor(es) imputado(s).", actorAuto)
             sub = '3.1'
         }
         // ---- 3.1 a 3.4 + 4.1
-        Map entradaYCalidad = armarEntrada(id, s, socio)
-        MotorScoring.Entrada e = entradaYCalidad.entrada as MotorScoring.Entrada
         Map ev = motor.evaluar(e)
         guardarEvaluacion(id, ev, e, entradaYCalidad)
         Map f = ev.filtros as Map
@@ -303,12 +328,12 @@ class SolicitudServicio {
         switch (ev.dictamen) {
             case 'APROBADO':
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA', dictamen = 'APROBADO' WHERE id_solicitud = :id", [id: id])
-                bd.avanzarEtapa(id, '4.1', 'Dictamen automático: aprobado', ev.motivo as String, actorAuto)
-                definirCondiciones(id, ev, e, s, null)
+                bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', "${ev.motivo} El analista define las condiciones.".toString(), actorAuto)
                 break
             case 'SUJETO_VERIFICACION':
-                bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_COMITE', dictamen = 'SUJETO_VERIFICACION' WHERE id_solicitud = :id", [id: id])
-                bd.avanzarEtapa(id, '4.2', 'Derivado a revisión de comité', ev.motivo as String, actorAuto)
+                bd.ejecutar("UPDATE tb_solicitud_credito SET dictamen = 'SUJETO_VERIFICACION' WHERE id_solicitud = :id", [id: id])
+                bd.avanzarEtapa(id, '4.2', 'Dictamen automático: sujeto a verificación',
+                        "${ev.motivo} El analista deriva el caso al comité.".toString(), actorAuto)
                 break
             default:
                 cerrar(id, 'RECHAZADO')
@@ -351,6 +376,16 @@ class SolicitudServicio {
         [entrada: e, imputados: imputados, producto: producto]
     }
 
+    /** CU-2.3: guarda el vector de variables consolidado que recibe el modelo (BD de Datos Consolidados). */
+    private void guardarVector(Long id, MotorScoring.Entrada e, Map extra) {
+        Map variables = e.properties.findAll { k, v -> k != 'class' }.sort()
+        bd.ejecutar('DELETE FROM tb_feature_vector_local WHERE id_solicitud = :id', [id: id])
+        bd.insertar('tb_feature_vector_local', [
+            id_solicitud: id, version_variables: MotorScoring.VERSION_VARIABLES, variables: JsonOutput.toJson(variables),
+            valores_imputados: extra.imputados,
+        ])
+    }
+
     private void guardarEvaluacion(Long id, Map ev, MotorScoring.Entrada e, Map extra) {
         Map f = ev.filtros as Map
         int imputados = extra.imputados as int
@@ -367,25 +402,49 @@ class SolicitudServicio {
     }
 
     /** 4.3 Definición de condiciones y oferta al socio (5.1). */
-    private Map definirCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste) {
+    private Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste) {
         Map producto = catalogo.producto(s.idProducto as Long)
         if (ajuste?.montoAprobado) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
         if (ajuste?.plazoMeses) e.plazo = ajuste.plazoMeses as Integer
+        if (e.monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
+        if (e.monto < (producto.montoMinimo as BigDecimal)) throw ErrorNegocio.regla('El monto es menor al mínimo del producto.')
+        if (e.plazo < 1 || e.plazo > (producto.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${producto.plazoMaximoMeses} meses.")
         Map c = motor.condiciones(ev, e, producto, repo.tiposBien(id))
         bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_condicion_credito', [
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,
-            cuota_mensual: c.cuota, tipo_garantia: c.garantia, detalle_garantia: c.detalle, encaje_ahorro_pct: c.encaje,
-            definido_por: UsuarioActual.rol() in ['ANALISTA', 'RIESGO', 'COMITE', 'ADMIN'] ? UsuarioActual.idUsuario() : null,
+            cuota_mensual: c.cuota, tipo_garantia: ajuste?.tipoGarantia ?: c.garantia,
+            detalle_garantia: (ajuste?.detalleGarantia as String)?.take(250) ?: c.detalle, encaje_ahorro_pct: c.encaje,
+            definido_por: UsuarioActual.idUsuario(),
         ])
         bd.avanzarEtapa(id, '4.3', 'Condiciones definidas',
                 String.format('$%,.2f a %d meses, tasa %s %%, cuota $%,.2f.', c.monto, c.plazo, (c.tasa as BigDecimal).toPlainString().replace('.', ','), c.cuota),
-                UsuarioActual.rol() == 'SOCIO' ? 'Motor de decisión' : UsuarioActual.nombre())
+                UsuarioActual.nombre())
         bd.avanzarEtapa(id, '5.1', 'Oferta enviada al socio', 'Revisa y acepta las condiciones para continuar.', 'Sistema')
         c
     }
 
-    // ================================================================ 4.2 Revisión manual / comité
+    // ================================================================ 4.2 Revisión manual / comité (SD-04)
+    /**
+     * POST /decisiones/{id}/comite: el analista deriva el caso al comité cuando la matriz dio «sujeto a
+     * verificación» (zona gris) o, con dictamen aprobado y antes de definir condiciones, por monto alto.
+     */
+    @Transactional
+    Map derivarComite(Long id, Map d) {
+        Map s = repo.bloquear(id)
+        boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
+        boolean montoAlto = s.estado == 'APROBADA' && !repo.condicion(id)
+        if (!zonaGris && !montoAlto) {
+            throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris o aprobados aún sin condiciones.')
+        }
+        String motivo = (d?.motivo as String)?.trim() ?: (zonaGris ? 'Dictamen de la matriz: sujeto a verificación.' : 'Monto alto: requiere fallo del comité.')
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_COMITE' WHERE id_solicitud = :id", [id: id])
+        bd.avanzarEtapa(id, '4.2', 'Derivado a revisión de comité', motivo.take(500), UsuarioActual.nombre())
+        bd.auditar(UsuarioActual.usuario(), 'DERIVAR_COMITE', 'SOLICITUD', id, null, UsuarioActual.ip())
+        expedienteCompleto(id)
+    }
+
+    /** PUT /decisiones/{id}/comite/fallo: fallo del comité con acta y votos. */
     @Transactional
     Map resolverComite(Long id, Map r) {
         Map s = repo.bloquear(id)
@@ -401,11 +460,7 @@ class SolicitudServicio {
         ])
         if (dictamen == 'APROBADO') {
             bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA', dictamen = 'APROBADO' WHERE id_solicitud = :id", [id: id])
-            bd.avanzarEtapa(id, '4.2', 'Resolución del comité: aprobado', motivo, 'Comité de crédito')
-            Map socio = socios.porId(s.idSocio as Long)
-            Map entrada = armarEntrada(id, s, socio)
-            MotorScoring.Entrada e = entrada.entrada as MotorScoring.Entrada
-            definirCondiciones(id, motor.evaluar(e), e, s, r)
+            bd.avanzarEtapa(id, '4.3', 'Resolución del comité: aprobado', "${motivo} El analista define las condiciones.".toString(), 'Comité de crédito')
         } else {
             cerrar(id, 'RECHAZADO')
             bd.avanzarEtapa(id, '4.2', 'Resolución del comité: rechazado', motivo, 'Comité de crédito')
@@ -414,27 +469,25 @@ class SolicitudServicio {
         expedienteCompleto(id)
     }
 
-    // ================================================================ 4.3 Ajuste manual de condiciones
+    // ================================================================ 4.3 Definir condiciones (SD-04)
+    /**
+     * PUT /decisiones/{id}/condiciones: con dictamen final aprobado (matriz o comité), asigna la tasa según la
+     * categoría de riesgo y el tarifario, el plazo, el cupo y las garantías. Mientras el socio no firme, se
+     * pueden volver a ajustar.
+     */
     @Transactional
-    Map ajustarCondiciones(Long id, Map a) {
+    Map definirCondiciones(Long id, Map a) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
-        if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones.')
-        if (c.aceptadaSocio) throw ErrorNegocio.conflicto('El socio ya aceptó la oferta; no se pueden cambiar las condiciones.')
-        Map producto = catalogo.producto(s.idProducto as Long)
-        BigDecimal monto = a.montoAprobado ? new BigDecimal(a.montoAprobado.toString()) : c.montoAprobado as BigDecimal
-        int plazo = (a.plazoMeses ?: c.plazoMeses) as Integer
-        if (monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
-        if (monto < (producto.montoMinimo as BigDecimal)) throw ErrorNegocio.regla('El monto es menor al mínimo del producto.')
-        if (plazo < 1 || plazo > (producto.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${producto.plazoMaximoMeses} meses.")
-        BigDecimal cuota = MotorScoring.cuotaFrancesa(monto, c.tasaNominal as BigDecimal, plazo)
-        bd.ejecutar('''UPDATE tb_condicion_credito SET monto_aprobado = :m, plazo_meses = :p, cuota_mensual = :q,
-                         tipo_garantia = NVL(:g, tipo_garantia), detalle_garantia = NVL(:d, detalle_garantia), definido_por = :u, fecha = LOCALTIMESTAMP
-                       WHERE id_solicitud = :id''',
-                [m: monto, p: plazo, q: cuota, g: a.tipoGarantia, d: (a.detalleGarantia as String)?.take(250), u: UsuarioActual.idUsuario(), id: id])
-        bd.avanzarEtapa(id, '5.1', 'Condiciones actualizadas',
-                String.format('$%,.2f a %d meses, cuota $%,.2f.', monto, plazo, cuota), UsuarioActual.nombre())
+        if (c?.contratoFirmado) throw ErrorNegocio.conflicto('El contrato ya está firmado; no se pueden cambiar las condiciones.')
+        if (c?.aceptadaSocio) throw ErrorNegocio.conflicto('El socio ya aceptó la oferta; no se pueden cambiar las condiciones.')
+        Map socio = socios.porId(s.idSocio as Long)
+        Map entrada = armarEntrada(id, s, socio)
+        MotorScoring.Entrada e = entrada.entrada as MotorScoring.Entrada
+        Map ev = motor.evaluar(e)
+        guardarCondiciones(id, ev, e, s, a ?: [:])
+        bd.auditar(UsuarioActual.usuario(), 'DEFINIR_CONDICIONES', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)
     }
 
@@ -454,19 +507,49 @@ class SolicitudServicio {
         repo.cabecera(id)
     }
 
+    /**
+     * POST /formalizaciones (SD-05, [cliente acepta]): registra la aceptación del socio, la firma del contrato y
+     * del pagaré y la constitución de las garantías; con todo firmado habilita el desembolso.
+     */
     @Transactional
     Map formalizar(Long id, Map f) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
-        if (!c?.aceptadaSocio) throw ErrorNegocio.conflicto('El socio todavía no acepta la oferta.')
-        bd.ejecutar('''UPDATE tb_condicion_credito SET contrato_firmado = :c, pagare_firmado = :p, garantias_constituidas = :g
+        if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
+        bd.ejecutar('''UPDATE tb_condicion_credito SET contrato_firmado = :c, pagare_firmado = :p, garantias_constituidas = :g,
+                              aceptada_socio = 'S', fecha_aceptacion = NVL(fecha_aceptacion, LOCALTIMESTAMP)
                        WHERE id_solicitud = :id''',
                 [c: f.contratoFirmado as boolean, p: f.pagareFirmado as boolean, g: f.garantiasConstituidas as boolean, id: id])
+        if (!c.aceptadaSocio) {
+            bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio', 'El socio aceptó las condiciones en agencia.', UsuarioActual.nombre())
+        }
         if (f.contratoFirmado && f.pagareFirmado && f.garantiasConstituidas) {
             bd.avanzarEtapa(id, '5.2', 'Contrato y pagaré firmados', 'Garantías constituidas. Listo para desembolso.', UsuarioActual.nombre())
         }
+        bd.auditar(UsuarioActual.usuario(), 'FORMALIZACION', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)
+    }
+
+    /**
+     * PATCH /solicitudes/{id} con estado DESISTIDA (SD-05, [cliente rechaza]): el socio rechaza las condiciones
+     * o retira la solicitud antes del desembolso; la solicitud se cierra y termina el proceso.
+     */
+    @Transactional
+    Map desistir(Long id, Map d, Long idSocioPropietario = null) {
+        Map s = repo.bloquear(id)
+        if (idSocioPropietario != null && (s.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.prohibido('Esta solicitud no te pertenece.')
+        if (d?.estado != 'DESISTIDA') throw ErrorNegocio.regla('Solo se admite el cambio de estado a DESISTIDA.')
+        if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'])) {
+            throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y ya no admite desistimiento.")
+        }
+        if (repo.condicion(id)?.contratoFirmado) throw ErrorNegocio.conflicto('El contrato ya está firmado: la solicitud no puede desistirse.')
+        String motivo = (d.motivo as String)?.trim() ?: 'El socio rechazó las condiciones.'
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
+        bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud desistida', motivo.take(500),
+                idSocioPropietario != null ? 'Socio (app móvil)' : UsuarioActual.nombre())
+        bd.auditar(UsuarioActual.usuario(), 'DESISTIR', 'SOLICITUD', id, null, UsuarioActual.ip())
+        repo.cabecera(id)
     }
 
     // ================================================================ 5.2 Desembolso
