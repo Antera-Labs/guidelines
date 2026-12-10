@@ -85,10 +85,10 @@ test('documentosEntre: solo docs/ de la raíz y de cada producto, con renombres'
     archivos: {
       'v1.0.0...head': [
         { filename: 'docs/V5/SAD v5.docx', status: 'added' },
-        { filename: 'dev/credito-app/docs/ARQUITECTURA.md', status: 'modified' },
+        { filename: 'dev/pjl-credito/docs/ARQUITECTURA.md', status: 'modified' },
         { filename: 'docs/nuevo.md', previous_filename: 'docs/viejo.md', status: 'renamed' },
         { filename: 'docs/borrado.md', status: 'removed' },
-        { filename: 'dev/credito-app/src/UIs/web/src/docs/x.ts', status: 'modified' }, // no es documentación
+        { filename: 'dev/pjl-credito/src/UIs/web/src/docs/x.ts', status: 'modified' }, // no es documentación
         { filename: 'README.md', status: 'modified' },
       ],
     },
@@ -96,7 +96,7 @@ test('documentosEntre: solo docs/ de la raíz y de cada producto, con renombres'
   const { documentos, truncado } = await documentosEntre({ github, owner: 'o', repo: 'r', base: 'v1.0.0', head: 'head' });
   assert.deepEqual(
     documentos.map((d) => d.ruta),
-    ['dev/credito-app/docs/ARQUITECTURA.md', 'docs/borrado.md', 'docs/nuevo.md', 'docs/V5/SAD v5.docx']
+    ['dev/pjl-credito/docs/ARQUITECTURA.md', 'docs/borrado.md', 'docs/nuevo.md', 'docs/V5/SAD v5.docx']
   );
   assert.equal(truncado, false);
 });

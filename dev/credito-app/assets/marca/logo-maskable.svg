@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sistema de Crédito">
-  <rect width="512" height="512" fill="#2563eb"/>
-  <g fill="#ffffff">
-    <rect x="160" y="282" width="48" height="72" rx="12"/>
-    <rect x="232" y="222" width="48" height="132" rx="12"/>
-    <rect x="304" y="162" width="48" height="192" rx="12"/>
-  </g>
-</svg>
