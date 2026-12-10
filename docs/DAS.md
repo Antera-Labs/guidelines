@@ -86,11 +86,11 @@ La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, o
 | **Capa** | **Estado** | **Implementado (prototipo `dev/pjl-credito`)** | **Objetivo (aún sin implementar)** |
 | :--- | :--- | :--- | :--- |
 | Presentación | Implementado, parcial | Web Trx en Angular (`src/UIs/web`) con rutas *lazy-loaded*, guards de sesión e interceptor JWT; App del socio en React como PWA instalable (`src/UIs/movil`). | App nativa React Native (`.apk`/`.ipa`). |
-| Negocio y Analítica | Implementado, parcial | `core-api` en Groovy 4 + Spring Boot 3 (`frontera`, `control`, `entidad`, `integracion`). El score lo calcula `MotorScoring.groovy` con regresión logística (`logit-pjl-v1.2`) y guarda el aporte de cada variable. | Motor de ML y RAG en Python (XGBoost); Orquestador BPMN. Hoy el flujo avanza con `PKG_CREDITO.AVANZAR_ETAPA`. |
+| Negocio y Analítica | Implementado, parcial | `core-api` en Groovy 4 + Spring Boot 3 (`frontera`, `control`, `entidad`, `integracion`). El motor aplica la metodología KISS GLM v15.0 de la cooperativa (`MotorScoring.groovy`: capacidad con piso INEC, 5 C's, PD maestra, pricing RAROC y veredicto maestro) y el nanocrédito digital v2 (`MotorNanocredito.groovy`). Motor ML Scoring & RAG en Python (`src/Services/scoring-ml`): XGBoost entrenado con el consolidado de préstamos de la cooperativa y explicación RAG (TF-IDF sobre las políticas); si no responde, el GLM v15. | Orquestador BPMN. Hoy el flujo avanza con `PKG_CREDITO.AVANZAR_ETAPA`. |
 | Plataforma y Seguridad | Objetivo | nginx por app (SPA, proxy de `/api`, CSP); JWT emitido por `core-api`; consentimiento LOPDP exigido en `core-api` y en Oracle; integraciones REST directas. | Reverse Proxy con WAF, Identity Server (SSO + LDAP/AD), API Manager, ESB y Message Queue. |
 | Persistencia y Datos | Implementado | Oracle, esquema `SCORE_PJL`: 29 tablas `tb_*`, 9 vistas `V_*` y las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M` (las «Listas SQL controladas») y el paquete `PKG_CREDITO`. Sin Redis. | Redis opcional; repositorio BI. |
 | Componentes Compartidos | Implementado, parcial | `src/Shared/contracts`: `openapi-v1.yaml` (54 operaciones) y `@pjl/shared-contracts` (tipos TypeScript que usan la Web Trx y la App del socio), generados por `scripts/generar_contratos.py` y comparados con los controladores por `ContratoOpenApiTest`. | `shared-core-security.jar` (la seguridad vive en `core-api`). |
-| Infraestructura y Despliegue | Implementado, parcial | Imágenes Docker y Docker Compose (`deployments/docker-compose`): Oracle Free, `core-api`, Web, Móvil y Mailpit. | Nube Privada IaaS con 3 subredes, Kubernetes, Terraform/Ansible, APM y Log Storage. |
+| Infraestructura y Despliegue | Implementado, parcial | Imágenes Docker y Docker Compose (`deployments/docker-compose`): Oracle Free, `core-api`, `scoring-ml`, Web, Móvil y Mailpit. | Nube Privada IaaS con 3 subredes, Kubernetes, Terraform/Ansible, APM y Log Storage. |
 | DevOps | Implementado, parcial | Workflows en `.github/workflows` (CI/CD, build con Trivy, SAST con CodeQL y CodeNarc, SonarQube, release y rollback). | Pruebas DAST. |
 
 ---
@@ -102,7 +102,7 @@ La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, o
 | Reducción de Tiempo | Reducir tiempo de colocación de crédito en un 40%. | Dictamen automático en tiempo real para el 80% de solicitudes viables: la matriz de decisión (CU-4.1) aprueba sin comité las categorías A y B con monto ≤ $20,000.00 y cuota/ingreso ≤ 40 %; solo la zona gris va al comité. |
 | Seguridad / LOPDP | Cumplimiento estricto de la LOPDP Ecuador. | Consentimiento informado exigido antes de consultar el buró: lo verifica `core-api` y lo exige Oracle con la FK obligatoria `tb_consulta_externa.id_consentimiento`. El socio puede revocarlo; cada acción queda en `tb_auditoria`. |
 | Disponibilidad | Disponibilidad del 99.9% en operación. | Contenedores Docker con reinicio automático (`restart: unless-stopped`) y nginx delante de cada app; estado de `core-api` en `/actuator/health`. Balanceo entre réplicas: Objetivo. |
-| Mantenibilidad | Modificación del modelo ML sin alterar APIs. | Motor aislado en la capa control con modelo versionado (`tb_evaluacion.modelo`, hoy `logit-pjl-v1.2`): recalibrar los coeficientes o cambiar el modelo no altera los endpoints. |
+| Mantenibilidad | Modificación del modelo ML sin alterar APIs. | El modelo XGBoost vive en `scoring-ml` y se reentrena con `entrenamiento/entrenar.py` sin tocar core-api; la versión queda en `tb_evaluacion.modelo` (p. ej. `xgb-pjl-real-AAAAMMDD+glm-v15` o `glm-kiss-v15`). Los parámetros de la metodología (apetito, fondeo, gasto operativo, margen RAROC, canasta INEC) están en `application.yml`. |
 | Portabilidad | Ejecución idéntica en desarrollo y producción. | Imágenes Docker inmutables que publica el release y Docker Compose declarativo (`docker-compose.release.yaml`). Terraform: Objetivo. |
 
 
@@ -555,7 +555,7 @@ Tercera etapa del flujo de valor en la cual la evaluación se ejecuta de manera 
 
 - El MotorSegmentacionRiesgo deja ejecutado automáticamente el caso de uso CU-3.3 Segmentar riesgo (AVAL) y entrega la categoría de riesgo (A, B, C, D, E) al AnalistaRiesgoCrediticio.
 
-> **Nota de adecuación sobre el score (D1, Anexo A, filas A-02 y A-19).** Esta sección del Word (1.3.0) dice que el score se obtiene del Buró AVAL, sin modelo propio, y define tres subcasos (3.1 a 3.3). Las secciones 6 y 7 (1.4.0, más recientes) y el prototipo tienen cuatro: 3.1 Filtros, 3.2 Capacidad, 3.3 Modelo y 3.4 Segmentación. Se adopta un **score híbrido**: la consulta al buró (CU-2.2) es un insumo más, y el modelo de regresión logística de `core-api` calcula la probabilidad de default (PD) y el score de 0 a 1000. El motor de ML en Python con XGBoost y RAG queda como **Objetivo**. El texto de CU-03 se conserva como está en el Word.
+> **Nota de adecuación sobre el score (D1, Anexo A, filas A-02 y A-19).** Esta sección del Word (1.3.0) dice que el score se obtiene del Buró AVAL, sin modelo propio, y define tres subcasos (3.1 a 3.3). Las secciones 6 y 7 (1.4.0, más recientes) y el prototipo tienen cuatro: 3.1 Filtros, 3.2 Capacidad, 3.3 Modelo y 3.4 Segmentación. Se adopta un **score híbrido** con la metodología KISS GLM v15.0 de la cooperativa: la PD maestra combina 60 % de la PD interna (XGBoost del Motor ML Scoring & RAG, entrenado con la cartera histórica, o el GLM v15 si el servicio no responde) y 40 % de la PD del buró (CU-2.2); de ella salen el score de 0 a 1000, el índice de las 5 C's y el pricing RAROC. El texto de CU-03 se conserva como está en el Word.
 
 #### CU-04: Decisión Crediticia
 
@@ -1115,7 +1115,7 @@ flowchart LR
 
 ## 6. VISTA LÓGICA
 
-> **Nota de adecuación.** Las clases y el diccionario de esta sección son los del Word (1.1.0). Los identificadores `UUID` y la clase `AplicacionModeloScoring «Automático LLM y RAG»` describen la arquitectura objetivo; en el prototipo las claves son `NUMBER` con identidad de Oracle y el modelo es la regresión logística de `core-api` (secciones 4 y 10, Anexo A).
+> **Nota de adecuación.** Las clases y el diccionario de esta sección son los del Word (1.1.0). Los identificadores `UUID` y la clase `AplicacionModeloScoring «Automático LLM y RAG»` describen la arquitectura objetivo; en el prototipo las claves son `NUMBER` con identidad de Oracle; `AplicacionModeloScoring` corresponde a `MotorScoring.groovy` (KISS GLM v15) y el motor «LLM y RAG», al servicio `scoring-ml` (XGBoost y RAG por recuperación TF-IDF, sin LLM externo) (secciones 4 y 10, Anexo A).
 
 ### 6.1. Visión General
 La Vista Lógica representa la descomposición funcional del sistema en componentes de software y sus abstracciones de dominio. Aplica el patrón Borde-Control-Entidad (BCE) para garantizar que las responsabilidades de interfaz, lógica de cálculo e ingesta de datos permanezcan desacopladas.
@@ -1886,7 +1886,7 @@ Modelo de dominio estandarizado en **5 columnas uniformes (`Entidad`, `Atributos
 
 ## 7. VISTA DE PROCESOS
 
-> **Nota de adecuación.** Los diagramas SD-00 a SD-06 se conservan como en el Word (1.4.0). Sus participantes corresponden así a los del prototipo: `InterfazCaptacion`, `InterfazAnalista`, `InterfazOperaciones` e `InterfazCartera` (Next.js / Flutter / Streamlit en el Word) → **Web Trx (Angular)** y **App del socio (React PWA)**; `CoreAPI (FastAPI)` → **`core-api` (Groovy / Spring Boot)**; `FeatureStore (Redis)` → **`tb_feature_vector_local` en Oracle** (Redis sigue opcional); `MotorScoring LLMRAG` → **`MotorScoring.groovy`** (el motor Python con RAG es Objetivo). Los endpoints son los de los diagramas; la sección 7.4 los lista con sus roles.
+> **Nota de adecuación.** Los diagramas SD-00 a SD-06 se conservan como en el Word (1.4.0). Sus participantes corresponden así a los del prototipo: `InterfazCaptacion`, `InterfazAnalista`, `InterfazOperaciones` e `InterfazCartera` (Next.js / Flutter / Streamlit en el Word) → **Web Trx (Angular)** y **App del socio (React PWA)**; `CoreAPI (FastAPI)` → **`core-api` (Groovy / Spring Boot)**; `FeatureStore (Redis)` → **`tb_feature_vector_local` en Oracle** (Redis sigue opcional); `MotorScoring LLMRAG` → **`scoring-ml`** (Python: PD con XGBoost y explicación RAG) invocado desde **`MotorScoring.groovy`**. Los endpoints son los de los diagramas; la sección 7.4 los lista con sus roles.
 
 ### 7.1. Visión General
 La Vista de Procesos aborda el comportamiento dinámico en tiempo de ejecución, la concurrencia y la sincronización de tareas asíncronas durante el ciclo de vida del otorgamiento de crédito. Se modela con **siete diagramas de secuencia UML**: un diagrama de vista general (`SD-00`) y un diagrama por cada etapa del flujo de valor crediticio (`SD-01` a `SD-06`). Cada diagrama se traza a los casos de uso `CU-01` a `CU-06` (Vista de Casos de Uso), a los paquetes de clases `DC-01` a `DC-06` (Vista Lógica) y a las capacidades de negocio `F1.1` a `F6.3`.
@@ -2627,11 +2627,11 @@ El prototipo no usa las carpetas `/apps`, `/services`, `/platform`, `/infra`, `/
 | **Capa (Word)** | **Ruta real** | **Estado** |
 | :--- | :--- | :--- |
 | 1. Presentación (`/apps`) | `src/UIs/web` (Web Trx, Angular) · `src/UIs/movil` (App del socio, React PWA) | Implementado (sin app nativa) |
-| 2. Negocio (`/services`) | `src/Services/core-api`: `frontera/` (REST), `control/` (servicios y `MotorScoring`), `entidad/` (repositorios), `integracion/` (clientes del core, externos y nube privada), `simulador/`, `config/` | Implementado |
+| 2. Negocio (`/services`) | `src/Services/core-api`: `frontera/` (REST), `control/` (servicios, `MotorScoring` y `MotorNanocredito`), `entidad/` (repositorios), `integracion/` (clientes del core, externos, nube privada y `ScoringMlCliente`), `simulador/`, `config/` · `src/Services/scoring-ml`: Motor ML Scoring & RAG (Python, XGBoost, scikit-learn, FastAPI) | Implementado |
 | 3. Plataforma (`/platform`) | No existe. Lo que hay: `nginx.conf` de cada app y la seguridad de `core-api` (`config/SeguridadConfig.groovy`) | Objetivo |
 | 4. Infraestructura (`/infra`) | `deployments/docker-compose/`, `deployments/configs/`, el `Dockerfile` de cada pieza, `Makefile` y `mise.toml` | Implementado, parcial |
 | 5. Datos (`/database`) | `src/Database/oracle/01_esquema.sql` a `05_datos_prueba.sql` y `src/Database/migraciones/` | Implementado |
-| 6. Compartidos (`/shared`) | No existe | Objetivo |
+| 6. Compartidos (`/shared`) | `src/Shared/contracts`: `openapi-v1.yaml` y `@pjl/shared-contracts`, generados por `scripts/generar_contratos.py` | Implementado, parcial (sin `shared-core-security.jar`) |
 | 7. DevOps (`/.github` y `/devops`) | `.github/` y `devops/` en la raíz del repositorio; pruebas en `tests/` y scripts en `scripts/` | Implementado |
 
 **Tabla 8.7.** Componentes de la arquitectura EAI (sección 8.4) en el prototipo
@@ -2644,11 +2644,11 @@ El prototipo no usa las carpetas `/apps`, `/services`, `/platform`, `/infra`, `/
 | ESB y conectores App Core | Objetivo | Clientes REST directos en `integracion/` (`CoreBancarioCliente`, `ServiciosExternosCliente`, `NubePrivadaCliente`), con timeouts de 3 s y 8 s y errores traducidos. |
 | Message Queue | Objetivo | Llamadas síncronas. El evento «DatosConsolidados» se reemplaza por la llamada `POST …/datos-externos`, que consolida el vector y encadena SD-03 y CU-4.1. |
 | Business Process Server (BPMN) | Objetivo | `PKG_CREDITO.AVANZAR_ETAPA` registra cada transición en `tb_historial_solicitud`; el scheduler `Programador` de `core-api` ejecuta a diario el monitoreo (02:00) y las provisiones (02:30) de SD-06. |
-| Services (Backend Groovy + ML Scoring) | Implementado (Groovy) · Objetivo (Python) | `core-api`; el score lo calcula `MotorScoring.groovy` (`logit-pjl-v1.2`). |
+| Services (Backend Groovy + ML Scoring) | Implementado | `core-api` (Groovy) con `MotorScoring.groovy` (KISS GLM v15) y `MotorNanocredito.groovy`; `scoring-ml` (Python, FastAPI, XGBoost y scikit-learn) con `POST /v1/pd` y `POST /v1/explicacion` (RAG). Respaldo: si `scoring-ml` no responde en 3 s, el GLM v15. |
 | Data Stores (Oracle de Listas) | Implementado | Oracle, esquema `SCORE_PJL`; las «Listas SQL controladas» son las vistas `V_*` y `LST_*` (sección 10). |
 | Cache Server (Redis) | Objetivo, opcional | No se usa. `/info/**` guarda en memoria lo que lee de la nube privada. |
 | BI / Reporting, Monitoring y Log Storage | Implementado, parcial | Vistas `V_KPI_ETAPAS`, `V_INDICADORES` y `V_PROVISIONES_RESUMEN` para el panel; `/actuator/health`; bitácora en `tb_auditoria`. APM y Log Storage: Objetivo. |
-| Contratos OpenAPI y bibliotecas compartidas | Objetivo | Los contratos están en los controladores de `core-api` y en el cliente HTTP de cada app. |
+| Contratos OpenAPI y bibliotecas compartidas | Implementado, parcial | `src/Shared/contracts/openapi-v1.yaml` y los tipos de `@pjl/shared-contracts` que usan las dos apps; `ContratoOpenApiTest` los compara con los controladores. La biblioteca `shared-core-security.jar` es Objetivo. |
 
 ---
 
@@ -2723,6 +2723,7 @@ flowchart TB
   end
   subgraph Negocio
     A[core-api :8080 · Groovy / Spring Boot · JWT]
+    S[scoring-ml :8090 · Python · XGBoost + RAG]
   end
   subgraph Datos
     O[(Oracle Free :1521 · SCORE_PJL\ntablas, vistas V_* y LST_*, PKG_CREDITO)]
@@ -2736,6 +2737,7 @@ flowchart TB
   B1 --> N1 --> A
   B2 --> N2 --> A
   A -- JDBC --> O
+  A -- REST interno --> S
   A -- REST --> C
   A -- REST --> P
   A -- REST con LOPDP --> X
@@ -2752,7 +2754,7 @@ flowchart TB
 | NGINX Reverse Proxy / WAF | Un contenedor nginx por app (`web` en `:8081`, `movil` en `:8082`), sin WAF. TLS: delante de nginx en producción. |
 | API Manager + Identity Server | Dentro de `core-api` (JWT RS256, roles por endpoint). |
 | Backend Principal (Groovy / Spring Boot JVM) | Contenedor `core-api` en `:8080`. |
-| Motor Scoring ML & Orquestador BPMN | Dentro de `core-api` (`MotorScoring.groovy`) y de Oracle (`PKG_CREDITO.AVANZAR_ETAPA`). |
+| Motor Scoring ML & Orquestador BPMN | Contenedor `scoring-ml` (interno, `:8090`) con el modelo montado desde `src/Services/scoring-ml/modelos`; metodología en `core-api` (`MotorScoring.groovy`); el flujo en Oracle (`PKG_CREDITO.AVANZAR_ETAPA`). |
 | ESB / Message Queue | Clientes REST de `core-api` (`integracion/`). |
 | Servidor Oracle Database | Contenedor Oracle Free 23 (`gvenzl/oracle-free`) en `:1521`, esquema `SCORE_PJL`. |
 | Core Bancario & LDAP/AD | Simulador del core en `core-api`; sin LDAP/AD. |
@@ -2845,8 +2847,8 @@ El esquema tiene 29 tablas. Para cada una se indican la etapa o el caso de uso q
 | `tb_documento` | CU-1.3 | Documentos del expediente digital (URI en la nube privada y hash SHA-256). |
 | `tb_datos_internos` | CU-2.1 | Historial del socio en la cooperativa, leído del core bancario. |
 | `tb_consulta_externa` | CU-2.2 | Consulta al buró y a la central de riesgos SB/SEPS; exige consentimiento LOPDP (FK). |
-| `tb_feature_vector_local` | CU-2.3 | Vector de variables consolidado e imputado que entra al modelo (versión `vars-pjl-v1`). |
-| `tb_evaluacion` | CU-2.3 · CU-03 | Integración de datos, filtros knock-out, capacidad de pago, PD, score, categoría y factores del modelo. |
+| `tb_feature_vector_local` | CU-2.3 | Vector de variables consolidado e imputado que entra al modelo (versión `vars-pjl-v2`: incluye perfil laboral, garantía, ingresos formales y de negocio, cargas y segmento). |
+| `tb_evaluacion` | CU-2.3 · CU-03 | Integración de datos, filtros de política, capacidad de pago, PD, score, categoría, factores del modelo y detalle de la metodología (5 C's, pricing RAROC, veredicto y explicación RAG). |
 | `tb_decision` | CU-4.1 · CU-4.2 | Dictámenes de la matriz automática, del analista y del comité (con acta y votos). |
 | `tb_condicion_credito` | CU-4.3 · CU-05 | Condiciones aprobadas y su aceptación, contrato, pagaré y garantías. |
 | `tb_credito` | CU-5.3 · CU-06 | Operación de crédito desembolsada: saldo, días de mora, categoría y estado. |
@@ -3322,6 +3324,7 @@ Restricciones de tabla: `CONSTRAINT uk_vector_solicitud UNIQUE (id_solicitud)`
 | `categoria_riesgo` | CHAR(1) | No | — | Valores: A, B, C, D, E |
 | `punto_corte` | NUMBER(4) | No | — | — |
 | `factores` | CLOB | Sí | — | Check: `factores IS JSON` |
+| `detalle` | CLOB | Sí | — | Check: `detalle IS JSON`. Metodología KISS GLM v15 / nanocrédito v2: capacidad, 5 C's, PD interna, del buró y maestra, pricing RAROC, veredicto y explicación RAG |
 | `fecha_evaluacion` | TIMESTAMP | No | — | Por defecto `LOCALTIMESTAMP` |
 
 Restricciones de tabla: `CONSTRAINT uk_eval_solicitud UNIQUE (id_solicitud)`
@@ -3573,7 +3576,7 @@ El producto de software se evalúa formalmente bajo el estándar ISO/IEC 25010 (
 ### 11.2. Atributos de Calidad y Principios CNCF
 * **Inmutabilidad de Contenedores**: Cada servicio (`core-api`, Web Trx y App del socio) se empaqueta en una imagen Docker inmutable que no modifica su estado interno en ejecución; el release la publica después de escanearla con Trivy.
 * **Desacoplamiento y Resiliencia**: La caída de la Web Trx o de la App del socio no afecta la operación de `core-api` ni el acceso a la base de datos. Las integraciones con el core y los servicios externos tienen timeouts cortos (3 s de conexión, 8 s de lectura), y sus fallas llegan como errores claros.
-* **Explicabilidad y Transparencia**: Cada evaluación guarda en `tb_evaluacion.factores` (JSON) el aporte de cada variable al score, junto con el modelo y el punto de corte usados; la Web Trx los muestra en la pestaña *Evaluación*, eliminando el sesgo de "caja negra". La explicación en lenguaje natural con RAG queda como **Objetivo** (Anexo A, fila A-05).
+* **Explicabilidad y Transparencia**: Cada evaluación guarda en `tb_evaluacion.factores` (JSON) el aporte de cada variable al riesgo (contribuciones SHAP del XGBoost o aportes del GLM v15) y en `tb_evaluacion.detalle` las 5 C's, las PD interna, del buró y maestra, el pricing RAROC, el veredicto y la explicación en lenguaje natural con los pasajes de política que la respaldan (RAG de `scoring-ml`). La Web Trx los muestra en la pestaña *Evaluación*, eliminando el sesgo de "caja negra".
 
 ---
 
@@ -3623,10 +3626,10 @@ Este anexo registra cada diferencia entre el Word v7 (1.5.0) y este documento, p
 | **#** | **Sección** | **Dice el Word v7** | **Dice DAS.md 1.6.0** | **Motivo** | **¿Al Word v8?** |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | A-01 | §3 Objetivos (columna «Mecanismo») | Redis Feature Store, FastAPI asíncrono, Guardrail Agents, protocolo MCP y Terraform. | Motor en la capa control de `core-api`, lecturas desde vistas `V_*`, consentimiento exigido por FK, modelo versionado, imágenes Docker del release. Las metas (ASR) no cambian. | §3 es de 1.0.0 y contradice §2, §8 y §9 (Groovy/JVM, Oracle, Redis opcional). | Sí |
-| A-02 | §4 CU-02/CU-03 y §2, §8 (origen del score) | §4: el score viene del Buró AVAL, sin modelo propio. §2 y §8: motor de ML en Python (XGBoost) con RAG. | Score híbrido: el buró es un insumo y la regresión logística de `core-api` (`logit-pjl-v1.2`) calcula PD y score (0–1000). XGBoost y RAG: Objetivo. Nota en §4. | Decisión D1. Coincide con el código (`MotorScoring.groovy`). | Sí |
+| A-02 | §4 CU-02/CU-03 y §2, §8 (origen del score) | §4: el score viene del Buró AVAL, sin modelo propio. §2 y §8: motor de ML en Python (XGBoost) con RAG. | Score híbrido con la metodología KISS GLM v15.0 de la cooperativa: PD maestra = 60 % PD interna (XGBoost de `scoring-ml` entrenado con la cartera histórica, o GLM v15) + 40 % PD del buró; score 0–1000, 5 C's y pricing RAROC. Nota en §4. | Decisión D1. Coincide con el código (`MotorScoring.groovy`). | Sí |
 | A-03 | §7.4 Interfaces | «CoreAPI (FastAPI)»; interfaces Next.js, Flutter y Streamlit; endpoints `/kyc`, `/datos-internos`, `/datos-externos`, `/decisiones/{id}/comite`, `/comite/fallo`, `/formalizaciones`, `/desembolsos`, `/cobranzas`. | `core-api` (Groovy/Spring Boot), Web Trx (Angular) y App del socio (React PWA). Los endpoints de SD-01 a SD-06 son los del Word (Tabla 7.3) y el contrato está en `openapi-v1.yaml`; la tabla marca también los que el Word no tiene. | §9 (1.5.0) y el código. | Sí |
 | A-04 | §10 Datos | PostgreSQL, Redis y Qdrant; 5 tablas con `UUID` (`tb_feature_vector_local`, `tb_dictamen_scoring`). §9: esquema `SCORE_PJL` con `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. | Oracle, esquema `SCORE_PJL`: 29 tablas (incluida `tb_feature_vector_local`), 9 vistas `V_*`, las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`, y `PKG_CREDITO`, generados desde `01_esquema.sql` y `04_vistas.sql`. `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `UUID` → `NUMBER` con identidad. | §9 (1.5.0) y el código. | Sí |
-| A-05 | §11 Calidad | Dashboard Streamlit; explicabilidad con la Malla Agéntica RAG. | Web Trx y App del socio; explicabilidad con el aporte de cada variable guardado en `tb_evaluacion.factores`. RAG: Objetivo. | §9 (1.5.0) y el código. | Sí |
+| A-05 | §11 Calidad | Dashboard Streamlit; explicabilidad con la Malla Agéntica RAG. | Web Trx y App del socio; explicabilidad con el aporte de cada variable (`tb_evaluacion.factores`) y la explicación RAG de `scoring-ml` con las políticas que la respaldan (`tb_evaluacion.detalle`). Recuperación TF-IDF y redacción por plantilla, sin LLM externo (los datos del socio no salen de la cooperativa). | §9 (1.5.0) y el código. | Sí |
 | A-06 | §12 Seguridad | AES-256 en PostgreSQL, ORM SQLAlchemy, inyección de prompts, SSL Pinning en Flutter, Keychain/Keystore y biometría nativa. | Controles reales (JWT RS256, PBKDF2/BCrypt, SQL con parámetros nombrados, CSP en nginx, SHA-256, `tb_auditoria`, FK de consentimiento). AES-256, pinning, Keychain/Keystore y biometría: Objetivo. | El prototipo es Oracle + PWA, sin ORM ni LLM. | Sí |
 | A-07 | Revisores | Anthony: «Malla Agéntica MCP». Martín: «DBA & Feature Store». Josué: «Next.js, Flutter, Streamlit». | Anthony: «core-api Groovy». Martín: «DBA Oracle». Josué: «Angular, React PWA». | El stack que se usa. Pendiente de confirmar con Anthony, Martín, Josué y Andrés. | Sí |
 | A-08 | §1.1 (errata) | «cumple strictly con» | «cumple estrictamente con» | Errata. | Sí |
@@ -3636,13 +3639,13 @@ Este anexo registra cada diferencia entre el Word v7 (1.5.0) y este documento, p
 | A-12 | §4 CU-05 frente a `tb_subetapa` | 5.1 Validar expediente · 5.2 Instrumentar y firmar · 5.3 Desembolsar y legalizar. | Correspondencia: CU-5.1 → validación previa a `POST /formalizaciones`; CU-5.2 → `aceptacion` + `formalizaciones` (subetapa 5.1); CU-5.3 → `POST /desembolsos` (subetapa 5.2). | Decisión D4. | No |
 | A-13 | §8.2 y §8.5 (estructura del monorepo) | `/apps`, `/services`, `/platform`, `/infra`, `/database`, `/shared`, `/.github` y `/devops`. | Tabla 8.6 con la ruta real de cada capa; `/platform` y `/shared` quedan como Objetivo. | El código. | Sí, como tabla de correspondencia |
 | A-14 | §2 y §8.4 (plataforma) | Identity Server SSO + LDAP/AD, API Manager, ESB, Message Queue, Orquestador BPMN, `openapi-v1.yaml`, `@pjl/shared-contracts`. | Tabla 8.7: cada componente con su estado y quién cumple hoy su función (JWT RS256 de `core-api`, clientes REST de `integracion/`, `PKG_CREDITO.AVANZAR_ETAPA` y el scheduler `Programador`). `openapi-v1.yaml` y `@pjl/shared-contracts` ya existen en `src/Shared/contracts`. | El código. | Sí |
-| A-15 | §9 Despliegue | Nube Privada IaaS con 3 subredes, Docker Compose/Kubernetes, Terraform/Ansible, `.apk`/`.ipa`. | §9.1–9.3 como topología objetivo, sin cambios; §9.4 nueva con la topología del prototipo UAT (Docker Compose, Oracle Free, Mailpit, `core-api` :8080, Web :8081, Móvil :8082). | El código. | Sí, la §9.4 |
+| A-15 | §9 Despliegue | Nube Privada IaaS con 3 subredes, Docker Compose/Kubernetes, Terraform/Ansible, `.apk`/`.ipa`. | §9.1–9.3 como topología objetivo, sin cambios; §9.4 nueva con la topología del prototipo UAT (Docker Compose, Oracle Free, Mailpit, `core-api` :8080, `scoring-ml` :8090, Web :8081, Móvil :8082). | El código. | Sí, la §9.4 |
 | A-16 | §12.1 (firma del JWT) | JWT con firma RSA. | JWT RS256 implementado en `core-api` (`PJL_JWT_CLAVE_PRIVADA` y `PJL_JWT_CLAVE_PUBLICA`). Que lo emita el Identity Server (SSO) sigue como Objetivo. | Decisión D2, ya cumplida en el código. | No: coincide con el Word |
 | A-17 | §4 Actores frente a roles | AsesorNegocios, AnalistaCreditoDatos, AnalistaRiesgoCrediticio, ComiteCreditoJefeCredito, OficialOperaciones, JefeAgencia, AnalistaCarteraRiesgos, GestorCobranza. | Sin cambios en el DAS. `PRODUCT.md` y el README del proyecto usan los nombres del SAD con el rol y el usuario demo al lado. JefeAgencia no tiene rol: Objetivo. | El código (`tb_usuario.rol`). | No |
 | A-18 | Figuras | 24 figuras incrustadas en el Word. | PNG en `docs/V7/img/`; Mermaid donde ya existía (CU, DC, SD, componentes) con enlace a la figura original; PNG para la Figura 4.0 (ArchiMate) y las 9.1 y 9.2 (despliegue). | Formato Markdown. | No |
 | A-19 | §4 frente a §6 y §7 (contradicción interna) | §4 (1.3.0): CU-03 con 3 subcasos y score del buró. §6 (1.1.0) y §7 (1.4.0): 4 subcasos (3.1 a 3.4) con `AplicacionModeloScoring`. | Nota en §4: por el criterio 1, §7 gana a §4; coincide con el prototipo y con D1. El texto de §4 no cambia. | Contradicción del propio Word. | Sí: alinear §4 a 4 subcasos o §6/§7 a 3 |
 | A-20 | §4 frente a Fig. 4.0, Fig. 4.1, §6, §7, §9 (KYC) | El v7 cambió la §4: el KYC valida datos contra el `ServicioRegistroCivil`, sin biometría. Las figuras 4.0 y 4.1, el DC-01 (§6), el SD-01 (§7) y la §9 (texto, Tabla 9.1 y Figura 9.1) siguen con biometría (`ServicioBiometricoRegCivil`). | Se copia cada sección como está en el Word. El prototipo ya sigue la §4 v7: valida cédula, nombres y fecha de nacimiento contra el Registro Civil, sin biometría (`tb_validacion_kyc.datos_validados`; «Verificar mis datos» en la app). | Cambio del v7 aplicado solo en la §4. | Sí: completar el cambio en figuras, §6, §7 y §9 |
-| A-21 | §6 Vista lógica | Claves `UUID`; `AplicacionModeloScoring «Automático LLM y RAG»`. | Sin cambios, con una nota: en el prototipo las claves son `NUMBER` con identidad y el modelo es la regresión logística. | §6 es de 1.1.0. | Sí |
+| A-21 | §6 Vista lógica | Claves `UUID`; `AplicacionModeloScoring «Automático LLM y RAG»`. | Sin cambios, con una nota: en el prototipo las claves son `NUMBER` con identidad; el modelo es el KISS GLM v15 con la PD del XGBoost de `scoring-ml`. | §6 es de 1.1.0. | Sí |
 | A-22 | §7.1–7.3 Vista de procesos | Participantes `Interfaz…` (Next.js / Flutter / Streamlit), `CoreAPI (FastAPI)`, `FeatureStore (Redis)` y `MotorScoring LLMRAG`. | Sin cambios en los diagramas, con una nota que indica a qué pieza del prototipo corresponde cada participante. | §7 es de 1.4.0 y §9 (1.5.0) cambió el stack. | Sí |
 | A-23 | §2 Representación arquitectónica | Las 7 capas, sin estado. | Texto del Word más una tabla con el estado de cada capa (Implementado / Objetivo). | Regla de Objetivo frente a Implementado. | Sí |
 | A-24 | Metadatos | Versión 1.5.0. | Versión 1.6.0, con su fila en el Resumen de Cambios. | Decisión D3: el contenido ya no es idéntico al Word. | Sí, al publicar el v8 |
