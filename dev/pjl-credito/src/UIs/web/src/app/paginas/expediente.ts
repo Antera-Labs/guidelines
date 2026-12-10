@@ -15,6 +15,7 @@ import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
 import { ESTADOS } from '../ui/tabla-solicitudes';
+import { Metodologia } from '../ui/metodologia';
 
 type Exp = Record<string, any>;
 type Pestana = 'evaluacion' | 'solicitud' | 'datos' | 'documentos' | 'linea';
@@ -33,9 +34,15 @@ const FILTROS = [
     clave: 'filtroEdad',
     texto: 'Edad y plazo dentro de la política (18 a 75 años al vencimiento)',
   },
-  { clave: 'filtroCapacidadMinima', texto: 'Flujo disponible positivo después de la cuota' },
-  { clave: 'filtroMoraVigente', texto: 'Sin deuda vencida en el sistema financiero' },
-  { clave: 'filtroSobreendeudamiento', texto: 'Cuota/ingreso total hasta 50 %' },
+  {
+    clave: 'filtroCapacidadMinima',
+    texto: 'Cuota dentro de la máxima permisible del ingreso líquido (60 % consumo, 50 % micro)',
+  },
+  {
+    clave: 'filtroMoraVigente',
+    texto: 'Sin deuda vencida ni demanda judicial en el sistema financiero',
+  },
+  { clave: 'filtroSobreendeudamiento', texto: 'Endeudamiento proyectado hasta 70 %' },
   { clave: 'filtroListas', texto: 'Listas UAFE, OFAC y ONU satisfactorias' },
 ];
 const CORTES = [
@@ -49,7 +56,7 @@ const CORTES = [
 @Component({
   selector: 'pjl-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, ...FORMATOS],
+  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, Metodologia, ...FORMATOS],
   templateUrl: './expediente.html',
   styleUrl: './expediente.css',
 })
@@ -117,6 +124,13 @@ export class Expediente {
     const f: Exp[] = this.exp()?.['factores'] ?? [];
     const max = Math.max(...f.map((x) => Math.abs(x['aporte'])), 0.01);
     return f.map((x): Exp => ({ ...x, ancho: Math.round((Math.abs(x['aporte']) / max) * 100) }));
+  });
+  /** Metodología KISS GLM v15 o nanocrédito v2 (tb_evaluacion.detalle). */
+  protected readonly det = computed<Exp | null>(() => this.exp()?.['detalleEvaluacion'] ?? null);
+  protected readonly usoCuota = computed(() => {
+    const c = this.det()?.['capacidad'];
+    if (!c?.['cuotaMaxima']) return null;
+    return Math.round((Number(c['cuota']) / Number(c['cuotaMaxima'])) * 1000) / 10;
   });
   protected readonly marcador = computed(() =>
     Math.min(100, Math.max(0, (Number(this.exp()?.['score'] ?? 0) / 1000) * 100)),

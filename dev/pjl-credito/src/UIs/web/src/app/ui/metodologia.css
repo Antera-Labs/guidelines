@@ -1,0 +1,94 @@
+:host,
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+h3 {
+  font-size: var(--t-15);
+  color: var(--azul-900);
+  margin: 0;
+}
+.cab {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--t-13);
+  font-weight: 600;
+  color: var(--tinta-600);
+}
+.cab strong {
+  color: var(--tinta-900);
+}
+.negativo {
+  color: var(--peligro-700);
+}
+/* Metodología KISS GLM v15: 5 C's, PD y pricing RAROC */
+.veredicto {
+  margin: 0 0 12px;
+  font-weight: 700;
+  color: var(--tinta-900);
+}
+.c5 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.c5-lista {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.c5-lista li {
+  display: grid;
+  grid-template-columns: minmax(0, 9rem) minmax(0, 1fr) 2.5rem;
+  gap: 12px;
+  align-items: center;
+  font-size: var(--t-13);
+  font-weight: 600;
+}
+.c5-lista small {
+  color: var(--tinta-500);
+  font-weight: 600;
+}
+.c5-lista strong {
+  text-align: right;
+}
+.c5-barra {
+  position: relative;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--tinta-100);
+  overflow: hidden;
+}
+.c5-barra i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: var(--r-pill);
+  background: var(--azul-700);
+}
+.sub {
+  margin: 16px 0 8px;
+  font-size: var(--t-13);
+  color: var(--tinta-600);
+}
+.aviso-tasa {
+  color: var(--peligro-700);
+  font-size: var(--t-13);
+  font-weight: 600;
+}
+.explicacion {
+  font-size: var(--t-13);
+  line-height: 1.5;
+  margin: 0 0 6px;
+}
+.fuentes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--t-12);
+  color: var(--tinta-500);
+}

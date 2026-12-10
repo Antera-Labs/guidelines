@@ -77,7 +77,7 @@ SELECT b.*,
        ev.calidad_datos_pct, ev.valores_imputados, ev.inconsistencias_depuradas,
        ev.filtro_edad, ev.filtro_capacidad_minima, ev.filtro_mora_vigente, ev.filtro_sobreendeudamiento, ev.filtro_listas, ev.supera_filtros,
        ev.ingreso_mensual, ev.gasto_mensual, ev.cuota_propuesta, ev.cuotas_sfn, ev.nivel_endeudamiento, ev.flujo_disponible,
-       ev.modelo, ev.punto_corte, ev.factores, ev.fecha_evaluacion,
+       ev.modelo, ev.punto_corte, ev.factores, ev.detalle AS detalle_evaluacion, ev.fecha_evaluacion,
        -- Condiciones y formalización
        cc.plazo_meses AS plazo_aprobado, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
        cc.aceptada_socio, cc.fecha_aceptacion, cc.contrato_firmado, cc.pagare_firmado, cc.garantias_constituidas,

@@ -157,13 +157,13 @@
    "onu": "SATISFACTORIO"
   },
   "buro": {
-   "score": 649,
+   "score": 838,
    "operacionesActivas": 1,
    "deudaTotal": 0.0,
    "deudaVencida": 0.0,
    "cuotaMensual": 0.0,
-   "peorCalificacion": "A2",
-   "maxDiasMora24m": 7,
+   "peorCalificacion": "A1",
+   "maxDiasMora24m": 0,
    "demandaJudicial": false
   }
  },
@@ -301,7 +301,7 @@
    "onu": "SATISFACTORIO"
   },
   "buro": {
-   "score": 808,
+   "score": 780,
    "operacionesActivas": 1,
    "deudaTotal": 0.0,
    "deudaVencida": 0.0,
@@ -349,13 +349,13 @@
    "onu": "SATISFACTORIO"
   },
   "buro": {
-   "score": 602,
+   "score": 812,
    "operacionesActivas": 1,
    "deudaTotal": 0.0,
    "deudaVencida": 0.0,
    "cuotaMensual": 0.0,
-   "peorCalificacion": "A2",
-   "maxDiasMora24m": 1,
+   "peorCalificacion": "A1",
+   "maxDiasMora24m": 0,
    "demandaJudicial": false
   }
  },
@@ -397,13 +397,13 @@
    "onu": "SATISFACTORIO"
   },
   "buro": {
-   "score": 565,
+   "score": 845,
    "operacionesActivas": 3,
    "deudaTotal": 0.0,
    "deudaVencida": 0.0,
    "cuotaMensual": 0.0,
-   "peorCalificacion": "B2",
-   "maxDiasMora24m": 21,
+   "peorCalificacion": "A1",
+   "maxDiasMora24m": 0,
    "demandaJudicial": false
   }
  },
@@ -829,7 +829,7 @@
    "onu": "SATISFACTORIO"
   },
   "buro": {
-   "score": 722,
+   "score": 788,
    "operacionesActivas": 0,
    "deudaTotal": 0.0,
    "deudaVencida": 0.0,

@@ -83,5 +83,9 @@ INSERT INTO tb_producto_credito (id_producto, codigo, segmento, subsegmento, nom
   VALUES (23, '623', 'CONSUMO', 'Consumo', 'Crediinversión', NULL, 100, 150000, 72, 13.50, 14.30, NULL, NULL, 7.30, 13.00, 'N', 'Para invertir en tu hogar o tu formación.');
 INSERT INTO tb_producto_credito (id_producto, codigo, segmento, subsegmento, nombre, rango_ventas, monto_minimo, monto_maximo, plazo_maximo_meses, tasa_sin_ahorro, tasa_con_ahorro, porcentaje_ahorro, tasa_ahorro, porcentaje_aportacion, tasa_con_aportacion, requiere_ahorro, descripcion)
   VALUES (24, '621', 'CONSUMO', 'Consumo', 'Crediconvenio', 'Empleados de instituciones con convenio', 100, 150000, 72, 13.50, NULL, NULL, NULL, 7.30, 13.00, 'N', 'Descuento por rol para empresas con convenio.');
+-- Nanocrédito digital v2 (módulo de la cooperativa): socios nuevos, $50 a $520, 1 a 6 meses, cupos Oro / Plata / Bronce.
+-- La tasa la fija el motor: 15,60 % TNA para dependientes formales y 25,12 % para los demás perfiles.
+INSERT INTO tb_producto_credito (id_producto, codigo, segmento, subsegmento, nombre, rango_ventas, monto_minimo, monto_maximo, plazo_maximo_meses, tasa_sin_ahorro, tasa_con_ahorro, porcentaje_ahorro, tasa_ahorro, porcentaje_aportacion, tasa_con_aportacion, requiere_ahorro, descripcion)
+  VALUES (25, '625', 'MICROCREDITO', 'Nanocrédito digital', 'Nanocrédito Digital', NULL, 50, 520, 6, 25.12, NULL, NULL, NULL, NULL, NULL, 'N', 'Crédito 100 % digital desde la app, con cupo escalonado según tu puntaje.');
 
 COMMIT;

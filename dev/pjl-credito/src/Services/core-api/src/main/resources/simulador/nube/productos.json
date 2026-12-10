@@ -741,6 +741,36 @@
     "Tasa preferencial con certificados de aportación",
     "Respuesta en línea para montos dentro del umbral automático"
    ]
+  },
+  {
+   "id": 25,
+   "codigo": "625",
+   "segmento": "MICROCREDITO",
+   "subsegmento": "Nanocrédito digital",
+   "nombre": "Nanocrédito Digital",
+   "rangoVentas": null,
+   "montoMinimo": 50.0,
+   "montoMaximo": 520.0,
+   "plazoMaximoMeses": 6,
+   "tasaSinAhorro": 25.12,
+   "tasaConAhorro": null,
+   "porcentajeAhorro": null,
+   "tasaAhorro": null,
+   "porcentajeAportacion": null,
+   "tasaConAportacion": null,
+   "requiereAhorro": false,
+   "descripcion": "Crédito 100 % digital desde la app, con cupo escalonado según tu puntaje.",
+   "tasaReferencial": 25.12,
+   "requisitos": [
+    "Cédula de identidad y certificado de votación",
+    "Planilla de un servicio básico",
+    "RUC o RISE del negocio",
+    "Declaraciones de IVA de los últimos 6 meses",
+    "Croquis del domicilio y del negocio"
+   ],
+   "beneficios": [
+    "Respuesta en línea para montos dentro del umbral automático"
+   ]
   }
  ]
 }

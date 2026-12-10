@@ -7,7 +7,7 @@ COMPOSE     := docker compose -f $(COMPOSE_DIR)/docker-compose.yaml
 INFRA       := docker compose -f $(COMPOSE_DIR)/docker-compose.infrastructure.yaml
 
 .DEFAULT_GOAL := help
-.PHONY: help prepare env up down reset logs ps infra test test-api test-web test-movil datos hooks
+.PHONY: help prepare env up down reset logs ps infra test test-api test-ml test-web test-movil datos hooks
 
 help: ## Lista las tareas
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -43,11 +43,14 @@ ps: ## Estado de los contenedores
 infra: env ## Solo Oracle y el buzón de correo (para desarrollar sin Compose)
 	$(INFRA) up -d
 
-test: ## Pruebas de core-api y compilación de las dos apps
+test: ## Pruebas de core-api y scoring-ml y compilación de las dos apps
 	./scripts/run-tests.sh todo
 
 test-api: ## Solo las pruebas unitarias de core-api
 	./scripts/run-tests.sh api
+
+test-ml: ## Solo las pruebas del Motor ML Scoring & RAG
+	./scripts/run-tests.sh ml
 
 test-web: ## Solo la compilación de la Web Trx
 	./scripts/run-tests.sh web

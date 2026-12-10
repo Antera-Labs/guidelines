@@ -56,6 +56,8 @@ pjl:
     core-url: ${PJL_CORE_URL:http://localhost:${server.port}/sim/core}
     externos-url: ${PJL_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
     nube-url: ${PJL_NUBE_URL:http://localhost:${server.port}/sim/nube}
+    # Motor ML Scoring & RAG (src/Services/scoring-ml). Vacío: solo el GLM v15 institucional.
+    scoring-ml-url: ${PJL_SCORING_ML_URL:}
     expediente-dir: ${PJL_EXPEDIENTE_DIR:${java.io.tmpdir}/pjl-expediente}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
@@ -64,9 +66,14 @@ pjl:
     minutos: 30
     # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla
     buzon-desarrollo: ${PJL_BUZON_URL:http://localhost:8025}
+  # Metodología KISS GLM v15.0 de la cooperativa (Scoring, Pricing RAROC v15.0 KISS TNA)
   motor:
-    umbral-automatico: 20000
-    modelo: logit-pjl-v1.2
+    umbral-automatico: 20000   # sobre este monto decide el comité
+    apetito-mora: 0.04         # meta de mora institucional (punto de corte = × 1,625 consumo, × 1,95 micro)
+    costo-fondeo: 0.065
+    gasto-operativo: 0.038
+    margen-raroc: 0.015
+    canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
   # Scheduler de SD-06: monitoreo de cartera (CU-6.1) y provisiones (CU-6.3) al cierre diario
   programador:
     activo: ${PJL_PROGRAMADOR_ACTIVO:true}

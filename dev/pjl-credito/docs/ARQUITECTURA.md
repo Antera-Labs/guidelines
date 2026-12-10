@@ -2,7 +2,7 @@
 
 Implementa el SAD de Antera Labs (ISO/IEC/IEEE 42010, 4+1 vistas) con el stack que definió la cooperativa: React, Angular, Groovy y Oracle. El backend respeta el patrón **Borde-Control-Entidad** del SAD.
 
-El SAD completo está en [docs/DAS.md](../../../docs/DAS.md) (versión 1.6.0). Allí, lo que este prototipo implementa está marcado como *Implementado* y lo que el SAD define pero aún no existe (Identity Server, API Manager, ESB, Message Queue, BPMN, motor de ML en Python, Nube Privada IaaS) como *Objetivo*. Las secciones que describen este prototipo son la [7.4 (endpoints)](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos), la [8.6 (capa → ruta)](../../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito), la [9.4 (topología)](../../../docs/DAS.md#94-topología-del-prototipo-uat) y la [10 (datos)](../../../docs/DAS.md#10-vista-de-datos).
+El SAD completo está en [docs/DAS.md](../../../docs/DAS.md) (versión 1.6.0). Allí, lo que este prototipo implementa está marcado como *Implementado* y lo que el SAD define pero aún no existe (Identity Server, API Manager, ESB, Message Queue, BPMN, Nube Privada IaaS) como *Objetivo*. Las secciones que describen este prototipo son la [7.4 (endpoints)](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos), la [8.6 (capa → ruta)](../../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito), la [9.4 (topología)](../../../docs/DAS.md#94-topología-del-prototipo-uat) y la [10 (datos)](../../../docs/DAS.md#10-vista-de-datos).
 
 ## Vista de despliegue
 
@@ -20,6 +20,7 @@ flowchart TB
   end
   subgraph Negocio
     A[core-api :8080 · Groovy / Spring Boot · JWT]
+    M[scoring-ml :8090 · Python · XGBoost + RAG]
   end
   subgraph Datos
     O[(Oracle · SCORE_PJL\ntablas, vistas V_*, PKG_CREDITO)]
@@ -32,12 +33,13 @@ flowchart TB
   B1 --> N1 --> A
   B2 --> N2 --> A
   A -- JDBC --> O
+  A -- REST interno, 3 s --> M
   A -- REST --> C
   A -- REST --> P
   A -- REST con LOPDP --> X
 ```
 
-Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: todo pasa por core-api. En desarrollo, los sistemas de la cooperativa y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
+Las apps nunca hablan directo con Oracle, con el core, con la nube privada ni con scoring-ml: todo pasa por core-api. En desarrollo, los sistemas de la cooperativa y los externos son simuladores de core-api (`/sim/**`) alimentados por el mismo generador que la base.
 
 ## Value Stream → pantallas → API → base
 
@@ -63,7 +65,7 @@ Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-cas
 | CU-1.3 Recolección documental | 1.3 | SD-01 | `POST …/documentos` (personal y app) | `tb_documento` |
 | CU-2.1 Validar datos internos | 2.1 | SD-02 | `POST /solicitudes/{id}/datos-internos`; en la app, `POST /movil/solicitudes/{id}/envio` encadena CU-2.1 a CU-4.1 | `tb_datos_internos` |
 | CU-2.2 Validar datos externos (AVAL) | 2.2 | SD-02 | `POST /solicitudes/{id}/datos-externos` (exige 2.2) | `tb_consulta_externa` |
-| CU-2.3 Centralizar y limpiar datos | 2.3 | SD-02 | (mismo `…/datos-externos`) | `tb_feature_vector_local` (vector `vars-pjl-v1`), `tb_evaluacion` (calidad de datos) |
+| CU-2.3 Centralizar y limpiar datos | 2.3 | SD-02 | (mismo `…/datos-externos`) | `tb_feature_vector_local` (vector `vars-pjl-v2`), `tb_evaluacion` (calidad de datos) |
 | CU-3.1 Aplicar filtros de política | 3.1 | SD-03 | (mismo `…/datos-externos`) | `tb_evaluacion` (`filtro_*`) |
 | CU-3.2 Analizar capacidad de pago | 3.2 | SD-03 | (mismo `…/datos-externos`) | `tb_evaluacion` (cuota/ingreso, endeudamiento, flujo) |
 | CU-3.3 Segmentar riesgo (AVAL) | **3.3 Modelo + 3.4 Segmentación** | SD-03 (CU-3.3 y CU-3.4) | (mismo `…/datos-externos`) | `tb_evaluacion` (PD, score, categoría, factores) |
@@ -79,19 +81,41 @@ Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-cas
 
 Diferencias con el SAD que se documentan y no se corrigen en el código ([DAS, Anexo A](../../../docs/DAS.md#anexo-a-adecuaciones-respecto-al-sad-word)):
 
-- **CU-03:** la §4 del SAD tiene tres subcasos; la §7 del SAD y este prototipo tienen cuatro (filas A-11 y A-19). El score es híbrido: el buró es un insumo y el modelo `logit-pjl-v1.2` calcula la PD y el score (fila A-02).
+- **CU-03:** la §4 del SAD tiene tres subcasos; la §7 del SAD y este prototipo tienen cuatro (filas A-11 y A-19). El score es híbrido: la PD maestra combina la PD interna (XGBoost de scoring-ml o GLM v15) y la del buró (fila A-02).
 - **CU-05:** el SAD tiene tres subcasos y `tb_subetapa` dos (fila A-12). Alinear el catálogo sería un cambio de código con migración.
 
-## Motor de evaluación (`MotorScoring.groovy`)
+## Motor de evaluación (metodología KISS GLM v15.0 de la cooperativa)
 
-- **3.1 Filtros knock-out:** edad y plazo (de 18 a 75 años al vencimiento), flujo disponible positivo, sin deuda vencida en el sistema financiero, cuota/ingreso total ≤ 50 % y listas UAFE/OFAC/ONU satisfactorias.
-- **3.2 Capacidad:** cuota francesa con la tasa del tarifario, relación cuota/ingreso, endeudamiento (pasivos/activos) y flujo disponible.
-- **3.3 Modelo:** regresión logística (`logit-pjl-v1.2`) que da la PD. El score es 500 + 72,13 · ln((1 − PD)/PD), acotado entre 0 y 1000. Cada variable guarda su aporte para explicar el resultado.
-- **3.4 Segmentación:** cortes A ≥ 720, B ≥ 650, C ≥ 580, D ≥ 500, E < 500.
-- **4.1 Matriz:** A o B con monto ≤ $20,000.00 y cuota/ingreso ≤ 40 % → aprobado (estado `APROBADA`, espera condiciones en 4.3). E o un filtro fallido → rechazo. El resto (zona gris C/D o ratio alto) → `SUJETO_VERIFICACION`: el analista lo deriva al comité (SD-04).
-- **4.3 Condiciones:** las define el analista, el riesgo o el comité con `PUT /decisiones/{id}/condiciones`. El motor propone la tasa referencial más un ajuste por riesgo (A −0,50, B 0, C +0,75, D +1,50), recorta el cupo para que la cuota/ingreso no pase de 40 % y sugiere la garantía según el monto, el producto y los bienes declarados.
+`MotorScoring.groovy` implementa el módulo «Scoring, Pricing RAROC v15.0 KISS TNA» de la cooperativa; `MotorNanocredito.groovy`, el módulo «Scoring Nanocrédito Digital v2». El motor que aplica lo decide el producto: el nanocrédito tiene subsegmento `Nanocrédito digital` (producto 25).
 
-Los coeficientes son **ilustrativos**: deben recalibrarse con la cartera histórica de la cooperativa (SAD, capacidad 7).
+- **3.1 Filtros de política:** edad y plazo (de 18 a 75 años al vencimiento), sin deuda vencida ni demanda en el buró, listas UAFE/OFAC/ONU, cuota ≤ cuota máxima permisible y endeudamiento proyectado ≤ 70 %.
+- **3.2 Capacidad:** ingreso líquido = ingresos − máx(gasto familiar declarado, piso INEC) − cuotas vigentes. El piso es la canasta de $558,50 (hogar de 4) escalada por miembros (cargas + 1). La cuota máxima es el 60 % del ingreso líquido en consumo y el 50 % en microcrédito. Endeudamiento proyectado = (pasivos + monto) / (activos + monto si es microcrédito); los activos son los declarados o, si son menos, los ahorros en la cooperativa.
+- **3.3 Modelo:** la PD interna la da el **XGBoost** del servicio `scoring-ml`, entrenado con el consolidado de préstamos de la cooperativa (impago = mora máxima ≥ 90 días, cobro legal o cartera vendida). Si el servicio no responde en 3 s, la da el **GLM v15** (coeficientes del módulo por segmento). PD del buró: si no la entrega, se deriva del score con los puntos del módulo (710 → 18 %, 820 → 6,5 %). **PD maestra = 60 % interna + 40 % buró.** Score = 500 + 72,13 · ln((1 − PD)/PD).
+- **3.4 Segmentación:** índice técnico de las **5 C's** (carácter 25 %, capacidad 30 %, capital 20 %, colateral 15 %, condiciones 10 %; mínimo 65) y categoría A–E por score (A ≥ 720, B ≥ 650, C ≥ 580, D ≥ 500).
+- **Pricing RAROC (TNA):** LGD por prelación de la garantía (sin garantía 55 %, A11 45 %, A12 35 %, A13/A16 20 %, A17 10 %, back-to-back 0 %). TNA* = fondeo 6,5 % + gasto operativo 3,8 % + PD × LGD + margen 1,5 %. Techo legal = TEA máxima de la Junta en TNA (consumo 15,60 %; microcrédito minorista, simple y ampliada según el subsegmento). Tasa aplicable = máx(tarifario, mín(TNA*, techo)).
+- **4.1 Veredicto maestro:** negado por política → `RECHAZADO`; back-to-back (A17, monto ≤ 90 % del DPF en productos con depósito a plazo) → aprobado; capacidad o endeudamiento → `RECHAZADO` con alternativa (monto máximo al plazo o plazo mínimo); dentro del apetito (4 % × 1,625 consumo, × 1,95 micro), 5 C's ≥ 65 y tasa que cubre TNA* → `APROBADO` (sobre $20.000, comité); compensación por pricing o 5 C's bajo 65 con tasa suficiente → `SUJETO_VERIFICACION`; riesgo fuera del apetito sin compensación bajo el techo → `RECHAZADO`.
+- **4.3 Condiciones:** las define el analista o el comité con `PUT /decisiones/{id}/condiciones`. El motor propone la tasa del pricing, el cupo (alternativa A si la cuota pasa la máxima) y la garantía (la evaluada o la que piden el monto y los bienes).
+- **Nanocrédito digital v2:** $50 a $520 y 1 a 6 meses; filtros duros (edad 21–70, buró limpio, identidad validada en el Registro Civil, cuota ≤ 25 % y carga total ≤ 60 %); puntaje 0–100 (buró 40, capacidad 30, estabilidad 20, inclusión 10); niveles Oro ≥ 85 ($520/6 m), Plata ≥ 72 ($300/4 m), Bronce ≥ 58 ($150/3 m); cupo = mín(nivel, flujo). Si aprueba, las condiciones son automáticas (contraoferta si excede el cupo) y la oferta llega al socio (5.1). Tasa 15,60 % TNA para dependientes formales y 25,12 % para los demás. «Mujer cabeza de hogar» se aproxima con sexo F, sin cónyuge y con cargas.
+
+Cada evaluación guarda en `tb_evaluacion.detalle` (JSON) la capacidad, la solvencia, las 5 C's, las tres PD, el pricing, el veredicto y la **explicación RAG** de scoring-ml (pasajes de `src/Services/scoring-ml/conocimiento/`). La Web Trx la muestra en la pestaña Evaluación.
+
+### Motor ML Scoring & RAG (`src/Services/scoring-ml`)
+
+| Endpoint | Qué hace |
+|---|---|
+| `POST /v1/pd` | PD y score con XGBoost y el aporte de cada variable (contribuciones SHAP nativas de XGBoost) |
+| `POST /v1/explicacion` | Explicación del dictamen con los pasajes de política que lo respaldan (TF-IDF sobre la base de conocimiento) |
+| `GET /v1/modelo` | Versión, fuente, definición de impago y métricas de validación |
+| `GET /salud` | Estado del servicio |
+
+Variables (`vars-ml-v1`): edad, monto, plazo, cuota, cuota/monto, segmento, estado civil, garantía, relación de dependencia y provincia. Son las que existen al originar y que registra la cartera histórica; ningún dato personal entra al modelo. El modelo entrenado con la cartera real **no se versiona** (`modelos/` está en `.gitignore`): se monta en `/app/modelos`. Sin él, el servicio usa el modelo base de la imagen, entrenado con una cartera sintética que sigue las relaciones del GLM v15.
+
+```bash
+# Entrenar con el consolidado de préstamos (no sale del equipo; solo agregados en metadatos.json)
+docker build -t pjl-scoring-ml src/Services/scoring-ml
+docker run --rm -v "<carpeta del xlsx>:/datos:ro" -v "$PWD/src/Services/scoring-ml/modelos:/salida" -u root \
+  pjl-scoring-ml python -m entrenamiento.entrenar --excel /datos/<consolidado>.xlsx --salida /salida
+```
 
 ## Seguridad
 

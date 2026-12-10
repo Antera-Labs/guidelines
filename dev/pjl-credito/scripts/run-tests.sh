@@ -4,7 +4,8 @@
 #    api    → pruebas unitarias de core-api (tests/Services/core-api)
 #    web    → compilación de producción de la Web Trx (src/UIs/web)
 #    movil  → tsc + vite build de la App del socio (src/UIs/movil)
-#    todo   → las tres (por defecto)
+#    ml     → pruebas del Motor ML Scoring & RAG (tests/Services/scoring-ml)
+#    todo   → las cuatro (por defecto)
 #    contrato → solo verifica el contrato de herramientas (lo usa el CI)
 #  Contrato de herramientas, como en el monorepo de referencia:
 #    mise.toml                 [tools] → versión mayor de JDK y Node aceptada
@@ -13,7 +14,7 @@
 #  Antes de probar verifica que el manifiesto coincide con donde cada
 #  versión está fijada (Dockerfile, wrapper de Gradle, package.json).
 #  Usa JDK / Node locales solo si su versión mayor coincide; si no, Docker.
-#  Uso: ./scripts/run-tests.sh [api|web|movil|todo|contrato]
+#  Uso: ./scripts/run-tests.sh [api|web|movil|ml|todo|contrato]
 # =====================================================================
 set -euo pipefail
 
@@ -56,7 +57,9 @@ if errores:
 else:
     for k, val in {"JAVA_MAYOR": mayor(rt["java"]), "NODE_MAYOR": mayor(rt["node"]),
                    "GRADLE_IMAGE": g["image"], "NODE_IMAGE": n["image"],
-                   "GRADLE_CACHE": g["cache"], "NPM_CACHE": n["cache"]}.items():
+                   "GRADLE_CACHE": g["cache"], "NPM_CACHE": n["cache"],
+                   "PYTHON_IMAGE": re.search(r"^FROM (\S+)", lee("src/Services/scoring-ml/Dockerfile"), re.M).group(1),
+                   "PIP_CACHE": "pjl-pip-cache"}.items():
         print(f"{k}={shlex.quote(val)}")
 PY
 )"
@@ -105,6 +108,22 @@ PY
   fi
 }
 
+pruebas_ml() {
+  titulo "scoring-ml · pruebas (tests/Services/scoring-ml)"
+  local ml="$RAIZ/src/Services/scoring-ml"
+  if python3 -c 'import xgboost, sklearn, fastapi, pytest, httpx' >/dev/null 2>&1; then
+    echo "    Python local"
+    (cd "$ml" && PYTHONPATH="$ml" PYTHONDONTWRITEBYTECODE=1 python3 -m pytest "$RAIZ/tests/Services/scoring-ml" -q -p no:cacheprovider)
+  else
+    echo "    Sin las librerías en Python local: Docker $PYTHON_IMAGE"
+    docker run --rm \
+      -v "$PIP_CACHE":/root/.cache/pip \
+      -v "$ml":/app:ro,z -v "$RAIZ/tests/Services/scoring-ml":/pruebas:ro,z \
+      -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 -w /app "$PYTHON_IMAGE" \
+      sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt && python -m pytest /pruebas -q -p no:cacheprovider"
+  fi
+}
+
 # $1 = carpeta bajo src/UIs, $2 = comando de compilación
 compilar_ui() {
   local app="$1" cmd="$2"
@@ -131,12 +150,14 @@ case "$QUE" in
   api)   pruebas_api ;;
   web)   compilar_ui web "npx ng build --configuration production" ;;
   movil) compilar_ui movil "npm run build" ;;
+  ml)    pruebas_ml ;;
   todo)
     pruebas_api
+    pruebas_ml
     compilar_ui web "npx ng build --configuration production"
     compilar_ui movil "npm run build"
     ;;
-  *) echo "Uso: $0 [api|web|movil|todo|contrato]" >&2; exit 2 ;;
+  *) echo "Uso: $0 [api|web|movil|ml|todo|contrato]" >&2; exit 2 ;;
 esac
 
 titulo "OK ($QUE)"

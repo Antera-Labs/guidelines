@@ -205,81 +205,229 @@ def leer_productos():
     return productos
 
 
-# ---------------------------------------------------------------- motor (espejo de MotorScoring.groovy)
+# ---------------------------------------------------------------- motor (espejo de MotorScoring.groovy, KISS GLM v15)
+# Los datos sembrados se evalúan con el GLM v15 institucional (sin el servicio scoring-ml).
 CORTES = [("A", 720), ("B", 650), ("C", 580), ("D", 500), ("E", 0)]
-AJUSTE_TASA = {"A": -0.50, "B": 0.0, "C": 0.75, "D": 1.50, "E": 0.0}
 UMBRAL_AUTOMATICO = 20000
+APETITO, FONDEO, GASTO_OP, MARGEN, CANASTA, PLAZO_TOPE = 0.04, 0.065, 0.038, 0.015, 558.5, 72
+TEA_MAX = {"CONSUMO": 0.1677, "MINORISTA": 0.255, "SIMPLE": 0.225, "AMPLIADA": 0.205}
+BETA = {
+    "intercepto": (-2.821, -2.745), "ingresosMiles": (-0.045, -0.052), "deudaMiles": (0.0042, 0.0038),
+    "plazo": (0.0058, 0.0072), "edad": (-0.0074, -0.0065), "antiguedad": (-0.032, -0.048),
+    "soltero": (0.1016, 0.085), "divorciadoViudo": (-0.0443, -0.031),
+    "perfil1": (0.0, 0.045), "perfil2": (0.095, 0.11), "perfil3": (0.1376, 0.0), "perfil4": (-0.065, -0.085), "perfil5": (0.042, 0.025),
+    "A11": (-0.15, -0.185), "A12": (-0.293, -0.34), "A13": (-0.7645, -0.82), "A16": (-0.85, -0.88), "A17": (-1.2869, -1.35),
+    "opsCanceladas": (-0.085, -0.11), "dual": (-0.05, -0.075),
+}
+LGD = {"NINGUNA": 0.55, "A11": 0.45, "A12": 0.35, "A13": 0.20, "A16": 0.20, "A17": 0.10}
+PRELACION = ["NINGUNA", "A11", "A12", "A13", "A16", "A17"]
+FACTOR_INEC = [0.4, 0.65, 0.85, 1.0, 1.15, 1.3]
+PERFILES = {1: "Dependiente formal", 2: "Dependiente informal", 3: "Independiente / microempresario",
+            4: "Mixto: formal + microempresa", 5: "Mixto: informal + microempresa"}
+NOMBRE_GARANTIA = {"NINGUNA": "Sin garantía (sobre firmas)", "A11": "Garante personal (A11)", "A12": "Prendaria (A12)",
+                   "A13": "Hipotecaria (A13)", "A16": "Fondo de garantía (A16)", "A17": "Póliza o depósito (A17)"}
+
+
+def tna_desde_tea(tea):
+    return 12 * ((1 + tea) ** (1 / 12) - 1)
+
+
+def techo_tna(segmento, subsegmento):
+    if segmento != "MICROCREDITO":
+        return tna_desde_tea(TEA_MAX["CONSUMO"])
+    s = (subsegmento or "").lower()
+    return tna_desde_tea(TEA_MAX["AMPLIADA"] if "ampliada" in s else TEA_MAX["SIMPLE"] if "simple" in s else TEA_MAX["MINORISTA"])
+
+
+def pd_desde_score_buro(score):
+    return 1 / (1 + math.exp(-(5.907 - 0.010455 * score)))
+
+
+def score_desde_pd(pd):
+    q = min(max(pd, 0.0005), 0.9995)
+    return int(max(0, min(1000, round(500 + 72.13475 * math.log((1 - q) / q)))))
+
+
+def perfil_laboral(condicion, afiliacion):
+    if condicion in ("NEGOCIO_PROPIO", "COMERCIANTE", "HONORARIOS"):
+        return 3
+    if condicion == "JUBILADO" or (condicion in ("EMPLEADO_PUBLICO", "EMPLEADO_PRIVADO") and afiliacion not in (None, "NINGUNO")):
+        return 1
+    return 2
+
+
+def con_deposito_a_plazo(prod):
+    return "plazo fijo" in f"{prod['rangoVentas'] or ''} {prod['descripcion'] or ''}".lower()
+
+
+def garantia_propuesta(monto, prod, depositos, ahorro, inmueble, vehiculo):
+    if con_deposito_a_plazo(prod):
+        return "A17", depositos
+    if prod["requiereAhorro"]:
+        return "A17", ahorro
+    if monto > UMBRAL_AUTOMATICO and inmueble > 0:
+        return "A13", inmueble
+    if monto > UMBRAL_AUTOMATICO and vehiculo > 0:
+        return "A12", vehiculo
+    if monto > 3000:
+        return "A11", 0.0
+    return "NINGUNA", 0.0
+
+
+def truncar_centenas(v):
+    return math.floor(v / 100) * 100
+
+
+def plazo_necesario(monto, cuota, tasa):
+    i = tasa / 1200
+    if cuota <= 0 or cuota <= monto * i:
+        return None
+    return math.ceil(-math.log(1 - monto * i / cuota) / math.log(1 + i))
 
 
 def evaluar(c):
+    s = 1 if c["segmento"] == "MICROCREDITO" else 0
+    b = lambda k: BETA[k][s]
+    consumo = s == 0
+    gar = c["garantia"]
+    back = gar == "A17" and c["valor_garantia"] > 0 and c["monto"] <= c["valor_garantia"] * 0.9
     cuota = cuota_francesa(c["monto"], c["tasa"], c["plazo"])
-    rci = (cuota + c["cuota_sfn"]) / c["ingresos"]
-    endeud = c["pasivos"] / c["activos"] if c["activos"] > 0 else 1.0
-    flujo = c["ingresos"] - c["egresos"] - cuota
+    piso = round(CANASTA * FACTOR_INEC[max(1, min(6, c["cargas"] + 1)) - 1], 2)
+    gasto = max(c["egresos"], piso)
+    liquido = c["ingresos"] - gasto - c["cuota_sfn"]
+    factor = 0.6 if consumo else 0.5
+    cuota_max = max(0.0, round(liquido * factor, 2))
+    rci = cuota / liquido if liquido > 0 else 99.0
+    activo = c["activos"] + (c["monto"] if not consumo else 0.0)
+    pasivo = c["pasivos"] + c["monto"]
+    endeud = pasivo / activo if activo > 0 else 99.0
+    cap_ok = liquido > 0 and cuota <= cuota_max
     filtros = {
         "edad": 18 <= c["edad"] and c["edad"] + c["plazo"] / 12 <= 75,
-        "capacidad": flujo > 0,
+        "capacidad": cap_ok,
         "mora": c["deuda_vencida"] == 0,
-        "sobreendeudamiento": rci <= 0.50,
+        "sobreendeudamiento": endeud <= 0.70,
         "listas": c["listas_ok"],
     }
-    contrib = [
-        ("Relación cuota / ingreso", f"{rci * 100:.1f} %", 3.2 * rci - 0.96),
-        ("Nivel de endeudamiento", f"{endeud * 100:.1f} %", 1.1 * min(endeud, 1.5) - 0.33),
-        ("Score de buró", str(c["score_buro"]), -0.0055 * (c["score_buro"] - 650)),
-        ("Mora histórica en la cooperativa", f"{c['mora_hist']} días", 0.03 * min(c["mora_hist"], 60)),
-        ("Antigüedad como socio", f"{c['antiguedad']} meses", -0.008 * min(c["antiguedad"], 120) + 0.24),
-        ("Estabilidad de la actividad", f"{c['tiempo_trabajo']} meses", -0.006 * min(c["tiempo_trabajo"], 120) + 0.22),
-        ("Ahorro en la cooperativa", f"${c['ahorro']:,.2f}", -0.45 if c["ahorro"] >= 0.10 * c["monto"] else 0.0),
-        ("Peor calificación en el sistema", c["peor_calif"] or "Sin registro", 0.9 if c["peor_calif"] in ("C", "D", "E") else 0.0),
+    antig = c["tiempo_trabajo"] / 12
+    dual = c["ing_formal"] > 0 and c["ing_negocio"] > 0
+    aportes = [
+        ("Ingresos netos del hogar", f"${c['ingresos']:,.2f}", b("ingresosMiles") * c["ingresos"] / 1000),
+        ("Deuda actual", f"${c['pasivos']:,.2f}", b("deudaMiles") * c["pasivos"] / 1000),
+        ("Plazo", f"{c['plazo']} meses", b("plazo") * c["plazo"]),
+        ("Edad", f"{c['edad']} años", b("edad") * c["edad"]),
+        ("Antigüedad en la actividad", f"{antig:.1f} años", b("antiguedad") * antig),
+        ("Estado civil", c["civil"], b("soltero") if c["civil"] == "SOLTERO" else b("divorciadoViudo") if c["civil"] in ("DIVORCIADO", "VIUDO") else 0.0),
+        ("Perfil laboral", PERFILES[c["perfil"]], b(f"perfil{c['perfil']}")),
+        ("Garantía", NOMBRE_GARANTIA[gar], 0.0 if gar == "NINGUNA" else b(gar)),
+        ("Créditos cancelados en la cooperativa", str(c["ops"]), b("opsCanceladas") * min(c["ops"], 5)),
+        ("Ingresos diversificados", "Sí" if dual else "No", b("dual") if dual else 0.0),
     ]
-    z = -2.10 + 0.96 + 0.33 - 0.24 - 0.22 + sum(x[2] for x in contrib)
-    pd = 1 / (1 + math.exp(-z))
-    pd = min(max(pd, 0.0005), 0.9995)
-    score = max(0, min(1000, round(500 + 72.13475 * math.log((1 - pd) / pd))))
-    cat, corte = next((k, v) for k, v in CORTES if score >= v)
-    supera = all(filtros.values())
-    if not supera:
-        dictamen, motivo, instancia = "RECHAZADO", "No supera los filtros de política: " + ", ".join(k for k, v in filtros.items() if not v) + ".", "MATRIZ_AUTOMATICA"
-    elif cat == "E":
-        dictamen, motivo, instancia = "RECHAZADO", f"Score {score} bajo el punto de corte mínimo (500).", "MATRIZ_AUTOMATICA"
-    elif cat in ("A", "B") and c["monto"] <= UMBRAL_AUTOMATICO and rci <= 0.40:
-        dictamen, motivo, instancia = "APROBADO", f"Categoría {cat}, cuota/ingreso {rci * 100:.1f} % y monto dentro del umbral automático.", "MATRIZ_AUTOMATICA"
-    else:
-        razones = []
-        if cat in ("C", "D"):
-            razones.append(f"zona gris (categoría {cat})")
+    z = b("intercepto") + sum(a[2] for a in aportes)
+    pd_glm = 1 / (1 + math.exp(-z))
+    pd_buro = pd_desde_score_buro(c["score_buro"])
+    pd = 0.6 * pd_glm + 0.4 * pd_buro
+    corte_ap = APETITO * (1.625 if consumo else 1.95)
+    estad = "BACK_TO_BACK" if back else "DENTRO_DE_APETITO" if pd <= corte_ap else "CONDICIONADO" if pd <= corte_ap + 0.02 else "EXCEDE_APETITO"
+    cobertura = c["valor_garantia"] / c["monto"]
+    c5 = {
+        "caracter": max(0.0, min(100.0, (1 - min(pd_buro / 0.2, 1)) * 80 + min(c["ops"], 5) * 4)),
+        "capacidad": 0.0 if not cap_ok else min(100.0, max(60.0, (1 - (max(0.0, rci - 0.3) / max(0.01, factor - 0.3)) * 0.4) * 100)),
+        "capital": 0.0 if endeud > 0.7 else max(0.0, min(100.0, (1 - (endeud / 0.7) * 0.45) * 100)),
+        "colateral": 100.0 if back else min(100.0, min(cobertura / 1.25, 1) * 70 + PRELACION.index(gar) * 6),
+        "condiciones": min(100.0, min(antig / 5, 1) * 70 + (30 if c["perfil"] in (1, 4) else 20 if c["perfil"] == 3 else 10)),
+    }
+    pesos = {"caracter": 0.25, "capacidad": 0.30, "capital": 0.20, "colateral": 0.15, "condiciones": 0.10}
+    indice = sum(pesos[k] * c5[k] for k in pesos)
+    lgd = 0.0 if back else LGD[gar]
+    el = pd * lgd
+    tna_opt = FONDEO + GASTO_OP + el + MARGEN
+    techo = techo_tna(c["segmento"], c["subsegmento"])
+    tarifa = c["tasa"] / 100
+    aplicable = max(tarifa, min(tna_opt, techo))
+    cubre = aplicable + 0.000005 >= tna_opt
+    ajustada = aplicable > tarifa + 0.000005
+    i5 = f"5 C's de {indice:.1f} puntos"
+
+    def aprobar(ver, mot):
         if c["monto"] > UMBRAL_AUTOMATICO:
-            razones.append("monto superior a $20,000.00")
-        if rci > 0.40:
-            razones.append(f"cuota/ingreso de {rci * 100:.1f} %")
-        dictamen, motivo, instancia = "SUJETO_VERIFICACION", "Derivado a comité: " + ", ".join(razones) + ".", "MATRIZ_AUTOMATICA"
-    factores = sorted(
-        [{"factor": f, "valor": v, "aporte": round(a, 3), "efecto": "eleva el riesgo" if a > 0 else "reduce el riesgo"} for f, v, a in contrib],
-        key=lambda x: -abs(x["aporte"]))
-    return {"cuota": cuota, "rci": rci, "endeud": endeud, "flujo": flujo, "filtros": filtros, "supera": supera,
-            "pd": pd, "score": score, "cat": cat, "corte": corte, "dictamen": dictamen, "motivo": motivo,
-            "instancia": instancia, "factores": factores}
+            return "SUJETO_VERIFICACION", ver, mot + " El monto supera $20,000.00: lo resuelve el comité."
+        return "APROBADO", ver, mot
+
+    politica = [k for k in ("edad", "mora", "listas") if not filtros[k]]
+    dentro, cinco = estad == "DENTRO_DE_APETITO", indice >= 65
+    if politica:
+        dictamen, ver, motivo = "RECHAZADO", "NEGADO POR POLÍTICA", "No supera los filtros de política: " + ", ".join(politica) + "."
+    elif back:
+        dictamen, ver, motivo = aprobar("APROBACIÓN AUTÓNOMA / BACK-TO-BACK PÓLIZA", "Garantía autoliquidable: el monto no supera el 90 % de la póliza o depósito.")
+    elif not filtros["capacidad"] or not filtros["sobreendeudamiento"]:
+        r = []
+        if not filtros["capacidad"]:
+            r.append("la cuota supera la máxima permisible del ingreso líquido")
+        if not filtros["sobreendeudamiento"]:
+            r.append("el endeudamiento proyectado supera el 70 %")
+        dictamen, ver, motivo = "RECHAZADO", "NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD", "Negado por política financiera: " + " y ".join(r) + "."
+    elif dentro and cinco and cubre:
+        dictamen, ver, motivo = aprobar("APROBACIÓN AUTÓNOMA / FÁBRICA DE CRÉDITO",
+                                        f"PD maestra dentro del apetito de riesgo y {i5}{'; la tasa se ajusta a la TNA óptima por riesgo' if ajustada else ''}.")
+    elif dentro and cinco:
+        dictamen, ver, motivo = "SUJETO_VERIFICACION", "APROBACIÓN CONDICIONADA A AJUSTE DE TASA (GERENCIA)", f"Dentro del apetito y {i5}, pero la TNA óptima supera el techo legal: reforzar la garantía."
+    elif cinco and cubre:
+        dictamen, ver, motivo = "SUJETO_VERIFICACION", "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)", f"La PD maestra excede el apetito, pero el pricing la compensa y {i5}: decide el comité."
+    elif cubre:
+        dictamen, ver, motivo = "SUJETO_VERIFICACION", "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)", f"{i5} bajo el mínimo de 65: el comité debe reforzar la garantía."
+    else:
+        dictamen, ver, motivo = "RECHAZADO", "RECHAZADO: RIESGO EXCEDE APETITO SIN COMPENSACIÓN DE PRICING", "La PD maestra excede el apetito de riesgo y la TNA óptima supera el techo legal de la tasa."
+    monto_max = truncar_centenas(valor_presente(cuota_max, aplicable * 100, c["plazo"])) if cuota_max > 0 else 0.0
+    monto_tope = truncar_centenas(valor_presente(cuota_max, aplicable * 100, PLAZO_TOPE)) if cuota_max > 0 else 0.0
+    plazo_min = plazo_necesario(c["monto"], cuota_max, aplicable * 100)
+    if not cap_ok and cuota_max > 0 and not back:
+        motivo += f" Alternativa: hasta ${monto_max:,.2f} a {c['plazo']} meses" + (f", o el monto pedido a {plazo_min} meses." if plazo_min and plazo_min <= PLAZO_TOPE else ".")
+    score = score_desde_pd(pd)
+    cat, corte = next((k, v) for k, v in CORTES if score >= v)
+    factores = sorted([{"factor": f, "valor": v, "aporte": round(a, 3), "efecto": "eleva el riesgo" if a > 0 else "reduce el riesgo"} for f, v, a in aportes],
+                      key=lambda x: -abs(x["aporte"]))
+    r5 = lambda x: round(x, 5)
+    detalle = {
+        "metodologia": "KISS GLM v15.0 · pricing RAROC en TNA", "veredicto": ver,
+        "capacidad": {"ingresos": round(c["ingresos"], 2), "gastoFamiliarDeclarado": round(c["egresos"], 2), "pisoInec": piso,
+                      "gastoFamiliarEfectivo": round(gasto, 2), "cuotasVigentes": round(c["cuota_sfn"], 2), "ingresoLiquido": round(liquido, 2),
+                      "factorCuota": factor, "cuotaMaxima": round(cuota_max, 2), "cuota": cuota, "cuotaSobreIngresoLiquido": round(min(rci, 99), 4)},
+        "solvencia": {"activoProyectado": round(activo, 2), "pasivoProyectado": round(pasivo, 2), "endeudamientoProyectado": round(min(endeud, 99), 4), "limite": 0.7},
+        "riesgo": {"fuentePdInterna": "GLM", "pdInterna": r5(pd_glm), "pdModeloMl": None, "modeloMl": None, "pdGlm": r5(pd_glm),
+                   "pdBuro": r5(pd_buro), "pdMaestra": r5(pd), "corteApetito": r5(corte_ap), "dictamenEstadistico": estad},
+        "cincoC": {**{k: {"puntos": round(v, 1), "peso": pesos[k]} for k, v in c5.items()}, "indice": round(indice, 2), "minimo": 65.0,
+                   "perfil": "A (solvente)" if indice >= 75 else "B (viable)" if indice >= 65 else "C (débil)"},
+        "pricing": {"garantia": gar, "lgd": lgd, "perdidaEsperada": r5(el), "costoFondeo": FONDEO, "gastoOperativo": GASTO_OP, "margenRaroc": MARGEN,
+                    "tnaOptima": r5(tna_opt), "tarifa": r5(tarifa), "techoLegal": r5(techo), "tasaAplicable": r5(aplicable), "cubreTnaOptima": cubre,
+                    "tarifaSuperaTecho": tarifa > techo + 0.00005, "margenNeto": r5(aplicable - FONDEO - GASTO_OP - el)},
+        "oferta": {"montoMaximoAlPlazo": float(monto_max), "plazoMinimoViable": plazo_min, "montoMaximoAlPlazoTope": float(monto_tope), "plazoTope": PLAZO_TOPE},
+    }
+    return {"cuota": cuota, "rci": rci, "endeud": endeud, "flujo": liquido - cuota, "gasto": gasto, "filtros": filtros, "supera": all(filtros.values()),
+            "pd": pd, "score": score, "cat": cat, "corte": corte, "dictamen": dictamen, "motivo": motivo, "veredicto": ver,
+            "instancia": "MATRIZ_AUTOMATICA", "factores": factores, "detalle": detalle}
 
 
 def condiciones(c, ev, prod, bienes):
-    tasa = round(c["tasa"] + AJUSTE_TASA[ev["cat"]], 2)
+    pr, cap = ev["detalle"]["pricing"], ev["detalle"]["capacidad"]
+    tasa = math.ceil(max(c["tasa"], pr["tasaAplicable"] * 100) * 100 - 1e-9) / 100
     monto = c["monto"]
-    if ev["rci"] > 0.40:
-        max_cuota = 0.40 * c["ingresos"] - c["cuota_sfn"]
-        monto = max(prod["montoMinimo"], math.floor(valor_presente(max_cuota, tasa, c["plazo"]) / 50) * 50)
+    if ev["detalle"]["riesgo"]["dictamenEstadistico"] != "BACK_TO_BACK" and cuota_francesa(monto, tasa, c["plazo"]) > cap["cuotaMaxima"]:
+        monto = max(prod["montoMinimo"], truncar_centenas(valor_presente(cap["cuotaMaxima"], tasa, c["plazo"])))
     cuota = cuota_francesa(monto, tasa, c["plazo"])
     tipos = {b["tipo"] for b in bienes}
     if prod["requiereAhorro"]:
         gar, det, encaje = "AHORRO_ENCAJE", "Encaje del 10 % en la cuenta de ahorros", 10.0
+    elif c["garantia"] == "A17":
+        gar, det, encaje = "AHORRO_ENCAJE", "Pignoración del depósito a plazo fijo (hasta el 90 % de su valor)", 0.0
+    elif c["garantia"] == "A13" or (monto > UMBRAL_AUTOMATICO and tipos & {"CASA", "LOTE", "DEPARTAMENTO", "LOCAL"}):
+        gar, det, encaje = "HIPOTECARIA", "Hipoteca abierta sobre el inmueble declarado", 0.0
+    elif c["garantia"] == "A12" or (monto > UMBRAL_AUTOMATICO and "VEHICULO" in tipos):
+        gar, det, encaje = "PRENDARIA", "Prenda sobre el vehículo declarado", 0.0
     elif monto <= 3000:
         gar, det, encaje = "SOBRE_FIRMAS", "Firma del deudor y cónyuge", 0.0
     elif monto <= UMBRAL_AUTOMATICO:
         gar, det, encaje = "GARANTE_PERSONAL", "Un garante personal con ingresos demostrables", 0.0
-    elif tipos & {"CASA", "LOTE", "DEPARTAMENTO", "LOCAL"}:
-        gar, det, encaje = "HIPOTECARIA", "Hipoteca abierta sobre el inmueble declarado", 0.0
-    elif "VEHICULO" in tipos:
-        gar, det, encaje = "PRENDARIA", "Prenda sobre el vehículo declarado", 0.0
     else:
         gar, det, encaje = "GARANTE_PERSONAL", "Dos garantes personales", 0.0
     tea = round(((1 + tasa / 1200) ** 12 - 1) * 100, 2)
@@ -334,10 +482,11 @@ def main():
         socios.append(s)
         calle = R.choice(ubic[5])
         s["nacimiento"] = HOY - timedelta(days=edad * 365 + R.randint(10, 350))
+        s["cargas"] = R.randint(0, 4)
         w(insert("tb_socio", {
             "id_socio": i, "numero_socio": s["numero"], "cedula": ced, "apellido_paterno": ap1, "apellido_materno": ap2,
             "nombres": nombres, "fecha_nacimiento": Raw(f"DATE '{s['nacimiento'].isoformat()}'"), "sexo": sexo,
-            "estado_civil": civil, "nacionalidad": "ECUATORIANA", "cargas_familiares": R.randint(0, 4),
+            "estado_civil": civil, "nacionalidad": "ECUATORIANA", "cargas_familiares": s["cargas"],
             "separacion_bienes": "N",
             "instruccion": R.choice(["PRIMARIA", "SECUNDARIA", "SECUNDARIA", "TECNICO", "UNIVERSITARIO"]) if arq[0] not in ("EMPLEADO_PUBLICO", "HONORARIOS") else "UNIVERSITARIO",
             "profesion": PROFESIONES.get(arq[0], "Comerciante" if arq[0] == "COMERCIANTE" else "Microempresario"),
@@ -393,6 +542,7 @@ def main():
     def armar(s, objetivo, rng_monto=None):
         """Genera datos de solicitud hasta que el motor produzca el resultado objetivo."""
         arq = s["arq"]
+        vistos = {}
         for _ in range(400):
             ingreso_base = R.uniform(*arq[4])
             ventas_anuales = round(ingreso_base * 12 * R.uniform(1.6, 4.5), 2)
@@ -419,14 +569,32 @@ def main():
             pasivos = round(activos * R.uniform(0.05, 0.45 if objetivo != "malo" else 0.9), 2)
             ext = externos[s["cedula"]]["buro"]
             deuda_vencida = 0.0 if objetivo != "malo" or R.random() < 0.5 else round(R.uniform(150, 2400), 2)
+            afiliacion = "IESS" if R.random() < 0.7 else "NINGUNO"
+            bienes = []
+            if R.random() < 0.65:
+                bienes.append({"tipo": R.choice(["CASA", "LOTE", "DEPARTAMENTO"]), "descripcion": f"{s['ubic'][1]}, {s['ubic'][3]}", "valor": round(R.uniform(18000, 85000), -2)})
+            if R.random() < 0.35:
+                bienes.append({"tipo": "VEHICULO", "descripcion": f"{R.choice(['Chevrolet D-Max', 'Kia Rio', 'Hyundai Accent', 'Toyota Hilux'])} {R.randint(2012, 2024)}", "valor": round(R.uniform(7000, 28000), -2)})
+            inm = sum(b["valor"] for b in bienes if b["tipo"] != "VEHICULO")
+            veh = sum(b["valor"] for b in bienes if b["tipo"] == "VEHICULO")
+            activos = max(activos, round(inm + veh, 2), round(s["ahorro"] + s["cert"] + s["pf"], 2))
+            independiente = arq[0] in ("COMERCIANTE", "NEGOCIO_PROPIO", "HONORARIOS")
+            principal = round(ingresos - conyuge_ing, 2)
+            garantia, valor_gar = garantia_propuesta(monto, prod, s["pf"], s["ahorro"] + s["cert"], inm, veh)
             ctx = {"monto": monto, "plazo": plazo, "tasa": prod["tasaReferencial"], "ingresos": ingresos,
-                   "egresos": egresos, "cuota_sfn": gastos_fin, "activos": activos, "pasivos": pasivos,
+                   "egresos": round(egresos - gastos_fin, 2), "cuota_sfn": gastos_fin, "activos": activos, "pasivos": pasivos,
+                   "segmento": prod["segmento"], "subsegmento": prod["subsegmento"], "perfil": perfil_laboral(arq[0], afiliacion),
+                   "afiliacion": afiliacion, "civil": s["civil"], "cargas": s["cargas"], "sexo": s["sexo"],
+                   "provincia": s["ubic"][0], "ing_formal": (0.0 if independiente else principal) + conyuge_ing,
+                   "ing_negocio": principal if independiente else 0.0, "garantia": garantia, "valor_garantia": valor_gar,
+                   "ops": core[s["cedula"]]["historial"]["creditosCancelados"],
                    "score_buro": ext["score"] if objetivo != "malo" else R.randint(470, 620),
                    "deuda_vencida": deuda_vencida, "mora_hist": s["mora_hist"] if objetivo != "malo" else R.randint(15, 60),
                    "antiguedad": s["antig"], "tiempo_trabajo": R.randint(12, 180), "ahorro": s["ahorro"],
                    "peor_calif": ("A" if objetivo != "malo" else R.choice(["B", "C", "D"])), "listas_ok": True,
                    "edad": s["edad"]}
             ev = evaluar(ctx)
+            vistos[ev["veredicto"]] = vistos.get(ev["veredicto"], 0) + 1
             ok = {
                 "auto": ev["dictamen"] == "APROBADO",
                 "comite": ev["dictamen"] == "SUJETO_VERIFICACION",
@@ -435,14 +603,15 @@ def main():
             }[objetivo]
             if ok:
                 return {"prod": prod, "ctx": ctx, "ev": ev, "conyuge_ing": conyuge_ing, "ventas": ventas_anuales,
-                        "gastos_fin": gastos_fin}
+                        "gastos_fin": gastos_fin, "bienes": bienes}
+        s["vistos"] = vistos
         return None
 
     def mejorar(s):
         """Perfil sano y coherente en core y buró cuando el objetivo exige aprobación."""
         s.update({"bueno": True, "mora_hist": 0, "comp": "EXCELENTE" if s["prev"] else "SIN_HISTORIAL"})
         core[s["cedula"]]["historial"].update({"maxDiasMoraHistorico": 0, "promedioDiasMora": 0.0, "comportamiento": s["comp"]})
-        externos[s["cedula"]]["buro"].update({"score": R.randint(720, 840), "peorCalificacion": "A1", "maxDiasMora24m": 0})
+        externos[s["cedula"]]["buro"].update({"score": R.randint(780, 860), "peorCalificacion": "A1", "maxDiasMora24m": 0})
 
     def generar(s, objetivo, rng_monto=None):
         d = armar(s, objetivo, rng_monto)
@@ -450,7 +619,7 @@ def main():
             mejorar(s)
             d = armar(s, objetivo, rng_monto) or armar(s, objetivo, [500, 800, 1000, 1500, 2000])
         if d is None:
-            raise RuntimeError(f"No se pudo generar objetivo {objetivo} para socio {s['id']}")
+            raise RuntimeError(f"No se pudo generar objetivo {objetivo} para socio {s['id']}: {s.get('vistos')}")
         return d
 
     credito_perfiles = (["al_dia"] * 30 + ["mora_temprana"] * 6 + ["mora_media"] * 2 + ["judicial"] * 2)
@@ -576,7 +745,7 @@ def main():
             "id_actividad": id_act, "id_solicitud": sol_id, "orden": 1, "condicion": arq[0], "empresa": arq[1] + ("" if not independiente else f" {s['ap1']}"),
             "actividad_empresa": arq[2], "sector": arq[3], "cargo": "Propietario" if independiente else ("Jubilado" if arq[0] == "JUBILADO" else "Servidor"),
             "tipo_contratacion": None if independiente or arq[0] == "JUBILADO" else R.choice(["CONTRATO", "NOMBRAMIENTO"]),
-            "tipo_ingresos": "VARIABLE" if independiente else "FIJO", "afiliacion": "IESS" if R.random() < 0.7 else "NINGUNO",
+            "tipo_ingresos": "VARIABLE" if independiente else "FIJO", "afiliacion": ctx["afiliacion"],
             "tiempo_trabajo_meses": ctx["tiempo_trabajo"], "numero_trabajadores": R.randint(0, 6) if independiente else None,
             "horas_trabajo": R.choice([8, 9, 10, 12]), "tiempo_mercado_meses": ctx["tiempo_trabajo"] if independiente else None,
             "local_propio": ("S" if R.random() < 0.4 else "N") if independiente else None, "productos": arq[5],
@@ -609,17 +778,13 @@ def main():
                              "telefono": "09" + str(R.randint(60000000, 99999999)), "parentesco": R.choice(["Hermano/a", "Vecino/a", "Amigo/a", "Primo/a", "Compadre"])})
             w(insert("tb_referencia", fila))
         # bienes
-        bienes = []
-        if R.random() < 0.65:
-            bienes.append({"tipo": R.choice(["CASA", "LOTE", "DEPARTAMENTO"]), "descripcion": f"{s['ubic'][1]}, {s['ubic'][3]}", "valor": round(R.uniform(18000, 85000), -2)})
-        if R.random() < 0.35:
-            bienes.append({"tipo": "VEHICULO", "descripcion": f"{R.choice(['Chevrolet D-Max', 'Kia Rio', 'Hyundai Accent', 'Toyota Hilux'])} {R.randint(2012, 2024)}", "valor": round(R.uniform(7000, 28000), -2)})
+        bienes = d["bienes"]
         for b in bienes:
             id_bien += 1
             w(insert("tb_bien", {"id_bien": id_bien, "id_solicitud": sol_id, "tipo": b["tipo"], "descripcion": b["descripcion"],
                                  "valor_comercial": b["valor"], "hipotecado": "N"}))
         # situación financiera (cuadra con el contexto del motor)
-        ing, egr = ctx["ingresos"], ctx["egresos"]
+        ing, egr = ctx["ingresos"], round(ctx["egresos"] + d["gastos_fin"], 2)
         principal = round(ing - d["conyuge_ing"], 2)
         inm = sum(b["valor"] for b in bienes if b["tipo"] != "VEHICULO")
         veh = sum(b["valor"] for b in bienes if b["tipo"] == "VEHICULO")
@@ -707,13 +872,18 @@ def main():
             # CU-2.3: vector de variables consolidado (mismos nombres que MotorScoring.Entrada)
             id_vector += 1
             variables = {"activos": ctx["activos"], "ahorro": ctx["ahorro"], "antiguedadMeses": ctx["antiguedad"],
-                         "cuotaSfn": ctx["cuota_sfn"], "deudaVencida": ctx["deuda_vencida"], "edad": ctx["edad"],
-                         "egresos": ctx["egresos"], "ingresos": ctx["ingresos"], "listasOk": ctx["listas_ok"],
-                         "monto": ctx["monto"], "moraHistorica": ctx["mora_hist"], "pasivos": ctx["pasivos"],
-                         "peorCalificacion": ctx["peor_calif"], "plazo": ctx["plazo"], "scoreBuro": ctx["score_buro"],
-                         "tasa": ctx["tasa"], "tiempoTrabajoMeses": ctx["tiempo_trabajo"]}
+                         "cargasFamiliares": ctx["cargas"], "cuotaSfn": ctx["cuota_sfn"], "deudaVencida": ctx["deuda_vencida"],
+                         "demandaJudicial": False, "edad": ctx["edad"], "egresos": ctx["egresos"], "estadoCivil": ctx["civil"],
+                         "fortaleceActivos": ctx["segmento"] == "MICROCREDITO", "garantia": ctx["garantia"],
+                         "identidadValidada": True, "ingresos": ctx["ingresos"], "ingresosFormales": ctx["ing_formal"],
+                         "ingresosNegocio": ctx["ing_negocio"], "listasOk": ctx["listas_ok"], "monto": ctx["monto"],
+                         "moraBuro24m": 0 if not ctx["deuda_vencida"] else 31, "moraHistorica": ctx["mora_hist"],
+                         "opsCanceladas": ctx["ops"], "pasivos": ctx["pasivos"], "pdBuro": None, "peorCalificacion": ctx["peor_calif"],
+                         "perfil": ctx["perfil"], "plazo": ctx["plazo"], "provincia": ctx["provincia"], "scoreBuro": ctx["score_buro"],
+                         "segmento": ctx["segmento"], "sexo": ctx["sexo"], "subsegmento": ctx["subsegmento"], "tasa": ctx["tasa"],
+                         "tiempoTrabajoMeses": ctx["tiempo_trabajo"], "valorGarantia": ctx["valor_garantia"]}
             w(insert("tb_feature_vector_local", {
-                "id_vector": id_vector, "id_solicitud": sol_id, "version_variables": "vars-pjl-v1",
+                "id_vector": id_vector, "id_solicitud": sol_id, "version_variables": "vars-pjl-v2",
                 "variables": json.dumps(variables, ensure_ascii=False), "valores_imputados": 0,
                 "fecha": Raw(hace(t_evento(ORDEN.index("3.1")))),
             }))
@@ -726,18 +896,19 @@ def main():
                 "valores_imputados": R.randint(0, 3), "inconsistencias_depuradas": R.randint(0, 2),
                 "filtro_edad": f["edad"], "filtro_capacidad_minima": f["capacidad"], "filtro_mora_vigente": f["mora"],
                 "filtro_sobreendeudamiento": f["sobreendeudamiento"], "filtro_listas": f["listas"], "supera_filtros": ev["supera"],
-                "ingreso_mensual": ctx["ingresos"], "gasto_mensual": ctx["egresos"], "cuota_propuesta": ev["cuota"],
+                "ingreso_mensual": ctx["ingresos"], "gasto_mensual": round(ev["gasto"], 2), "cuota_propuesta": ev["cuota"],
                 "cuotas_sfn": ctx["cuota_sfn"], "ratio_cuota_ingreso": round(ev["rci"], 4), "nivel_endeudamiento": round(min(ev["endeud"], 99), 4),
                 "flujo_disponible": round(ev["flujo"], 2), "probabilidad_default": round(ev["pd"], 5), "score": ev["score"],
-                "modelo": "logit-pjl-v1.2", "categoria_riesgo": ev["cat"], "punto_corte": ev["corte"],
-                "factores": json.dumps(ev["factores"], ensure_ascii=False),
+                "modelo": "glm-kiss-v15", "categoria_riesgo": ev["cat"], "punto_corte": ev["corte"],
+                "factores": json.dumps(ev["factores"], ensure_ascii=False), "detalle": json.dumps(ev["detalle"], ensure_ascii=False),
                 "fecha_evaluacion": Raw(hace(t_evento(ORDEN.index("3.2")))),
             }))
             evento("3.2", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
         if n_hasta >= ORDEN.index("4.1"):
-            evento("3.3", "Capacidad de pago analizada", f"Cuota/ingreso {ev['rci'] * 100:.1f} %; flujo disponible ${ev['flujo']:,.2f}.")
-            evento("3.4", "Score calculado", f"Score {ev['score']}, probabilidad de default {ev['pd'] * 100:.2f} %.", visible="N")
-            evento("4.1", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}).", visible="N")
+            cap = ev["detalle"]["capacidad"]
+            evento("3.3", "Capacidad de pago analizada", f"Ingreso líquido ${cap['ingresoLiquido']:,.2f}; cuota ${ev['cuota']:,.2f} de una máxima de ${cap['cuotaMaxima']:,.2f}; endeudamiento proyectado {min(ev['endeud'], 99) * 100:.1f} %.")
+            evento("3.4", "Score calculado", f"PD maestra {ev['pd'] * 100:.2f} % (glm-kiss-v15), score {ev['score']}, 5 C's {ev['detalle']['cincoC']['indice']:.1f}.", visible="N")
+            evento("4.1", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}). {ev['veredicto']}.", visible="N")
             id_dec += 1
             w(insert("tb_decision", {
                 "id_decision": id_dec, "id_solicitud": sol_id, "instancia": "MATRIZ_AUTOMATICA", "dictamen": ev["dictamen"],
@@ -850,12 +1021,12 @@ END;
     w("COMMIT;")
 
     texto = "\n".join(sql).replace("SC-$ANIO-", "SC-")
-    SALIDA_SQL.write_text(texto + "\n", encoding="utf-8")
+    SALIDA_SQL.write_text(texto + "\n", encoding="utf-8", newline="\n")
 
     # ---- archivos del simulador
     (SIM / "nube").mkdir(parents=True, exist_ok=True)
-    (SIM / "core-bancario.json").write_text(json.dumps(core, ensure_ascii=False, indent=1), encoding="utf-8")
-    (SIM / "externos.json").write_text(json.dumps(externos, ensure_ascii=False, indent=1), encoding="utf-8")
+    (SIM / "core-bancario.json").write_text(json.dumps(core, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    (SIM / "externos.json").write_text(json.dumps(externos, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     requisitos = {
         "MICROCREDITO": ["Cédula de identidad y certificado de votación", "Planilla de un servicio básico", "RUC o RISE del negocio",
                          "Declaraciones de IVA de los últimos 6 meses", "Croquis del domicilio y del negocio"],
@@ -869,14 +1040,14 @@ END;
                                        ["Tasa preferencial con certificados de aportación"] * (1 if p["tasaConAportacion"] else 0) +
                                        ["Respuesta en línea para montos dentro del umbral automático"]})
     meta = {"fuente": "Nube privada COAC PJL (simulada)", "nota": "Datos de prueba: el tarifario fue transcrito de la hoja física y debe validarse.", "version": "2026-11"}
-    (SIM / "nube/productos.json").write_text(json.dumps({"meta": meta, "productos": catalogo}, ensure_ascii=False, indent=1), encoding="utf-8")
-    (SIM / "nube/agencias.json").write_text(json.dumps({"meta": meta, "agencias": AGENCIAS}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (SIM / "nube/productos.json").write_text(json.dumps({"meta": meta, "productos": catalogo}, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    (SIM / "nube/agencias.json").write_text(json.dumps({"meta": meta, "agencias": AGENCIAS}, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
     avisos = [
         {"id": "av-1", "tipo": "EDUCACION", "titulo": "Tu cuota no debería pasar del 40 % de tus ingresos", "texto": "Antes de pedir un crédito, suma tus gastos del mes y usa el simulador para ver una cuota que puedas pagar sin apuros."},
         {"id": "av-2", "tipo": "SEGURIDAD", "titulo": "La cooperativa nunca te pedirá tu clave", "texto": "Ningún asesor te pedirá tu clave por teléfono, WhatsApp o correo. Si alguien lo hace, cuelga y llama a tu agencia."},
         {"id": "av-3", "tipo": "PRIVACIDAD", "titulo": "Tus datos, con tu autorización", "texto": "Solo consultamos el buró y la central de riesgos con tu autorización firmada (LOPDP). Puedes revisarla o revocarla desde tu perfil."},
     ]
-    (SIM / "nube/avisos.json").write_text(json.dumps({"meta": meta, "avisos": avisos}, ensure_ascii=False, indent=1), encoding="utf-8")
+    (SIM / "nube/avisos.json").write_text(json.dumps({"meta": meta, "avisos": avisos}, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
 
     demo = socios[0]
     print(f"OK: {len(plan)} solicitudes, {len(creditos)} créditos, {len(socios)} socios.")

@@ -1,0 +1,53 @@
+package ec.coop.pjl.credito.integracion
+
+import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.http.MediaType
+import org.springframework.http.client.SimpleClientHttpRequestFactory
+import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClient
+
+/**
+ * Motor ML Scoring & RAG (SAD v7 §2, servicio interno scoring-ml): PD con XGBoost entrenado con la cartera histórica
+ * y explicación del dictamen con las políticas que lo respaldan. Es un apoyo: si no responde en 3 segundos o no
+ * está configurado, devuelve null y el motor sigue con el GLM v15 institucional.
+ */
+@Slf4j
+@Component
+class ScoringMlCliente {
+
+    private final RestClient http
+
+    ScoringMlCliente(@Value('${pjl.integraciones.scoring-ml-url:}') String url) {
+        if (!url) {
+            http = null
+            return
+        }
+        def fabrica = new SimpleClientHttpRequestFactory()
+        fabrica.connectTimeout = 1500
+        fabrica.readTimeout = 3000
+        http = RestClient.builder().baseUrl(url).requestFactory(fabrica)
+                .defaultHeader('Accept', MediaType.APPLICATION_JSON_VALUE).build()
+    }
+
+    boolean configurado() { http != null }
+
+    /** POST /v1/pd → {pd, score, modelo, factores}; null si el servicio no está disponible. */
+    Map pd(Map solicitud) { llamar('/v1/pd', solicitud) }
+
+    /** POST /v1/explicacion → {explicacion, fuentes}; null si el servicio no está disponible. */
+    Map explicacion(String dictamen, String motivo, List<Map> factores) {
+        llamar('/v1/explicacion', [dictamen: dictamen, motivo: motivo ?: '',
+                                   factores: factores.take(8).collect { [factor: it.factor as String, valor: it.valor as String, aporte: it.aporte ?: 0] }])
+    }
+
+    private Map llamar(String ruta, Map cuerpo) {
+        if (!http) return null
+        try {
+            http.post().uri(ruta).contentType(MediaType.APPLICATION_JSON).body(cuerpo).retrieve().body(Map)
+        } catch (Exception e) {
+            log.warn('scoring-ml no disponible ({}): se usa el modelo institucional', e.message)
+            null
+        }
+    }
+}

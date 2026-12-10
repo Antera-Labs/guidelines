@@ -408,6 +408,8 @@ CREATE TABLE tb_evaluacion (
   categoria_riesgo      CHAR(1)       NOT NULL CONSTRAINT ck_eval_categoria CHECK (categoria_riesgo IN ('A','B','C','D','E')),
   punto_corte           NUMBER(4)     NOT NULL,
   factores              CLOB          CONSTRAINT ck_eval_factores CHECK (factores IS JSON),
+  -- Metodología KISS GLM v15 / nanocrédito v2: capacidad, 5 C's, PD interna / buró / maestra, pricing RAROC y veredicto
+  detalle               CLOB          CONSTRAINT ck_eval_detalle CHECK (detalle IS JSON),
   fecha_evaluacion      TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
   CONSTRAINT uk_eval_solicitud UNIQUE (id_solicitud)
 );

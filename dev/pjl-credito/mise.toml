@@ -37,12 +37,16 @@ depends = ["env"]
 run = "docker compose -f deployments/docker-compose/docker-compose.infrastructure.yaml up -d"
 
 [tasks.test]
-description = "Pruebas de core-api y compilación de las dos apps"
+description = "Pruebas de core-api y scoring-ml y compilación de las dos apps"
 run = "./scripts/run-tests.sh todo"
 
 [tasks."test:api"]
 description = "Solo las pruebas unitarias de core-api"
 run = "./scripts/run-tests.sh api"
+
+[tasks."test:ml"]
+description = "Solo las pruebas del Motor ML Scoring & RAG"
+run = "./scripts/run-tests.sh ml"
 
 [tasks.datos]
 description = "Regenera los datos de prueba (Oracle 05 y simuladores)"

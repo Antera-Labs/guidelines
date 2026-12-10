@@ -9,6 +9,7 @@ import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
+import ec.coop.pjl.credito.integracion.ScoringMlCliente
 import ec.coop.pjl.credito.integracion.ServiciosExternosCliente
 import groovy.json.JsonOutput
 import groovy.util.logging.Slf4j
@@ -36,15 +37,18 @@ class SolicitudServicio {
     final SocioRepositorio socios
     final CatalogoRepositorio catalogo
     final MotorScoring motor
+    final MotorNanocredito nano
+    final ScoringMlCliente ml
     final CoreBancarioCliente core
     final ServiciosExternosCliente externos
     final NubePrivadaCliente nube
     final ConsentimientoServicio consentimientos
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo, MotorScoring motor,
-                      CoreBancarioCliente core, ServiciosExternosCliente externos, NubePrivadaCliente nube,
-                      ConsentimientoServicio consentimientos) {
+                      MotorNanocredito nano, ScoringMlCliente ml, CoreBancarioCliente core, ServiciosExternosCliente externos,
+                      NubePrivadaCliente nube, ConsentimientoServicio consentimientos) {
         this.bd = bd; this.repo = repo; this.socios = socios; this.catalogo = catalogo; this.motor = motor
+        this.nano = nano; this.ml = ml
         this.core = core; this.externos = externos; this.nube = nube; this.consentimientos = consentimientos
     }
 
@@ -64,7 +68,7 @@ class SolicitudServicio {
         BigDecimal monto = new BigDecimal(f.monto.toString())
         int plazo = f.plazoMeses as Integer
         if (monto < (producto.montoMinimo as BigDecimal) || monto > (producto.montoMaximo as BigDecimal)) {
-            throw ErrorNegocio.regla(String.format('El monto debe estar entre $%,.2f y $%,.2f para %s.', producto.montoMinimo, producto.montoMaximo, producto.nombre))
+            throw ErrorNegocio.regla(String.format('El monto debe estar entre $%,.2f y $%,.2f para %s.', producto.montoMinimo as BigDecimal, producto.montoMaximo as BigDecimal, producto.nombre))
         }
         if (plazo < 1 || plazo > (producto.plazoMaximoMeses as Integer)) {
             throw ErrorNegocio.regla("El plazo máximo de ${producto.nombre} es ${producto.plazoMaximoMeses} meses.")
@@ -311,14 +315,19 @@ class SolicitudServicio {
             sub = '3.1'
         }
         // ---- 3.1 a 3.4 + 4.1
-        Map ev = motor.evaluar(e)
+        Map ev = evaluarMotor(e, entradaYCalidad.producto as Map, true)
         guardarEvaluacion(id, ev, e, entradaYCalidad)
         Map f = ev.filtros as Map
+        Map det = ev.detalle as Map
         bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, actorAuto)
-        bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada',
-                String.format('Cuota/ingreso %.1f %%; flujo disponible $%,.2f.', (ev.rci as BigDecimal) * 100, ev.flujo), actorAuto)
-        bd.avanzarEtapa(id, '3.4', 'Score calculado', String.format('Score %d, probabilidad de default %.2f %%.', ev.score, (ev.pd as BigDecimal) * 100), actorAuto, false)
-        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}).", actorAuto, false)
+        bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada', det.cincoC
+                ? String.format('Ingreso líquido $%,.2f; cuota $%,.2f de una máxima de $%,.2f; endeudamiento proyectado %.1f %%.',
+                    det.capacidad.ingresoLiquido, ev.cuota, det.capacidad.cuotaMaxima, (ev.endeudamiento as BigDecimal) * 100)
+                : String.format('Cuota/ingreso %.1f %%; carga financiera total %.1f %%.', (ev.rci as BigDecimal) * 100, (ev.endeudamiento as BigDecimal) * 100), actorAuto)
+        bd.avanzarEtapa(id, '3.4', 'Score calculado', det.cincoC
+                ? String.format('PD maestra %.2f %% (%s), score %d, 5 C\'s %.1f.', (ev.pd as BigDecimal) * 100, ev.modelo, ev.score, det.cincoC.indice)
+                : String.format('Puntaje %d, nivel %s, PD %.2f %%.', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100), actorAuto, false)
+        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). ${det.veredicto}.".toString(), actorAuto, false)
 
         bd.insertar('tb_decision', [
             id_solicitud: id, instancia: 'MATRIZ_AUTOMATICA', dictamen: ev.dictamen,
@@ -328,7 +337,14 @@ class SolicitudServicio {
         switch (ev.dictamen) {
             case 'APROBADO':
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA', dictamen = 'APROBADO' WHERE id_solicitud = :id", [id: id])
-                bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', "${ev.motivo} El analista define las condiciones.".toString(), actorAuto)
+                if (ev.oferta) {
+                    // Nanocrédito digital: condiciones automáticas (cupo escalonado o contraoferta) y oferta al socio
+                    bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', ev.motivo as String, actorAuto)
+                    Map o = ev.oferta as Map
+                    guardarCondiciones(id, ev, e, s, [montoAprobado: o.monto, plazoMeses: o.plazo], actorAuto)
+                } else {
+                    bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', "${ev.motivo} El analista define las condiciones.".toString(), actorAuto)
+                }
                 break
             case 'SUJETO_VERIFICACION':
                 bd.ejecutar("UPDATE tb_solicitud_credito SET dictamen = 'SUJETO_VERIFICACION' WHERE id_solicitud = :id", [id: id])
@@ -341,7 +357,7 @@ class SolicitudServicio {
         }
         bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${ev.score}", UsuarioActual.ip())
         [resultado: [dictamen: ev.dictamen, motivo: ev.motivo, score: ev.score, categoria: ev.categoria, pd: ev.pd, rci: ev.rci,
-                     filtros: f, factores: ev.factores],
+                     filtros: f, factores: ev.factores, modelo: ev.modelo, detalle: ev.detalle, explicacion: ev.explicacion],
          solicitud: repo.cabecera(id)]
     }
 
@@ -352,28 +368,76 @@ class SolicitudServicio {
         Map buro = ext.find { it.fuente == 'BURO_CREDITO' } ?: [:]
         Map kyc = repo.kyc(id) ?: [:]
         Map producto = catalogo.producto(s.idProducto as Long)
+        List<Map> actividades = bd.lista('SELECT condicion, afiliacion, tiempo_trabajo_meses FROM tb_actividad_economica WHERE id_solicitud = :id ORDER BY orden', [id: id])
         int imputados = 0
-        def num = { Object v, BigDecimal porDefecto ->
-            if (v == null || (v as BigDecimal) == 0.0G) { imputados++; return porDefecto }
-            v as BigDecimal
-        }
-        BigDecimal ingresos = num(sf.totalIngresos, 460.0G)          // imputación: salario básico unificado de referencia
-        BigDecimal egresos = sf.totalEgresos != null ? sf.totalEgresos as BigDecimal : (ingresos * 0.6G)
+        def n = { Object v -> (v ?: 0) as BigDecimal }
+        BigDecimal ingresos = n(sf.totalIngresos)
+        if (ingresos <= 0) { imputados++; ingresos = 460.0G }       // imputación: salario básico unificado de referencia
+        // Gasto familiar declarado sin las cuotas de deudas (las cuotas se restan aparte, como en el módulo v15)
+        BigDecimal egresos = sf.totalEgresos != null ? n(sf.totalEgresos) - n(sf.gastosFinancieros) : 0.0G
         Integer tiempo = repo.tiempoTrabajo(id)
         if (!tiempo) { imputados++; tiempo = 12 }
         def peor = (buro.peorCalificacion as String)?.take(1)
         LocalDate nacimiento = fechaLocal(socio.fechaNacimiento)
         int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
+        int perfil = perfilLaboral(actividades)
+        BigDecimal depositos = n(di.saldoPlazoFijo)
+        // Activos: los declarados o, si son menos, los ahorros que la cooperativa ya conoce (vista, certificados y DPF)
+        BigDecimal activos = [n(sf.totalActivos), n(di.saldoAhorros) + n(di.saldoCertificados) + depositos].max()
+        Map gar = motor.garantiaPropuesta(s.montoSolicitado as BigDecimal, producto, depositos, n(di.saldoAhorros) + n(di.saldoCertificados),
+                [inmueble: n(sf.bienesInmuebles), vehiculo: n(sf.vehiculos)])
+        boolean nanocredito = MotorNanocredito.esNanocredito(producto)
         def e = new MotorScoring.Entrada(
-            monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer, tasa: producto.tasaReferencial as BigDecimal,
-            ingresos: ingresos, egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
-            activos: (sf.totalActivos ?: 0) as BigDecimal, pasivos: (sf.totalPasivos ?: 0) as BigDecimal,
-            scoreBuro: (buro.scoreBuro ?: 600) as Integer, deudaVencida: (buro.deudaVencida ?: 0) as BigDecimal,
+            monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
+            tasa: nanocredito ? MotorNanocredito.tasaPara(perfil) : producto.tasaReferencial as BigDecimal,
+            segmento: producto.segmento, subsegmento: producto.subsegmento, perfil: perfil,
+            estadoCivil: socio.estadoCivil ?: 'SOLTERO', sexo: socio.sexo ?: 'M', cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
+            edad: edad, provincia: socio.provincia ?: '',
+            ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
+            ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
+            egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
+            activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
+            garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
+            scoreBuro: (buro.scoreBuro ?: 600) as Integer, deudaVencida: n(buro.deudaVencida),
+            moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
-            tiempoTrabajoMeses: tiempo, ahorro: (di.saldoAhorros ?: 0) as BigDecimal, peorCalificacion: peor,
+            tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
             listasOk: kyc ? (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO') : true,
-            edad: edad)
+            identidadValidada: kyc ? kyc.resultado == 'APROBADO' : false)
+        if (!socio.estadoCivil) imputados++
         [entrada: e, imputados: imputados, producto: producto]
+    }
+
+    /**
+     * Perfil laboral del módulo v15: 1 dependiente formal (con afiliación o jubilado), 2 dependiente informal,
+     * 3 independiente o microempresario, 4 mixto formal + microempresa, 5 mixto informal + microempresa.
+     */
+    static int perfilLaboral(List<Map> actividades) {
+        boolean formal = false, informal = false, micro = false
+        actividades.each { Map a ->
+            String c = a.condicion
+            if (c in ['NEGOCIO_PROPIO', 'COMERCIANTE', 'HONORARIOS']) micro = true
+            else if (c == 'JUBILADO' || (c in ['EMPLEADO_PUBLICO', 'EMPLEADO_PRIVADO'] && a.afiliacion && a.afiliacion != 'NINGUNO')) formal = true
+            else informal = true
+        }
+        if (micro) return formal ? 4 : informal ? 5 : 3
+        formal ? 1 : 2
+    }
+
+    /** Motor que corresponde al producto; el KISS GLM v15 pide la PD del modelo ML de scoring-ml (con respaldo GLM). */
+    private Map evaluarMotor(MotorScoring.Entrada e, Map producto, boolean explicar) {
+        if (MotorNanocredito.esNanocredito(producto)) return nano.evaluar(e)
+        Map respuestaMl = ml.pd([
+            edad: e.edad, monto: e.monto, plazoMeses: e.plazo, cuota: MotorScoring.cuotaFrancesa(e.monto, e.tasa, e.plazo),
+            segmento: e.segmento, estadoCivil: e.estadoCivil, garantia: e.garantia,
+            dependencia: e.perfil in [1, 2] ? 'DEPENDIENTE' : 'INDEPENDIENTE', provincia: e.provincia,
+        ])
+        Map ev = motor.evaluar(e, respuestaMl)
+        if (explicar && respuestaMl) {
+            Map x = ml.explicacion(ev.dictamen as String, ev.motivo as String, ev.factores as List<Map>)
+            if (x) ev.explicacion = x
+        }
+        ev
     }
 
     /** CU-2.3: guarda el vector de variables consolidado que recibe el modelo (BD de Datos Consolidados). */
@@ -394,15 +458,16 @@ class SolicitudServicio {
             id_solicitud: id, calidad_datos_pct: Math.max(70, 100 - imputados * 6), valores_imputados: imputados, inconsistencias_depuradas: 0,
             filtro_edad: f.edad, filtro_capacidad_minima: f.capacidad, filtro_mora_vigente: f.mora,
             filtro_sobreendeudamiento: f.sobreendeudamiento, filtro_listas: f.listas, supera_filtros: ev.superaFiltros,
-            ingreso_mensual: e.ingresos, gasto_mensual: e.egresos, cuota_propuesta: ev.cuota, cuotas_sfn: e.cuotaSfn,
+            ingreso_mensual: e.ingresos, gasto_mensual: ev.gastoFamiliar ?: e.egresos, cuota_propuesta: ev.cuota, cuotas_sfn: e.cuotaSfn,
             ratio_cuota_ingreso: ev.rci, nivel_endeudamiento: ev.endeudamiento, flujo_disponible: ev.flujo,
             probabilidad_default: ev.pd, score: ev.score, modelo: ev.modelo, categoria_riesgo: ev.categoria,
             punto_corte: ev.puntoCorte, factores: JsonOutput.toJson(ev.factores),
+            detalle: JsonOutput.toJson((ev.detalle as Map) + (ev.explicacion ? [explicacion: ev.explicacion] : [:])),
         ])
     }
 
     /** 4.3 Definición de condiciones y oferta al socio (5.1). */
-    private Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste) {
+    private Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
         Map producto = catalogo.producto(s.idProducto as Long)
         if (ajuste?.montoAprobado) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
         if (ajuste?.plazoMeses) e.plazo = ajuste.plazoMeses as Integer
@@ -415,11 +480,11 @@ class SolicitudServicio {
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,
             cuota_mensual: c.cuota, tipo_garantia: ajuste?.tipoGarantia ?: c.garantia,
             detalle_garantia: (ajuste?.detalleGarantia as String)?.take(250) ?: c.detalle, encaje_ahorro_pct: c.encaje,
-            definido_por: UsuarioActual.idUsuario(),
+            definido_por: actor ? null : UsuarioActual.idUsuario(),
         ])
         bd.avanzarEtapa(id, '4.3', 'Condiciones definidas',
                 String.format('$%,.2f a %d meses, tasa %s %%, cuota $%,.2f.', c.monto, c.plazo, (c.tasa as BigDecimal).toPlainString().replace('.', ','), c.cuota),
-                UsuarioActual.nombre())
+                actor ?: UsuarioActual.nombre())
         bd.avanzarEtapa(id, '5.1', 'Oferta enviada al socio', 'Revisa y acepta las condiciones para continuar.', 'Sistema')
         c
     }
@@ -471,8 +536,8 @@ class SolicitudServicio {
 
     // ================================================================ 4.3 Definir condiciones (SD-04)
     /**
-     * PUT /decisiones/{id}/condiciones: con dictamen final aprobado (matriz o comité), asigna la tasa según la
-     * categoría de riesgo y el tarifario, el plazo, el cupo y las garantías. Mientras el socio no firme, se
+     * PUT /decisiones/{id}/condiciones: con dictamen final aprobado (matriz o comité), asigna la tasa del pricing
+     * RAROC (tarifario como piso, techo legal como tope), el plazo, el cupo y las garantías. Mientras el socio no firme, se
      * pueden volver a ajustar.
      */
     @Transactional
@@ -485,7 +550,7 @@ class SolicitudServicio {
         Map socio = socios.porId(s.idSocio as Long)
         Map entrada = armarEntrada(id, s, socio)
         MotorScoring.Entrada e = entrada.entrada as MotorScoring.Entrada
-        Map ev = motor.evaluar(e)
+        Map ev = evaluarMotor(e, entrada.producto as Map, false)
         guardarCondiciones(id, ev, e, s, a ?: [:])
         bd.auditar(UsuarioActual.usuario(), 'DEFINIR_CONDICIONES', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)

@@ -45,6 +45,7 @@ flowchart LR
     F[frontera REST] --> C[control: motor de scoring y Value Stream] --> E[entidad: vistas y PKG_CREDITO]
   end
   E -- "transacciones (JDBC)" --> DB[(Oracle\nSCORE_PJL)]
+  C -- "PD y explicación (3 s, con respaldo GLM)" --> ML[scoring-ml · Python\nXGBoost + RAG]
   C -- "API REST" --> CORE[Core bancario\nsocios, cuentas, historial]
   C -- "información" --> NUBE[Nube privada\nproductos, tarifario, agencias,\navisos, expediente digital]
   C -- "con consentimiento LOPDP" --> EXT[Buró · SB/SEPS · Registro Civil\nlistas UAFE/OFAC/ONU]
@@ -57,6 +58,7 @@ Reglas que pidió la cooperativa, y cómo se cumplen:
 3. **Web y móvil: la información viene de la nube privada; las transacciones, de la base.** `/api/v1/info/**` (productos, tarifario publicado, simulador, agencias, avisos) lee de la nube privada con caché. Todo cambio de estado (solicitudes, consentimientos, evaluaciones, decisiones, desembolsos, pagos, cobranza, provisiones) se escribe en Oracle; las operaciones de dinero pasan por `PKG_CREDITO`.
 4. **Oracle relacional:** 29 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 12 vistas (9 `V_*` y 3 `LST_*`) y un paquete PL/SQL.
 5. **Nube privada:** contenido informativo y repositorio del expediente digital (los documentos subidos en la etapa 1.3).
+6. **Metodología de la cooperativa:** el motor aplica el módulo «Scoring, Pricing RAROC v15.0 KISS TNA» (capacidad con piso INEC, 5 C's, PD maestra, pricing RAROC y veredicto maestro) y el «Nanocrédito Digital v2» (producto 25). La PD interna la da un XGBoost entrenado con el consolidado de préstamos de la cooperativa (servicio `scoring-ml`) y, si no responde, el GLM v15. Detalle en [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md#motor-de-evaluación-metodología-kiss-glm-v150-de-la-cooperativa).
 
 Detalle por etapa, endpoints y tablas, y la trazabilidad CU ↔ subetapa ↔ SD ↔ endpoint ↔ tabla: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
@@ -81,7 +83,7 @@ El Compose está partido como en el monorepo de referencia, y los tres archivos 
 |---|---|
 | `docker-compose.yaml` | Todo: incluye los dos siguientes (proyecto `pjl-credito`) |
 | `docker-compose.infrastructure.yaml` | Oracle (`localhost:1521`, servicio `FREEPDB1`) y Mailpit (`:8025`, SMTP `:1025`) |
-| `docker-compose.services.yaml` | core-api (`:8080`), Web Trx (`:8081`) y App del socio (`:8082`), construidos desde `src/` |
+| `docker-compose.services.yaml` | core-api (`:8080`), scoring-ml (interno, `:8090`), Web Trx (`:8081`) y App del socio (`:8082`), construidos desde `src/` |
 
 Las variables (claves, secreto JWT, perfil, SMTP) se leen de `deployments/docker-compose/.env`, que Git ignora; la plantilla es `.env.example` en la misma carpeta.
 
@@ -172,8 +174,9 @@ Si cambias una versión en su origen (Dockerfile, wrapper o `package.json`), act
 ## Pruebas y calidad
 
 ```bash
-make test        # pruebas de core-api + compilación de producción de la Web Trx y la App del socio
+make test        # pruebas de core-api y de scoring-ml + compilación de producción de la Web Trx y la App del socio
 make test-api    # solo las pruebas del motor de scoring y de la validación de cédula
+make test-ml     # solo las pruebas del Motor ML Scoring & RAG (pytest)
 ```
 
 `scripts/run-tests.sh` hace tres cosas:
@@ -182,7 +185,7 @@ make test-api    # solo las pruebas del motor de scoring y de la validación de 
 2. Usa JDK 21 y Node 22 locales si coinciden con `mise.toml`; si no, corre lo mismo en Docker con las imágenes del manifiesto. No deja `node_modules` ni archivos de root en el repo.
 3. Resume el resultado (por ejemplo, `6 pruebas · 0 fallos`).
 
-Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí.
+Las pruebas de core-api viven en `tests/Services/core-api/UnitTests`, fuera del código de runtime, y `build.gradle` las toma desde ahí. Las de scoring-ml, en `tests/Services/scoring-ml` (pytest; en Docker `python:3.12-slim` si no hay las librerías en local).
 
 **Hooks de Git** (opcionales: `make hooks`; se deshacen con `git config --unset core.hooksPath`):
 
@@ -216,12 +219,14 @@ pjl-credito/
 ├── src/
 │   ├── Database/               Oracle: oracle/ (01…05) y migraciones/
 │   ├── Services/core-api/      Groovy · Spring Boot (patrón Borde-Control-Entidad del SAD)
+│   ├── Services/scoring-ml/    Python · FastAPI · XGBoost + RAG (Motor ML Scoring del SAD §2)
 │   ├── Shared/contracts/       @pjl/shared-contracts: openapi-v1.yaml y tipos TypeScript
 │   └── UIs/
 │       ├── web/                Web Trx (Angular)
 │       └── movil/              App del socio (React PWA)
 ├── tests/
-│   └── Services/core-api/UnitTests/   pruebas del motor de scoring, la cédula y el contrato OpenAPI
+│   ├── Services/core-api/UnitTests/   pruebas del motor de scoring, la cédula y el contrato OpenAPI
+│   └── Services/scoring-ml/           pruebas del modelo de PD, el RAG y la API (pytest)
 ├── .editorconfig · .gitattributes · .gitignore
 ├── CONTRIBUTION.md             dónde va cada cambio y reglas del proyecto
 ├── DESIGN.md · PRODUCT.md      sistema visual y contexto de producto
@@ -247,21 +252,23 @@ pjl-credito/
 | `deployments/configs/oracle/` | `10_cargar_esquema.sql`: lo ejecuta el contenedor Oracle al crearse; carga `src/Database/oracle` montado en `/opt/pjl/sql`. |
 | `deployments/docker-compose/docker-compose.yaml` | Compose base: incluye infraestructura y servicios. Lo usan `make up`, `make down` y `make reset`. |
 | `deployments/docker-compose/docker-compose.infrastructure.yaml` | Solo Oracle y Mailpit (`make infra`), para desarrollar sin Compose. |
-| `deployments/docker-compose/docker-compose.services.yaml` | core-api, web y móvil, construidos desde `src/`. |
+| `deployments/docker-compose/docker-compose.services.yaml` | core-api, scoring-ml, web y móvil, construidos desde `src/`. scoring-ml monta `src/Services/scoring-ml/modelos` (modelo real, fuera de git). |
 | `deployments/docker-compose/.env.example` | Plantilla de variables; se copia a `.env` en la misma carpeta (`make env`). |
 | `docs/` | Arquitectura detallada por etapa, endpoints y tablas. |
-| `scripts/run-tests.sh` | Pruebas de core-api y compilación de las dos apps (local o en Docker). |
+| `scripts/run-tests.sh` | Pruebas de core-api y scoring-ml y compilación de las dos apps (local o en Docker). |
 | `scripts/generar_contratos.py` | Genera `src/Shared/contracts/openapi-v1.yaml` y los tipos de `@pjl/shared-contracts`, y los copia a las dos apps. `run-tests.sh` lo ejecuta con `--verificar`. |
 | `scripts/generar_datos_prueba.py` | Escribe `src/Database/oracle/05_datos_prueba.sql` y los JSON de los simuladores de core-api desde una misma semilla. |
 | `src/Database/oracle/` | 01 esquema · 02 catálogos y tarifario · 03 `PKG_CREDITO` · 04 vistas · 05 datos de prueba. |
 | `src/Database/migraciones/` | Cambios para bases creadas antes de una versión. |
 | `src/Shared/contracts/` | Capa «Compartidos» del SAD: contrato OpenAPI de core-api y paquete `@pjl/shared-contracts`. |
-| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `simulador/` perfil `simulador`. |
+| `src/Services/scoring-ml/` | Motor ML Scoring & RAG: `pjl_scoring/` (variables, modelo XGBoost, RAG y API FastAPI), `entrenamiento/entrenar.py` (con el consolidado de préstamos o una cartera sintética), `conocimiento/` (políticas para el RAG) y `modelos/` (modelo entrenado con la cartera real: no se versiona). |
+| `src/Services/core-api/` | API REST: `frontera/` controladores (`/api/v1/**`) · `control/` MotorScoring (KISS GLM v15), MotorNanocredito y servicios del Value Stream · `entidad/` vistas `V_*` y `PKG_CREDITO` · `integracion/` core bancario, externos y nube privada · `simulador/` perfil `simulador`. |
 | `src/UIs/web/` | Web Trx: panel, bandeja, expediente, nueva solicitud, comité, cartera, provisiones, tarifario. |
 | `src/UIs/movil/` | App del socio: inicio, solicitar, seguimiento, crédito y pago, simulador, perfil LOPDP. |
 | `tests/Services/core-api/UnitTests/` | Pruebas JUnit del servicio; `build.gradle` las declara como su `sourceSet` de test. |
+| `tests/Services/scoring-ml/` | Pruebas pytest de scoring-ml (`make test-ml`). |
 
-Cada pieza conserva su Dockerfile junto a su código (`src/Services/core-api`, `src/UIs/web`, `src/UIs/movil`), como los servicios del monorepo de referencia.
+Cada pieza conserva su Dockerfile junto a su código (`src/Services/core-api`, `src/Services/scoring-ml`, `src/UIs/web`, `src/UIs/movil`), como los servicios del monorepo de referencia.
 
 Del árbol de referencia se omiten, a propósito, las piezas propias de .NET o sin equivalente aquí: `.aspire/`, `*.slnx`, `global.json`, `nuget.config`, `Directory.*.props`, `stylecop.json` y `.csharpierrc.yaml`. Tampoco hay `version.json`, `.gitleaks.toml`, `.gitmodules`, `k8s/` ni `LICENSE`, porque el proyecto aún no define versionado, escaneo de secretos, submódulos, Kubernetes ni licencia.
 

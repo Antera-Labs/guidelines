@@ -443,7 +443,8 @@
                   Sube los respaldos al expediente digital. Con la cédula, la planilla y un respaldo
                   de ingresos se habilita el motor.
                 } @else if (sub() === '2.1') {
-                  Consulta en el core el historial, los saldos y el comportamiento de pago del socio.
+                  Consulta en el core el historial, los saldos y el comportamiento de pago del
+                  socio.
                 } @else {
                   Con la autorización LOPDP consulta el buró y la central de riesgos, integra los
                   datos y el motor aplica filtros, capacidad de pago, score y matriz de decisión.
@@ -629,57 +630,83 @@
                     <dd class="num">{{ e['ingresoMensual'] | dinero }}</dd>
                   </div>
                   <div>
-                    <dt>Gasto mensual</dt>
+                    <dt>Gasto familiar (piso INEC)</dt>
                     <dd class="num">{{ e['gastoMensual'] | dinero }}</dd>
-                  </div>
-                  <div>
-                    <dt>Cuota propuesta</dt>
-                    <dd class="num">{{ e['cuotaPropuesta'] | dinero }}</dd>
                   </div>
                   <div>
                     <dt>Cuotas en el sistema</dt>
                     <dd class="num">{{ e['cuotasSfn'] | dinero }}</dd>
                   </div>
+                  @if (det()?.['capacidad']?.['ingresoLiquido'] != null) {
+                    <div>
+                      <dt>Ingreso líquido</dt>
+                      <dd class="num" [class.negativo]="det()!['capacidad']['ingresoLiquido'] < 0">
+                        {{ det()!['capacidad']['ingresoLiquido'] | dinero }}
+                      </dd>
+                    </div>
+                  }
                   <div>
-                    <dt>Flujo disponible</dt>
-                    <dd class="num" [class.negativo]="e['flujoDisponible'] < 0">
-                      {{ e['flujoDisponible'] | dinero }}
+                    <dt>Cuota propuesta</dt>
+                    <dd class="num">{{ e['cuotaPropuesta'] | dinero }}</dd>
+                  </div>
+                  <div>
+                    <dt>
+                      {{
+                        det()?.['solvencia'] ? 'Endeudamiento proyectado' : 'Carga financiera total'
+                      }}
+                    </dt>
+                    <dd
+                      class="num"
+                      [class.negativo]="
+                        e['nivelEndeudamiento'] > (det()?.['solvencia'] ? 0.7 : 0.6)
+                      "
+                    >
+                      {{ e['nivelEndeudamiento'] | pct: 1 : true }}
                     </dd>
                   </div>
-                  <div>
-                    <dt>Endeudamiento</dt>
-                    <dd class="num">{{ e['nivelEndeudamiento'] | pct: 1 : true }}</dd>
-                  </div>
                 </dl>
-                <div class="rci">
-                  <div class="rci-cab">
-                    <span>Cuota / ingreso</span
-                    ><strong class="num">{{ e['ratioCuotaIngreso'] | pct: 1 : true }}</strong>
+                @if (usoCuota() !== null) {
+                  <div class="rci">
+                    <div class="rci-cab">
+                      <span
+                        >Cuota sobre la máxima permisible ({{
+                          det()!['capacidad']['cuotaMaxima'] | dinero
+                        }})</span
+                      ><strong class="num">{{ usoCuota() }} %</strong>
+                    </div>
+                    <div
+                      class="rci-barra"
+                      role="img"
+                      [attr.aria-label]="
+                        'La cuota usa el ' +
+                        usoCuota() +
+                        ' por ciento de la cuota máxima permisible'
+                      "
+                    >
+                      <i [style.width.%]="usoCuota()! / 1.5" [class.alto]="usoCuota()! > 100"></i>
+                      <span class="tope ko" style="left: 66.6%">100 %</span>
+                    </div>
                   </div>
-                  <div
-                    class="rci-barra"
-                    role="img"
-                    [attr.aria-label]="
-                      'Cuota sobre ingreso ' +
-                      (e['ratioCuotaIngreso'] * 100).toFixed(1) +
-                      ' por ciento; límite automático 40, knock-out 50'
-                    "
-                  >
-                    <i
-                      [style.width.%]="(e['ratioCuotaIngreso'] * 100) / 0.6"
-                      [class.alto]="e['ratioCuotaIngreso'] > 0.4"
-                    ></i>
-                    <span class="tope" style="left: 66.6%">40 %</span
-                    ><span class="tope ko" style="left: 83.3%">50 %</span>
+                } @else {
+                  <div class="rci">
+                    <div class="rci-cab">
+                      <span>Cuota / ingreso</span
+                      ><strong class="num">{{ e['ratioCuotaIngreso'] | pct: 1 : true }}</strong>
+                    </div>
                   </div>
-                </div>
+                }
               </section>
+
+              @if (det(); as d) {
+                <pjl-metodologia [detalle]="d" />
+              }
 
               <section aria-labelledby="t-fact">
                 <h3 id="t-fact">Por qué este score</h3>
                 <p class="suave nota">
-                  Aporte de cada variable a la probabilidad de default (regresión logística). A la
-                  izquierda reduce el riesgo; a la derecha lo eleva.
+                  Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
+                  cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
+                  derecha lo eleva.
                 </p>
                 <ul class="factores">
                   @for (f of factores(); track f['factor']) {
