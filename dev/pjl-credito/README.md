@@ -31,6 +31,8 @@ Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las
 
 ## Arquitectura (según el boceto de la reunión)
 
+Este prototipo implementa el SAD de Antera Labs ([docs/DAS.md](../../docs/DAS.md)): el **Value Stream** de 6 etapas (CU-01 a CU-06) con el patrón **Borde-Control-Entidad (BCE)** en `core-api` (`frontera` = borde, `control` = control, `entidad` = entidad). Lo que existe aquí y lo que el SAD deja como arquitectura objetivo está en las secciones [8 (implementación)](../../docs/DAS.md#8-vista-de-implementación) y [9 (despliegue)](../../docs/DAS.md#9-vista-de-despliegue) del DAS; la correspondencia capa → ruta está en la [§8.6](../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito) y la topología de este prototipo, en la [§9.4](../../docs/DAS.md#94-topología-del-prototipo-uat).
+
 ```mermaid
 flowchart LR
   subgraph Clientes
@@ -50,13 +52,13 @@ flowchart LR
 
 Reglas que pidió la cooperativa, y cómo se cumplen:
 
-1. **Las vistas consumen de la base de datos.** Toda lectura del proceso sale de vistas Oracle (`V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_KPI_ETAPAS`, `V_INDICADORES`, `V_CARTERA`, `V_TABLA_AMORTIZACION`, `V_PROVISIONES_RESUMEN`, `V_LINEA_TIEMPO`, `V_TARIFARIO`). La base trae datos de prueba.
+1. **Las vistas consumen de la base de datos.** Toda lectura del proceso sale de vistas Oracle, las «Listas SQL controladas» del SAD (`V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_KPI_ETAPAS`, `V_INDICADORES`, `V_CARTERA`, `V_TABLA_AMORTIZACION`, `V_PROVISIONES_RESUMEN`, `V_LINEA_TIEMPO`, `V_TARIFARIO`). La base trae datos de prueba.
 2. **La API consume del core de la empresa.** `CoreBancarioCliente` obtiene socios, cuentas, saldos e historial interno (etapa 2.1), acredita los desembolsos (5.2) y debita los pagos hechos desde la app.
 3. **Web y móvil: la información viene de la nube privada; las transacciones, de la base.** `/api/v1/info/**` (productos, tarifario publicado, simulador, agencias, avisos) lee de la nube privada con caché. Todo cambio de estado (solicitudes, consentimientos, evaluaciones, decisiones, desembolsos, pagos, cobranza, provisiones) se escribe en Oracle; las operaciones de dinero pasan por `PKG_CREDITO`.
-4. **Oracle relacional:** 29 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 9 vistas y un paquete PL/SQL.
+4. **Oracle relacional:** 28 tablas con restricciones, columnas virtuales (totales patrimoniales y pérdida esperada), identidades, 9 vistas y un paquete PL/SQL.
 5. **Nube privada:** contenido informativo y repositorio del expediente digital (los documentos subidos en la etapa 1.3).
 
-Detalle por etapa, endpoints y tablas: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
+Detalle por etapa, endpoints y tablas, y la trazabilidad CU ↔ subetapa ↔ SD ↔ endpoint ↔ tabla: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 
 ## Levantar todo con Docker
 
@@ -104,16 +106,18 @@ Las variables (claves, secreto JWT, perfil, SMTP) se leen de `deployments/docker
 
 ### Cuentas de demostración (clave `Pjl.2026`)
 
-| Usuario | Rol | Para probar |
-|---|---|---|
-| `dmaldonado` | Asesora de negocios | Nueva solicitud (formulario de 8 pasos), KYC, documentos |
-| `pespinosa` | Analista de crédito | Motor de evaluación, ajuste de condiciones |
-| `mvaldivieso` | Analista de riesgo | Motor, monitoreo y provisiones |
-| `ccarrion` | Comité de crédito | Resolución de casos en zona gris y montos altos |
-| `lburneo` | Operaciones | Formalización y desembolso |
-| `rceli` / `ajaramillo` | Cartera / Cobranza | Monitoreo, gestiones de cobranza, provisiones |
-| `admin` | Administración | Todo |
-| `1145525752` | Socia María Fernanda (app) | Aceptar su oferta, pagar su cuota, solicitar otro crédito |
+| Usuario | Actor del SAD | Rol | Para probar |
+|---|---|---|---|
+| `dmaldonado` | AsesorNegocios | `ASESOR` | Nueva solicitud (formulario de 8 pasos), KYC, documentos |
+| `pespinosa` | AnalistaCreditoDatos | `ANALISTA` | Motor de evaluación, ajuste de condiciones |
+| `mvaldivieso` | AnalistaRiesgoCrediticio | `RIESGO` | Motor, monitoreo y provisiones |
+| `ccarrion` | ComiteCreditoJefeCredito | `COMITE` | Resolución de casos en zona gris y montos altos |
+| `lburneo` | OficialOperaciones | `OPERACIONES` | Formalización y desembolso |
+| `rceli` / `ajaramillo` | AnalistaCarteraRiesgos / GestorCobranza | `CARTERA` / `COBRANZA` | Monitoreo, gestiones de cobranza, provisiones |
+| `admin` | — | `ADMIN` | Todo |
+| `1145525752` | SocioSolicitante (socia María Fernanda, app) | `SOCIO` | Aceptar su oferta, pagar su cuota, solicitar otro crédito |
+
+El actor JefeAgencia del SAD (CU-05) no tiene rol en el prototipo.
 
 Las pantallas de ingreso muestran estas cuentas solo cuando el backend corre con el perfil `simulador`.
 

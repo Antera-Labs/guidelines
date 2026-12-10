@@ -2,7 +2,11 @@
 
 Implementa el SAD de Antera Labs (ISO/IEC/IEEE 42010, 4+1 vistas) con el stack que definió la cooperativa: React, Angular, Groovy y Oracle. El backend respeta el patrón **Borde-Control-Entidad** del SAD.
 
+El SAD completo está en [docs/DAS.md](../../../docs/DAS.md) (versión 1.6.0). Allí, lo que este prototipo implementa está marcado como *Implementado* y lo que el SAD define pero aún no existe (Identity Server, API Manager, ESB, Message Queue, BPMN, motor de ML en Python, Nube Privada IaaS) como *Objetivo*. Las secciones que describen este prototipo son la [7.4 (endpoints)](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos), la [8.6 (capa → ruta)](../../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito), la [9.4 (topología)](../../../docs/DAS.md#94-topología-del-prototipo-uat) y la [10 (datos)](../../../docs/DAS.md#10-vista-de-datos).
+
 ## Vista de despliegue
+
+Es la topología del prototipo UAT ([DAS §9.4](../../../docs/DAS.md#94-topología-del-prototipo-uat)). La topología objetivo en la Nube Privada IaaS está en la [§9 del DAS](../../../docs/DAS.md#9-vista-de-despliegue).
 
 ```mermaid
 flowchart TB
@@ -47,6 +51,37 @@ Las apps nunca hablan directo con Oracle, con el core ni con la nube privada: to
 | **6 · Seguimiento y cobranza** (CU-06) | 6.1 Monitoreo · 6.2 Cobranza · 6.3 Provisiones | *Cartera y cobranza*, *Crédito*, *Provisiones* | *Tu crédito* y **Pagar cuota** (débito en el core) | `/cartera`, `…/pagos`, `…/gestiones`, `/cartera/monitoreo`, `/provisiones` | `PKG_CREDITO.REGISTRAR_PAGO`, `ACTUALIZAR_CARTERA`, `CALCULAR_PROVISIONES`; `tb_pago`, `tb_alerta_cartera`, `tb_gestion_cobranza`, `tb_provision` |
 
 Cada transición queda registrada con `PKG_CREDITO.AVANZAR_ETAPA` en `tb_historial_solicitud`, que alimenta la línea de tiempo del personal y la del socio (`visible_socio`).
+
+## Trazabilidad con el SAD: CU ↔ subetapa ↔ SD ↔ endpoint ↔ tabla
+
+Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-casos-de-uso) y los diagramas de secuencia, los de la [§7.2](../../../docs/DAS.md#72-procesos-y-flujos-clave-diagramas-de-secuencia). Los endpoints cuelgan de `/api/v1`; la lista completa, con roles y su equivalente en el SAD, está en la [§7.4](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos).
+
+| Caso de uso (SAD) | Subetapa (`tb_subetapa`) | SD | Endpoint | Tablas |
+|---|---|---|---|---|
+| CU-1.1 Recepción de solicitud | 1.1 | SD-01 | `POST /solicitudes`, `POST /movil/solicitudes` | `tb_solicitud_credito`, `tb_actividad_economica`, `tb_conyuge`, `tb_referencia`, `tb_bien`, `tb_situacion_financiera`, `tb_consentimiento_lopdp` |
+| CU-1.2 Validación de identidad (KYC) | 1.2 | SD-01 | `POST …/identidad` (personal y app) | `tb_validacion_kyc` |
+| CU-1.3 Recolección documental | 1.3 | SD-01 | `POST …/documentos` (personal y app) | `tb_documento` |
+| CU-2.1 Validar datos internos | 2.1 | SD-02 | `POST /solicitudes/{id}/procesamiento`, `POST /movil/solicitudes/{id}/envio` | `tb_datos_internos` |
+| CU-2.2 Validar datos externos (AVAL) | 2.2 | SD-02 | (mismo procesamiento) | `tb_consulta_externa` |
+| CU-2.3 Centralizar y limpiar datos | 2.3 | SD-02 | (mismo procesamiento) | `tb_evaluacion` (calidad de datos) |
+| CU-3.1 Aplicar filtros de política | 3.1 | SD-03 | (mismo procesamiento) | `tb_evaluacion` (`filtro_*`) |
+| CU-3.2 Analizar capacidad de pago | 3.2 | SD-03 | (mismo procesamiento) | `tb_evaluacion` (cuota/ingreso, endeudamiento, flujo) |
+| CU-3.3 Segmentar riesgo (AVAL) | **3.3 Modelo + 3.4 Segmentación** | SD-03 (CU-3.3 y CU-3.4) | (mismo procesamiento) | `tb_evaluacion` (PD, score, categoría, factores) |
+| CU-4.1 Evaluar en matriz de decisión | 4.1 | SD-04 | (mismo procesamiento) | `tb_decision` (`MATRIZ_AUTOMATICA`) |
+| CU-4.2 Revisión manual / comité | 4.2 | SD-04 | `POST /solicitudes/{id}/resolucion-comite` | `tb_decision` (`COMITE`) |
+| CU-4.3 Definir condiciones por línea | 4.3 | SD-04 | `PUT /solicitudes/{id}/condiciones` | `tb_condicion_credito` |
+| CU-5.1 Validar expediente | (verificaciones previas de la formalización) | SD-05 | `POST /solicitudes/{id}/formalizacion` exige solicitud `APROBADA` y oferta aceptada | `tb_solicitud_credito`, `tb_condicion_credito` |
+| CU-5.2 Instrumentar y firmar operación | 5.1 Aceptación del cliente | SD-05 | `POST /movil/solicitudes/{id}/aceptacion`, `POST /solicitudes/{id}/formalizacion` | `tb_condicion_credito` (aceptación, contrato, pagaré, garantías) |
+| CU-5.3 Desembolsar y legalizar crédito | 5.2 Desembolso | SD-05 | `POST /solicitudes/{id}/desembolso` | `tb_credito`, `tb_cuota` (`PKG_CREDITO.DESEMBOLSAR`) |
+| CU-6.1 Descargar y monitorear cartera | 6.1 | SD-06 | `GET /cartera`, `POST /cartera/monitoreo`, `GET /alertas` | `tb_credito`, `tb_alerta_cartera` (`ACTUALIZAR_CARTERA`) |
+| CU-6.2 Gestionar cobranza y visitas | 6.2 | SD-06 | `POST /cartera/{id}/gestiones`, `POST /alertas/{id}/atencion`, pagos | `tb_gestion_cobranza`, `tb_pago` (`REGISTRAR_PAGO`) |
+| CU-6.3 Calcular previsiones y reportes | 6.3 | SD-06 | `GET /provisiones`, `POST /provisiones/calculo` | `tb_provision` (`CALCULAR_PROVISIONES`) |
+
+Diferencias con el SAD que se documentan y no se corrigen en el código ([DAS, Anexo A](../../../docs/DAS.md#anexo-a-adecuaciones-respecto-al-sad-word)):
+
+- **CU-03:** la §4 del SAD tiene tres subcasos; la §7 del SAD y este prototipo tienen cuatro (filas A-11 y A-19). El score es híbrido: el buró es un insumo y el modelo `logit-pjl-v1.2` calcula la PD y el score (fila A-02).
+- **CU-05:** el SAD tiene tres subcasos y `tb_subetapa` dos (fila A-12). Alinear el catálogo sería un cambio de código con migración.
+- **KYC:** el SAD v7 valida los datos del socio contra el Registro Civil, sin biometría; el prototipo mantiene una biometría simulada (`tb_validacion_kyc.biometria_validada`, selfie en la app) (fila A-20).
 
 ## Motor de evaluación (`MotorScoring.groovy`)
 
