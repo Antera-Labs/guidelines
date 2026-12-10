@@ -180,7 +180,12 @@ type Mapa = Record<string, any>;
                       </p>
                       <div class="campo">
                         <label for="gst">Gestor</label>
-                        <select id="gst" class="entrada" name="gst" [(ngModel)]="asignacion.idGestor">
+                        <select
+                          id="gst"
+                          class="entrada"
+                          name="gst"
+                          [(ngModel)]="asignacion.idGestor"
+                        >
                           @for (g of gestores(); track g['idUsuario']) {
                             <option [ngValue]="g['idUsuario']">{{ g['nombreCompleto'] }}</option>
                           }
@@ -217,64 +222,64 @@ type Mapa = Record<string, any>;
                     </p>
                   }
                 } @else {
-                <form class="panel-cuerpo pila" (ngSubmit)="gestionar()">
-                  <p class="muted">
-                    Asignada a {{ pendiente()!['gestor'] }} ·
-                    {{ pendiente()!['fechaAsignacion'] | fecha: true }}
-                    @if (pendiente()!['observacion']) {
-                      · {{ pendiente()!['observacion'] }}
-                    }
-                  </p>
-                  <div class="campo">
-                    <label for="acc">Acción</label>
-                    <select id="acc" class="entrada" name="acc" [(ngModel)]="gestion.accion">
-                      <option value="LLAMADA">Llamada</option>
-                      <option value="MENSAJE">Mensaje</option>
-                      <option value="VISITA">Visita</option>
-                      <option value="NOTIFICACION">Notificación</option>
-                      <option value="ACUERDO_PAGO">Acuerdo de pago</option>
-                      <option value="DEMANDA">Demanda judicial</option>
-                    </select>
-                  </div>
-                  <div class="campo">
-                    <label for="res">Resultado</label>
-                    <select id="res" class="entrada" name="res" [(ngModel)]="gestion.resultado">
-                      <option value="CONTACTADO">Contactado</option>
-                      <option value="NO_CONTACTADO">No contactado</option>
-                      <option value="PROMESA_PAGO">Promesa de pago</option>
-                      <option value="PAGO_REALIZADO">Pago realizado</option>
-                      <option value="RENUENTE">Renuente</option>
-                    </select>
-                  </div>
-                  @if (gestion.resultado === 'PROMESA_PAGO') {
+                  <form class="panel-cuerpo pila" (ngSubmit)="gestionar()">
+                    <p class="muted">
+                      Asignada a {{ pendiente()!['gestor'] }} ·
+                      {{ pendiente()!['fechaAsignacion'] | fecha: true }}
+                      @if (pendiente()!['observacion']) {
+                        · {{ pendiente()!['observacion'] }}
+                      }
+                    </p>
                     <div class="campo">
-                      <label for="fc">Fecha del compromiso</label
-                      ><input
-                        id="fc"
-                        class="entrada"
-                        type="date"
-                        name="fc"
-                        [(ngModel)]="gestion.fechaCompromiso"
-                      />
+                      <label for="acc">Acción</label>
+                      <select id="acc" class="entrada" name="acc" [(ngModel)]="gestion.accion">
+                        <option value="LLAMADA">Llamada</option>
+                        <option value="MENSAJE">Mensaje</option>
+                        <option value="VISITA">Visita</option>
+                        <option value="NOTIFICACION">Notificación</option>
+                        <option value="ACUERDO_PAGO">Acuerdo de pago</option>
+                        <option value="DEMANDA">Demanda judicial</option>
+                      </select>
                     </div>
-                  }
-                  <div class="campo">
-                    <label for="ob">Observación</label
-                    ><textarea
-                      id="ob"
-                      class="entrada"
-                      name="ob"
-                      rows="2"
-                      [(ngModel)]="gestion.observacion"
-                    ></textarea>
-                  </div>
-                  <button class="btn" type="submit" [disabled]="!!trabajando()">
-                    @if (trabajando() === 'gestion') {
-                      <span class="giro"></span>
+                    <div class="campo">
+                      <label for="res">Resultado</label>
+                      <select id="res" class="entrada" name="res" [(ngModel)]="gestion.resultado">
+                        <option value="CONTACTADO">Contactado</option>
+                        <option value="NO_CONTACTADO">No contactado</option>
+                        <option value="PROMESA_PAGO">Promesa de pago</option>
+                        <option value="PAGO_REALIZADO">Pago realizado</option>
+                        <option value="RENUENTE">Renuente</option>
+                      </select>
+                    </div>
+                    @if (gestion.resultado === 'PROMESA_PAGO') {
+                      <div class="campo">
+                        <label for="fc">Fecha del compromiso</label
+                        ><input
+                          id="fc"
+                          class="entrada"
+                          type="date"
+                          name="fc"
+                          [(ngModel)]="gestion.fechaCompromiso"
+                        />
+                      </div>
                     }
-                    Registrar gestión
-                  </button>
-                </form>
+                    <div class="campo">
+                      <label for="ob">Observación</label
+                      ><textarea
+                        id="ob"
+                        class="entrada"
+                        name="ob"
+                        rows="2"
+                        [(ngModel)]="gestion.observacion"
+                      ></textarea>
+                    </div>
+                    <button class="btn" type="submit" [disabled]="!!trabajando()">
+                      @if (trabajando() === 'gestion') {
+                        <span class="giro"></span>
+                      }
+                      Registrar gestión
+                    </button>
+                  </form>
                 }
               </section>
             }
@@ -290,8 +295,7 @@ type Mapa = Record<string, any>;
                       g['estado'] === 'ASIGNADA'
                         ? 'Asignada a cobranza · ' + (g['fase'] | etiqueta)
                         : (g['accion'] | etiqueta) + ' · ' + (g['resultado'] | etiqueta)
-                    }}</strong
-                    ><span>{{ g['observacion'] }}</span
+                    }}</strong><span>{{ g['observacion'] }}</span
                     ><span class="muted">{{ g['gestor'] }} · {{ g['fecha'] | fecha: true }}</span>
                   </li>
                 }

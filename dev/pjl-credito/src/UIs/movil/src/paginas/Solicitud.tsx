@@ -275,7 +275,10 @@ function PasoSiguiente({
         d="Rechazaste las condiciones o retiraste la solicitud. Puedes solicitar un nuevo crédito cuando quieras."
       />
     );
-  if (s.estado === 'EN_COMITE' || (s.estado === 'EN_PROCESO' && s.dictamen === 'SUJETO_VERIFICACION'))
+  if (
+    s.estado === 'EN_COMITE' ||
+    (s.estado === 'EN_PROCESO' && s.dictamen === 'SUJETO_VERIFICACION')
+  )
     return (
       <Texto
         t="En revisión del comité de crédito"

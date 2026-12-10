@@ -10,3 +10,6 @@ package-lock.json
 # Copia idéntica de assets/tokens.css (fuente única): se edita allí y se copia.
 # Si Prettier la reformateara, el pre-commit la vería distinta de la fuente.
 src/estilos/tokens.css
+
+# Tipos generados por scripts/generar_contratos.py desde src/Shared/contracts: copia exacta.
+src/contratos.ts
