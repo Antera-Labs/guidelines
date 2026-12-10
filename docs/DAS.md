@@ -2766,10 +2766,11 @@ El sistema persiste toda su información en una base relacional Oracle (esquema 
 ### 10.2. Modelo de Datos
 El modelo gira en torno a `tb_solicitud_credito`: la solicitud pertenece a un `tb_socio`, se ampara en un `tb_consentimiento_lopdp` y avanza por las subetapas de `tb_subetapa`. Cada etapa del Value Stream deja sus propias tablas, y el desembolso crea un `tb_credito` con su tabla de amortización (`tb_cuota`), pagos, alertas, gestiones de cobranza y provisiones. `tb_auditoria` no tiene claves foráneas.
 
-**Figura 10.1.** Modelo entidad-relación del esquema `PJL_CREDITO` (claves foráneas de `01_esquema.sql`)
+**Figura 10.1.** Modelo entidad-relación: socios, solicitud y evaluación (CU-01 a CU-05)
 
 ```mermaid
 erDiagram
+  direction LR
   TB_ETAPA ||--o{ TB_SUBETAPA : "id_etapa"
   TB_SOCIO ||--o{ TB_USUARIO : "id_socio"
   TB_USUARIO ||--o{ TB_RECUPERACION_CLAVE : "id_usuario"
@@ -2777,7 +2778,6 @@ erDiagram
   TB_SOCIO ||--o{ TB_SOLICITUD_CREDITO : "id_socio"
   TB_PRODUCTO_CREDITO ||--o{ TB_SOLICITUD_CREDITO : "id_producto"
   TB_CONSENTIMIENTO_LOPDP ||--o{ TB_SOLICITUD_CREDITO : "id_consentimiento"
-  TB_USUARIO ||--o{ TB_SOLICITUD_CREDITO : "id_asesor"
   TB_ETAPA ||--o{ TB_SOLICITUD_CREDITO : "id_etapa"
   TB_SUBETAPA ||--o{ TB_SOLICITUD_CREDITO : "id_subetapa"
   TB_SOLICITUD_CREDITO ||--o{ TB_ACTIVIDAD_ECONOMICA : "id_solicitud"
@@ -2786,16 +2786,22 @@ erDiagram
   TB_SOLICITUD_CREDITO ||--o{ TB_BIEN : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o| TB_SITUACION_FINANCIERA : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o| TB_VALIDACION_KYC : "id_solicitud"
-  TB_USUARIO ||--o{ TB_VALIDACION_KYC : "id_usuario"
   TB_SOLICITUD_CREDITO ||--o{ TB_DOCUMENTO : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o| TB_DATOS_INTERNOS : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o{ TB_CONSULTA_EXTERNA : "id_solicitud"
   TB_CONSENTIMIENTO_LOPDP ||--o{ TB_CONSULTA_EXTERNA : "id_consentimiento"
   TB_SOLICITUD_CREDITO ||--o| TB_EVALUACION : "id_solicitud"
   TB_SOLICITUD_CREDITO ||--o{ TB_DECISION : "id_solicitud"
-  TB_USUARIO ||--o{ TB_DECISION : "id_usuario"
   TB_SOLICITUD_CREDITO ||--o| TB_CONDICION_CREDITO : "id_solicitud"
-  TB_USUARIO ||--o{ TB_CONDICION_CREDITO : "definido_por"
+  TB_SOLICITUD_CREDITO ||--o{ TB_HISTORIAL_SOLICITUD : "id_solicitud"
+  TB_SUBETAPA ||--o{ TB_HISTORIAL_SOLICITUD : "id_subetapa"
+```
+
+**Figura 10.2.** Modelo entidad-relación: crédito y cartera (CU-05 y CU-06)
+
+```mermaid
+erDiagram
+  direction LR
   TB_SOLICITUD_CREDITO ||--o| TB_CREDITO : "id_solicitud"
   TB_SOCIO ||--o{ TB_CREDITO : "id_socio"
   TB_PRODUCTO_CREDITO ||--o{ TB_CREDITO : "id_producto"
@@ -2803,11 +2809,10 @@ erDiagram
   TB_CREDITO ||--o{ TB_PAGO : "id_credito"
   TB_CREDITO ||--o{ TB_ALERTA_CARTERA : "id_credito"
   TB_CREDITO ||--o{ TB_GESTION_COBRANZA : "id_credito"
-  TB_USUARIO ||--o{ TB_GESTION_COBRANZA : "id_usuario"
   TB_CREDITO ||--o{ TB_PROVISION : "id_credito"
-  TB_SOLICITUD_CREDITO ||--o{ TB_HISTORIAL_SOLICITUD : "id_solicitud"
-  TB_SUBETAPA ||--o{ TB_HISTORIAL_SOLICITUD : "id_subetapa"
 ```
+
+Las figuras omiten las claves foráneas que solo registran qué usuario hizo cada acción; todas apuntan a `tb_usuario`: `tb_solicitud_credito.id_asesor`, `tb_validacion_kyc.id_usuario`, `tb_decision.id_usuario`, `tb_condicion_credito.definido_por`, `tb_gestion_cobranza.id_usuario`.
 
 ### 10.3. Diccionarios de Datos
 El esquema tiene 28 tablas. Para cada una se indican la etapa o el caso de uso que la llena y, desplegando su nombre, sus columnas con tipo, nulabilidad, claves y restricciones, tal como están en `01_esquema.sql`.
