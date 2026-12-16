@@ -1,7 +1,9 @@
 package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.credito.comun.Entorno
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
+import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
@@ -15,7 +17,11 @@ import groovy.transform.CompileStatic
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.dao.NonTransientDataAccessResourceException
+import org.springframework.dao.RecoverableDataAccessException
+import org.springframework.dao.TransientDataAccessException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.annotation.Transactional
@@ -37,7 +43,8 @@ class DatosConsolidados {
  *
  * No expone endpoints (SAD §7.4): se dispara con el evento {@link DatosConsolidados} después del commit de la
  * consolidación (SD-02), en una transacción propia. Si falla (p. ej. scoring-ml y el respaldo no responden o Oracle
- * se interrumpe), la solicitud queda en 3.1 «Datos integrados y depurados» y el programador la recupera.
+ * se interrumpe), la solicitud queda en 3.1 «Datos integrados y depurados» y el programador la recupera. Los fallos
+ * transitorios se reintentan sin límite; los demás, hasta {@link #MAX_FALLOS} veces (ADR 0003).
  * Es idempotente: una solicitud tiene a lo sumo una evaluación (uk_eval_solicitud) y una decisión de la matriz.
  */
 @Slf4j
@@ -45,6 +52,13 @@ class DatosConsolidados {
 class EvaluacionServicio {
 
     static final String ACTOR = 'Motor de decisión'
+    /** Intentos fallidos por una causa no transitoria antes de dejar la solicitud para una persona. */
+    static final int MAX_FALLOS = 3
+    /** Fallos no transitorios desde la última consolidación: volver a validar los datos externos reinicia la cuenta. */
+    private static final String SQL_FALLOS = '''(SELECT COUNT(*) FROM tb_auditoria f
+        WHERE f.entidad = 'SOLICITUD' AND f.id_entidad = TO_CHAR(s.id_solicitud) AND f.accion = 'EVALUACION_FALLA' AND f.fecha >= s.fecha_etapa
+          AND NOT EXISTS (SELECT 1 FROM tb_auditoria c WHERE c.entidad = 'SOLICITUD' AND c.id_entidad = f.id_entidad
+                             AND c.accion = 'DATOS_CONSOLIDADOS' AND c.fecha > f.fecha))'''
     /**
      * Relleno de las columnas obligatorias (SAD §10.3) cuando no hay PD. No es una estimación: estas filas llevan el modelo
      * {@link MotorNanocredito#MODELO_SIN_PD} y ni {@link #resultado} ni las vistas V_* muestran estos valores.
@@ -86,6 +100,40 @@ class EvaluacionServicio {
             nuevaTransaccion.execute { evaluar(evento.idSolicitud) }
         } catch (Exception ex) {
             log.error("SD-03 falló para la solicitud ${evento.idSolicitud}; queda pendiente de recuperación (programador)", ex)
+            registrarFallo(evento.idSolicitud, ex)
+        }
+    }
+
+    /** Oracle, la red o una integración no respondieron: repetir la misma evaluación puede dar otro resultado. */
+    static boolean esTransitorio(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.cause) {
+            if (t instanceof TransientDataAccessException || t instanceof RecoverableDataAccessException || t instanceof NonTransientDataAccessResourceException
+                    || t instanceof CannotCreateTransactionException || t instanceof ErrorIntegracion) return true
+        }
+        false
+    }
+
+    /**
+     * Deja constancia de un fallo que repetir no arregla (la evaluación ya se revirtió). Al llegar a {@link #MAX_FALLOS} el
+     * programador deja de intentarlo: el analista corrige la causa y vuelve a validar los datos externos.
+     */
+    private void registrarFallo(Long id, Exception ex) {
+        if (esTransitorio(ex)) return
+        try {
+            nuevaTransaccion.execute {
+                Map s = repo.bloquear(id)
+                if (s.estado != 'EN_PROCESO' || s.idSubetapa != '3.1') return      // otra réplica o una persona ya la resolvió
+                int fallos = 1 + (bd.valor("SELECT ${SQL_FALLOS} FROM tb_solicitud_credito s WHERE s.id_solicitud = :id".toString(), [id: id]) as int)
+                if (fallos > MAX_FALLOS) return                                    // otra réplica ya agotó los intentos
+                bd.auditar('MOTOR_SCORING', 'EVALUACION_FALLA', 'SOLICITUD', id,
+                        "${ex.class.simpleName}: ${AuditoriaIntegracion.enmascarar(ex.message)}".toString(), null)
+                if (fallos < MAX_FALLOS) return
+                bd.avanzarEtapa(id, '3.1', 'Evaluación detenida',
+                        'El motor falló varias veces por la misma causa. Corrígela y vuelve a validar los datos externos.', ACTOR, false)
+                log.error("SD-03 detenido para la solicitud ${id} tras ${fallos} fallos: requiere intervención. Causa: ${ex.message}")
+            }
+        } catch (Exception otro) {
+            log.warn("No se pudo registrar el fallo de SD-03 de la solicitud ${id}: ${otro.message}")
         }
     }
 
@@ -98,18 +146,20 @@ class EvaluacionServicio {
                 hechas++
             } catch (Exception ex) {
                 log.warn("Recuperación de SD-03 para la solicitud ${id} falló: ${ex.message}")
+                registrarFallo(id, ex)
             }
         }
         hechas
     }
 
-    /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos}. */
+    /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos} y con intentos disponibles. */
     List<Long> pendientes(int minutos) {
-        bd.lista('''SELECT s.id_solicitud FROM tb_solicitud_credito s
+        bd.lista("""SELECT s.id_solicitud FROM tb_solicitud_credito s
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '3.1'
                        AND s.fecha_etapa < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
                        AND NOT EXISTS (SELECT 1 FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud AND d.instancia = 'MATRIZ_AUTOMATICA')
-                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY''', [m: minutos]).collect { (it.idSolicitud as Number).longValue() }
+                       AND ${SQL_FALLOS} < :max
+                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS]).collect { (it.idSolicitud as Number).longValue() }
     }
 
     /** CU-3.1 → CU-4.1 para una solicitud consolidada. Idempotente. */

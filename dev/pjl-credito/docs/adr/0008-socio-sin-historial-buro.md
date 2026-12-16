@@ -30,6 +30,8 @@ El socio sin historial es justo el que el proyecto quiere atender mejor.
 
 La [metodología de cupos](../../scoring-ml/conocimiento/nanocredito-digital.md) limita el capital por flujo. En el producto 25, para cada nivel se calcula el valor presente de la cuota (ingresos por factor de flujo), con la tasa del perfil y el menor entre plazo propuesto y plazo máximo del nivel. Se redondea al dólar. Sin historial, `detalle.cupo.flujo` es el mayor de esos capitales. Superarlo excedería la capacidad de todos los niveles. No equivale a una cuota mensual ni concede un nivel. Con historial se respeta `cupo.final` y el plazo del nivel guardado en `detalle.puntaje.nivel`, independiente de la categoría A–E.
 
+**Contraoferta automática.** El plazo máximo del nivel puede acortar el plazo pedido, y eso sube la cuota. Por eso, si la oferta no cabe en los límites de cuota (25 % del ingreso) y de carga total (60 %) al plazo ofrecido, el motor baja el monto al mayor capital en dólares enteros que sí cabe. Si queda bajo el mínimo del producto, el dictamen es `RECHAZO POR CAPACIDAD`. `detalle.cupo.cargaFinanciera` y `cuotaMaxima` guardan el ajuste. El motor y `validarOferta` usan el mismo cálculo de topes, en decimales exactos. Antes la oferta se emitía sin este control, `validarOferta` la rechazaba y la solicitud quedaba en 3.1.
+
 Al aprobar y al modificar la oferta se comprueban el límite guardado y el flujo al plazo propuesto, la cuota y la carga. No se puede exceder lo solicitado ni, al definir condiciones, el monto aprobado. Sin límite disponible o con flujo cero no se aprueba. No se encontró autorización para exceptuar estos controles. El exceso se rechaza antes de escribir. La tasa del Nanocrédito es la del perfil aun sin PD. En KISS las condiciones toman la mayor entre tarifa y precio aplicable, con la TNA óptima limitada por el techo en el cálculo del precio. La categoría no determina la tasa.
 
 ## Alternativas no aplicadas
@@ -49,4 +51,4 @@ Con buró, una póliza que cubre el monto se aprueba aunque falte capacidad: es 
 - INC-01b cuenta por mes y acción los fallos técnicos del buró y la central. Un éxito con score 0 no es un fallo. Las evaluaciones anteriores no se recalculan ni se modifican. INC-01 las clasifica por su consulta al buró; sin evidencia suficiente quedan como `SIN_CONSULTA` o `INFORMACION_INSUFICIENTE`.
 - No cambian las tablas ni los contratos de la API. Cambian cuatro vistas: la migración `2026-12-16_pd_no_determinada` se aplica **antes** de desplegar core-api.
 
-Pruebas: `MotorScoringTest`, `IntegracionContratosTest`, `tests/e2e/riesgos_sad.py`, `tests/database/inclusion_cartera_test.py` y `tests/database/migraciones_test.sh`. Resultados en [07 §26](../compliance/07-informe-pruebas.md).
+Pruebas: `MotorScoringTest`, `IntegracionContratosTest`, `tests/e2e/riesgos_sad.py`, `tests/database/inclusion_cartera_test.py` y `tests/database/migraciones_test.sh`. Resultados en [07 §26 y §27](../compliance/07-informe-pruebas.md).

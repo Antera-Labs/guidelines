@@ -187,7 +187,8 @@ rep('consentimiento LOPDP firmado y antigüedad mínima cumplida.',
 rep('Evalúa el comportamiento interno del socio y su score híbrido para clasificarlo automáticamente en tres niveles operativos',
     'Con buró, el puntaje sobre 100 (más de 3 consultas en 30 días restan 5 puntos) permite alcanzar uno de tres niveles', ambito=T)
 rep('Cada nivel (Oro, Plata, Bronce) asigna sin intervención manual el monto máximo preaprobado, el plazo permitido y la tasa preferencial parametrizada en Oracle (tarifario Producto 25), habilitando formalización y acreditación inmediata.',
-    'El nivel limita monto y plazo. La tasa depende del perfil laboral. Solo la aprobación automática genera la oferta sin intervención manual.', ambito=T)
+    'El nivel limita monto y plazo. La tasa depende del perfil laboral. Solo la aprobación automática genera la oferta sin intervención manual. '
+    'Si el plazo del nivel acorta el pedido y la cuota no cabe en los límites de cuota y carga, el monto baja hasta que quepa. Bajo el mínimo del producto se rechaza por capacidad.', ambito=T)
 
 D.despues(T,
     p('PD interna del Nanocrédito: MotorNanocredito no llama a scoring-ml ni al GLM v15. Con buró usa la PD del nivel o, si no lo alcanza, la de rechazo sin nivel. Solo con ambas PD se aplica el 60/40. Sin historial no se usa la PD de rechazo (Sección 4.7).'),
@@ -313,7 +314,7 @@ rep('el GuardrailLOPDP registra el consentimiento y cifra los datos antes de reg
     'el GuardrailLOPDP registra el consentimiento y la huella SHA-256 de su firma antes de registrar la solicitud (SD-01). El tránsito va cifrado con TLS; el cifrado en reposo (TDE) es [Objetivo] (Sección 12.2). El consentimiento se vuelve a verificar', ambito=B[201])
 D.despues(B[205],
     v('Evento y dato en la misma transacción', 'los eventos de negocio se guardan en la bandeja INT_MENSAJE_SALIDA junto con el dato que los origina y se envían después, con reintentos. Si el ESB no responde, el crédito no se pierde ni se duplica.'),
-    v('Recuperación', 'si core-api cae entre la consolidación y la evaluación, el programador retoma la solicitud pendiente. La evaluación es idempotente.'))
+    v('Recuperación', 'si core-api cae entre la consolidación y la evaluación, el programador retoma la solicitud pendiente. La evaluación es idempotente. Un fallo no transitorio se intenta tres veces. Después espera a que el analista corrija la causa y repita la validación de datos externos.'))
 rep('→ dictamen, desembolso, alertas, provisiones y cobranza (43 mensajes).', '→ dictamen, desembolso, alertas, provisiones y cobranza.', ambito=B[209])
 D.poner(leyenda(212, 'Resume de extremo a extremo'),
     'Resume de extremo a extremo el flujo de valor: el socio o el asesor, el personal de crédito, las interfaces, los servicios de core-api, scoring-ml, los sistemas externos y Oracle (SCORE_PJL). '
@@ -357,7 +358,7 @@ D.despues(B[246], p('Al aprobar, el comité debe respetar el monto solicitado y 
     'Se verifica también el flujo al plazo propuesto, la cuota respecto del ingreso y la carga total. La API rechaza los excesos (422) antes de guardar el fallo o cambiar la oferta.'))
 D.poner(leyenda(247, '• CU-4.3'),
     '• CU-4.3 Definir condiciones: Con aprobación final, PUT /api/v1/decisiones/{id}/condiciones permite fijar y ajustar monto, plazo y garantías dentro del monto aprobado y la capacidad, antes de aceptar o firmar. '
-    'El Nanocrédito aprobado automáticamente genera su oferta por nivel. Una verificación requiere fallo favorable. El rechazo cierra la solicitud.')
+    'El Nanocrédito aprobado automáticamente genera su oferta por nivel, con la cuota y la carga ya verificadas al plazo ofrecido. Una verificación requiere fallo favorable. El rechazo cierra la solicitud.')
 D.despues(B[247], p('La categoría A–E no fija la tasa. MotorScoring.condiciones toma el máximo entre tasa del producto y pricing.tasaAplicable × 100, redondeado hacia arriba a dos decimales. '
     'KISS aplica la fórmula de la Sección 4.3. En Nanocrédito ambas tasas corresponden al perfil del producto 25. Su TNA óptima es solo una referencia y sin PD queda indeterminada.'))
 D.poner(leyenda(251, 'Participan SocioSolicitante'),
@@ -374,6 +375,8 @@ rep('Dictamen Rechazado (filtro de política) y notificación; no se calcula cap
     'Dictamen Rechazado (filtro de política) y notificación; la solicitud se cierra sin comité. Se guardan los indicadores disponibles para explicar el rechazo.', ambito=T)
 D.agregar_fila(T, ['SD-03', 'alt', '[modelo disponible y aprobado] / [sin respuesta en 3 s o no aprobado en producción]', 'PD interna de scoring-ml (XGBoost) o del respaldo KISS GLM v15.'])
 D.agregar_fila(T, ['SD-03', 'alt', '[el buró no tiene historial del socio]', 'KISS usa la PD interna. Nanocrédito queda sin PD, score ni categoría. Solo se deriva a verificación si supera los filtros (Sección 4.7).'])
+D.agregar_fila(T, ['SD-03', 'alt', '[la cuota al plazo del nivel no cabe en los límites]', 'MotorNanocredito reduce el monto de la contraoferta. Si queda bajo el mínimo del producto, dictamen Rechazado por capacidad.'])
+D.agregar_fila(T, ['SD-03', 'Recuperación', '[la evaluación falla y se revierte]', 'La solicitud queda en 3.1 y el programador la retoma. Un fallo no transitorio se audita y se intenta hasta tres veces.'])
 D.agregar_fila(T, ['SD-05 y SD-06', 'Bandeja de salida', 'Evento pendiente en INT_MENSAJE_SALIDA', 'El dato y su evento se guardan en la misma transacción. El envío al ESB es posterior y se reintenta.'])
 D.agregar_fila(T, ['SD-06', 'Candado del programador', '[fila de la tarea libre]', 'Con varias réplicas de core-api, solo una ejecuta cada tarea diaria; las demás la omiten.'])
 D.agregar_fila(B[272], ['GET /api/v1/reportes/diarios y /reportes/nanocredito/backtesting', 'SD-06', 'InterfazCartera', 'Consulta de los reportes de CU-6.3 ya generados. No ejecuta ningún cálculo de provisiones.'])

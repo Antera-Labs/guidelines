@@ -1,0 +1,21 @@
+# Solicitud bloqueada en 3.1: antes y después de la corrección, en la misma base · 2026-12-16T20:13:15Z
+# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+
+Transcripción de las consultas y registros observados durante la sesión.
+
+## 1. Prueba unitaria antes de corregir (./scripts/run-tests.sh api): 101 pruebas, 1 falla
+nanoContraofertaConPlazoReducidoRespetaLaCargaFinanciera() FAILED · ErrorNegocio at MotorScoringTest.groovy:456
+
+## 2. Código anterior (841198c) en Oracle: solicitud 81, ingreso 300, otras cuotas 135, pide 150 a 6 meses
+estado, subetapa, evaluaciones, decisiones:        EN_PROCESO | 3.1 | 0 | 0
+150 segundos después:                              EN_PROCESO | 3.1 | 0 | 0
+14:33:00 ERROR SD-03 falló para la solicitud 81; queda pendiente de recuperación (programador)
+14:35:05 WARN  Recuperación de SD-03 para la solicitud 81 falló: La cuota o la carga financiera excede la capacidad de pago.
+(el mismo aviso en cada vuelta: 93 veces antes de actualizar; el programador de prueba corre cada 5 s y en la configuración normal cada 5 min)
+
+## 3. Código corregido sobre la misma base, sin tocar los datos
+14:44:21 INFO  Recuperación SD-03: 1 solicitud(es) evaluadas.
+estado, subetapa, dictamen, evaluaciones, decisiones:  APROBADA | 5.1 | APROBADO | 1 | 1
+monto, plazo, tasa, cuota:                             131 | 3 | 15.6 | 44.81
+cupo: {"nivel":150,"plazoNivel":3,"final":131,"plazo":3,"cargaFinanciera":131,"cuotaMaxima":45.00}
+Nivel BRONCE (65 puntos): contraoferta de $131.00 a 3 meses. El monto se ajustó a la capacidad de pago con el plazo del nivel.

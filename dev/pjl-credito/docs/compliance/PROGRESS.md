@@ -1,6 +1,6 @@
 # PROGRESS · Alineación con el SAD v2.1.0
 
-Última actualización: 2026-12-16 (revisión del score alterno). Rama local `feat/scoring-sin-historial-buro`, con PR hacia `staging`. La sexta iteración ya está en `staging` (PR #12).
+Última actualización: 2026-12-16 (contraofertas del Nanocrédito). Rama local `feat/scoring-sin-historial-buro`, con PR hacia `staging`. La sexta iteración ya está en `staging` (PR #12).
 Referencia: SAD v2.1.0 («SAD_Padre_Julian_Lorente_v8_K»). Informe de cierre: [33](33-informe-final-entrega.md).
 
 ## Punto de control (para reanudar sin repetir trabajo)
@@ -27,6 +27,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 **2026-12-16 · revisión del score alterno.** El socio sin historial en el buró ya no recibe un score supuesto ([ADR 0008](../adr/0008-socio-sin-historial-buro.md)); pruebas en [07 §25](07-informe-pruebas.md). La conformidad no cambia: 82 de 103. Quedan para Riesgos las decisiones de [17 §E](17-requisitos-institucionales-pendientes.md).
 
 **2026-12-16 · correcciones de la revisión técnica.** Cinco observaciones del PR #13 corregidas en la misma rama ([11](11-registro-modificaciones.md)); pruebas en [07 §26](07-informe-pruebas.md). La conformidad no cambia. Falta una metodología aprobada para la PD del Nanocrédito sin buró.
+
+**2026-12-16 · contraofertas del Nanocrédito.** Una contraoferta con menos plazo podía pasar el límite de carga y dejar la solicitud en 3.1. Corregido en la misma rama ([35](35-tercera-revision-contraofertas.md)); pruebas en [07 §27](07-informe-pruebas.md). La conformidad no cambia.
 
 ## Métrica
 

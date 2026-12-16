@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito
 
 import ec.coop.pjl.seguridad.Cedula
+import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.control.MotorNanocredito
 import ec.coop.pjl.credito.control.MotorScoring
@@ -441,6 +442,126 @@ class MotorScoringTest {
         assertEquals('CONTRAOFERTA AUTOMÁTICA', (r.detalle as Map).veredicto)
         assertEquals(0, 150.0G.compareTo((r.oferta as Map).monto as BigDecimal))
         assertEquals(3, (r.oferta as Map).plazo)
+    }
+
+    /** Caso de la tercera revisión: ingreso $300, otras cuotas $135 (45 %), $150 a 6 meses, nivel Bronce (3 meses). Datos sintéticos. */
+    MotorScoring.Entrada cargaAlta(Map cambios = [:]) {
+        nanoBase([monto: 150.0G, plazo: 6, ingresos: 300.0G, cuotaSfn: 135.0G, sexo: 'M', scoreBuro: 760, tiempoTrabajoMeses: 6] + cambios)
+    }
+
+    /** Aplica la oferta como EvaluacionServicio.evaluar: lanza ErrorNegocio si validarOferta no la acepta. */
+    Map aplicarOferta(Map ev, MotorScoring.Entrada e, Map producto) {
+        Map o = ev.oferta as Map
+        e.monto = o.monto as BigDecimal
+        e.plazo = o.plazo as int
+        motor.condiciones(ev, e, producto, [])
+    }
+
+    @Test
+    void nanoContraofertaConPlazoReducidoRespetaLaCargaFinanciera() {
+        def e = cargaAlta()
+        Map ev = nano.evaluar(e, producto25())
+        assertEquals(['BRONCE', 'APROBADO', 'CONTRAOFERTA AUTOMÁTICA'], [ev.detalle.puntaje.nivel, ev.dictamen, ev.detalle.veredicto])
+        assertTrue(ev.filtros.sobreendeudamiento as boolean)                    // la solicitud original cumple: 161,15 / 300 = 53,7 %
+        assertTrue(MotorScoring.cuotaFrancesa(150.0G, 15.60G, 3) > 45.0G)       // $150 a 3 meses no cabe: 300 × 0,60 − 135 = 45
+        Map c = aplicarOferta(ev, e, producto25())
+        // 45 × (1/1,013 + 1/1,013² + 1/1,013³) = 131,56 → $131; su cuota es 44,81 y la carga, 59,9 %
+        assertEquals([131.00G, 3, 44.81G, 15.60G], [c.monto, c.plazo, c.cuota, c.tasa])
+        assertEquals([131, 45.00G], [ev.detalle.cupo.cargaFinanciera as int, ev.detalle.cupo.cuotaMaxima])
+        assertTrue((ev.motivo as String).contains('se ajustó a la capacidad de pago'))
+        // Con la antigüedad sin parametrizar decide una persona, pero el cupo que ve ya respeta el límite
+        Map manual = nano.evaluar(cargaAlta(), producto25(antiguedadMinimaMeses: null))
+        assertEquals(['SUJETO_VERIFICACION', 131], [manual.dictamen, manual.detalle.cupo.final as int])
+    }
+
+    @Test
+    void nanoContraofertaEnElMinimoDelProducto() {
+        // $50 a 3 meses: cuota 17,10. Con esa cuota libre se ofrece el mínimo; con un centavo menos no hay oferta viable
+        def justo = cargaAlta(monto: 90.0G, cuotaSfn: 162.90G)
+        Map ev = nano.evaluar(justo, producto25())
+        assertEquals(['APROBADO', 50, 3], [ev.dictamen, ev.oferta.monto as int, ev.oferta.plazo])
+        assertEquals(17.10G, aplicarOferta(ev, justo, producto25()).cuota)
+        Map no = nano.evaluar(cargaAlta(monto: 90.0G, cuotaSfn: 162.91G), producto25())
+        assertTrue(no.superaFiltros as boolean)
+        assertEquals(['RECHAZADO', 'RECHAZO POR CAPACIDAD', null], [no.dictamen, no.detalle.veredicto, no.oferta])
+        assertEquals(49, no.detalle.cupo.final as int)
+        assertTrue((no.motivo as String).contains('a 3 meses (plazo máximo del nivel BRONCE)'), no.motivo as String)
+    }
+
+    @Test
+    void nanoLaCargaExactaEnElLimiteCumpleYUnCentavoMasNo() {
+        // $150 a 6 meses: cuota 26,15. 153,85 + 26,15 = 180 = 60 % de 300
+        assertTrue(nano.evaluar(cargaAlta(cuotaSfn: 153.85G), producto25()).filtros.sobreendeudamiento as boolean)
+        [153.86G, 180.0G, 190.0G].each { otras ->       // sobre el límite, sin cuota libre y con cuota libre negativa
+            Map r = nano.evaluar(cargaAlta(cuotaSfn: otras), producto25())
+            assertEquals(['RECHAZO POR ELEGIBILIDAD', false, null], [r.detalle.veredicto, r.filtros.sobreendeudamiento, r.oferta], "${otras}")
+        }
+    }
+
+    /** Todo lo que el motor emite lo acepta validarOferta, con cualquier nivel, perfil, plazo y deuda. */
+    @Test
+    void nanoTodaOfertaEmitidaPasaLaValidacion() {
+        Map<String, Integer> ofertas = [:].withDefault { 0 }, ajustadas = [:].withDefault { 0 }
+        Map sinInteres = producto25()
+        sinInteres.parametrosJson = (sinInteres.parametrosJson as Map) + [tasa_dependiente_formal: 0, tasa_otros_perfiles: 0]
+        [producto25(), sinInteres].each { Map producto ->
+            [[1, 24], [2, 24], [3, 24], [1, 6]].each { perfil, tiempo ->
+                [700, 760, 820, 900].each { score ->
+                    [300.0G, 333.33G, 457.77G, 900.0G].each { ingresos ->
+                        (1..6).each { plazo ->
+                            [50.0G, 99.99G, 150.0G, 300.0G, 520.0G].each { monto ->
+                                (0..59).each { pct ->
+                                    def e = nanoBase(monto: monto, plazo: plazo, perfil: perfil, tasa: MotorNanocredito.tasaPara(producto, perfil), scoreBuro: score,
+                                            tiempoTrabajoMeses: tiempo, ingresos: ingresos, cuotaSfn: (ingresos * pct / 100G).setScale(2, java.math.RoundingMode.HALF_UP))
+                                    Map ev = nano.evaluar(e, producto)
+                                    if (!ev.oferta) return
+                                    Map c = aplicarOferta(ev, e, producto)
+                                    String nivel = ev.detalle.puntaje.nivel
+                                    Map n = (producto.parametrosJson.niveles as List<Map>).find { it.nivel == nivel }
+                                    assertTrue(c.monto == ev.oferta.monto && c.monto >= 50.0G && c.monto <= monto && c.monto <= (n.monto_max as BigDecimal)
+                                            && c.plazo <= Math.min(plazo, n.plazo_max as int) && c.cuota + e.cuotaSfn <= ingresos * 0.60G && c.cuota <= ingresos * 0.25G,
+                                            "${nivel} ${c} ingresos ${ingresos} otras ${e.cuotaSfn}")
+                                    ofertas[nivel]++
+                                    if (ev.detalle.cupo.cargaFinanciera) ajustadas[nivel]++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ['ORO', 'PLATA', 'BRONCE'].each { assertTrue(ofertas[it] > 0, it) }
+        assertTrue(ajustadas.PLATA > 0 && ajustadas.BRONCE > 0, "${ofertas} ${ajustadas}")
+        println "Ofertas validadas: ${ofertas}; ajustadas por capacidad: ${ajustadas}"
+    }
+
+    @Test
+    void nanoLaTasaDelProductoRigeLaContraoferta() {
+        // La entrada trae una tasa menor que la del perfil: cupo, cuota y validación usan la del producto (25,12 %)
+        def e = cargaAlta(perfil: 3, tasa: 10.0G, scoreBuro: 820)
+        Map ev = nano.evaluar(e, producto25())
+        Map c = aplicarOferta(ev, e, producto25())
+        assertEquals(25.12G, c.tasa)
+        assertTrue(c.cuota + 135.0G <= 180.0G)
+    }
+
+    @Test
+    void validarOfertaSigueDeteniendoUnaOfertaInconsistente() {
+        Map producto = producto25(), ev = nano.evaluar(cargaAlta(), producto25())
+        ev.detalle.cupo.final = 150.0G                  // como si el motor no hubiera ajustado el monto
+        def e = cargaAlta(plazo: 3)
+        assertTrue(assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }.message.contains('carga financiera'))
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, cargaAlta(monto: 100.0G, plazo: 4), producto, []) }      // sobre el plazo del nivel
+    }
+
+    @Test
+    void soloLosFallosTransitoriosSeReintentanSinLimite() {
+        [new org.springframework.dao.CannotAcquireLockException('bloqueo'), new org.springframework.dao.QueryTimeoutException('lento'),
+         new org.springframework.dao.DataAccessResourceFailureException('Oracle caído'), new org.springframework.dao.RecoverableDataAccessException('reconectar'),
+         new org.springframework.transaction.CannotCreateTransactionException('sin conexión'), new ErrorIntegracion('core', 'sin respuesta'),
+         new RuntimeException('envuelto', new ErrorIntegracion('core', 'sin respuesta'))].each { assertTrue(EvaluacionServicio.esTransitorio(it), it.toString()) }
+        [ErrorNegocio.regla('carga'), new IllegalStateException('sin parámetros'), new NullPointerException(),
+         new org.springframework.dao.DataIntegrityViolationException('restricción')].each { assertFalse(EvaluacionServicio.esTransitorio(it), it.toString()) }
     }
 
     @Test

@@ -83,3 +83,14 @@ No cambian los pesos, los umbrales, el esquema ni el estado de ningún requisito
 | Pantallas | El expediente muestra «No determinado» y el puntaje disponible |
 
 Con buró, los motores dan el mismo resultado que antes en 4.000 casos sintéticos. No cambian los pesos, los umbrales, los parámetros ni el estado de ningún requisito.
+
+## Contraofertas del Nanocrédito (2026-12-16)
+
+| Área | Cambios |
+|---|---|
+| Motor | La contraoferta respeta los límites de cuota y de carga al plazo del nivel: baja el monto o rechaza por capacidad. Antes fallaba al guardarse y la solicitud quedaba en 3.1 |
+| Recuperación de SD-03 | Un fallo no transitorio se audita y se intenta tres veces. Después la evaluación espera al analista |
+| Pruebas | Seis en `MotorScoringTest`, además de la que reproduce el defecto, y la sección M de `riesgos_sad.py` |
+| SAD v2.2.0 (propuesta) | §4.4, §7 (recuperación, CU-4.3 y tabla de alternativas) y figuras 4.7 y 7.3 |
+
+Detalle en [35](35-tercera-revision-contraofertas.md). No cambian los umbrales, los parámetros, el esquema ni el estado de ningún requisito.

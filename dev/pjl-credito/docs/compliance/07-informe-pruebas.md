@@ -307,3 +307,24 @@ Además, los motores dieron el mismo resultado antes y después en 4.000 casos s
 La prueba de migraciones encontró un error en la migración nueva: no hallaba `04_vistas.sql` al ejecutarla como indica el README. Se corrigió antes de la corrida final.
 
 Los montos e ingresos son datos de prueba: no validan ninguna política. No se repitieron Kubernetes, WAF ni DAST: su evidencia es del código anterior.
+
+## 27. Contraofertas del Nanocrédito (2026-12-16)
+
+Corrección descrita en [35](35-tercera-revision-contraofertas.md). Pila Docker propia con la base recién creada, datos sintéticos e integraciones simuladas.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| Solicitud bloqueada, antes y después en la misma base | Antes: 93 fallos y sigue en 3.1. Después: una evaluación y oferta de $131 | [registro](evidencias/contraoferta-bloqueada-2026-12-16.log) |
+| JUnit de core-api | 107/107 (7 nuevas) | [junit](evidencias/junit-core-api-2026-12-16-contraoferta.log) |
+| INC-01, INC-01b e INC-02 en Oracle | 38/38 | [sql](evidencias/inclusion-cartera-2026-12-16-contraoferta.log) |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-contraoferta.log) |
+| E2E de riesgo A–M | 87/87 (5 nuevas) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-contraoferta.log) |
+| Navegador real | 42/42 | [navegador](evidencias/navegador-docker-2026-12-16-contraoferta.log) |
+| Validaciones del esquema | Sin fallas | [validación](evidencias/validacion-oracle-2026-12-16-contraoferta.log) |
+| CI local, 7 etapas | Correcta | [ci](evidencias/ci-local-2026-12-16-contraoferta.log) |
+
+Los motores dan el mismo resultado que antes en 4.000 casos sintéticos con buró. Ninguno necesitaba el ajuste.
+
+La primera corrida de riesgo dio 86/87: el fallo provocado por la prueba nueva afectaba también a la consolidación y la solicitud no llegaba a 3.1. Se corrigió la prueba, no el código.
+
+No se repitieron Kubernetes, WAF, DAST ni migraciones. No hay cambios de esquema.

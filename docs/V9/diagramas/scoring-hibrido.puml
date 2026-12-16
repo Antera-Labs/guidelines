@@ -21,7 +21,7 @@ else (no)
   :No se supone un score.\nKISS: PD maestra = PD interna.\nNanocrédito: PD, score y categoría no determinados;
 endif
 if (¿Producto 25?) then (sí)
-  :Tasa por perfil y límite por flujo.\nCupo solo con nivel;
+  :Tasa por perfil y límite por flujo.\nCupo solo con nivel, ajustado a la\ncuota y la carga al plazo del nivel;
 else (no)
   :Capacidad de pago con piso INEC\ny cuota francesa;
   :5 C's: carácter, capacidad, capital,\ncolateral (con garantía respaldada) y condiciones.\nÍndice para el veredicto;

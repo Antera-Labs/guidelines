@@ -18,6 +18,7 @@ P -> DB : par_valor vigente
 alt producto 25 · Nanocrédito Digital v2
   E -> NN : evaluar(e, producto)
   NN -> NN : Con historial: puntaje y PD según nivel o rechazo\nPD maestra = 60 % interna + 40 % buró
+  NN -> NN : Con nivel: si la cuota al plazo del nivel no cabe,\nreduce el monto o rechaza por capacidad
   NN --> E : filtros, puntaje y, si proceden, nivel y oferta
 else productos KISS GLM v15
   E -> C : pd(solicitud)
@@ -44,5 +45,5 @@ E -> E : aplicarParametros(ev, producto)
 note right of E : En producción, sin parámetros OFICIAL,\nun APROBADO pasa a SUJETO_VERIFICACION
 E -> DB : tb_evaluacion (con el motor en la columna modelo)
 E -> E : CU-4.1 matriz de decisión → SD-04
-note over V, DB : Si core-api cae tras el commit, Programador.recuperarEvaluaciones retoma la solicitud pendiente (una sola vez)
+note over V, DB : Si core-api cae tras el commit, Programador.recuperarEvaluaciones retoma la solicitud pendiente (una sola evaluación).\nUn fallo no transitorio se audita y se intenta hasta 3 veces; después espera al analista
 @enduml

@@ -62,6 +62,20 @@ class MotorNanocredito {
         valorPresente(cuota, tasa, Math.min(plazo, nivel.plazo_max as int)).setScale(0, java.math.RoundingMode.HALF_UP)
     }
 
+    /** Cuotas máximas que admiten los filtros del producto: por cuota/ingreso y por carga financiera total. */
+    private static Map<String, BigDecimal> topesDeCuota(MotorScoring.Entrada e, Map filtros) {
+        [capacidad         : e.ingresos * new BigDecimal(filtros.cuota_ingreso_max.toString()),
+         sobreendeudamiento: e.ingresos * new BigDecimal(filtros.carga_financiera_max.toString()) - e.cuotaSfn]
+    }
+
+    /** Mayor capital en USD enteros cuya cuota, ya redondeada al centavo, no supera {@code tope}. */
+    private static BigDecimal porCuota(BigDecimal tope, BigDecimal tasa, int plazo) {
+        BigDecimal cuota = tope.setScale(2, java.math.RoundingMode.FLOOR)
+        if (cuota <= 0) return 0.0G
+        BigDecimal capital = valorPresente(cuota, tasa, plazo).setScale(0, java.math.RoundingMode.FLOOR)
+        cuotaFrancesa(capital + 1, tasa, plazo) <= cuota ? capital + 1 : capital
+    }
+
     /** CU-4.2 y CU-4.3 conservan el límite evaluado y comprueban el plazo y la cuota de la oferta. */
     static void validarOferta(Map ev, MotorScoring.Entrada e, Map producto, BigDecimal tasa) {
         Map det = ev.detalle as Map
@@ -79,10 +93,7 @@ class MotorNanocredito {
         limite = limite.min(actual)
         if (e.monto > limite) throw ErrorNegocio.regla("El Nanocrédito admite hasta USD ${limite} por flujo y cupo al plazo indicado.")
 
-        double cuota = cuotaFrancesa(e.monto, tasa, e.plazo).doubleValue()
-        double ingreso = e.ingresos.doubleValue()
-        if (ingreso <= 0 || cuota / ingreso > (p.filtros.cuota_ingreso_max as double) ||
-                (cuota + e.cuotaSfn.doubleValue()) / ingreso > (p.filtros.carga_financiera_max as double)) {
+        if (cuotaFrancesa(e.monto, tasa, e.plazo) > topesDeCuota(e, p.filtros as Map).values().min()) {
             throw ErrorNegocio.regla('La cuota o la carga financiera excede la capacidad de pago.')
         }
     }
@@ -106,12 +117,14 @@ class MotorNanocredito {
                 e.peorCalificacion != 'E' && e.deudaVencida.compareTo(0.0G) == 0
         boolean rango = e.monto >= montoMin && e.monto <= montoMax && e.plazo >= 1 && e.plazo <= plazoMax
 
+        Map<String, BigDecimal> topes = topesDeCuota(e, fp)
+
         // Elegibilidad del SAD §4.4 + filtros duros del módulo v2
         Map<String, Boolean> filtros = [
             edad              : e.edad >= (fp.edad_min as int) && e.edad <= (fp.edad_max as int),
-            capacidad         : rci <= (fp.cuota_ingreso_max as double),
+            capacidad         : cuota <= topes.capacidad,
             mora              : buroLimpio && !e.moraVigenteInterna,
-            sobreendeudamiento: carga <= (fp.carga_financiera_max as double),
+            sobreendeudamiento: cuota <= topes.sobreendeudamiento,
             listas            : e.listasOk,
             identidad         : e.identidadValidada,
             socioActivo       : e.socioActivo,
@@ -136,11 +149,14 @@ class MotorNanocredito {
 
         // Cupo: el menor entre el del nivel, el que soporta el flujo y el pedido
         def flujoCon = { Map n -> porFlujo(e.ingresos, tasa, e.plazo, n) }
-        BigDecimal cupo = 0.0G, cupoFlujo = null
+        BigDecimal cupo = 0.0G, cupoFlujo = null, cupoCarga = null
         int plazoOferta = e.plazo
         if (nivel) {
             plazoOferta = Math.min(e.plazo, nivel.plazo_max as int)
             cupo = [new BigDecimal(nivel.monto_max.toString()).setScale(2), flujoCon(nivel), e.monto].min()
+            // Un plazo más corto sube la cuota: si la oferta ya no cabe en los límites, se ofrece el capital que sí cabe
+            BigDecimal tope = topes.values().min()
+            if (cuotaFrancesa(cupo, tasa, plazoOferta) > tope) cupo = cupoCarga = porCuota(tope, tasa, plazoOferta)
         } else if (sinBuro && elegible) {
             // Sin nivel, la capacidad se mide con el nivel más favorable: si ni ese alcanza el mínimo, ningún dato del buró lo cambiaría
             cupoFlujo = niveles.collect(flujoCon).max()
@@ -160,7 +176,9 @@ class MotorNanocredito {
             motivo = "Puntaje ${puntaje} bajo el corte mínimo de ${p.puntaje_corte}.".toString()
         } else if (cupo < montoMin) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR CAPACIDAD'
-            motivo = String.format('El flujo solo soporta $%,.2f, menos que el mínimo de $%,.2f.', cupo, montoMin)
+            motivo = cupoCarga == null ? String.format('El flujo solo soporta $%,.2f, menos que el mínimo de $%,.2f.', cupo, montoMin)
+                    : String.format('Con sus otras cuotas, la capacidad de pago solo soporta $%,.2f a %d meses (plazo máximo del nivel %s), menos que el mínimo de $%,.2f.',
+                        cupo, plazoOferta, nivel.nivel, montoMin)
         } else if (antiguedadOk == false) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
             motivo = "No cumple la antigüedad mínima de ${antiguedadMinima} meses como socio.".toString()
@@ -172,7 +190,8 @@ class MotorNanocredito {
             motivo = 'La antigüedad mínima del Producto 25 no está parametrizada en Oracle: el caso requiere verificación manual.'
         } else if (cupo < e.monto || plazoOferta < e.plazo) {
             dictamen = 'APROBADO'; veredicto = 'CONTRAOFERTA AUTOMÁTICA'
-            motivo = String.format('Nivel %s (%d puntos): contraoferta de $%,.2f a %d meses.', nivel.nivel, puntaje, cupo, plazoOferta)
+            motivo = String.format('Nivel %s (%d puntos): contraoferta de $%,.2f a %d meses.', nivel.nivel, puntaje, cupo, plazoOferta) +
+                    (cupoCarga == null ? '' : ' El monto se ajustó a la capacidad de pago con el plazo del nivel.')
         } else {
             dictamen = 'APROBADO'; veredicto = 'APROBADO AUTOMÁTICO'
             motivo = String.format('Nivel %s (%d puntos): aprobado automáticamente.', nivel.nivel, puntaje)
@@ -231,7 +250,7 @@ class MotorNanocredito {
                 puntaje    : [buro: ptsBuro, consultasBuro30d: e.consultasBuro30d == null ? 'NO_INFORMADO' : e.consultasBuro30d, capacidad: ptsCapacidad, estabilidad: ptsEstabilidad, inclusion: ptsInclusion,
                               total: puntaje, nivel: nivel?.nivel ?: (dictamen == 'RECHAZADO' ? 'RECHAZO' : 'SIN_NIVEL'), mujerCabezaHogar: cabezaHogar] + (sinBuro ? [maximo: dimensiones.sum { it[3] as int }] : [:]),
                 cupo       : [nivel: nivel?.monto_max, plazoNivel: nivel?.plazo_max, final: sinBuro ? null : cupo, plazo: plazoOferta] +
-                              (sinBuro ? [flujo: cupoFlujo] : [:]),
+                              (sinBuro ? [flujo: cupoFlujo] : [:]) + (cupoCarga == null ? [:] : [cargaFinanciera: cupoCarga, cuotaMaxima: dec(topes.values().min(), 2)]),
                 capacidad  : [ingresos: dec(e.ingresos, 2), cuota: cuota, cuotaSobreIngreso: dec(Math.min(rci, 99d), 4),
                               cargaFinancieraTotal: dec(Math.min(carga, 99d), 4)],
                 riesgo     : [fuentePdInterna: sinBuro ? 'NO_DETERMINADA' : 'NIVEL_NANOCREDITO', pdNivel: red(pdInterna), pdInterna: red(pdInterna),

@@ -373,11 +373,11 @@ jobs:
         if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/e2e/flujo_sad.py', matrix.prod.dir)) != ''
         run: python3 tests/e2e/flujo_sad.py --api http://localhost:8080
 
-      # Secciones A–L: autorización vertical/horizontal, cobranza CU-6.2, SD-06, respaldo KISS GLM v15 con scoring-ml
+      # Secciones A–M: autorización vertical/horizontal, cobranza CU-6.2, SD-06, respaldo KISS GLM v15 con scoring-ml
       # detenido, caída de core-api y recuperación SD-03, concurrencia, novación, parámetros institucionales y bandeja
       # hacia el ESB simulado. Comprueba efectos en Oracle (no solo códigos HTTP). --exigir-completo: una sección
       # omitida (falta de un parámetro) hace fallar el job.
-      - name: Pruebas E2E de riesgo A–L (sin omisiones)
+      - name: Pruebas E2E de riesgo A–M (sin omisiones)
         if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/e2e/riesgos_sad.py', matrix.prod.dir)) != ''
         run: |
           clave="$(docker compose exec -T oracle printenv APP_USER_PASSWORD)"

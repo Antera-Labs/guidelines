@@ -1,0 +1,11 @@
+# CI local, resumen (tests/ci/reproducir_ci_local.sh) · 2026-12-16T20:13:15Z
+# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+
+Resumen (reproducción local, no GitHub Actions)
+OK    pipeline
+OK    seguridad
+OK    secretos
+OK    producto
+OK    ui
+OK    servicio
+OK    python
