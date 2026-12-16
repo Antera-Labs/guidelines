@@ -143,6 +143,40 @@
                   /><span>Rechazar</span></label
                 >
               </fieldset>
+              @if (comite.dictamen === 'APROBADO') {
+                @if (limiteNano() != null) {
+                  <p class="c12">
+                    Máximo según flujo y solicitud a {{ det()?.['cupo']?.plazo }} meses
+                    {{ limiteNano() | dinero }}. Si cambia el plazo, se vuelve a validar la
+                    capacidad.
+                  </p>
+                }
+                <div class="campo c4">
+                  <label for="montoComite">Monto aprobado (USD)</label>
+                  <input
+                    id="montoComite"
+                    class="entrada num"
+                    type="number"
+                    name="montoComite"
+                    required
+                    step="0.01"
+                    [max]="limiteNano() ?? e['montoSolicitado']"
+                    [(ngModel)]="comite.montoAprobado"
+                  />
+                </div>
+                <div class="campo c4">
+                  <label for="plazoComite">Plazo (meses)</label>
+                  <input
+                    id="plazoComite"
+                    class="entrada num"
+                    type="number"
+                    name="plazoComite"
+                    required
+                    min="1"
+                    [(ngModel)]="comite.plazo"
+                  />
+                </div>
+              }
               <div class="campo c12">
                 <label for="motivo">Motivo de la resolución</label>
                 <textarea
@@ -215,8 +249,8 @@
             <div class="sig-texto">
               <h2 id="sig-titulo">Definir condiciones crediticias</h2>
               <p>
-                Dictamen final aprobado. Se asigna la tasa según la categoría de riesgo y el
-                tarifario; ajusta el cupo, el plazo y la garantía si hace falta.
+                La tasa se calcula según el producto y el precio aplicable. Ajusta el cupo, el plazo
+                y la garantía dentro de la capacidad y el monto aprobado.
               </p>
             </div>
             @if (sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
@@ -669,33 +703,50 @@
     >
       @switch (pestana()) {
         @case ('evaluacion') {
-          @if (e['score']) {
+          @if (e['score'] != null || sinPd()) {
             <div class="eval">
               <section class="score-bloque" aria-labelledby="t-score">
                 <h3 id="t-score">Score</h3>
+                @if (sinPd()) {
+                  <p>
+                    <strong>No determinado.</strong> El buró no tiene historial del socio y, sin él,
+                    el puntaje del Nanocrédito no permite estimar la PD, el score ni la categoría.
+                  </p>
+                }
                 <div class="score-fila">
-                  <strong class="score num">{{ e['score'] }}</strong>
-                  <pjl-riesgo [categoria]="e['categoriaRiesgo']" />
+                  @if (!sinPd()) {
+                    <strong class="score num">{{ e['score'] }}</strong>
+                    <pjl-riesgo [categoria]="e['categoriaRiesgo']" />
+                  }
                   <dl class="mini">
                     <div>
-                      <dt>PD maestra (60/40)</dt>
-                      <dd class="num">{{ e['probabilidadDefault'] | pct: 2 : true }}</dd>
+                      <dt>PD maestra{{ sinBuro() ? '' : ' (60/40)' }}</dt>
+                      @if (sinPd()) {
+                        <dd>No determinada</dd>
+                      } @else {
+                        <dd class="num">{{ e['probabilidadDefault'] | pct: 2 : true }}</dd>
+                      }
                     </div>
                     @if (e['pdInterna'] != null) {
                       <div>
-                        <dt>PD interna · 60 %</dt>
+                        <dt>PD interna{{ sinBuro() ? '' : ' · 60 %' }}</dt>
                         <dd class="num">{{ e['pdInterna'] | pct: 2 : true }}</dd>
                       </div>
                     }
-                    @if (e['pdBuro'] != null) {
+                    @if (e['pdBuro'] != null || sinBuro()) {
                       <div>
-                        <dt>PD del buró · 40 %</dt>
-                        <dd class="num">{{ e['pdBuro'] | pct: 2 : true }}</dd>
+                        @if (sinBuro()) {
+                          <dt>PD del buró</dt>
+                          <dd>Sin historial</dd>
+                        } @else {
+                          <dt>PD del buró · 40 %</dt>
+                          <dd class="num">{{ e['pdBuro'] | pct: 2 : true }}</dd>
+                        }
                       </div>
                     }
                     @if (e['tasaRaroc'] != null) {
                       <div>
-                        <dt>Tasa RAROC</dt>
+                        <dt>{{ det()?.['cupo'] ? 'Tasa del producto' : 'Tasa RAROC' }}</dt>
                         <dd class="num">{{ e['tasaRaroc'] }} %</dd>
                       </div>
                     }
@@ -705,24 +756,26 @@
                     </div>
                   </dl>
                 </div>
-                <div
-                  class="escala"
-                  role="img"
-                  [attr.aria-label]="
-                    'Score ' + e['score'] + ' de 1000, categoría ' + e['categoriaRiesgo']
-                  "
-                >
-                  @for (c of cortes; track c.cat) {
-                    <span [class]="'tramo riesgo-' + c.cat" [style.flex]="c.hasta - c.desde">{{
-                      c.cat
-                    }}</span>
-                  }
-                  <i class="marcador" [style.left.%]="marcador()"></i>
-                </div>
-                <div class="escala-ejes num">
-                  <span>0</span><span>500</span><span>580</span><span>650</span><span>720</span
-                  ><span>1000</span>
-                </div>
+                @if (!sinPd()) {
+                  <div
+                    class="escala"
+                    role="img"
+                    [attr.aria-label]="
+                      'Score ' + e['score'] + ' de 1000, categoría ' + e['categoriaRiesgo']
+                    "
+                  >
+                    @for (c of cortes; track c.cat) {
+                      <span [class]="'tramo riesgo-' + c.cat" [style.flex]="c.hasta - c.desde">{{
+                        c.cat
+                      }}</span>
+                    }
+                    <i class="marcador" [style.left.%]="marcador()"></i>
+                  </div>
+                  <div class="escala-ejes num">
+                    <span>0</span><span>500</span><span>580</span><span>650</span><span>720</span
+                    ><span>1000</span>
+                  </div>
+                }
               </section>
 
               <section aria-labelledby="t-filtros">
@@ -816,11 +869,16 @@
               }
 
               <section aria-labelledby="t-fact">
-                <h3 id="t-fact">Por qué este score</h3>
+                <h3 id="t-fact">{{ sinPd() ? 'Puntaje disponible' : 'Por qué este score' }}</h3>
                 <p class="suave nota">
-                  Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
-                  cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
-                  derecha lo eleva.
+                  @if (sinPd()) {
+                    Puntos de las dimensiones que no dependen del buró. A la izquierda reduce el
+                    riesgo; a la derecha lo eleva.
+                  } @else {
+                    Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
+                    cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
+                    derecha lo eleva.
+                  }
                 </p>
                 <ul class="factores">
                   @for (f of factores(); track f['factor']) {

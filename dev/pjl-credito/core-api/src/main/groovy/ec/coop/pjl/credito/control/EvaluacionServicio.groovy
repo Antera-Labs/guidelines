@@ -1,7 +1,9 @@
 package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.credito.comun.Entorno
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
+import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
@@ -15,9 +17,15 @@ import groovy.transform.CompileStatic
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.dao.DataAccessException
+import org.springframework.dao.NonTransientDataAccessResourceException
+import org.springframework.dao.RecoverableDataAccessException
+import org.springframework.dao.TransientDataAccessException
 import org.springframework.stereotype.Service
+import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.TransactionException
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
@@ -37,7 +45,8 @@ class DatosConsolidados {
  *
  * No expone endpoints (SAD §7.4): se dispara con el evento {@link DatosConsolidados} después del commit de la
  * consolidación (SD-02), en una transacción propia. Si falla (p. ej. scoring-ml y el respaldo no responden o Oracle
- * se interrumpe), la solicitud queda en 3.1 «Datos integrados y depurados» y el programador la recupera.
+ * se interrumpe), la solicitud queda en 3.1 «Datos integrados y depurados» y el programador la recupera. Los fallos
+ * transitorios se reintentan sin límite; los demás, hasta {@link #MAX_FALLOS} veces (ADR 0003).
  * Es idempotente: una solicitud tiene a lo sumo una evaluación (uk_eval_solicitud) y una decisión de la matriz.
  */
 @Slf4j
@@ -45,6 +54,18 @@ class DatosConsolidados {
 class EvaluacionServicio {
 
     static final String ACTOR = 'Motor de decisión'
+    /** Intentos fallidos por una causa no transitoria antes de dejar la solicitud para una persona. */
+    static final int MAX_FALLOS = 3
+    /** Fallos no transitorios desde la última consolidación: volver a validar los datos externos reinicia la cuenta. */
+    private static final String SQL_FALLOS = '''(SELECT COUNT(*) FROM tb_auditoria f
+        WHERE f.entidad = 'SOLICITUD' AND f.id_entidad = TO_CHAR(s.id_solicitud) AND f.accion = 'EVALUACION_FALLA' AND f.fecha >= s.fecha_etapa
+          AND NOT EXISTS (SELECT 1 FROM tb_auditoria c WHERE c.entidad = 'SOLICITUD' AND c.id_entidad = f.id_entidad
+                             AND c.accion = 'DATOS_CONSOLIDADOS' AND c.fecha > f.fecha))'''
+    /**
+     * Relleno de las columnas obligatorias (SAD §10.3) cuando no hay PD. No es una estimación: estas filas llevan el modelo
+     * {@link MotorNanocredito#MODELO_SIN_PD} y ni {@link #resultado} ni las vistas V_* muestran estos valores.
+     */
+    static final Map SIN_PD = [pd_interna: 1.0G, pd_buro: 1.0G, pd_maestra: 1.0G, score_num: 0, categoria: 'E', punto_corte: 0].asImmutable()
 
     final Bd bd
     final SolicitudRepositorio repo
@@ -81,30 +102,58 @@ class EvaluacionServicio {
             nuevaTransaccion.execute { evaluar(evento.idSolicitud) }
         } catch (Exception ex) {
             log.error("SD-03 falló para la solicitud ${evento.idSolicitud}; queda pendiente de recuperación (programador)", ex)
+            registrarFallo(evento.idSolicitud, ex)
         }
     }
 
-    /** Recuperación: reintenta SD-03 de las solicitudes consolidadas que quedaron sin decisión. */
-    int recuperarPendientes(int minutos) {
-        int hechas = 0
-        pendientes(minutos).each { Long id ->
-            try {
-                nuevaTransaccion.execute { evaluar(id) }
-                hechas++
-            } catch (Exception ex) {
-                log.warn("Recuperación de SD-03 para la solicitud ${id} falló: ${ex.message}")
+    /** Oracle, la red o una integración no respondieron: repetir la misma evaluación puede dar otro resultado. */
+    static boolean esTransitorio(Throwable ex) {
+        for (Throwable t = ex; t != null; t = t.cause) {
+            if (t instanceof TransientDataAccessException || t instanceof RecoverableDataAccessException || t instanceof NonTransientDataAccessResourceException
+                    || t instanceof CannotCreateTransactionException || t instanceof ErrorIntegracion) return true
+        }
+        false
+    }
+
+    /**
+     * Deja constancia de un fallo que repetir no arregla (la evaluación ya se revirtió). Al llegar a {@link #MAX_FALLOS} el
+     * programador deja de intentarlo: el analista corrige la causa y vuelve a validar los datos externos.
+     */
+    private void registrarFallo(Long id, Exception ex) {
+        if (esTransitorio(ex)) return
+        try {
+            nuevaTransaccion.execute {
+                Map s = repo.bloquear(id)
+                if (s.estado != 'EN_PROCESO' || s.idSubetapa != '3.1') return      // otra réplica o una persona ya la resolvió
+                int fallos = 1 + (bd.valor("SELECT ${SQL_FALLOS} FROM tb_solicitud_credito s WHERE s.id_solicitud = :id".toString(), [id: id]) as int)
+                if (fallos > MAX_FALLOS) return                                    // otra réplica ya agotó los intentos
+                bd.auditar('MOTOR_SCORING', 'EVALUACION_FALLA', 'SOLICITUD', id,
+                        "${ex.class.simpleName}: ${AuditoriaIntegracion.enmascarar(ex.message)}".toString(), null)
+                if (fallos < MAX_FALLOS) return
+                bd.avanzarEtapa(id, '3.1', 'Evaluación detenida',
+                        'El motor falló varias veces por la misma causa. Corrígela y vuelve a validar los datos externos.', ACTOR, false)
+                log.error("SD-03 detenido para la solicitud ${id} tras ${fallos} fallos: requiere intervención. Causa: ${ex.message}")
             }
+        } catch (DataAccessException | TransactionException otro) {     // Oracle no respondió: el próximo intento lo registra
+            log.warn("No se pudo registrar el fallo de SD-03 de la solicitud ${id}", otro)
         }
-        hechas
     }
 
-    /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos}. */
+    /** Recuperación: repite SD-03, cada una aislada de las demás, y devuelve cuántas quedaron con decisión. */
+    int recuperarPendientes(int minutos) {
+        List<Long> ids = pendientes(minutos)
+        ids.each { Long id -> alConsolidar(new DatosConsolidados(id)) }
+        ids ? bd.valor("SELECT COUNT(*) FROM tb_decision WHERE instancia = 'MATRIZ_AUTOMATICA' AND id_solicitud IN (:ids)", [ids: ids]) as int : 0
+    }
+
+    /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos} y con intentos disponibles. */
     List<Long> pendientes(int minutos) {
-        bd.lista('''SELECT s.id_solicitud FROM tb_solicitud_credito s
+        bd.lista("""SELECT s.id_solicitud FROM tb_solicitud_credito s
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '3.1'
                        AND s.fecha_etapa < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
                        AND NOT EXISTS (SELECT 1 FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud AND d.instancia = 'MATRIZ_AUTOMATICA')
-                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY''', [m: minutos]).collect { (it.idSolicitud as Number).longValue() }
+                       AND ${SQL_FALLOS} < :max
+                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS]).collect { (it.idSolicitud as Number).longValue() }
     }
 
     /** CU-3.1 → CU-4.1 para una solicitud consolidada. Idempotente. */
@@ -122,23 +171,26 @@ class EvaluacionServicio {
         Map ev = evaluarMotor(e, entradaYCalidad.producto as Map, true)
         Long idEvaluacion = guardarEvaluacion(id, ev, e, entradaYCalidad)
         Map det = ev.detalle as Map
+        boolean sinBuro = MotorScoring.sinHistorialBuro(e), sinPd = ev.pd == null
         bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, ACTOR)
         bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada', det.cincoC
                 ? String.format('Ingreso líquido $%,.2f; cuota $%,.2f de una máxima de $%,.2f; endeudamiento proyectado %.1f %%.',
                     det.capacidad.ingresoLiquido, ev.cuota, det.capacidad.cuotaMaxima, (ev.endeudamiento as BigDecimal) * 100)
                 : String.format('Cuota/ingreso %.1f %%; carga financiera total %.1f %%.', (ev.rci as BigDecimal) * 100, (ev.endeudamiento as BigDecimal) * 100), ACTOR)
-        bd.avanzarEtapa(id, '3.4', 'Score calculado', det.cincoC
-                ? String.format('PD maestra %.2f %% (60 %% interna %s + 40 %% buró), score %d, 5 C\'s %.1f.',
-                    (ev.pd as BigDecimal) * 100, ev.modelo, ev.score, det.cincoC.indice)
+        bd.avanzarEtapa(id, '3.4', sinPd ? 'Score no determinado' : 'Score calculado', det.cincoC
+                ? String.format('PD maestra %.2f %% (%s), score %d, 5 C\'s %.1f.',
+                    (ev.pd as BigDecimal) * 100, sinBuro ? "solo interna ${ev.modelo}: sin historial en el buró" : "60 % interna ${ev.modelo} + 40 % buró", ev.score, det.cincoC.indice)
+                : sinPd ? String.format('Puntaje %d de %d, sin la dimensión del buró. PD, score y nivel no determinados.', det.puntaje.total, det.puntaje.maximo)
                 : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (60/40).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100), ACTOR, false)
-        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). ${det.veredicto}.".toString(), ACTOR, false)
+        bd.avanzarEtapa(id, '4.1', sinPd ? 'Categoría de riesgo no determinada' : 'Categoría de riesgo asignada',
+                "${sinPd ? '' : "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). "}${det.veredicto}.".toString(), ACTOR, false)
 
         // CU-4.1 Matriz de decisión: veredicto maestro trazable
         bd.insertar('tb_decision', [
             id_evaluacion    : idEvaluacion, id_solicitud: id, instancia: 'MATRIZ_AUTOMATICA', veredicto_maestro: ev.dictamen,
             monto_aprobado   : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.monto ?: e.monto) : null,
             plazo            : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.plazo ?: e.plazo) : null,
-            cruce_score_monto: String.format('Score %d / $%,.2f', ev.score, e.monto), cumple_politica: ev.superaFiltros,
+            cruce_score_monto: String.format('Score %s / $%,.2f', sinPd ? 'no determinado' : ev.score, e.monto), cumple_politica: ev.superaFiltros,
             motivo           : (ev.motivo as String).take(600), usuario_dec: 'MOTOR_SCORING',
         ])
         switch (ev.dictamen) {
@@ -162,7 +214,7 @@ class EvaluacionServicio {
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'RECHAZADA', dictamen = 'RECHAZADO', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
                 bd.avanzarEtapa(id, '4.1', 'Dictamen automático: rechazado', ev.motivo as String, ACTOR)
         }
-        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${sinPd ? 'no determinado' : ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
         bandeja?.registrar('DictamenEmitido', id, [idSolicitud: id, dictamen: ev.dictamen, instancia: 'MATRIZ_AUTOMATICA',
                                                    categoria: ev.categoria, modelo: ev.modelo])
         indicadores?.dictamen(ev.dictamen as String, 'MATRIZ_AUTOMATICA', ev.superaFiltros as boolean)
@@ -176,6 +228,7 @@ class EvaluacionServicio {
         Map d = bd.uno('''SELECT veredicto_maestro, motivo FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'
                            ORDER BY id_decision DESC FETCH FIRST 1 ROWS ONLY''', [id: id])
         Map det = (ev.detalle ?: [:]) as Map
+        if (ev.modelo == MotorNanocredito.MODELO_SIN_PD) ev += [scoreNum: null, categoria: null, pdMaestra: null, pdInterna: null, pdBuro: null]
         [dictamen : d?.veredictoMaestro, motivo: d?.motivo, score: ev.scoreNum, categoria: ev.categoria,
          pd       : ev.pdMaestra, pdInterna: ev.pdInterna, pdBuro: ev.pdBuro, tasaRaroc: ev.tasaRaroc, rci: ev.ratioCuotaIngreso,
          filtros  : [edad: ev.filtroEdad, capacidad: ev.filtroCapacidadMinima, mora: ev.filtroMoraVigente,
@@ -184,6 +237,9 @@ class EvaluacionServicio {
     }
 
     // ------------------------------------------------------------------ CU-2.3 vector y motor
+    /** El proveedor puede entregar 0. Se conserva en la consulta, pero no se imputa al vector (ADR 0008). */
+    static Integer puntajeBuro(Map buro) { (buro?.scoreBuro ?: null) as Integer }
+
     Map armarEntrada(Long id, Map s, Map socio) {
         Map sf = repo.situacion(id) ?: [:]
         Map di = repo.datosInternos(id) ?: [:]
@@ -230,7 +286,8 @@ class EvaluacionServicio {
             egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
-            scoreBuro: (buro.scoreBuro ?: 600) as Integer, deudaVencida: n(buro.deudaVencida),
+            scoreBuro: puntajeBuro(buro),
+            deudaVencida: n(buro.deudaVencida),
             moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
             tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
@@ -238,7 +295,6 @@ class EvaluacionServicio {
             identidadValidada: kyc ? kyc.resultado == 'APROBADO' : false,
             socioActivo: socio.estado == 'ACTIVO', consentimientoVigente: consentimiento, moraVigenteInterna: (moraPropia ?: 0) > 0,
             capitalEconomico: par[ParametroServicio.CAPITAL_ECONOMICO] as BigDecimal, costoCapital: par[ParametroServicio.COSTO_CAPITAL] as BigDecimal)
-        if (!buro.scoreBuro) imputados++
         if (!socio.estadoCivil) imputados++
         [entrada: e, imputados: imputados, producto: producto]
     }
@@ -327,7 +383,7 @@ class EvaluacionServicio {
             categoria: ev.categoria, punto_corte: ev.puntoCorte, tasa_raroc: ev.tasaRaroc,
             factores_json: JsonOutput.toJson(ev.factores),
             detalle: JsonOutput.toJson((ev.detalle as Map) + (ev.explicacion ? [explicacion: ev.explicacion] : [:])),
-        ]
+        ] + (ev.pd == null ? SIN_PD : [:])
         Long existente = bd.valor('SELECT id_evaluacion FROM tb_evaluacion WHERE id_solicitud = :id', [id: id]) as Long
         if (existente) {
             bd.ejecutar("UPDATE tb_evaluacion SET ${fila.keySet().collect { "${it} = :${it}" }.join(', ')}, fecha_evaluacion = LOCALTIMESTAMP WHERE id_evaluacion = :idEvaluacion",
@@ -337,15 +393,29 @@ class EvaluacionServicio {
         bd.insertar('tb_evaluacion', fila + [id_solicitud: id], 'ID_EVALUACION')
     }
 
-    /** 4.3 Definición de condiciones y oferta al socio (5.1). */
-    Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
+    /** Valida el fallo con la evaluación guardada, antes de registrar el acta. */
+    void validarAprobacion(Long id, Map s, BigDecimal monto, int plazo) {
+        Map datos = armarEntrada(id, s, socios.porId(s.idSocio as Long))
+        MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        e.monto = monto
+        e.plazo = plazo
+        Map c = calcularCondiciones(id, resultado(id), e, s)
+        if (c.monto < monto) throw ErrorNegocio.regla("El monto supera la capacidad de pago. Máximo USD ${c.monto} al plazo indicado.")
+    }
+
+    private Map calcularCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s) {
         Map producto = catalogo.producto(s.idProducto as Long)
-        if (ajuste?.montoAprobado) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
-        if (ajuste?.plazoMeses) e.plazo = ajuste.plazoMeses as Integer
         if (e.monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
         if (e.monto < (producto.montoMinimo as BigDecimal)) throw ErrorNegocio.regla('El monto es menor al mínimo del producto.')
         if (e.plazo < 1 || e.plazo > (producto.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${producto.plazoMaximoMeses} meses.")
-        Map c = motor.condiciones(ev, e, producto, repo.tiposBien(id))
+        motor.condiciones(ev, e, producto, repo.tiposBien(id))
+    }
+
+    /** 4.3 Definición de condiciones y oferta al socio (5.1). */
+    Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
+        if (ajuste.montoAprobado != null) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
+        if (ajuste.plazoMeses != null) e.plazo = ajuste.plazoMeses as Integer
+        Map c = calcularCondiciones(id, ev, e, s)
         bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_condicion_credito', [
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,

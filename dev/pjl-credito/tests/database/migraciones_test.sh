@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ida, vuelta y repetición de las migraciones «garantía respaldada» y «campos obligatorios» (2026-12-15).
+# Ida, vuelta y repetición de las migraciones «garantía respaldada», «campos obligatorios» (2026-12-15) y «PD no determinada» (2026-12-16).
 # Solo contra una base DESECHABLE con datos sintéticos: cambia el esquema y vacía datos a propósito.
 # Uso: PJL_E2E_ORACLE_CONEXION=usuario/clave@//host:1521/servicio bash tests/database/migraciones_test.sh <contenedor-oracle>
 set -uo pipefail
@@ -8,7 +8,7 @@ C=${1:?falta el contenedor de Oracle}; : "${PJL_E2E_ORACLE_CONEXION:?falta la co
 sql() { docker exec -i -w /opt/pjl/sql "$C" sqlplus -S /nolog; }
 paso() { echo; echo "== $1"; printf 'CONNECT %s\n%s\nEXIT\n' "$PJL_E2E_ORACLE_CONEXION" "$2" | sql; r=$?; echo "-- código $r (esperado $3)"; [ "$r" = "$3" ] || FALLAS=$((FALLAS+1)); }
 FALLAS=0
-echo "# Migraciones 2026-12-15 (garantía respaldada y campos obligatorios) · $(date -u +%FT%TZ) · Oracle Free 23 desechable"
+echo "# Migraciones 2026-12-15 y 2026-12-16 (garantía respaldada, campos obligatorios y PD no determinada) · $(date -u +%FT%TZ) · Oracle Free 23 desechable"
 CONTEO="SELECT (SELECT COUNT(*) FROM tb_documento) docs, (SELECT COUNT(*) FROM tb_documento WHERE garantia IS NOT NULL) con_garantia, (SELECT COUNT(*) FROM tb_socio) socios, (SELECT COUNT(*) FROM tb_evaluacion) evaluaciones, (SELECT COUNT(*) FROM user_objects WHERE status <> 'VALID') invalidos FROM dual;"
 paso "0. Punto de partida: esquema anterior a «campos obligatorios»" "@migraciones/2026-12-15_campos_obligatorios_rollback.sql
 $CONTEO" 0
@@ -40,4 +40,21 @@ paso "9. Campos: reversión, nueva migración y repetición" "@migraciones/2026-
 @migraciones/2026-12-15_campos_obligatorios_validacion.sql" 0
 paso "10. Conteos finales y objetos inválidos" "$CONTEO
 DROP TABLE bk_doc_garantia PURGE;" 0
+# «PD no determinada» (2026-12-16): la versión anterior de las vistas es la vigente sin el CASE que oculta el relleno
+docker exec "$C" sh -c "sed -E \"s/CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN (ev\.[a-z_]+) END/\\1/\" /opt/pjl/sql/04_vistas.sql > /tmp/04_anterior.sql && ! grep -q 'CASE WHEN ev.modelo' /tmp/04_anterior.sql" || FALLAS=$((FALLAS+1))
+paso "11. PD no determinada: con las vistas anteriores la validación falla" "@/tmp/04_anterior.sql
+@migraciones/2026-12-16_pd_no_determinada_validacion.sql" $((20905 % 256))
+paso "12. PD no determinada: migración, repetición y validación" "@migraciones/2026-12-16_pd_no_determinada.sql
+@migraciones/2026-12-16_pd_no_determinada.sql
+@migraciones/2026-12-16_pd_no_determinada_validacion.sql" 0
+paso "13. PD no determinada: la reversión se permite sin evaluaciones sin PD" "UPDATE tb_evaluacion SET modelo='prueba' WHERE modelo='nano-digital-v2-sin-pd';
+COMMIT;
+@migraciones/2026-12-16_pd_no_determinada_rollback.sql
+@/tmp/04_anterior.sql" 0
+paso "14. PD no determinada: con una evaluación sin PD, migra, valida y la reversión se detiene" "@migraciones/2026-12-16_pd_no_determinada.sql
+UPDATE tb_evaluacion SET modelo='nano-digital-v2-sin-pd', pd_interna=1, pd_buro=1, pd_maestra=1, score_num=0, categoria='E', punto_corte=0 WHERE id_evaluacion=(SELECT MAX(id_evaluacion) FROM tb_evaluacion);
+COMMIT;
+@migraciones/2026-12-16_pd_no_determinada_validacion.sql
+$CONTEO
+@migraciones/2026-12-16_pd_no_determinada_rollback.sql" $((20904 % 256))
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

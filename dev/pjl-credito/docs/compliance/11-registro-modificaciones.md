@@ -56,3 +56,42 @@ Misma rama local, **sin commit, push, merge ni cambio de rama**.
 | Conformidad | Matriz con estado y evidencia de preparación y de operación; calculadora con 7 indicadores independientes; documentos 15, 16, 17 y 18 |
 
 En esta iteración tampoco hubo exclusiones de Trivy, pruebas deshabilitadas, datos borrados ni cambios al SAD.
+
+## Revisión del score alterno (2026-12-16)
+
+Rama `feat/scoring-sin-historial-buro`, con PR hacia `staging`.
+
+| Área | Cambios |
+|---|---|
+| Motores | El socio sin score en el buró pasa a verificación manual. Antes se asumía un score de 600 ([ADR 0008](../adr/0008-socio-sin-historial-buro.md)) |
+| Contrato del buró | `score` admite `null`. El simulador puede responder 404 para un socio (`PUT /sim/externos/{cedula}/buro/historial`) |
+| Pantallas | El expediente y la metodología muestran «Sin historial» |
+| Métricas | `iac/observabilidad/inclusion-y-cartera.sql` |
+| SAD v2.2.0 (propuesta) | Sección 4.7; tablas 4.3, 10.2 y 11.3; límites de los modelos y del 60/40; diagramas 4.7, 7.3 y 10.3 |
+
+No cambian los pesos, los umbrales, el esquema ni el estado de ningún requisito.
+
+## Correcciones de la revisión técnica (2026-12-16)
+
+| Área | Cambios |
+|---|---|
+| Nanocrédito sin buró | PD, score, categoría y TNA óptima «no determinados» (modelo `nano-digital-v2-sin-pd`). Antes recibía la PD de rechazo de 22 %. La capacidad se valida con el flujo: antes, un cupo de 0 por falta de nivel no distinguía a quien no puede pagar |
+| Póliza sin buró | Los filtros de capacidad y endeudamiento prevalecen. Antes la póliza los saltaba. Se corrigió el caso de prueba que daba eso por bueno |
+| Vistas | `V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_EVALUACION_SCORING` y `V_DECISION_CREDITO` ocultan el relleno. Migración `2026-12-16_pd_no_determinada`, con validación y reversión |
+| INC-01 | Cuatro clases: `BURO`, `SIN_HISTORIAL`, `SIN_CONSULTA` e `INFORMACION_INSUFICIENTE`. Una evaluación antigua sin score real ya no cuenta como «con buró». INC-01b cuenta las fallas del buró |
+| INC-02 | Categorías excluyentes que suman el total: aprobadas, verificación, elegibilidad, política, capacidad, riesgo y no clasificable. El rango y la antigüedad van en elegibilidad. Las columnas cambian; ningún programa las consumía |
+| Pantallas | El expediente muestra «No determinado» y el puntaje disponible |
+
+Con buró, los motores dan el mismo resultado que antes en 4.000 casos sintéticos. No cambian los pesos, los umbrales, los parámetros ni el estado de ningún requisito.
+
+## Contraofertas del Nanocrédito (2026-12-16)
+
+| Área | Cambios |
+|---|---|
+| Motor | La contraoferta respeta los límites de cuota y de carga al plazo del nivel: baja el monto o rechaza por capacidad. Antes fallaba al guardarse y la solicitud quedaba en 3.1 |
+| Recuperación de SD-03 | Un fallo no transitorio se audita y se intenta tres veces. Después la evaluación espera al analista. El registro del fallo captura solo errores de base de datos y de transacción |
+| CI | La caché de Gradle se guarda solo en los push a `staging` y `main`; los PR la leen |
+| Pruebas | Seis en `MotorScoringTest`, además de la que reproduce el defecto, y la sección M de `riesgos_sad.py` |
+| SAD v2.2.0 (propuesta) | §4.4, §7 (recuperación, CU-4.3 y tabla de alternativas) y figuras 4.7 y 7.3 |
+
+Detalle en [35](35-tercera-revision-contraofertas.md). No cambian los umbrales, los parámetros, el esquema ni el estado de ningún requisito.

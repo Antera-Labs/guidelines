@@ -1,0 +1,518 @@
+# Migraciones 2026-12-15 y 2026-12-16 (garantía respaldada, campos obligatorios y PD no determinada) · 2026-12-16T15:40:40Z · Oracle Free 23 desechable
+
+== 0. Punto de partida: esquema anterior a «campos obligatorios»
+
+PL/SQL procedure successfully completed.
+
+Reversión 2026-12-15 aplicada: campos obligatorios del SAD §10.
+
+      DOCS CON_GARANTIA     SOCIOS EVALUACIONES  INVALIDOS
+---------- ------------ ---------- ------------ ----------
+       345	      1 	60	     82 	 0
+
+-- código 0 (esperado 0)
+
+== 1. Garantía: reversión al esquema anterior (respalda en BK_DOC_GARANTIA)
+
+PL/SQL procedure successfully completed.
+
+Reversión 2026-12-15 aplicada: columnas de garantía retiradas (respaldo en BK_DOC_GARANTIA).
+
+  RESPALDO
+----------
+	 1
+
+
+  COLUMNAS
+----------
+	 0
+
+-- código 0 (esperado 0)
+
+== 2. Garantía: migración y paquete
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: garantía respaldada en TB_DOCUMENTO. Ejecute 03_pkg_credito.sql y la validación.
+
+Package created.
+
+
+Package body created.
+
+No errors.
+-- código 0 (esperado 0)
+
+== 3. Garantía: validación
+OK las 29 tablas tb_* del SAD siguen intactas (hay 29)
+OK PKG_CREDITO válido
+OK tb_documento.garantia y valor_garantia existen y admiten NULL
+OK PKG_CREDITO controla que el Monto Esperado no supere el neto
+OK una garantía sin documento RESPALDO_GARANTIA se rechaza
+OK una garantía sin valor se rechaza
+OK un código fuera del módulo v15 se rechaza
+OK una garantía respaldada con valor se acepta
+Validación garantía respaldada: OK
+
+PL/SQL procedure successfully completed.
+
+-- código 0 (esperado 0)
+
+== 4. Garantía: repetición sin cambios
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: garantía respaldada en TB_DOCUMENTO. Ejecute 03_pkg_credito.sql y la validación.
+OK las 29 tablas tb_* del SAD siguen intactas (hay 29)
+OK PKG_CREDITO válido
+OK tb_documento.garantia y valor_garantia existen y admiten NULL
+OK PKG_CREDITO controla que el Monto Esperado no supere el neto
+OK una garantía sin documento RESPALDO_GARANTIA se rechaza
+OK una garantía sin valor se rechaza
+OK un código fuera del módulo v15 se rechaza
+OK una garantía respaldada con valor se acepta
+Validación garantía respaldada: OK
+
+PL/SQL procedure successfully completed.
+
+-- código 0 (esperado 0)
+
+== 5. Campos: la validación falla con el esquema anterior
+OK TB_SOCIO.ID_SOCIO NUMBER obligatorio
+OK TB_SOCIO.IDENTIFICACION VARCHAR2(13) obligatorio
+DECLARE
+*
+ERROR at line 1:
+ORA-20900: TB_SOCIO.ACTIVIDAD_ECONOMICA es VARCHAR2(100) nulo=Y; el SAD pide
+VARCHAR2(100) nulo=N
+ORA-06512: at line 11
+ORA-06512: at line 19
+
+
+-- código 164 (esperado 164)
+
+== 6. Campos: se vacía la actividad de los socios con solicitud más antiguos (simula datos antiguos)
+
+2 rows updated.
+
+
+Commit complete.
+
+
+    VACIAS
+----------
+	 2
+
+-- código 0 (esperado 0)
+
+== 7. Campos: una evaluación sin PD de buró detiene la migración sin tocar el esquema
+
+Table created.
+
+
+1 row updated.
+
+
+Commit complete.
+
+DECLARE
+*
+ERROR at line 1:
+ORA-20903: 1 evaluaciones sin PD interna, PD de buró, tasa o factores:
+revíselas antes de migrar.
+ORA-06512: at line 12
+
+
+-- código 167 (esperado 167)
+
+== 8. Campos: se repone el dato, se migra y se valida
+
+1 row updated.
+
+
+Commit complete.
+
+
+Table dropped.
+
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: campos obligatorios del SAD §10. Ejecute la validación.
+OK TB_SOCIO.ID_SOCIO NUMBER obligatorio
+OK TB_SOCIO.IDENTIFICACION VARCHAR2(13) obligatorio
+OK TB_SOCIO.ACTIVIDAD_ECONOMICA VARCHAR2(100) obligatorio
+OK TB_EVALUACION.ID_EVALUACION NUMBER obligatorio
+OK TB_EVALUACION.ID_SOLICITUD NUMBER obligatorio
+OK TB_EVALUACION.PD_INTERNA NUMBER(6,5) obligatorio
+OK TB_EVALUACION.PD_BURO NUMBER(6,5) obligatorio
+OK TB_EVALUACION.PD_MAESTRA NUMBER(6,5) obligatorio
+OK TB_EVALUACION.SCORE_NUM NUMBER(4) obligatorio
+OK TB_EVALUACION.CATEGORIA VARCHAR2(2) obligatorio
+OK TB_EVALUACION.TASA_RAROC NUMBER(5,2) obligatorio
+OK TB_EVALUACION.FACTORES_JSON CLOB obligatorio
+OK TB_DECISION.ID_DECISION NUMBER obligatorio
+OK TB_DECISION.ID_EVALUACION NUMBER obligatorio
+OK TB_DECISION.VEREDICTO_MAESTRO VARCHAR2(30) obligatorio
+OK TB_DECISION.MONTO_APROBADO NUMBER(12,2)
+OK TB_DECISION.PLAZO NUMBER(3)
+OK TB_DECISION.ACTA_COMITE VARCHAR2(120)
+OK TB_DECISION.USUARIO_DEC VARCHAR2(120)
+OK TB_SOCIO.NOMBRES_COMPLETOS VARCHAR2(150)
+Validación diccionario SAD §10: OK
+
+PL/SQL procedure successfully completed.
+
+
+    VACIAS
+----------
+	 0
+
+-- código 0 (esperado 0)
+
+== 9. Campos: reversión, nueva migración y repetición
+
+PL/SQL procedure successfully completed.
+
+Reversión 2026-12-15 aplicada: campos obligatorios del SAD §10.
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: campos obligatorios del SAD §10. Ejecute la validación.
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: campos obligatorios del SAD §10. Ejecute la validación.
+OK TB_SOCIO.ID_SOCIO NUMBER obligatorio
+OK TB_SOCIO.IDENTIFICACION VARCHAR2(13) obligatorio
+OK TB_SOCIO.ACTIVIDAD_ECONOMICA VARCHAR2(100) obligatorio
+OK TB_EVALUACION.ID_EVALUACION NUMBER obligatorio
+OK TB_EVALUACION.ID_SOLICITUD NUMBER obligatorio
+OK TB_EVALUACION.PD_INTERNA NUMBER(6,5) obligatorio
+OK TB_EVALUACION.PD_BURO NUMBER(6,5) obligatorio
+OK TB_EVALUACION.PD_MAESTRA NUMBER(6,5) obligatorio
+OK TB_EVALUACION.SCORE_NUM NUMBER(4) obligatorio
+OK TB_EVALUACION.CATEGORIA VARCHAR2(2) obligatorio
+OK TB_EVALUACION.TASA_RAROC NUMBER(5,2) obligatorio
+OK TB_EVALUACION.FACTORES_JSON CLOB obligatorio
+OK TB_DECISION.ID_DECISION NUMBER obligatorio
+OK TB_DECISION.ID_EVALUACION NUMBER obligatorio
+OK TB_DECISION.VEREDICTO_MAESTRO VARCHAR2(30) obligatorio
+OK TB_DECISION.MONTO_APROBADO NUMBER(12,2)
+OK TB_DECISION.PLAZO NUMBER(3)
+OK TB_DECISION.ACTA_COMITE VARCHAR2(120)
+OK TB_DECISION.USUARIO_DEC VARCHAR2(120)
+OK TB_SOCIO.NOMBRES_COMPLETOS VARCHAR2(150)
+Validación diccionario SAD §10: OK
+
+PL/SQL procedure successfully completed.
+
+-- código 0 (esperado 0)
+
+== 10. Conteos finales y objetos inválidos
+
+      DOCS CON_GARANTIA     SOCIOS EVALUACIONES  INVALIDOS
+---------- ------------ ---------- ------------ ----------
+       345	      0 	60	     82 	 0
+
+
+Table dropped.
+
+-- código 0 (esperado 0)
+
+== 11. PD no determinada: con las vistas anteriores la validación falla
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+DECLARE
+*
+ERROR at line 1:
+ORA-20905: V_BANDEJA_SOLICITUDES no oculta las evaluaciones sin PD o no es
+válida.
+ORA-06512: at line 10
+ORA-06512: at line 10
+
+
+-- código 169 (esperado 169)
+
+== 12. PD no determinada: migración, repetición y validación
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-16 aplicada: evaluaciones sin PD determinada. Ejecute la validación.
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-16 aplicada: evaluaciones sin PD determinada. Ejecute la validación.
+Validación PD no determinada: OK (2 evaluaciones sin PD)
+
+PL/SQL procedure successfully completed.
+
+-- código 0 (esperado 0)
+
+== 13. PD no determinada: la reversión se permite sin evaluaciones sin PD
+
+2 rows updated.
+
+
+Commit complete.
+
+
+PL/SQL procedure successfully completed.
+
+Sin evaluaciones sin PD: puede ejecutar el 04_vistas.sql de la versión anterior.
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+-- código 0 (esperado 0)
+
+== 14. PD no determinada: con una evaluación sin PD, migra, valida y la reversión se detiene
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+View created.
+
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-16 aplicada: evaluaciones sin PD determinada. Ejecute la validación.
+
+1 row updated.
+
+
+Commit complete.
+
+Validación PD no determinada: OK (1 evaluaciones sin PD)
+
+PL/SQL procedure successfully completed.
+
+
+      DOCS CON_GARANTIA     SOCIOS EVALUACIONES  INVALIDOS
+---------- ------------ ---------- ------------ ----------
+       345	      0 	60	     82 	 0
+
+DECLARE
+*
+ERROR at line 1:
+ORA-20904: 1 evaluaciones sin PD determinada: las vistas anteriores mostrarían
+su relleno como PD.
+ORA-06512: at line 5
+
+
+-- código 168 (esperado 168)
+
+Pasos fuera de lo esperado: 0

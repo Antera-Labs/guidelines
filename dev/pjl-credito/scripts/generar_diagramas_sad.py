@@ -413,7 +413,7 @@ CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'tb_situacion_financiera': ['total_ingresos', 'total_egresos', 'patrimonio'], 'tb_validacion_kyc': ['datos_validados', 'resultado'],
     'tb_documento': ['tipo', 'hash_sha256', 'garantia', 'valor_garantia'], 'tb_datos_internos': ['antiguedad_meses', 'saldo_ahorros', 'comportamiento'],
     'tb_consulta_externa': ['fuente', 'score_buro', 'consultas_30d'], 'tb_feature_vector_local': ['version_variables', 'variables'], 'tb_historial_solicitud': ['evento', 'actor', 'fecha'],
-    'tb_evaluacion': ['pd_interna', 'pd_buro', 'pd_maestra', 'score_num', 'categoria', 'tasa_raroc', 'factores_json'],
+    'tb_evaluacion': ['pd_interna', 'pd_buro', 'pd_maestra', 'score_num', 'categoria', 'tasa_raroc', 'modelo', 'factores_json'],
     'tb_decision': ['instancia', 'veredicto_maestro', 'monto_aprobado', 'plazo', 'acta_comite', 'usuario_dec'],
     'tb_condicion_credito': ['monto_aprobado', 'tasa_nominal', 'tipo_garantia', 'monto_esperado'],
     'tb_credito': ['monto', 'saldo_capital', 'dias_mora', 'categoria_riesgo', 'estado'], 'tb_cuota': ['numero', 'fecha_vencimiento', 'valor_cuota', 'estado'],

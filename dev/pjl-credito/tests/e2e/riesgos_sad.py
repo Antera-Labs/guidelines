@@ -21,6 +21,8 @@ los estados, los efectos laterales y la auditoría:
      movimiento contable del desembolso con partida doble (INT-06, por concepto y sin plan de cuentas institucional)
   L. Controles financieros: mora propia vigente (CU-3.1), Monto Esperado acotado al neto (CU-5.3) y garantía respaldada (CU-1.3)
   K. Auditoría de solo inserción: UPDATE, DELETE y TRUNCATE sobre tb_auditoria rechazados en Oracle (SQL directo)
+  M. Contraoferta del Nanocrédito con el plazo del nivel (Bronce, 3 meses): respeta la carga financiera o rechaza por capacidad;
+     un fallo permanente de la evaluación se intenta 3 veces y espera a una persona (requiere --programador-rapido)
 
 Uso (con el sistema levantado en el perfil «simulador», nunca en producción):
   PJL_E2E_ORACLE_CONEXION='SCORE_PJL/<clave>@//localhost:1521/FREEPDB1' \\
@@ -584,6 +586,185 @@ END;
         return bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                            WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
                            AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+
+    # =========================================================== socio sin historial en el buró (ADR 0008)
+    cedula_sb = socio_libre()
+    api.llamar("PUT", f"{a.api}/sim/externos/{cedula_sb}/buro/historial", cuerpo={"existe": False})
+    try:
+        sid_sb, st, r = consolidar(api, t, cedula_sb, consumo, 2500, 18, activos={"bienesInmuebles": 40000})
+    finally:
+        api.llamar("PUT", f"{a.api}/sim/externos/{cedula_sb}/buro/historial", cuerpo={"existe": True})
+    res = r.get("resultado") or {}
+    fila = bd.filas(f"""SELECT NVL(TO_CHAR(x.score_buro), '-'), JSON_VALUE(v.variables, '$.scoreBuro' RETURNING VARCHAR2(10) NULL ON EMPTY),
+                              JSON_VALUE(e.detalle, '$.riesgo.fuentePdBuro' RETURNING VARCHAR2(20)), CASE WHEN e.pd_maestra = e.pd_interna THEN 'S' ELSE 'N' END
+                         FROM tb_evaluacion e JOIN tb_feature_vector_local v ON v.id_solicitud = e.id_solicitud
+                         JOIN tb_consulta_externa x ON x.id_solicitud = e.id_solicitud AND x.fuente = 'BURO_CREDITO'
+                        WHERE e.id_solicitud = {sid_sb}""")
+    comprobar("Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna",
+              st == 200 and res.get("dictamen") == "SUJETO_VERIFICACION" and bool(fila) and fila[0][0] == "-" and not (fila[0][1] or "").strip("- ")
+              and fila[0][2:] == ["SIN_HISTORIAL", "S"], f"{st} {res.get('dictamen')} {fila}")
+
+    def sin_buro(cedula: str, producto: int, monto: float, plazo: int, **extra) -> tuple[int, dict]:
+        api.llamar("PUT", f"{a.api}/sim/externos/{cedula}/buro/historial", cuerpo={"existe": False})
+        try:
+            sid, _, r = consolidar(api, t, cedula, producto, monto, plazo, **extra)
+        finally:
+            api.llamar("PUT", f"{a.api}/sim/externos/{cedula}/buro/historial", cuerpo={"existe": True})
+        return sid, r.get("resultado") or {}
+
+    # Nanocrédito sin historial: no hay PD que mostrar, ni en la API ni en las vistas; la tabla guarda el relleno y su marca
+    sid_nb, res = sin_buro(socio_libre(), 25, 300, 4, sueldo=900)
+    det = res.get("detalle") or {}
+    comprobar("Nanocrédito sin buró: verificación manual y PD no determinada en la respuesta",
+              res.get("dictamen") == "SUJETO_VERIFICACION" and all(res.get(k) is None for k in ("pd", "pdInterna", "pdBuro", "score", "categoria"))
+              and (det.get("riesgo") or {}).get("fuentePdInterna") == "NO_DETERMINADA" and (det.get("pricing") or {}).get("tnaOptima") is None,
+              f"{res.get('dictamen')} score={res.get('score')} puntaje={(det.get('puntaje') or {}).get('total')}/{(det.get('puntaje') or {}).get('maximo')}")
+    fila = bd.filas(f"""SELECT e.modelo, e.pd_interna, e.pd_buro, e.pd_maestra, e.score_num, e.categoria, e.punto_corte,
+                              NVL(TO_CHAR(COALESCE(v.pd_interna, v.pd_buro, v.pd_maestra, v.score_num, v.punto_corte)), 'NULO'), NVL(v.categoria, 'NULO'),
+                              NVL(TO_CHAR(COALESCE(d.score_num, d.pd_maestra)), 'NULO'), NVL(d.categoria, 'NULO'), d.cruce_score_monto
+                         FROM tb_evaluacion e JOIN v_evaluacion_scoring v ON v.id_evaluacion = e.id_evaluacion
+                         JOIN v_decision_credito d ON d.id_evaluacion = e.id_evaluacion WHERE e.id_solicitud = {sid_nb}""")
+    comprobar("Nanocrédito sin buró: tb_evaluacion guarda el relleno marcado y las vistas V_* devuelven NULL",
+              bool(fila) and fila[0][:7] == ["nano-digital-v2-sin-pd", "1", "1", "1", "0", "E", "0"] and fila[0][7:11] == ["NULO"] * 4
+              and fila[0][11].startswith("Score no determinado"), str(fila))
+    exp = api.llamar("GET", f"/solicitudes/{sid_nb}", t["COMITE"])[1] or {}
+    cupo = (exp.get("detalleEvaluacion") or {}).get("cupo") or {}
+    textos = " ".join(str(x.get("evento")) + " " + str(x.get("detalle")) for x in exp.get("lineaTiempo", []) if x.get("idSubetapa") in ("3.4", "4.1"))
+    comprobar("Nanocrédito sin buró: el comité ve el cupo por flujo y ningún indicador artificial",
+              all(exp.get(k) is None for k in ("score", "categoriaRiesgo", "probabilidadDefault", "pdInterna", "pdBuro", "puntoCorte"))
+              and float(cupo.get("flujo") or 0) >= 300 and cupo.get("final") is None and "no determinad" in textos and "Categoría E" not in textos,
+              f"cupo={cupo} · {textos[:160]}")
+    api.llamar("POST", f"/decisiones/{sid_nb}/comite", t["ANALISTA"], {"motivo": "Sin historial en el buró."})
+    st1, _ = api.llamar("PUT", f"/decisiones/{sid_nb}/comite/fallo", t["COMITE"],
+                        {"dictamen": "APROBADO", "motivo": "Capacidad verificada por el comité.", "acta": "AC-SIN-PD", "votosFavor": 3,
+                         "votosContra": 0, "montoAprobado": 300, "plazo": 4})
+    st2, _ = api.llamar("PUT", f"/decisiones/{sid_nb}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
+    tasa = bd.valor(f"SELECT tasa_nominal FROM tb_condicion_credito WHERE id_solicitud = {sid_nb}")
+    comprobar("Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto", (st1, st2, tasa) == (200, 200, "15.6"), f"{st1} {st2} {tasa}")
+
+    # Solicitud sintética cuyo ingreso supera el filtro cuota/ingreso, pero cuyo flujo no cubre todo el capital.
+    sid_lim, res = sin_buro(socio_libre(), 25, 300, 4, sueldo=350)
+    limite = res["detalle"]["cupo"]["flujo"]
+    ruta = f"/decisiones/{sid_lim}"
+    api.llamar("POST", ruta + "/comite", t["ANALISTA"], {"motivo": "Flujo sintético limitado."})
+    acta = {"dictamen": "APROBADO", "motivo": "Prueba sintética de capacidad.", "acta": "AC-FLUJO", "plazo": 4}
+    exceso = limite + 0.01
+    sin_monto = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta)[0]
+    mayor = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": exceso, "flujo": 300})[0]
+    corto = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": limite, "plazo": 3})[0]
+    registros = bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud={sid_lim} AND instancia='COMITE'")
+    comprobar("API comité sin PD: omitir monto, exceder flujo o reducir plazo no permite aprobar",
+              0 < limite < 300 and (sin_monto, mayor, corto, registros) == (422, 422, 422, "0"),
+              f"flujo={limite}, HTTP={sin_monto}/{mayor}/{corto}, actas={registros}")
+    igual = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": limite})[0]
+
+    def ajustar(**datos) -> int:
+        return api.llamar("PUT", ruta + "/condiciones", t["ANALISTA"], datos)[0]
+
+    consulta_monto = f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud={sid_lim}"
+    inicial = ajustar()
+    monto_inicial = bd.valor(consulta_monto)
+    menor = ajustar(montoAprobado=limite - 1)
+    mayor = ajustar(montoAprobado=exceso, plazoMeses=6)
+    corto = ajustar(montoAprobado=limite, plazoMeses=3)
+    final = bd.valor(consulta_monto)
+    comprobar("API condiciones: respeta acta, permite bajar y conserva la oferta ante ajustes inválidos",
+              (igual, inicial, menor, mayor, corto) == (200, 200, 200, 422, 422)
+              and float(monto_inicial) == limite and float(final) == limite - 1,
+              f"HTTP={igual}/{inicial}/{menor}/{mayor}/{corto}, capital={monto_inicial}/{final}")
+
+    sid_nc, res = sin_buro(socio_libre(), 25, 50, 1, sueldo=220)
+    det = res.get("detalle") or {}
+    comprobar("Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación",
+              res.get("dictamen") == "RECHAZADO" and det.get("veredicto") == "RECHAZO POR CAPACIDAD" and res.get("pd") is None, f"{res.get('motivo')}")
+
+    # Póliza (ahorro pignorado) que cubre el monto, sin historial y sin ingresos para la cuota: el filtro de capacidad prevalece
+    con_ahorro = int(bd.valor("SELECT MIN(id_producto) KEEP (DENSE_RANK FIRST ORDER BY monto_minimo) FROM tb_producto_credito WHERE requiere_ahorro = 'S' AND activo = 'S'"))
+    minimo = float(bd.valor(f"SELECT monto_minimo FROM tb_producto_credito WHERE id_producto = {con_ahorro}"))
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                  AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0) ORDER BY 1""")]
+
+    def ahorro(cedula: str) -> float:
+        cuentas = ((api.llamar("GET", f"/core/socios/{cedula}", t["ASESOR"])[1] or {}).get("core") or {}).get("cuentas") or []
+        return sum(float(c["saldo"]) for c in cuentas if c["tipo"] in ("AHORRO_VISTA", "CERTIFICADO_APORTACION"))
+
+    cedula_pz = next((c for c in libres if ahorro(c) * 0.9 >= minimo), None)
+    if not cedula_pz:
+        omitir("Póliza sin buró y sin capacidad", f"ningún socio libre con ahorro para ${minimo}")
+    else:
+        for sueldo, dictamen, veredicto in ((300, "RECHAZADO", "NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD"),
+                                            (2600, "SUJETO_VERIFICACION", "ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ")):
+            _, res = sin_buro(cedula_pz, con_ahorro, minimo, 12, sueldo=sueldo, activos={"bienesInmuebles": 40000})
+            det = res.get("detalle") or {}
+            comprobar(f"Póliza que cubre el monto, sin buró, sueldo ${sueldo}: {dictamen}",
+                      res.get("dictamen") == dictamen and det.get("veredicto") == veredicto
+                      and (det.get("riesgo") or {}).get("dictamenEstadistico") == "BACK_TO_BACK", f"{res.get('dictamen')} {res.get('motivo')}")
+
+    # =========================================================== M. contraoferta del Nanocrédito y fallos permanentes de SD-03
+    # Datos sintéticos: ingreso $300 y otras cuotas declaradas. Con buró bajo 735 el puntaje cae en Bronce (máximo 3 meses).
+    def socio_bronce() -> str:
+        for (c,) in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.estado = 'ACTIVO' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                                 AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO') ORDER BY 1"""):
+            b = api.llamar("GET", f"{a.api}/sim/externos/{c}/buro")[1] or {}
+            if b.get("score") and b["score"] < 735 and not (b["cuotaMensual"] or b["deudaVencida"] or b["demandaJudicial"]) and b["maxDiasMora24m"] <= 30:
+                return c
+        raise RuntimeError("No queda un socio libre con puntaje Bronce: usa una base recién cargada.")
+
+    def huella(sid: int) -> list[str]:
+        return bd.filas(f"""SELECT s.estado, s.id_subetapa, (SELECT COUNT(*) FROM tb_evaluacion e WHERE e.id_solicitud = s.id_solicitud),
+                                  (SELECT COUNT(*) FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud),
+                                  (SELECT COUNT(*) FROM tb_auditoria f WHERE f.accion = 'EVALUACION_FALLA' AND f.id_entidad = TO_CHAR(s.id_solicitud))
+                             FROM tb_solicitud_credito s WHERE s.id_solicitud = {sid}""")[0]
+
+    # Sin antigüedad mínima todo Nanocrédito va a verificación: se fija un valor sintético y se retira al terminar
+    st, v = api.llamar("POST", "/parametros/ANTIGUEDAD_MINIMA_MESES/versiones", t["RIESGO"], {**sint, "valor": 0, "idProducto": 25})
+    st2, _ = api.llamar("PUT", f"/parametros/versiones/{(v or {}).get('idValor')}/aprobacion", t["ADMIN"], {"decision": "APROBAR", "motivo": "E2E"})
+    try:
+        sid_co, _, r = consolidar(api, t, socio_bronce(), 25, 150, 6, sueldo=300, activos={"gastosFinancieros": 135})
+        res = r.get("resultado") or {}
+        cond = bd.filas(f"SELECT monto_aprobado, plazo_meses, cuota_mensual, tasa_nominal FROM tb_condicion_credito WHERE id_solicitud = {sid_co}")
+        comprobar("Contraoferta Bronce: $150 a 6 meses con carga alta termina en una oferta a 3 meses dentro del 60 %",
+                  (st, st2) == (201, 200) and res.get("dictamen") == "APROBADO" and (res.get("detalle") or {}).get("veredicto") == "CONTRAOFERTA AUTOMÁTICA"
+                  and bool(cond) and 50 <= float(cond[0][0]) < 150 and cond[0][1] == "3" and (float(cond[0][2]) + 135) / 300 <= 0.6, f"{res.get('motivo')} {cond}")
+        comprobar("Contraoferta Bronce: la solicitud sale de 3.1 con una evaluación, una decisión y ningún fallo",
+                  huella(sid_co) == ["APROBADA", "5.1", "1", "1", "0"], str(huella(sid_co)))
+        api.llamar("PATCH", f"/solicitudes/{sid_co}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})
+
+        sid_in, _, r = consolidar(api, t, socio_bronce(), 25, 60, 6, sueldo=300, activos={"gastosFinancieros": 165})
+        res = r.get("resultado") or {}
+        comprobar("Contraoferta inviable: rechazo por capacidad guardado, con el motivo y sin oferta",
+                  res.get("dictamen") == "RECHAZADO" and (res.get("detalle") or {}).get("veredicto") == "RECHAZO POR CAPACIDAD"
+                  and huella(sid_in) == ["RECHAZADA", "4.1", "1", "1", "0"]
+                  and bd.valor(f"SELECT COUNT(*) FROM tb_condicion_credito WHERE id_solicitud = {sid_in}") == "0", f"{res.get('motivo')} {huella(sid_in)}")
+
+        if a.programador_rapido:
+            # Configuración inválida que solo usa la evaluación (faltan los costos): repetirla no la arregla
+            bd.ejecutar("CREATE TABLE e2e_parametros AS SELECT parametros_json FROM tb_producto_credito WHERE id_producto = 25;\n"
+                        "UPDATE tb_producto_credito SET parametros_json = JSON_MERGEPATCH(parametros_json, '{\"pricing\":null}' RETURNING CLOB) WHERE id_producto = 25;")
+            try:
+                sid_pe, _, r = consolidar(api, t, socio_bronce(), 25, 100, 3, sueldo=900)
+                # La recuperación espera 2 minutos desde la consolidación: se adelanta la fecha de esta solicitud de prueba
+                bd.ejecutar(f"""UPDATE tb_solicitud_credito SET fecha_etapa = fecha_etapa - INTERVAL '5' MINUTE WHERE id_solicitud = {sid_pe};""")
+                agotada = esperar(lambda: huella(sid_pe)[4] == "3", 90, 3)
+                time.sleep(25)                       # al menos una vuelta más del recuperador: no debe volver a intentarlo
+                parada = huella(sid_pe)
+                aviso = bd.valor(f"SELECT COUNT(*) FROM tb_historial_solicitud WHERE id_solicitud = {sid_pe} AND evento = 'Evaluación detenida' AND visible_socio = 'N'")
+                comprobar("Fallo permanente: 3 intentos auditados, la evaluación se detiene y el expediente lo avisa una vez",
+                          agotada and parada == ["EN_PROCESO", "3.1", "0", "0", "3"] and aviso == "1", f"{parada} avisos={aviso}")
+            finally:
+                bd.ejecutar("UPDATE tb_producto_credito SET parametros_json = (SELECT parametros_json FROM e2e_parametros) WHERE id_producto = 25;\n"
+                            "DROP TABLE e2e_parametros PURGE;")
+            st, r = api.llamar("POST", f"/solicitudes/{sid_pe}/datos-externos", t["ANALISTA"])
+            api.llamar("POST", f"/solicitudes/{sid_pe}/datos-externos", t["ANALISTA"])      # repetirlo no duplica la evaluación
+            fin = huella(sid_pe)
+            comprobar("Fallo permanente: corregida la causa, el analista repite los datos externos y la evaluación termina una sola vez",
+                      st == 200 and ((r or {}).get("resultado") or {}).get("dictamen") is not None and fin[1] != "3.1" and fin[2:4] == ["1", "1"], f"{st} {fin}")
+        else:
+            omitir("Fallo permanente de SD-03", "requiere --programador-rapido")
+    finally:
+        api.llamar("PUT", f"/parametros/versiones/{(v or {}).get('idValor')}/retiro", t["ADMIN"], {"motivo": "Fin del E2E"})
 
     # Control de la plataforma para E y F: Docker (contenedores) o Kubernetes (réplicas y pods), mismas comprobaciones.
     plataforma = "docker" if a.ml_contenedor else ("k8s" if a.k8s_namespace else None)

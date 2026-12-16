@@ -1,0 +1,47 @@
+# Navegador real (tests/navegador/navegador_sad.py) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
+
+[OK ] web-trx: sin sesión, una ruta protegida lleva al ingreso — http://localhost:8081/ingreso
+[OK ] web-trx: la carga inicial de pespinosa trae sesión y panel sin avisos de error
+[OK ] web-trx: ingreso del analista y panel cargado — http://localhost:8081/panel
+[OK ] web-trx: el interceptor envía «Authorization: Bearer» en cada llamada a /api — 1 llamadas
+[OK ] web-trx: bandeja de solicitudes con datos — 8 elementos
+[OK ] web-trx: la sesión del navegador guarda un JWT válido para la API — 13 aprobadas
+[OK ] web-trx: expediente muestra PD interna, PD buró y PD maestra 60/40 — solicitud 70
+[OK ] web-trx: expediente muestra categoría de riesgo A–E y los factores del dictamen — categoría B · 10 factores
+[OK ] web-trx: la carga inicial de dmaldonado trae sesión y panel sin avisos de error
+[OK ] web-trx: guarda RBAC — el asesor no entra a provisiones — http://localhost:8081/panel
+[OK ] web-trx: guarda RBAC — el asesor no entra al comité — http://localhost:8081/panel
+[OK ] web-trx: la carga inicial de rceli trae sesión y panel sin avisos de error
+[OK ] web-trx: cartera ve provisiones con pérdida esperada — http://localhost:8081/provisiones
+[OK ] web-trx: la carga inicial de dmaldonado trae sesión y panel sin avisos de error
+[OK ] web-trx CU-01: ASESOR abre /solicitudes/nueva con contenido «Nueva solicitud de crédito» — http://localhost:8081/solicitudes/nueva
+[OK ] web-trx: la carga inicial de pespinosa trae sesión y panel sin avisos de error
+[OK ] web-trx CU-02/03: ANALISTA abre /solicitudes con contenido «Bandeja de solicitudes» — http://localhost:8081/solicitudes
+[OK ] web-trx: la carga inicial de ccarrion trae sesión y panel sin avisos de error
+[OK ] web-trx CU-04.2: COMITE abre /comite con contenido «Comité de crédito» — http://localhost:8081/comite
+[OK ] web-trx: la carga inicial de rceli trae sesión y panel sin avisos de error
+[OK ] web-trx CU-06: CARTERA abre /cartera con contenido «Cartera y cobranza» — http://localhost:8081/cartera
+[OK ] web-trx: la carga inicial de pespinosa trae sesión y panel sin avisos de error
+[OK ] web-trx CU-04.3: ANALISTA abre /tarifario con contenido «Tarifario de crédito» — http://localhost:8081/tarifario
+[OK ] web-trx: carga diferida — nueva solicitud, cartera y tarifario piden un fragmento JS que el ingreso no cargó — /solicitudes/nueva: 1; /cartera: 2; /tarifario: 1
+[OK ] web-trx: la carga inicial de lburneo trae sesión y panel sin avisos de error
+[OK ] web-trx CU-05: OPERACIONES ve el paso de formalización o desembolso del expediente — solicitud 26 · Crédito desembolsado
+[OK ] web-trx FE-02: la evaluación muestra 5 C's, tasa RAROC, modelo, filtros de política y decisión — solicitud 26
+[OK ] web-trx: sin violaciones de CSP en el navegador
+[OK ] web-trx: sin errores de JavaScript en consola
+[OK ] app-socio: ingreso del socio y saludo con su nombre — María
+[OK ] app-socio: manifiesto PWA enlazado — http://localhost:8082/manifest.webmanifest
+[OK ] app-socio: service worker registrado — registros=1
+[OK ] app-socio: el navegador consulta solo /movil con el token del socio (200) — 200
+[OK ] app-socio: con el token del socio, el canal del personal responde 403 — 403
+[OK ] app-socio: el inicio muestra el estado de su consentimiento LOPDP
+[OK ] app-socio: /perfil abre «Tu perfil» — http://localhost:8082/perfil
+[OK ] app-socio: /simulador abre «Simula tu crédito» — http://localhost:8082/simulador
+[OK ] app-socio: /solicitar abre «Solicitar crédito» — http://localhost:8082/solicitar
+[OK ] app-socio: el perfil gestiona sus consentimientos (lista propia) — 2 consentimientos
+[OK ] app-socio: seguimiento de su solicitud con etapa y estado — solicitud 74
+[OK ] app-socio: originación sin biometría (ninguna petición de cámara o micrófono) — getUserMedia=0
+[OK ] app-socio: sin errores de JavaScript ni de CSP en consola
+
+42/42 comprobaciones correctas

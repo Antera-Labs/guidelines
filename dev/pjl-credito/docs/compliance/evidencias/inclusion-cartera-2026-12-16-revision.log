@@ -1,0 +1,39 @@
+# SQL INC-01 e INC-02 en Oracle (tests/database/inclusion_cartera_test.py) · 2026-12-16T15:35:37Z
+# Código sin commit sobre ce630f5 (correcciones de la revisión técnica). Pila Docker Compose desechable, datos sintéticos, integraciones SIMULADAS.
+
+[OK ] INC-01 · T13 histórica con un 600 real del buró → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · T12 histórica sin fuente y con score → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · T14 histórica que imputó 600: la consulta no tiene score → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · Score 0: se trata como sin historial (ADR 0008) → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · T15 histórica sin consulta → SIN_CONSULTA — [['NEGOCIO_PROPIO', 'SIN_CONSULTA', '1', '0', '0']]
+[OK ] INC-01 · Consulta posterior a la evaluación → INFORMACION_INSUFICIENTE — [['NEGOCIO_PROPIO', 'INFORMACION_INSUFICIENTE', '1', '0', '0']]
+[OK ] INC-01 · T17 la fuente explícita manda sobre la consulta → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · T17 fuente explícita BURO sin consulta → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · Fuente desconocida: decide la consulta → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · El comité resolvió una verificación → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '1', '1']]
+[OK ] T23 INC-01: las resueltas suman las solicitudes con dictamen final, sin duplicar por la segunda fuente (T16) — [['NEGOCIO_PROPIO', 'BURO', '3', '0', '0'], ['NEGOCIO_PROPIO', 'INFORMACION_INSUFICIENTE', '1', '0', '0'], ['NEGOCIO_PROPIO', 'SIN_CONSULTA', '1', '0', '0'], ['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '5', '1', '.2']]
+[OK ] T16 el esquema impide dos consultas al buró en una solicitud (uk_cext)
+[OK ] T27 INC-01b cuenta las fallas del buró y la central, no las de otros servicios — [['1999-01', 'INTEGRACION_CIRCUITO_ABIERTO', '1'], ['1999-01', 'INTEGRACION_FALLA', '1']]
+[OK ] INC-02 · Aprobada → aprobadas
+[OK ] INC-02 · T22 verificación → verificacion
+[OK ] INC-02 · T18 antigüedad mínima → rechazo_elegibilidad
+[OK ] INC-02 · T19 rango de monto o plazo → rechazo_elegibilidad
+[OK ] INC-02 · Rango con mora: gana el veredicto del motor → rechazo_elegibilidad
+[OK ] INC-02 · Identidad o consentimiento → rechazo_elegibilidad
+[OK ] INC-02 · Mora y capacidad a la vez: política → rechazo_politica
+[OK ] INC-02 · Edad (Nanocrédito) → rechazo_politica
+[OK ] INC-02 · Política (KISS) → rechazo_politica
+[OK ] INC-02 · Cuota sobre ingreso (Nanocrédito) → rechazo_capacidad
+[OK ] INC-02 · T21 el flujo no alcanza el mínimo → rechazo_capacidad
+[OK ] INC-02 · T21 capacidad (KISS) → rechazo_capacidad
+[OK ] INC-02 · T20 puntaje bajo el corte → rechazo_riesgo
+[OK ] INC-02 · T20 PD fuera del apetito → rechazo_riesgo
+[OK ] INC-02 · Rechazo sin veredicto guardado → no_clasificable
+[OK ] T24 INC-02: evaluadas es la suma exacta de las siete categorías — {'evaluadas': 15, 'aprobadas': 1, 'verificacion': 1, 'rechazo_elegibilidad': 4, 'rechazo_politica': 3, 'rechazo_capacidad': 3, 'rechazo_riesgo': 2, 'no_clasificable': 1, 'rechazo_rango': 2, 'rechazo_antiguedad': 1}
+[OK ] INC-02: rango y antigüedad son parte de elegibilidad
+[OK ] La base quedó igual (ROLLBACK) — 68/63/130
+[OK ] INC-01 con los datos de la base: el total cuadra con los dictámenes finales — 57 [['NEGOCIO_PROPIO', 'BURO', '51', '44', '.8627'], ['OTROS', 'BURO', '6', '6', '1']]
+[OK ] INC-02 con los datos de la base: cada mes cuadra y el total es el de la matriz — 63 evaluaciones en 27 meses
+[OK ] El archivo completo se ejecuta en SQL*Plus sin errores
+
+Fallas: 0

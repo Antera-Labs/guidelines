@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { FORMATOS } from '../nucleo/formato';
 
 const CINCO_C = [
@@ -24,5 +24,9 @@ const CINCO_C = [
 export class Metodologia {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly detalle = input.required<Record<string, any>>();
+  /** Nanocrédito sin historial en el buró: no hay PD ni TNA óptima que mostrar (ADR 0008). */
+  protected readonly sinPd = computed(
+    () => this.detalle()['riesgo']?.['fuentePdInterna'] === 'NO_DETERMINADA',
+  );
   protected readonly cincoC = CINCO_C;
 }

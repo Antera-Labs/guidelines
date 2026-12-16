@@ -13,6 +13,8 @@ El SAD (CU-02, SD-02 y SD-03) pide consultas externas en paralelo y que la evalu
 - Al consolidar se publica `DatosConsolidados`. `EvaluacionServicio` lo atiende con `@TransactionalEventListener(AFTER_COMMIT)` en una transacción nueva.
 - La evaluación es idempotente: si ya existe la decisión `MATRIZ_AUTOMATICA`, devuelve el resultado guardado.
 - El `Programador` recupera cada 5 minutos las solicitudes que quedaron en 3.1 sin decisión (caída entre el commit y el evento).
+- Los fallos transitorios (Oracle, red o integración) se reintentan sin límite. Los demás darían lo mismo al repetirlos: se auditan como `EVALUACION_FALLA` y, al tercero, la evaluación se detiene. El expediente lo avisa al personal y el registro de core-api lo marca como error.
+- Para reanudarla, el analista corrige la causa y vuelve a validar los datos externos. Eso reinicia la cuenta.
 
 ## Consecuencias
 

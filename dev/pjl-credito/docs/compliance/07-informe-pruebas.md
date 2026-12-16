@@ -270,3 +270,63 @@ Todo se repitió sobre el código final, con las cinco imágenes reconstruidas y
 ## 24. Lo que no se repitió
 
 Migraciones, TDE, Ansible contra un host, `tb_dictamen_scoring` y la medición del dictamen automático conservan su evidencia anterior. Nada de lo que prueban cambió desde entonces.
+
+## 25. Socio sin historial en el buró (2026-12-16)
+
+Pruebas del cambio descrito en el [ADR 0008](../adr/0008-socio-sin-historial-buro.md), en una pila Docker propia con datos sintéticos.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| JUnit de core-api | 88/88 (4 nuevas) | [junit](evidencias/junit-core-api-2026-12-16-sin-historial.log) |
+| Vitest y compilación de web-trx | Correctos. Aviso: `expediente.css` pesa 12,11 kB y el límite de aviso es 12 kB | `run-tests.sh web` |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-sin-historial.log) |
+| E2E de riesgo A–L | 73/73 (1 nueva) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-sin-historial.log) |
+| `inclusion-y-cartera.sql` en Oracle | Las cuatro consultas se ejecutan. Sus cifras son sintéticas y no se informan | — |
+
+La primera corrida de riesgo dio 72/73: el caso de prueba nuevo declaraba pocos bienes y el filtro de endeudamiento del 70 % lo rechazó, como debía. Se corrigió el dato de prueba, no el motor.
+
+No se repitieron Kubernetes, WAF, DAST, Trivy ni la prueba en navegador: su evidencia es del código anterior a este cambio.
+
+## 26. Correcciones de la revisión técnica (2026-12-16)
+
+Cinco observaciones sobre el [ADR 0008](../adr/0008-socio-sin-historial-buro.md) y los indicadores INC-01 e INC-02. Pila Docker propia, creada desde cero con las imágenes reconstruidas, datos sintéticos e integraciones simuladas.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| JUnit de core-api | 96/96 | [junit](evidencias/junit-core-api-2026-12-16-revision.log) |
+| INC-01 e INC-02 en Oracle, con datos controlados | 34/34 | [sql](evidencias/inclusion-cartera-2026-12-16-revision.log) |
+| Migraciones: ida, vuelta, repetición y bloqueo | 15/15 pasos | [migraciones](evidencias/migraciones-2026-12-16-revision.log) |
+| Validaciones del esquema, con una evaluación sin PD guardada | 8/8 | [validación](evidencias/validacion-oracle-2026-12-16-revision.log) |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-revision.log) |
+| E2E de riesgo A–L | 80/80 (7 nuevas) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-revision.log) |
+| Navegador real | 42/42 | [navegador](evidencias/navegador-docker-2026-12-16-revision.log) |
+| CI local: formato, tipos, Vitest (51 y 29), contratos, CodeNarc, SpotBugs, Semgrep, secretos, IaC y Trivy | Correcta | [ci](evidencias/ci-local-2026-12-16-revision.log) |
+
+Además, los motores dieron el mismo resultado antes y después en 4.000 casos sintéticos **con** buró (2.000 de cada uno). Es una comprobación de regresión, no una calibración.
+
+La prueba de migraciones encontró un error en la migración nueva: no hallaba `04_vistas.sql` al ejecutarla como indica el README. Se corrigió antes de la corrida final.
+
+Los montos e ingresos son datos de prueba: no validan ninguna política. No se repitieron Kubernetes, WAF ni DAST: su evidencia es del código anterior.
+
+## 27. Contraofertas del Nanocrédito (2026-12-16)
+
+Corrección descrita en [35](35-tercera-revision-contraofertas.md). Pila Docker propia con la base recién creada, datos sintéticos e integraciones simuladas.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| Solicitud bloqueada, antes y después en la misma base | Antes: 93 fallos y sigue en 3.1. Después: una evaluación y oferta de $131 | [registro](evidencias/contraoferta-bloqueada-2026-12-16.log) |
+| JUnit de core-api | 107/107 (7 nuevas) | [junit](evidencias/junit-core-api-2026-12-16-contraoferta.log) |
+| INC-01, INC-01b e INC-02 en Oracle | 38/38 | [sql](evidencias/inclusion-cartera-2026-12-16-contraoferta.log) |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-contraoferta.log) |
+| E2E de riesgo A–M | 87/87 (5 nuevas) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-contraoferta.log) |
+| Navegador real | 42/42 | [navegador](evidencias/navegador-docker-2026-12-16-contraoferta.log) |
+| Validaciones del esquema | Sin fallas | [validación](evidencias/validacion-oracle-2026-12-16-contraoferta.log) |
+| CI local, 8 etapas, con SpotBugs y Semgrep | Correcta | [ci](evidencias/ci-local-2026-12-16-contraoferta.log) |
+
+Los motores dan el mismo resultado que antes en 4.000 casos sintéticos con buró. Ninguno necesitaba el ajuste.
+
+La primera corrida de riesgo dio 86/87: el fallo provocado por la prueba nueva afectaba también a la consolidación y la solicitud no llegaba a 3.1. Se corrigió la prueba, no el código.
+
+Las pruebas se repitieron después de integrar `staging` y de revisar la captura de excepciones de la recuperación. Salvo el registro de la solicitud bloqueada y la validación del esquema, la evidencia es de esa última corrida.
+
+No se repitieron Kubernetes, WAF, DAST ni migraciones. No hay cambios de esquema.

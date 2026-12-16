@@ -1,0 +1,92 @@
+# E2E de riesgo A–M (tests/e2e/riesgos_sad.py --programador-rapido --exigir-completo) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
+
+[OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
+[OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
+[OK ] Autorización vertical: SOCIO asigna cobranza → 403 — 403
+[OK ] Autorización vertical: ASESOR en la app del socio → 403 — 403
+[OK ] Autorización vertical: COBRANZA asigna casos → 403 — 403
+[OK ] Autorización vertical: ASESOR ejecuta cobranza → 403 — 403
+[OK ] Autorización vertical: ASESOR registra pagos → 403 — 403
+[OK ] Autorización vertical: COMITE desembolsa → 403 — 403
+[OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403 — 403
+[OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403 — 403
+[OK ] JWT con el rol alterado (firma inválida) → 401 — 401
+[OK ] JWT sin firma (alg=none) → 401 — 401
+[OK ] El personal no inicia sesión en la app del socio — 403
+[OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404 — 404
+[OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno — pagos 14
+[OK ] IDOR sin efectos: la solicitud ajena no quedó desistida — DESEMBOLSADA
+[OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA — 201
+[OK ] CU-6.2 fase de cobranza fuera del catálogo → 422 — 422
+[OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422 — 422
+[OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403 — 403
+[OK ] CU-6.2 promesa de pago sin fecha → 422 — 422
+[OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas — 200 [['EJECUTADA', 'LLAMADA', 'PROMESA_PAGO', '2026-12-23']] alertas abiertas=0
+[OK ] CU-6.2 ejecutar dos veces la misma gestión → 409 — 409
+[OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200 — 201 200
+[OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
+[OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
+[OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
+[OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 200] decisiones=1 evaluaciones=1 consultas=2
+[OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
+[OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422 — 422 422 422
+[OK ] CU-5.2 novación instrumentada con la operación de origen → 200 — 200
+[OK ] CU-5.3 desembolso de la novación → 201 — 201
+[OK ] CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas — CANCELADO|0|0|0
+[OK ] CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia — NOVACION|222|5165|0|2999.92|36
+[OK ] CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen — 2999.92 vs 2999.92 (saldo de origen 2165.08, consulta previa 2165.08)
+[OK ] CU-5.2 auditoría de la formalización con el tipo de operación — 1
+[OK ] Parámetros: catálogo con las 4 definiciones y el entorno no productivo — 200 ['ANTIGUEDAD_MINIMA_MESES', 'RAROC_CAPITAL_ECONOMICO', 'RAROC_COSTO_CAPITAL', 'TASA_DESGRAVAMEN'] produccion=False
+[OK ] Parámetros: ASESOR no propone (403); fuera de rango, OFICIAL sin documento y sin producto → 422 — 403 422 422 422
+[OK ] Parámetros: doble control, quien propone no aprueba su propia versión (403) — 201 403
+[OK ] Parámetros: RIESGO propone y ADMIN aprueba 3 versiones sintéticas (VIGENTE) — {'TASA_DESGRAVAMEN': 2, 'RAROC_CAPITAL_ECONOMICO': 3, 'RAROC_COSTO_CAPITAL': 4}
+[OK ] Parámetros: una versión ya resuelta no se vuelve a aprobar (409, conflicto de estado) — 409
+[OK ] Parámetros: el valor sintético solo existe para UAT; producción no lo ve (PKG_CREDITO.parametro) — prod=None uat=.0123
+[OK ] Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno — [['RAROC_COMPLETO', 'desarrollo', 'false']]
+[OK ] CU-5.3 Monto Esperado: mayor que lo aprobado o negativo → 422; igual a lo aprobado con desgravamen → 422 al desembolsar y sin crédito — 422 422 200 422 créditos=0
+[OK ] Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen y el historial lo marca como no institucional — 201 [['3000', '36.9', '2963.1', '1']]
+[OK ] Parámetros: las versiones sintéticas se retiran al terminar (quedan en el historial) — [200, 200, 200]
+[OK ] Parámetros: auditoría de cada versión (PROPUESTO, VIGENTE, RETIRADO) por trigger en Oracle — [['PARAMETRO_PROPUESTO', '3'], ['PARAMETRO_RETIRADO', '3'], ['PARAMETRO_VIGENTE', '3']]
+[OK ] ESB: la solicitud desembolsada publica DatosConsolidados, DictamenEmitido y CreditoDesembolsado (PUBLICADO) — [['ec.coop.pjl.credito.DatosConsolidados.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.DictamenEmitido.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.CreditoDesembolsado.v1', 'PUBLICADO', '1']]
+[OK ] ESB: el consumidor recibe los 3 eventos con id único, contrato v1, correlación y sin datos personales — 200 [('ec.coop.pjl.credito.DatosConsolidados.v1', 1), ('ec.coop.pjl.credito.DictamenEmitido.v1', 1), ('ec.coop.pjl.credito.CreditoDesembolsado.v1', 1)]
+[OK ] ESB: MovimientoContable del desembolso con DEBE = HABER = monto, desgravamen y plan de cuentas PENDIENTE_INSTITUCIONAL — 200 {'DEBE': 3000, 'HABER': 3000.0} desgravamen=36.9
+[OK ] ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id) — 200 {'id': 'ef5332ca-cafd-4465-8549-cd77e05b41be', 'duplicado': True}
+[OK ] ESB: tras el máximo de intentos el mensaje rechazado queda FALLIDO y se audita (MENSAJE_FALLIDO) — fallido=True auditoría=1
+[OK ] CU-3.1 mora propia vigente: filtro duro y dictamen RECHAZADO en un producto general — 200 [['N', 'N']]
+[OK ] CU-1.3 garantía sin respaldo, código no admitido, sin valor o con valor negativo → 422; después de CU-2.1 → 409 — [422, 422, 422, 422] 409
+[OK ] CU-1.3 garantía respaldada y validada: el colateral de las 5 C's usa su cobertura (A11 de 9.000 sobre 5.000 → 76 puntos) — 201 [['A11', '76']]
+[OK ] Auditoría de solo inserción: UPDATE y DELETE → ORA-20790, TRUNCATE → ORA-20791, incluso con SQL directo — disparadores=2 ['-20790', '-20790', '-20791']
+[OK ] Auditoría de solo inserción: ningún registro cambió tras los intentos — 148 → 148
+[OK ] Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna — 200 SUJETO_VERIFICACION [['-', '', 'SIN_HISTORIAL', 'S']]
+[OK ] Nanocrédito sin buró: verificación manual y PD no determinada en la respuesta — SUJETO_VERIFICACION score=None puntaje=60/60
+[OK ] Nanocrédito sin buró: tb_evaluacion guarda el relleno marcado y las vistas V_* devuelven NULL — [['nano-digital-v2-sin-pd', '1', '1', '1', '0', 'E', '0', 'NULO', 'NULO', 'NULO', 'NULO', 'Score no determinado / $300.00']]
+[OK ] Nanocrédito sin buró: el comité ve el cupo por flujo y ningún indicador artificial — cupo={'nivel': None, 'plazoNivel': None, 'final': None, 'plazo': 4, 'flujo': 697} · Score no determinado Puntaje 60 de 60, sin la dimensión del buró. PD, score y nivel no determinados. Categoría de riesgo no determinada ZONA GRIS: SOCIO SIN HIS
+[OK ] Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto — 200 200 15.6
+[OK ] API comité sin PD: omitir monto, exceder flujo o reducir plazo no permite aprobar — flujo=271, HTTP=422/422/422, actas=0
+[OK ] API condiciones: respeta acta, permite bajar y conserva la oferta ante ajustes inválidos — HTTP=200/200/200/422/422, capital=271/270
+[OK ] Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación — El flujo solo soporta $43.00, menos que el mínimo de $50.00.
+[OK ] Póliza que cubre el monto, sin buró, sueldo $300: RECHAZADO — RECHAZADO Negado por política financiera: la cuota supera la máxima permisible del ingreso líquido.
+[OK ] Póliza que cubre el monto, sin buró, sueldo $2600: SUJETO_VERIFICACION — SUJETO_VERIFICACION El buró no tiene historial del socio: la PD maestra usa solo la PD interna y el caso requiere verificación manual.
+[OK ] Contraoferta Bronce: $150 a 6 meses con carga alta termina en una oferta a 3 meses dentro del 60 % — Nivel BRONCE (70 puntos): contraoferta de $131.00 a 3 meses. El monto se ajustó a la capacidad de pago con el plazo del nivel. [['131', '3', '44.81', '15.6']]
+[OK ] Contraoferta Bronce: la solicitud sale de 3.1 con una evaluación, una decisión y ningún fallo — ['APROBADA', '5.1', '1', '1', '0']
+[OK ] Contraoferta inviable: rechazo por capacidad guardado, con el motivo y sin oferta — Con sus otras cuotas, la capacidad de pago solo soporta $43.00 a 3 meses (plazo máximo del nivel BRONCE), menos que el mínimo de $50.00. ['RECHAZADA', '4.1', '1', '1', '0']
+[OK ] Fallo permanente: 3 intentos auditados, la evaluación se detiene y el expediente lo avisa una vez — ['EN_PROCESO', '3.1', '0', '0', '3'] avisos=1
+[OK ] Fallo permanente: corregida la causa, el analista repite los datos externos y la evaluación termina una sola vez — 200 ['APROBADA', '5.1', '1', '1', '3']
+[OK ] Respaldo (docker): con scoring-ml caído la evaluación usa el KISS GLM v15 y no inventa la PD ML — 200 [['glm-kiss-v15', 'GLM', '-']]
+[OK ] Respaldo: PD maestra 60/40 también con el GLM v15 — pd 0.03557
+[OK ] Respaldo: al volver scoring-ml la evaluación usa de nuevo el modelo ML (+glm-v15, fuente XGBOOST) — 200 [['xgb-pjl-sint-20261215+glm-v15', 'XGBOOST']]
+[OK ] Caída (docker): core-api muere después del commit de DatosConsolidados y antes de la evaluación — 3.1=True sin decisión=True
+[OK ] Recuperación SD-03: tras reiniciar, el programador evalúa la solicitud pendiente una sola vez — arriba=True recuperada=True [['1', '1']]
+[OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas — ejecuciones [('MONITOREO_CARTERA', 1), ('CALCULO_PROVISIONES', 1)] nodos [['6.1', 'c770a7187a2a'], ['6.3', 'c770a7187a2a']]
+[OK ] CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera — 0
+[OK ] CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica — créditos críticos=3 sin alerta=0
+[OK ] CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle — filas=30 activos=30 pd incoherentes=0 Σ=2648.72 API=2648.72
+[OK ] CU-6.3 reporte diario: una fila del cierre de ayer, con la cartera activa y la pérdida esperada del período — HTTP 200 {'creditos': 30, 'ead': 119235.23, 'total': 2648.72} cartera={'creditos': 30, 'saldoCapital': 118759.96, 'enMora': 12, 'saldoEnMora': 18767.9, 'moraCritica': 3, 'enCobroJudicial': 3}
+[OK ] CU-6.3 reportes: el asesor no accede (403) y un día sin reporte responde 404 — 403/404
+
+87/87 comprobaciones correctas · 0 omitida(s)

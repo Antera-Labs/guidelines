@@ -294,7 +294,7 @@ python3 -I tests/e2e/riesgos_sad.py --api "$API" --oracle-exec "kubectl -n $NS e
   --k8s-namespace "$NS" --k8s-caida-pod "${listos[1]}" --api-caida "$API_CAIDA" --programador-rapido 2>&1 | tee /tmp/pjl-riesgos-k8s.$$ | sed 's/^/   /'
 rc_riesgos=${PIPESTATUS[0]}
 omitidas=$(grep -c '^\[OMITIDA\]' /tmp/pjl-riesgos-k8s.$$)
-comprobar "E2E de riesgo A–L en Kubernetes (autorización, IDOR, cobranza, SD-06 con réplicas, respaldo GLM, caída y recuperación SD-03, concurrencia, novación, parámetros, ESB, asientos, auditoría, mora propia y garantía)" \
+comprobar "E2E de riesgo A–M en Kubernetes (autorización, IDOR, cobranza, SD-06 con réplicas, respaldo GLM, caída y recuperación SD-03, concurrencia, novación, parámetros, ESB, asientos, auditoría, mora propia, garantía y contraoferta)" \
   "$(tail -1 /tmp/pjl-riesgos-k8s.$$)" test "$rc_riesgos" = 0 -a "$omitidas" = 0
 rm -f /tmp/pjl-riesgos-k8s.$$
 kill "$pf_api" "$pf_caida" 2>/dev/null

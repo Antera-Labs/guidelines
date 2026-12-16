@@ -50,6 +50,7 @@ class ReporteServicio {
     /**
      * Backtesting del Nanocrédito Digital: operaciones maduras (canceladas o con el plazo vencido). Mora real = alguna
      * cuota pagada o pendiente con más de 90 días de atraso (el umbral de mora crítica de PKG_CREDITO, SAD CU-6.2).
+     * Las operaciones sin PD determinada no entran: no hay una estimación que contrastar.
      */
     Map backtestingNanocredito() {
         Map producto = catalogo.tarifario().find { MotorNanocredito.esNanocredito(it) }
@@ -63,7 +64,8 @@ class ReporteServicio {
                                         AND TRUNC(CAST(NVL(q.fecha_pago, SYSDATE) AS DATE)) - q.fecha_vencimiento > 90) THEN 1 ELSE 0 END AS mora
               FROM tb_credito c JOIN tb_evaluacion e ON e.id_solicitud = c.id_solicitud
              WHERE c.id_producto = :p AND (c.estado = 'CANCELADO' OR c.fecha_vencimiento < TRUNC(SYSDATE))
-               AND JSON_VALUE(e.detalle, '$.puntaje.total' RETURNING NUMBER) IS NOT NULL''', [p: producto.idProducto])
+               AND JSON_VALUE(e.detalle, '$.puntaje.total' RETURNING NUMBER) IS NOT NULL
+               AND e.modelo <> :sinPd''', [p: producto.idProducto, sinPd: MotorNanocredito.MODELO_SIN_PD])
         BacktestingNano.calcular(ops, producto)
     }
 }

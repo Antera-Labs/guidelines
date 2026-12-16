@@ -370,7 +370,7 @@ CREATE TABLE tb_consulta_externa (
   id_solicitud          NUMBER        NOT NULL CONSTRAINT fk_cext_solicitud REFERENCES tb_solicitud_credito ON DELETE CASCADE,
   id_consentimiento     NUMBER        NOT NULL CONSTRAINT fk_cext_consent REFERENCES tb_consentimiento_lopdp,
   fuente                VARCHAR2(25)  NOT NULL CONSTRAINT ck_cext_fuente CHECK (fuente IN ('BURO_CREDITO','CENTRAL_RIESGOS_SEPS')),
-  score_buro            NUMBER(4),
+  score_buro            NUMBER(4),                  -- dato original, incluso 0 (normalizado a null en el vector, ADR 0008)
   operaciones_activas   NUMBER(3)     DEFAULT 0 NOT NULL,
   deuda_total           NUMBER(12,2)  DEFAULT 0 NOT NULL,
   deuda_vencida         NUMBER(12,2)  DEFAULT 0 NOT NULL,
@@ -421,15 +421,16 @@ CREATE TABLE tb_evaluacion (
   nivel_endeudamiento   NUMBER(6,4)   NOT NULL,
   flujo_disponible      NUMBER(12,2)  NOT NULL,
   -- 3.3 Modelo
+  -- nano-digital-v2-sin-pd identifica rellenos técnicos: tres PD en 1, score 0, categoría E y corte 0.
   pd_interna            NUMBER(6,5)   NOT NULL CONSTRAINT ck_eval_pdi CHECK (pd_interna BETWEEN 0 AND 1),
   pd_buro               NUMBER(6,5)   NOT NULL CONSTRAINT ck_eval_pdb CHECK (pd_buro BETWEEN 0 AND 1),
-  pd_maestra            NUMBER(6,5)   NOT NULL CONSTRAINT ck_eval_pd CHECK (pd_maestra BETWEEN 0 AND 1),   -- 0,60·interna + 0,40·buró
+  pd_maestra            NUMBER(6,5)   NOT NULL CONSTRAINT ck_eval_pd CHECK (pd_maestra BETWEEN 0 AND 1),   -- 60/40 con ambas fuentes, excepciones en ADR 0008
   score_num             NUMBER(4)     NOT NULL CONSTRAINT ck_eval_score CHECK (score_num BETWEEN 0 AND 1000),
   modelo                VARCHAR2(40)  NOT NULL,
   -- 3.4 Segmentación
   categoria             VARCHAR2(2)   NOT NULL CONSTRAINT ck_eval_categoria CHECK (categoria IN ('A','B','C','D','E')),
   punto_corte           NUMBER(4)     NOT NULL,
-  tasa_raroc            NUMBER(5,2)   NOT NULL,                 -- TNA* de pricing RAROC (%), acotada al techo legal
+  tasa_raroc            NUMBER(5,2)   NOT NULL,                 -- Tasa aplicable de evaluación (%), por perfil en Nanocrédito
   factores_json         CLOB          NOT NULL CONSTRAINT ck_eval_factores CHECK (factores_json IS JSON),
   -- Metodología KISS GLM v15 / nanocrédito v2: capacidad, 5 C's, PD interna / buró / maestra, pricing RAROC y veredicto
   detalle               CLOB          CONSTRAINT ck_eval_detalle CHECK (detalle IS JSON),
