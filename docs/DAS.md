@@ -85,11 +85,11 @@ La arquitectura del sistema sigue un enfoque modular, multicapa y desacoplado, o
 
 | **Capa** | **Estado** | **Implementado (prototipo `dev/pjl-credito`)** | **Objetivo (aún sin implementar)** |
 | :--- | :--- | :--- | :--- |
-| Presentación | Implementado, parcial | Web Trx en Angular (`src/UIs/web`) con rutas *lazy-loaded*, guards de sesión e interceptor JWT; App del socio en React como PWA instalable (`src/UIs/movil`). | App nativa React Native (`.apk`/`.ipa`). |
-| Negocio y Analítica | Implementado, parcial | `core-api` en Groovy 4 + Spring Boot 3 (`frontera`, `control`, `entidad`, `integracion`). El motor aplica la metodología KISS GLM v15.0 de la cooperativa (`MotorScoring.groovy`: capacidad con piso INEC, 5 C's, PD maestra, pricing RAROC y veredicto maestro) y el nanocrédito digital v2 (`MotorNanocredito.groovy`). Motor ML Scoring & RAG en Python (`src/Services/scoring-ml`): XGBoost entrenado con el consolidado de préstamos de la cooperativa y explicación RAG (TF-IDF sobre las políticas); si no responde, el GLM v15. | Orquestador BPMN. Hoy el flujo avanza con `PKG_CREDITO.AVANZAR_ETAPA`. |
+| Presentación | Implementado, parcial | Web Trx en Angular (`web-trx`) con rutas *lazy-loaded*, guards de sesión e interceptor JWT; App del socio en React como PWA instalable (`app-socio`). | App nativa React Native (`.apk`/`.ipa`). |
+| Negocio y Analítica | Implementado, parcial | `core-api` en Groovy 5 + Spring Boot 4.1 (`frontera`, `control`, `entidad`, `integracion`). El motor aplica la metodología KISS GLM v15.0 de la cooperativa (`MotorScoring.groovy`: capacidad con piso INEC, 5 C's, PD maestra, pricing RAROC y veredicto maestro) y el nanocrédito digital v2 (`MotorNanocredito.groovy`). Motor ML Scoring & RAG en Python (`scoring-ml`): XGBoost entrenado con el consolidado de préstamos de la cooperativa y explicación RAG (TF-IDF sobre las políticas); si no responde, el GLM v15. La versión difiere de la del SAD (Groovy 4 / Spring Boot 3.5) para corregir CVE-2026-47884 y CVE-2026-47890; la desviación espera aprobación arquitectónica (ADR-0007 del prototipo). | Orquestador BPMN. Hoy el flujo avanza con `PKG_CREDITO.AVANZAR_ETAPA`. |
 | Plataforma y Seguridad | Objetivo | nginx por app (SPA, proxy de `/api`, CSP); JWT emitido por `core-api`; consentimiento LOPDP exigido en `core-api` y en Oracle; integraciones REST directas. | Reverse Proxy con WAF, Identity Server (SSO + LDAP/AD), API Manager, ESB y Message Queue. |
 | Persistencia y Datos | Implementado | Oracle, esquema `SCORE_PJL`: 29 tablas `tb_*`, 9 vistas `V_*` y las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M` (las «Listas SQL controladas») y el paquete `PKG_CREDITO`. Sin Redis. | Redis opcional; repositorio BI. |
-| Componentes Compartidos | Implementado, parcial | `src/Shared/contracts`: `openapi-v1.yaml` (54 operaciones) y `@pjl/shared-contracts` (tipos TypeScript que usan la Web Trx y la App del socio), generados por `scripts/generar_contratos.py` y comparados con los controladores por `ContratoOpenApiTest`. | `shared-core-security.jar` (la seguridad vive en `core-api`). |
+| Componentes Compartidos | Implementado, parcial | `shared/contracts`: `openapi-v1.yaml` (54 operaciones) y `@pjl/shared-contracts` (tipos TypeScript que usan la Web Trx y la App del socio), generados por `scripts/generar_contratos.py` y comparados con los controladores por `ContratoOpenApiTest`; `shared/core-security`: `shared-core-security.jar` (roles, cédula, claves RSA del JWT, códigos de error), que `core-api` compila como build compuesta. | — |
 | Infraestructura y Despliegue | Implementado, parcial | Imágenes Docker y Docker Compose (`deployments/docker-compose`): Oracle Free, `core-api`, `scoring-ml`, Web, Móvil y Mailpit. | Nube Privada IaaS con 3 subredes, Kubernetes, Terraform/Ansible, APM y Log Storage. |
 | DevOps | Implementado, parcial | Workflows en `.github/workflows` (CI/CD, build con Trivy, SAST con CodeQL y CodeNarc, SonarQube, release y rollback). | Pruebas DAST. |
 
@@ -2436,7 +2436,7 @@ Los diagramas expresan la concurrencia y las decisiones en tiempo de ejecución 
 | SD-00 | `opt` y `loop` | [dictamen = Verificación o monto alto] · [periódico: cierre diario / mensual] | Resumen de los fragmentos de comité (SD-04) y de monitoreo periódico (SD-06). |
 
 ### 7.4. Interfaces de la core-api Invocadas en los Flujos
-La Web Trx (Angular) y la App del socio (React PWA) solo se comunican con `core-api`. La Tabla 7.3 lista los endpoints que implementa el prototipo en el orden del flujo de valor. Los de los diagramas SD-01 a SD-06 son los mismos que define el Word. Todos cuelgan de `/api/v1`, y el contrato completo está en `dev/pjl-credito/src/Shared/contracts/openapi-v1.yaml`. Los roles se verifican en cada endpoint con `@PreAuthorize`, y `/api/v1/movil/**` exige el rol `SOCIO` y filtra por el socio del token.
+La Web Trx (Angular) y la App del socio (React PWA) solo se comunican con `core-api`. La Tabla 7.3 lista los endpoints que implementa el prototipo en el orden del flujo de valor. Los de los diagramas SD-01 a SD-06 son los mismos que define el Word. Todos cuelgan de `/api/v1`, y el contrato completo está en `dev/pjl-credito/docs/openapi-v1.yaml`. Los roles se verifican en cada endpoint con `@PreAuthorize`, y `/api/v1/movil/**` exige el rol `SOCIO` y filtra por el socio del token.
 
 **Tabla 7.3.** Endpoints REST de `core-api` (Groovy / Spring Boot) y su equivalente en el SAD
 
@@ -2626,12 +2626,12 @@ El prototipo no usa las carpetas `/apps`, `/services`, `/platform`, `/infra`, `/
 
 | **Capa (Word)** | **Ruta real** | **Estado** |
 | :--- | :--- | :--- |
-| 1. Presentación (`/apps`) | `src/UIs/web` (Web Trx, Angular) · `src/UIs/movil` (App del socio, React PWA) | Implementado (sin app nativa) |
-| 2. Negocio (`/services`) | `src/Services/core-api`: `frontera/` (REST), `control/` (servicios, `MotorScoring` y `MotorNanocredito`), `entidad/` (repositorios), `integracion/` (clientes del core, externos, nube privada y `ScoringMlCliente`), `simulador/`, `config/` · `src/Services/scoring-ml`: Motor ML Scoring & RAG (Python, XGBoost, scikit-learn, FastAPI) | Implementado |
+| 1. Presentación (`/apps`) | `web-trx` (Web Trx, Angular) · `app-socio` (App del socio, React PWA) | Implementado (sin app nativa) |
+| 2. Negocio (`/services`) | `core-api`: `frontera/` (REST), `control/` (servicios, `MotorScoring` y `MotorNanocredito`), `entidad/` (repositorios), `integracion/` (clientes del core, externos, nube privada y `ScoringMlCliente`), `simulador/`, `config/` · `scoring-ml`: Motor ML Scoring & RAG (Python, XGBoost, scikit-learn, FastAPI) | Implementado |
 | 3. Plataforma (`/platform`) | No existe. Lo que hay: `nginx.conf` de cada app y la seguridad de `core-api` (`config/SeguridadConfig.groovy`) | Objetivo |
 | 4. Infraestructura (`/infra`) | `deployments/docker-compose/`, `deployments/configs/`, el `Dockerfile` de cada pieza, `Makefile` y `mise.toml` | Implementado, parcial |
-| 5. Datos (`/database`) | `src/Database/oracle/01_esquema.sql` a `05_datos_prueba.sql` y `src/Database/migraciones/` | Implementado |
-| 6. Compartidos (`/shared`) | `src/Shared/contracts`: `openapi-v1.yaml` y `@pjl/shared-contracts`, generados por `scripts/generar_contratos.py` | Implementado, parcial (sin `shared-core-security.jar`) |
+| 5. Datos (`/database`) | `database/01_esquema.sql` a `05_datos_prueba.sql` y `database/migraciones/` | Implementado |
+| 6. Compartidos (`/shared`) | `shared/contracts`: `@pjl/shared-contracts`, generado por `scripts/generar_contratos.py` junto con `docs/openapi-v1.yaml` · `shared/core-security`: `shared-core-security.jar` | Implementado |
 | 7. DevOps (`/.github` y `/devops`) | `.github/` y `devops/` en la raíz del repositorio; pruebas en `tests/` y scripts en `scripts/` | Implementado |
 
 **Tabla 8.7.** Componentes de la arquitectura EAI (sección 8.4) en el prototipo
@@ -2648,7 +2648,7 @@ El prototipo no usa las carpetas `/apps`, `/services`, `/platform`, `/infra`, `/
 | Data Stores (Oracle de Listas) | Implementado | Oracle, esquema `SCORE_PJL`; las «Listas SQL controladas» son las vistas `V_*` y `LST_*` (sección 10). |
 | Cache Server (Redis) | Objetivo, opcional | No se usa. `/info/**` guarda en memoria lo que lee de la nube privada. |
 | BI / Reporting, Monitoring y Log Storage | Implementado, parcial | Vistas `V_KPI_ETAPAS`, `V_INDICADORES` y `V_PROVISIONES_RESUMEN` para el panel; `/actuator/health`; bitácora en `tb_auditoria`. APM y Log Storage: Objetivo. |
-| Contratos OpenAPI y bibliotecas compartidas | Implementado, parcial | `src/Shared/contracts/openapi-v1.yaml` y los tipos de `@pjl/shared-contracts` que usan las dos apps; `ContratoOpenApiTest` los compara con los controladores. La biblioteca `shared-core-security.jar` es Objetivo. |
+| Contratos OpenAPI y bibliotecas compartidas | Implementado, parcial | `docs/openapi-v1.yaml` y los tipos de `@pjl/shared-contracts` que usan las dos apps; `ContratoOpenApiTest` los compara con los controladores. La biblioteca `shared-core-security.jar` (`shared/core-security`) la usa `core-api`. |
 
 ---
 
@@ -2723,7 +2723,7 @@ flowchart TB
   end
   subgraph Negocio
     A[core-api :8080 · Groovy / Spring Boot · JWT]
-    S[scoring-ml :8090 · Python · XGBoost + RAG]
+    S[scoring-ml :8000 · Python · XGBoost + RAG]
   end
   subgraph Datos
     O[(Oracle Free :1521 · SCORE_PJL\ntablas, vistas V_* y LST_*, PKG_CREDITO)]
@@ -2754,7 +2754,7 @@ flowchart TB
 | NGINX Reverse Proxy / WAF | Un contenedor nginx por app (`web` en `:8081`, `movil` en `:8082`), sin WAF. TLS: delante de nginx en producción. |
 | API Manager + Identity Server | Dentro de `core-api` (JWT RS256, roles por endpoint). |
 | Backend Principal (Groovy / Spring Boot JVM) | Contenedor `core-api` en `:8080`. |
-| Motor Scoring ML & Orquestador BPMN | Contenedor `scoring-ml` (interno, `:8090`) con el modelo montado desde `src/Services/scoring-ml/modelos`; metodología en `core-api` (`MotorScoring.groovy`); el flujo en Oracle (`PKG_CREDITO.AVANZAR_ETAPA`). |
+| Motor Scoring ML & Orquestador BPMN | Contenedor `scoring-ml` (interno, `:8000`) con el modelo montado desde `scoring-ml/modelos`; metodología en `core-api` (`MotorScoring.groovy`); el flujo en Oracle (`PKG_CREDITO.AVANZAR_ETAPA`). |
 | ESB / Message Queue | Clientes REST de `core-api` (`integracion/`). |
 | Servidor Oracle Database | Contenedor Oracle Free 23 (`gvenzl/oracle-free`) en `:1521`, esquema `SCORE_PJL`. |
 | Core Bancario & LDAP/AD | Simulador del core en `core-api`; sin LDAP/AD. |
@@ -2768,7 +2768,7 @@ flowchart TB
 ### 10.1. Visión General
 El sistema persiste toda su información en una base relacional Oracle (esquema `SCORE_PJL`), sin bases NoSQL ni vectoriales, bajo la norma ISO/IEC 25012 de Calidad de Datos. Las lecturas del proceso salen de 12 vistas: las 9 `V_*` y las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M` de la sección 9. Son las «Listas SQL controladas» del SAD, que desacoplan a la Web y la App de las tablas. Las operaciones de dinero y las transiciones de etapa pasan por el paquete PL/SQL `PKG_CREDITO`. El core bancario no se consulta desde Oracle: `core-api` lo lee por API y guarda lo necesario en `tb_datos_internos`.
 
-> **Adecuación (Anexo A, fila A-04).** El Word (1.0.0) describía tres motores de persistencia con cinco tablas e identificadores `UUID`, y la sección 9 (1.5.0) un esquema `SCORE_PJL` con las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. Esta sección se generó desde `dev/pjl-credito/src/Database/oracle/01_esquema.sql` y `04_vistas.sql`. El esquema `SCORE_PJL`, las listas `LST_*` y `tb_feature_vector_local` (el vector consolidado de CU-2.3) siguen el Word. Equivalencias: `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `UUID` → `NUMBER` con identidad.
+> **Adecuación (Anexo A, fila A-04).** El Word (1.0.0) describía tres motores de persistencia con cinco tablas e identificadores `UUID`, y la sección 9 (1.5.0) un esquema `SCORE_PJL` con las listas `LST_SOCIOS`, `LST_CARTERA_ACTIVA` y `LST_MORA_4M`. Esta sección se generó desde `dev/pjl-credito/database/01_esquema.sql` y `04_vistas.sql`. El esquema `SCORE_PJL`, las listas `LST_*` y `tb_feature_vector_local` (el vector consolidado de CU-2.3) siguen el Word. Equivalencias: `tb_dictamen_scoring` → `tb_evaluacion` + `tb_decision`; `UUID` → `NUMBER` con identidad.
 
 ### 10.2. Modelo de Datos
 El modelo gira en torno a `tb_solicitud_credito`: la solicitud pertenece a un `tb_socio`, se ampara en un `tb_consentimiento_lopdp` y avanza por las subetapas de `tb_subetapa`. Cada etapa del Value Stream deja sus propias tablas, y el desembolso crea un `tb_credito` con su tabla de amortización (`tb_cuota`), pagos, alertas, gestiones de cobranza y provisiones. `tb_auditoria` no tiene claves foráneas.
@@ -3638,8 +3638,8 @@ Este anexo registra cada diferencia entre el Word v7 (1.5.0) y este documento, p
 | A-11 | §4 CU-03 frente a `tb_subetapa` | Subcasos 3.1 Filtros · 3.2 Capacidad · 3.3 Segmentar riesgo (AVAL). | Se conservan los CU del Word. `ARQUITECTURA.md` documenta la correspondencia: CU-3.3 = subetapas 3.3 (Modelo) + 3.4 (Segmentación). | Decisión D4: solo documentar; cambiar el catálogo sería un cambio de código con migración. | No (ver A-19) |
 | A-12 | §4 CU-05 frente a `tb_subetapa` | 5.1 Validar expediente · 5.2 Instrumentar y firmar · 5.3 Desembolsar y legalizar. | `tb_subetapa` tiene los tres subcasos de la §4: 5.1 Validar expediente (la primera llamada a `POST /formalizaciones` verifica la aprobación, la ficha del socio en el core y las declaraciones PEPS; con inconsistencias responde 409), 5.2 Instrumentar y firmar (`POST /formalizaciones` con contrato, pagaré y garantías) y 5.3 Desembolsar y legalizar (`POST /desembolsos`). Los dos subcasos de §6 y §7 (F5.1 aceptación, F5.2 desembolso) se cubren con los mismos endpoints. Migración `2026-12-10_cu05_tres_subcasos.sql`. | La §4 v7 es la especificación más detallada del CU-05. | Sí: alinear §6 y §7 a tres subcasos |
 | A-13 | §8.2 y §8.5 (estructura del monorepo) | `/apps`, `/services`, `/platform`, `/infra`, `/database`, `/shared`, `/.github` y `/devops`. | Tabla 8.6 con la ruta real de cada capa; `/platform` y `/shared` quedan como Objetivo. | El código. | Sí, como tabla de correspondencia |
-| A-14 | §2 y §8.4 (plataforma) | Identity Server SSO + LDAP/AD, API Manager, ESB, Message Queue, Orquestador BPMN, `openapi-v1.yaml`, `@pjl/shared-contracts`. | Tabla 8.7: cada componente con su estado y quién cumple hoy su función (JWT RS256 de `core-api`, clientes REST de `integracion/`, `PKG_CREDITO.AVANZAR_ETAPA` y el scheduler `Programador`). `openapi-v1.yaml` y `@pjl/shared-contracts` ya existen en `src/Shared/contracts`. | El código. | Sí |
-| A-15 | §9 Despliegue | Nube Privada IaaS con 3 subredes, Docker Compose/Kubernetes, Terraform/Ansible, `.apk`/`.ipa`. | §9.1–9.3 como topología objetivo, sin cambios; §9.4 nueva con la topología del prototipo UAT (Docker Compose, Oracle Free, Mailpit, `core-api` :8080, `scoring-ml` :8090, Web :8081, Móvil :8082). | El código. | Sí, la §9.4 |
+| A-14 | §2 y §8.4 (plataforma) | Identity Server SSO + LDAP/AD, API Manager, ESB, Message Queue, Orquestador BPMN, `openapi-v1.yaml`, `@pjl/shared-contracts`. | Tabla 8.7: cada componente con su estado y quién cumple hoy su función (JWT RS256 de `core-api`, clientes REST de `integracion/`, `PKG_CREDITO.AVANZAR_ETAPA` y el scheduler `Programador`). `openapi-v1.yaml` y `@pjl/shared-contracts` ya existen en `shared/contracts`. | El código. | Sí |
+| A-15 | §9 Despliegue | Nube Privada IaaS con 3 subredes, Docker Compose/Kubernetes, Terraform/Ansible, `.apk`/`.ipa`. | §9.1–9.3 como topología objetivo, sin cambios; §9.4 nueva con la topología del prototipo UAT (Docker Compose, Oracle Free, Mailpit, `core-api` :8080, `scoring-ml` :8000, Web :8081, Móvil :8082). | El código. | Sí, la §9.4 |
 | A-16 | §12.1 (firma del JWT) | JWT con firma RSA. | JWT RS256 implementado en `core-api` (`PJL_JWT_CLAVE_PRIVADA` y `PJL_JWT_CLAVE_PUBLICA`). Que lo emita el Identity Server (SSO) sigue como Objetivo. | Decisión D2, ya cumplida en el código. | No: coincide con el Word |
 | A-17 | §4 Actores frente a roles | AsesorNegocios, AnalistaCreditoDatos, AnalistaRiesgoCrediticio, ComiteCreditoJefeCredito, OficialOperaciones, JefeAgencia, AnalistaCarteraRiesgos, GestorCobranza. | Sin cambios en el DAS. `PRODUCT.md` y el README del proyecto usan los nombres del SAD con el rol y el usuario demo al lado. JefeAgencia no tiene rol: Objetivo. | El código (`tb_usuario.rol`). | No |
 | A-18 | Figuras | 24 figuras incrustadas en el Word. | PNG en `docs/V7/img/`; Mermaid donde ya existía (CU, DC, SD, componentes) con enlace a la figura original; PNG para la Figura 4.0 (ArchiMate) y las 9.1 y 9.2 (despliegue). | Formato Markdown. | No |

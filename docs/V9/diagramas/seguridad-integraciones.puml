@@ -1,0 +1,44 @@
+@startuml seguridad-integraciones
+!include estilo-arquitectura.iuml
+title Seguridad e integraciones
+rectangle "Entrada" as EN {
+  component "TLS 1.3, CSP y límites" <<local>> as TLS
+  component "WAF OWASP CRS" <<preparado>> as WAF
+}
+rectangle "Identidad y autorización" as ID {
+  component "JWT RS256 y BCrypt" <<local>> as JWT
+  component "SSO OIDC / LDAP / MFA\nPJL_IDP_*, desactivado" <<preparado>> as SSO
+  component "RBAC por endpoint (@PreAuthorize)\ny filtro por idSocio" <<local>> as RBAC
+}
+rectangle "Datos personales (LOPDP)" as LO {
+  component "Consentimiento firmado y revocable\n403 sin consentimiento" <<local>> as CONS
+  component "tb_auditoria de solo inserción" <<local>> as AUD
+  component "TDE AES-256\nprobado en base desechable" <<preparado>> as TDE
+}
+rectangle "Integración (INT-01 a INT-07)" as IN {
+  component "Clientes con tiempo límite, interruptor\ny reintento solo en GET" <<local>> as CLI
+  component "Contratos JSON Schema" <<local>> as CTR
+  component "Bandeja de salida CloudEvents\nidempotente y auditada" <<local>> as BAN
+}
+rectangle "Institucional" as EX {
+  component "App Core, AVAL, Registro Civil,\nSB/SEPS, UAFE" <<externo>> as SIS
+  component "ESB y contabilidad" <<externo>> as ESB
+}
+TLS -down-> JWT
+WAF -[hidden]right- TLS
+SSO ..> JWT
+JWT -right-> RBAC
+RBAC -down-> CONS
+CONS -right-> AUD
+AUD -[hidden]right- TDE
+CONS -down-> CLI : solo con consentimiento
+CLI .right.> CTR : valida
+CTR <.right. BAN : valida
+CLI -down-> SIS
+BAN -down-> ESB
+legend bottom
+<#E7F4EA>| Implementado y verificado en Docker Compose y kind |
+<#FFF6DD>| Preparado y probado en local; no desplegado en la cooperativa |
+<#F1EAF8>| Sistema externo o institucional; en UAT lo sustituye un simulador |
+endlegend
+@enduml

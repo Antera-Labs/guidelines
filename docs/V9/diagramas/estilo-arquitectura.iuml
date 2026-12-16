@@ -1,0 +1,45 @@
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam titleFontSize 15
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam roundCorner 6
+skinparam nodesep 25
+skinparam ranksep 40
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam NoteBackgroundColor #FFF9E5
+skinparam NoteBorderColor #C9B97A
+skinparam componentStyle rectangle
+skinparam rectangle {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<local>> #E7F4EA
+  BackgroundColor<<preparado>> #FFF6DD
+  BackgroundColor<<externo>> #F1EAF8
+}
+skinparam component {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<local>> #E7F4EA
+  BackgroundColor<<preparado>> #FFF6DD
+  BackgroundColor<<externo>> #F1EAF8
+}
+skinparam node {
+  BorderColor #5B6B64
+  BackgroundColor #FBFCFC
+}
+skinparam database {
+  BorderColor #5B6B64
+  BackgroundColor #E7F4EA
+}
+skinparam activity {
+  BorderColor #5B6B64
+  BackgroundColor #E7F4EA
+  DiamondBackgroundColor #FFF6DD
+  DiamondBorderColor #5B6B64
+  FontSize 12
+}
+hide stereotype

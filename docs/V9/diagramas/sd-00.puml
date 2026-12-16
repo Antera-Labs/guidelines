@@ -1,0 +1,50 @@
+@startuml sd-00
+!include estilo-secuencia.iuml
+title SD-00 · Vista general del ciclo de vida del crédito
+actor "Socio / Asesor" as U
+actor "Personal de crédito" as P
+boundary "web-trx / app-socio" as UI
+control "core-api\n(Groovy / Spring Boot)" as API
+participant "scoring-ml\n(XGBoost + RAG TF-IDF)" as ML
+boundary "Servicios externos y core\n(simulados en UAT)" as EXT
+database "Oracle SCORE_PJL" as DB
+
+== Etapa 1 · Solicitud y captación (ref SD-01) ==
+U -> UI : datos, consentimiento y documentos
+UI -> API : POST /api/v1/solicitudes · kyc · documentos
+API -> EXT : Registro Civil y listas PLA/FT
+API -> DB : solicitud, consentimiento y expediente
+UI <-- API : 201 Created · idSolicitud
+== Etapa 2 · Recolección y consolidación (ref SD-02) ==
+P -> UI : valida datos
+UI -> API : datos-internos · datos-externos
+par core bancario
+  API -> EXT : historial, saldos y pagos
+else buró AVAL y SB/SEPS
+  API -> EXT : score, deudas y calificación
+end
+API -> DB : tb_feature_vector_local
+== Etapa 3 · Evaluación y score, automática (ref SD-03) ==
+API ->> API : evento DatosConsolidados
+API -> ML : PD interna y explicación
+note right of ML : Sin respuesta o modelo no apto:\nrespaldo KISS GLM v15 en core-api
+API -> DB : tb_evaluacion · PD 60/40, score, categoría A–E
+== Etapa 4 · Decisión (ref SD-04) ==
+API -> DB : tb_decision · matriz automática
+opt zona gris o monto alto
+  P -> API : POST /api/v1/decisiones/{id}/comite y fallo con acta
+end
+P -> API : PUT /api/v1/decisiones/{id}/condiciones
+== Etapa 5 · Formalización y desembolso (ref SD-05) ==
+P -> API : POST /api/v1/formalizaciones
+P -> API : POST /api/v1/desembolsos
+API -> DB : PKG_CREDITO.desembolsar
+API -> EXT : acredita el Monto Esperado
+P -> API : legalización del pagaré
+== Etapa 6 · Seguimiento y cobranza (ref SD-06) ==
+loop cierre diario
+  API -> DB : mora, alertas, provisiones PD × LGD × EAD y reporte diario
+end
+P -> API : POST /api/v1/cobranzas
+API ->> EXT : eventos CloudEvents desde la bandeja de salida
+@enduml

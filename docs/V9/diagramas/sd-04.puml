@@ -1,0 +1,41 @@
+@startuml sd-04
+!include estilo-secuencia.iuml
+title SD-04 · Decisión crediticia (CU-04)
+actor "AnalistaCredito" as A
+actor "ComiteCredito" as J
+boundary "DecisionController" as C
+control "EvaluacionServicio" as E
+control "SolicitudServicio" as S
+control "MotorScoring" as M
+database "Oracle SCORE_PJL" as DB
+
+== CU-4.1 Matriz de decisión (automática, sin endpoint) ==
+E -> DB : tb_decision · instancia MATRIZ_AUTOMATICA
+E -> DB : tb_auditoria e int_mensaje_salida (DictamenEmitido)
+A <-- E : dictamen APROBADO, RECHAZADO o SUJETO_VERIFICACION con explicación
+== CU-4.2 Revisión manual / comité ==
+opt «extend» zona gris o monto alto
+  A -> C : POST /api/v1/decisiones/{id}/comite
+  C -> S : derivarComite(id, d)
+  S -> DB : estado EN_COMITE
+  J -> C : PUT /api/v1/decisiones/{id}/comite/fallo
+  C -> S : resolverComite(id, r)
+  S -> S : exige acta, motivo y monto ≤ solicitado
+  S -> DB : tb_decision · instancia COMITE (acta y votos)
+  J <-- C : dictamen final = fallo del comité
+end
+== CU-4.3 Definir condiciones por línea ==
+alt dictamen final APROBADO
+  A -> C : PUT /api/v1/decisiones/{id}/condiciones
+  C -> S : definirCondiciones(id, a)
+  S -> E : guardarCondiciones(id, ev, e, s, ajuste)
+  E -> M : condiciones(ev, e, producto, tiposBien)
+  M --> E : tasa (pricing, tarifario y techo legal), plazo, cupo y garantía
+  E -> DB : tb_condicion_credito
+  A <-- C : 200 OK · habilita SD-05
+else dictamen final RECHAZADO
+  S -> DB : estado RECHAZADA
+  A <-- C : notifica el rechazo
+end
+note over A, DB : Nanocrédito v2: con dictamen APROBADO las condiciones del nivel se guardan solas, sin comité ni analista
+@enduml

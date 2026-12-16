@@ -1,0 +1,30 @@
+@startuml scoring-hibrido
+!include estilo-arquitectura.iuml
+title Flujo del scoring híbrido (CU-03 y CU-4.1)
+start
+:Vector consolidado\n(tb_feature_vector_local);
+if (¿Producto 25?) then (sí)
+  :MotorNanocredito: filtros duros,\npuntaje, PD 60/40 del nivel\nOro / Plata / Bronce y oferta;
+else (no)
+  :Filtros de política: edad, mora propia y externa,\ndemanda, sobreendeudamiento, listas;
+  if (¿scoring-ml responde y el modelo\npuede usarse en este entorno?) then (sí)
+    :PD interna = XGBoost;
+  else (no)
+    :PD interna = KISS GLM v15;
+  endif
+  :PD buró desde el score AVAL;
+  :PD maestra = 60 % interna + 40 % buró;
+  :Capacidad de pago con piso INEC\ny cuota francesa;
+  :5 C's: carácter, capacidad, capital,\ncolateral (con garantía respaldada) y condiciones;
+  :Pricing: fondeo + operación + PD × LGD + margen;
+endif
+if (¿Filtro duro o riesgo\nfuera de política?) then (sí)
+  :RECHAZADO;
+elseif (¿Zona gris, monto alto o\nparámetro OFICIAL ausente?) then (sí)
+  :SUJETO_VERIFICACION → comité;
+else (no)
+  :APROBADO;
+endif
+:Score 0–1000, categoría A–E, factores,\nexplicación RAG y auditoría;
+stop
+@enduml

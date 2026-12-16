@@ -1,0 +1,47 @@
+@startuml sd-02
+!include estilo-secuencia.iuml
+title SD-02 · Recolección y consolidación de datos (CU-02)
+actor "AnalistaCreditoDatos" as U
+boundary "SolicitudController" as C
+control "SolicitudServicio" as S
+control "EvaluacionServicio" as E
+boundary "CoreBancarioCliente" as K
+boundary "ServiciosExternosCliente" as X
+boundary "BandejaSalida" as B
+database "Oracle SCORE_PJL" as DB
+
+== CU-2.1 Validar datos internos ==
+U -> C : POST /api/v1/solicitudes/{id}/datos-internos
+C -> S : validarDatosInternos(id)
+S -> DB : documentos completos → VALIDADO
+S -> K : socio(cedula)
+K --> S : antigüedad, saldos, historial y mora
+S -> DB : tb_datos_internos
+U <-- C : 200 OK · datos internos
+== CU-2.2 Validar datos externos ==
+U -> C : POST /api/v1/solicitudes/{id}/datos-externos
+C -> S : validarDatosExternos(id)
+S -> DB : verifica el consentimiento LOPDP vigente
+break sin consentimiento
+  U <-- C : 403 · consentimiento requerido
+end
+S -> S : consultarExternosEnParalelo(cedula)
+par buró de crédito
+  S ->> X : buro(cedula)
+else central de riesgos SB/SEPS
+  S ->> X : centralRiesgos(cedula)
+end
+X --> S : score y reporte · calificación (máx. 20 s)
+S -> DB : tb_consulta_externa (dos filas)
+== CU-2.3 Centralizar y limpiar (automático) ==
+S -> E : armarEntrada(id, s, socio)
+opt «extend» faltan valores
+  E -> E : imputa ingreso o antigüedad laboral y los cuenta
+end
+S -> E : guardarVector(id, e, extra)
+E -> DB : tb_feature_vector_local
+S -> B : registrar("DatosConsolidados", id, datos)
+B -> DB : int_mensaje_salida (misma transacción)
+S ->> E : evento DatosConsolidados tras el commit → SD-03
+U <-- C : 200 OK · solicitud y resultado
+@enduml

@@ -1,0 +1,50 @@
+@startuml sd-01
+!include estilo-secuencia.iuml
+title SD-01 · Solicitud y captación (CU-01)
+actor "Socio / Asesor" as U
+boundary "web-trx / app-socio" as UI
+boundary "SolicitudController" as C
+control "SolicitudServicio" as S
+control "ConsentimientoServicio" as L
+boundary "ServiciosExternosCliente" as X
+boundary "NubePrivadaCliente" as N
+database "Oracle SCORE_PJL" as DB
+
+== CU-1.1 Recepción de solicitud ==
+U -> UI : datos, monto, plazo, destino y autorización LOPDP
+UI -> C : POST /api/v1/solicitudes
+C -> S : crear(f, canal)
+alt consentimiento firmado o vigente
+  opt firma en este acto
+    S -> L : firmar(idSocio, canal, datos)
+    L -> DB : tb_consentimiento_lopdp
+  end
+  S -> DB : tb_solicitud_credito, tb_actividad_economica,\ntb_situacion_financiera
+  UI <-- C : 201 Created · idSolicitud
+else sin consentimiento LOPDP
+  UI <-- C : 403 · consentimiento requerido
+end
+== CU-1.2 Validación de identidad (KYC) ==
+UI -> C : POST /api/v1/solicitudes/{id}/kyc
+C -> S : validarIdentidad(id)
+S -> X : registroCivil(cedula)
+S -> X : listasRestrictivas(cedula)
+S -> DB : tb_validacion_kyc
+alt identidad válida y sin coincidencias
+  UI <-- C : 200 OK · habilita documentos
+else datos no confirmados
+  UI <-- C : 200 OK · OBSERVADO, verificación presencial
+else coincidencia PLA/FT
+  UI <-- C : 422 · BLOQUEADA, derivada a Cumplimiento
+end
+== CU-1.3 Recolección documental ==
+U -> UI : cédula, ingresos, planilla y respaldos
+UI -> C : POST /api/v1/solicitudes/{id}/documentos
+C -> S : registrarDocumento(id, tipo, archivo, garantia, valorGarantia)
+opt «extend» existe garantía (solo personal)
+  S -> S : valida código (A11 a A13) y cobertura
+end
+S -> N : guardarDocumento(cedula, idSolicitud, nombre, …)
+S -> DB : tb_documento con huella, garantía y valor
+UI <-- C : 201 Created · habilita SD-02
+@enduml

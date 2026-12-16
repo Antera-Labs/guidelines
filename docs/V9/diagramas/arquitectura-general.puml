@@ -1,0 +1,60 @@
+@startuml arquitectura-general
+!include estilo-arquitectura.iuml
+title Arquitectura general y las 7 capas del System-Monorepo
+rectangle "1 · Presentación" as P1 {
+  component "web-trx\nAngular 22" <<local>> as WEB
+  component "app-socio\nReact 19 PWA" <<local>> as APP
+  component "app-nativa\nReact Native (tipos y pruebas)" <<preparado>> as NAT
+}
+rectangle "3 · Plataforma" as P3 {
+  component "Gateway NGINX / Ingress\nTLS 1.3 y CSP" <<local>> as GW
+  component "WAF ModSecurity CRS" <<preparado>> as WAF
+  component "API Manager Kong\n(config declarativa)" <<preparado>> as KONG
+  component "SSO / LDAP / MFA\n(adaptador OIDC)" <<preparado>> as IDP
+}
+rectangle "2 · Negocio" as P2 {
+  component "core-api · Groovy 5 / Spring Boot 4.1\nBCE, KISS GLM v15, RBAC, LOPDP" <<local>> as API
+  component "scoring-ml · FastAPI\nXGBoost + RAG TF-IDF" <<local>> as ML
+  component "Proceso BPMN\n6 etapas" <<preparado>> as BPMN
+}
+rectangle "5 · Datos" as P5 {
+  database "Oracle 23 · SCORE_PJL\n29 tablas, V_*, LST_*, PKG_CREDITO" as ORA
+}
+rectangle "6 · Compartidos" as P6 {
+  component "shared/contracts · OpenAPI" <<local>> as CON
+  component "shared/core-security" <<local>> as SEG
+}
+rectangle "4 · Infraestructura" as P4 {
+  component "k8s/ y Docker Compose" <<local>> as K8S
+  component "Terraform y Ansible" <<preparado>> as IAC
+  component "Prometheus, Grafana, Loki, OTel" <<preparado>> as OBS
+}
+rectangle "7 · DevOps" as P7 {
+  component "GitHub Actions: pruebas, CodeQL,\nTrivy, SonarQube y publicación" <<local>> as CI
+}
+rectangle "Sistemas institucionales y externos" as EXT {
+  component "ESB / MQ" <<externo>> as ESB
+  component "App Core y contabilidad" <<externo>> as CORE
+  component "Buró AVAL, SB/SEPS,\nRegistro Civil, UAFE" <<externo>> as BUR
+}
+WEB -down-> GW
+APP -down-> GW
+WAF -right-> GW
+GW -down-> API : /api/v1
+KONG ..> API
+IDP ..> API : OIDC
+API -right-> ML : /v1/pd
+API -down-> ORA : JDBC
+API -down-> ESB : bandeja de salida
+API -down-> CORE
+API -down-> BUR
+ORA -[hidden]down- CON
+ORA -[hidden]down- SEG
+CORE -[hidden]down- K8S
+K8S -[hidden]down- CI
+legend bottom
+<#E7F4EA>| Implementado y verificado en Docker Compose y kind |
+<#FFF6DD>| Preparado y probado en local; no desplegado en la cooperativa |
+<#F1EAF8>| Sistema externo o institucional; en UAT lo sustituye un simulador |
+endlegend
+@enduml

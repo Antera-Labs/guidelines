@@ -1,0 +1,143 @@
+@startuml dc-01
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+title DC-01 · Solicitud y captación (CU-01)
+
+class "ClienteSolicitante\nrol SOCIO" as R_SOCIO <<rol>>
+class "AsesorNegocios\nrol ASESOR" as R_ASESOR <<rol>>
+class "OficialCumplimientoPLAFT\nrol CUMPLIMIENTO" as R_CUMPLIMIENTO <<rol>>
+
+class MovilController <<boundary>> {
+  + crear(f: Map): Map
+  + identidad(id: Long): ResponseEntity<Map>
+  + documento(id: Long, tipo: String, archivo: MultipartFile): List<Map>
+  + enviar(id: Long): Map
+}
+class SolicitudController <<boundary>> {
+  + crear(f: Map): Map
+  + kyc(id: Long): ResponseEntity<Map>
+  + documento(id, tipo, archivo, garantia, valorGarantia): List<Map>
+}
+
+class SolicitudServicio <<control>> {
+  + crear(f: Map, canal: String): Map
+  + validarIdentidad(id: Long): Map
+  + registrarDocumento(id, tipo, archivo, garantia, valorGarantia): List<Map>
+}
+class ConsentimientoServicio <<control>> {
+  + firmar(idSocio: Long, canal: String, datos: Map): Long
+  + revocar(idSocio: Long, idConsentimiento: Long): List<Map>
+}
+class Cedula <<control>>
+
+class ServiciosExternosCliente <<adaptador>> {
+  + registroCivil(cedula: String): Map
+  + listasRestrictivas(cedula: String): Map
+}
+class NubePrivadaCliente <<adaptador>> {
+  + guardarDocumento(cedula, idSolicitud, nombre, contenido, mime): String
+  + leerDocumento(uri: String): Map
+}
+
+class tb_consentimiento_lopdp <<entity>> {
+  {field} id_consentimiento: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} firma_hash: VARCHAR2(64)
+  {field} vigente_hasta: DATE
+  {field} revocado: CHAR(1)
+}
+class tb_solicitud_credito <<entity>> {
+  {field} id_solicitud: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} id_producto: NUMBER(6) «FK»
+  {field} destino: VARCHAR2(250)
+  {field} monto_solicitado: NUMBER(12,2)
+  {field} plazo_meses: NUMBER(3)
+  {field} estado: VARCHAR2(15)
+}
+class tb_validacion_kyc <<entity>> {
+  {field} id_kyc: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} cedula_verificada: CHAR(1)
+  {field} datos_validados: CHAR(1)
+  {field} lista_uafe: VARCHAR2(16)
+  {field} resultado: VARCHAR2(10)
+}
+class tb_documento <<entity>> {
+  {field} id_documento: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} tipo: VARCHAR2(20)
+  {field} hash_sha256: VARCHAR2(64)
+  {field} garantia: VARCHAR2(3)
+  {field} valor_garantia: NUMBER(12,2)
+}
+
+R_ASESOR -[hidden]right- R_SOCIO
+R_SOCIO -[hidden]right- R_CUMPLIMIENTO
+SolicitudController -[hidden]right- MovilController
+R_ASESOR -[hidden]down- SolicitudController
+R_SOCIO -[hidden]down- MovilController
+SolicitudServicio -[hidden]right- ConsentimientoServicio
+ConsentimientoServicio -[hidden]right- Cedula
+SolicitudController -[hidden]down- SolicitudServicio
+MovilController -[hidden]down- ConsentimientoServicio
+MovilController -[hidden]down- Cedula
+ServiciosExternosCliente -[hidden]right- NubePrivadaCliente
+SolicitudServicio -[hidden]down- ServiciosExternosCliente
+ConsentimientoServicio -[hidden]down- NubePrivadaCliente
+tb_validacion_kyc -[hidden]right- tb_solicitud_credito
+tb_solicitud_credito -[hidden]right- tb_consentimiento_lopdp
+ServiciosExternosCliente -[hidden]down- tb_validacion_kyc
+NubePrivadaCliente -[hidden]down- tb_solicitud_credito
+NubePrivadaCliente -[hidden]down- tb_consentimiento_lopdp
+tb_validacion_kyc -[hidden]down- tb_documento
+R_SOCIO -[norank]-> MovilController : solicita desde la app
+R_ASESOR -[norank]-> SolicitudController : registra en agencia
+R_CUMPLIMIENTO -[norank]-> tb_validacion_kyc : revisa BLOQUEADA
+MovilController -[norank]-> SolicitudServicio
+SolicitudController -[norank]-> SolicitudServicio
+MovilController -[norank]-> ConsentimientoServicio
+SolicitudServicio .[norank].> Cedula : valida
+SolicitudServicio -[norank]-> ServiciosExternosCliente : CU-1.2
+SolicitudServicio -[norank]-> NubePrivadaCliente : CU-1.3
+ConsentimientoServicio -[norank]-> tb_consentimiento_lopdp : firma
+SolicitudServicio -[norank]-> tb_solicitud_credito : CU-1.1
+SolicitudServicio -[norank]-> tb_validacion_kyc
+SolicitudServicio -[norank]-> tb_documento
+tb_consentimiento_lopdp "0..1" -[norank]- "0..*" tb_solicitud_credito
+tb_solicitud_credito "1" *-[norank]- "0..1" tb_validacion_kyc
+tb_solicitud_credito "1" *-[norank]- "0..*" tb_documento
+
+legend bottom
+|= Clase del diccionario (SAD §6.3) |= Realización en el código |
+| RecepcionDeSolicitud, BDSolicitudes | SolicitudServicio.crear · tb_solicitud_credito |
+| ValidacionDeIdentidadKYC, ServicioRegistroCivil | SolicitudServicio.validarIdentidad · ServiciosExternosCliente · tb_validacion_kyc |
+| RecoleccionDocumental, RepositorioExpedienteDigital | SolicitudServicio.registrarDocumento · NubePrivadaCliente · tb_documento |
+endlegend
+@enduml

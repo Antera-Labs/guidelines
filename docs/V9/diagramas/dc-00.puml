@@ -1,0 +1,165 @@
+@startuml dc-00
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+hide members
+skinparam packageBorderColor #8A9A92
+skinparam packageFontSize 13
+title DC-00 · Diagrama de clases general integrado (6 etapas, patrón BCE)
+
+package "1. Solicitud y captación (DC-01)" as E1 {
+  class SolicitudController <<boundary>>
+  class MovilController <<boundary>>
+  class SolicitudServicio <<control>>
+  class ConsentimientoServicio <<control>>
+  class tb_solicitud_credito <<entity>>
+  class tb_consentimiento_lopdp <<entity>>
+  class tb_validacion_kyc <<entity>>
+  class tb_documento <<entity>>
+}
+package "2. Recolección y consolidación (DC-02)" as E2 {
+  class DatosConsolidados <<control>>
+  class tb_datos_internos <<entity>>
+  class tb_consulta_externa <<entity>>
+  class tb_feature_vector_local <<entity>>
+}
+package "3. Evaluación y score (DC-03)" as E3 {
+  class EvaluacionServicio <<control>>
+  class MotorScoring <<control>>
+  class MotorNanocredito <<control>>
+  class tb_evaluacion <<entity>>
+}
+package "4. Decisión (DC-04)" as E4 {
+  class DecisionController <<boundary>>
+  class tb_decision <<entity>>
+  class tb_condicion_credito <<entity>>
+}
+package "5. Formalización y desembolso (DC-05)" as E5 {
+  class FormalizacionController <<boundary>>
+  class ContabilidadServicio <<control>>
+  class tb_credito <<entity>>
+  class tb_cuota <<entity>>
+}
+package "6. Seguimiento y cobranza (DC-06)" as E6 {
+  class CarteraController <<boundary>>
+  class Programador <<control>>
+  class CarteraServicio <<control>>
+  class tb_alerta_cartera <<entity>>
+  class tb_gestion_cobranza <<entity>>
+  class tb_provision <<entity>>
+  class tb_pago <<entity>>
+}
+package "Adaptadores de integración" as A {
+  class ScoringMlCliente <<adaptador>>
+  class ServiciosExternosCliente <<adaptador>>
+  class NubePrivadaCliente <<adaptador>>
+  class CoreBancarioCliente <<adaptador>>
+  class BandejaSalida <<adaptador>>
+}
+SolicitudController -[hidden]right- MovilController
+MovilController -[hidden]right- ConsentimientoServicio
+tb_validacion_kyc -[hidden]right- SolicitudServicio
+SolicitudServicio -[hidden]right- tb_consentimiento_lopdp
+SolicitudController -[hidden]down- tb_validacion_kyc
+MovilController -[hidden]down- SolicitudServicio
+ConsentimientoServicio -[hidden]down- tb_consentimiento_lopdp
+tb_documento -[hidden]right- tb_solicitud_credito
+tb_validacion_kyc -[hidden]down- tb_documento
+SolicitudServicio -[hidden]down- tb_solicitud_credito
+DatosConsolidados -[hidden]right- tb_datos_internos
+tb_datos_internos -[hidden]right- tb_consulta_externa
+tb_consulta_externa -[hidden]right- tb_feature_vector_local
+tb_documento -[hidden]down- DatosConsolidados
+tb_solicitud_credito -[hidden]down- tb_datos_internos
+tb_solicitud_credito -[hidden]down- tb_consulta_externa
+tb_solicitud_credito -[hidden]down- tb_feature_vector_local
+EvaluacionServicio -[hidden]right- MotorScoring
+MotorScoring -[hidden]right- DecisionController
+DatosConsolidados -[hidden]down- EvaluacionServicio
+tb_datos_internos -[hidden]down- MotorScoring
+tb_consulta_externa -[hidden]down- DecisionController
+tb_evaluacion -[hidden]right- MotorNanocredito
+MotorNanocredito -[hidden]right- tb_decision
+tb_decision -[hidden]right- tb_condicion_credito
+EvaluacionServicio -[hidden]down- tb_evaluacion
+MotorScoring -[hidden]down- MotorNanocredito
+DecisionController -[hidden]down- tb_decision
+DecisionController -[hidden]down- tb_condicion_credito
+FormalizacionController -[hidden]right- ContabilidadServicio
+ContabilidadServicio -[hidden]right- CarteraController
+CarteraController -[hidden]right- Programador
+tb_evaluacion -[hidden]down- FormalizacionController
+MotorNanocredito -[hidden]down- ContabilidadServicio
+tb_decision -[hidden]down- CarteraController
+tb_condicion_credito -[hidden]down- Programador
+tb_credito -[hidden]right- tb_cuota
+tb_cuota -[hidden]right- CarteraServicio
+CarteraServicio -[hidden]right- tb_pago
+FormalizacionController -[hidden]down- tb_credito
+ContabilidadServicio -[hidden]down- tb_cuota
+CarteraController -[hidden]down- CarteraServicio
+Programador -[hidden]down- tb_pago
+ScoringMlCliente -[hidden]right- ServiciosExternosCliente
+ServiciosExternosCliente -[hidden]right- tb_alerta_cartera
+tb_alerta_cartera -[hidden]right- tb_gestion_cobranza
+tb_gestion_cobranza -[hidden]right- tb_provision
+tb_credito -[hidden]down- ScoringMlCliente
+tb_cuota -[hidden]down- ServiciosExternosCliente
+CarteraServicio -[hidden]down- tb_alerta_cartera
+tb_pago -[hidden]down- tb_gestion_cobranza
+tb_pago -[hidden]down- tb_provision
+NubePrivadaCliente -[hidden]right- CoreBancarioCliente
+CoreBancarioCliente -[hidden]right- BandejaSalida
+ScoringMlCliente -[hidden]down- NubePrivadaCliente
+ServiciosExternosCliente -[hidden]down- CoreBancarioCliente
+tb_alerta_cartera -[hidden]down- BandejaSalida
+SolicitudController -[norank]-> SolicitudServicio
+MovilController -[norank]-> SolicitudServicio
+MovilController -[norank]-> ConsentimientoServicio
+DecisionController -[norank]-> SolicitudServicio
+FormalizacionController -[norank]-> SolicitudServicio
+SolicitudServicio -[norank]-> tb_validacion_kyc
+SolicitudServicio -[norank]-> tb_documento
+SolicitudServicio -[norank]-> tb_solicitud_credito
+ConsentimientoServicio -[norank]-> tb_consentimiento_lopdp
+SolicitudServicio .[norank].> DatosConsolidados : publica
+DatosConsolidados .[norank].> EvaluacionServicio : dispara
+EvaluacionServicio -[norank]-> MotorScoring
+EvaluacionServicio -[norank]-> MotorNanocredito
+EvaluacionServicio -[norank]-> tb_evaluacion
+EvaluacionServicio -[norank]-> tb_decision
+SolicitudServicio -[norank]-> ContabilidadServicio
+Programador -[norank]-> CarteraServicio
+CarteraController -[norank]-> CarteraServicio
+CarteraServicio -[norank]-> tb_gestion_cobranza
+tb_solicitud_credito -[norank]-> tb_credito : origina
+tb_credito -[norank]-> tb_cuota
+legend bottom
+Los adaptadores los usan SolicitudServicio, EvaluacionServicio, CarteraServicio y ContabilidadServicio (detalle en DC-01 a DC-06).
+endlegend
+@enduml

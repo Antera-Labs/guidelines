@@ -1,0 +1,46 @@
+@startuml sd-03
+!include estilo-secuencia.iuml
+title SD-03 · Evaluación y cálculo del score (CU-03, automático)
+participant "Evento DatosConsolidados" as V
+control "EvaluacionServicio" as E
+control "ParametroServicio" as P
+control "MotorScoring" as M
+control "MotorNanocredito" as NN
+boundary "ScoringMlCliente" as C
+participant "scoring-ml\n(XGBoost + RAG TF-IDF)" as ML
+database "Oracle SCORE_PJL" as DB
+
+V ->> E : alConsolidar(evento)
+E -> E : evaluar(id) en transacción nueva e idempotente
+E -> DB : vector, datos internos, externos y KYC
+E -> P : paraEvaluacion(idProducto, nanocredito)
+P -> DB : par_valor vigente
+alt producto 25 · Nanocrédito Digital v2
+  E -> NN : evaluar(e, producto)
+  NN --> E : filtros, puntaje, nivel Oro/Plata/Bronce y oferta
+else productos KISS GLM v15
+  E -> C : pd(solicitud)
+  C -> ML : POST /v1/pd
+  alt responde en 3 s (y, en producción, aptoProduccion = true)
+    ML --> C : PD y factores del modelo
+  else caído, lento o modelo no apto
+    C --> E : sin PD → respaldo determinístico GLM v15
+  end
+  E -> M : evaluar(e, ml)
+  group Motor KISS GLM v15 (core-api)
+    M -> M : CU-3.1 filtros: edad, mora, demanda, sobreendeudamiento y listas
+    M -> M : CU-3.2 capacidad: piso INEC, cuota francesa, endeudamiento
+    M -> M : CU-3.3 PD maestra = 60 % interna + 40 % buró, 5 C's y pricing
+    M -> M : CU-3.4 score 0–1000, categoría A–E y veredicto
+  end
+  M --> E : resultado con factores de contribución
+  E -> C : explicacion(dictamen, motivo, factores)
+  C -> ML : POST /v1/explicacion
+  ML --> E : texto con las políticas que lo respaldan
+end
+E -> E : aplicarParametros(ev, producto)
+note right of E : En producción, sin parámetros OFICIAL,\nun APROBADO pasa a SUJETO_VERIFICACION
+E -> DB : tb_evaluacion
+E -> E : CU-4.1 matriz de decisión → SD-04
+note over V, DB : Si core-api cae tras el commit, Programador.recuperarEvaluaciones retoma la solicitud pendiente (una sola vez)
+@enduml

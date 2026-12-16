@@ -1,0 +1,55 @@
+@startuml despliegue
+!include estilo-arquitectura.iuml
+title Despliegue físico · Kubernetes (namespace pjl-credito) y nube privada
+node "Clientes" as CL {
+  component "Navegador del personal" as NAV
+  component "Teléfono del socio (PWA)" as TEL
+}
+node "Subred DMZ" as DMZ {
+  component "Ingress NGINX · TLS 1.3" <<local>> as ING
+  component "WAF ModSecurity CRS" <<preparado>> as WAF
+  component "API Manager e\nIdentity Server" <<preparado>> as AMI
+}
+node "Subred privada de aplicación · clúster Kubernetes" as K8S {
+  component "web-trx ×2 · 8080" <<local>> as WEB
+  component "app-socio ×2 · 8080" <<local>> as APP
+  component "core-api ×2–4 (HPA) · 8080" <<local>> as API
+  component "scoring-ml ×2–6 (HPA) · 8000" <<local>> as ML
+  component "Prometheus, Grafana,\nLoki, OTel" <<preparado>> as OBS
+  component "ConfigMap, Secret,\n6 NetworkPolicy, 4 PDB,\nPVC del expediente" <<local>> as REC
+}
+node "Subred privada de datos" as DAT {
+  database "Oracle 23 · SCORE_PJL\n(StatefulSet solo en pruebas)" as ORA
+  component "App Core y LDAP/AD" <<externo>> as CORE
+}
+node "Integración" as INT {
+  component "ESB / Message Queue" <<externo>> as ESB
+  component "AVAL, SB/SEPS,\nRegistro Civil, UAFE" <<externo>> as EXT
+}
+NAV -down-> ING : HTTPS 443
+TEL -down-> ING : HTTPS 443
+WAF .right.> ING
+ING -[hidden]right- AMI
+ING -down-> WEB
+ING -down-> APP
+ING -down-> API : /api
+WEB -[hidden]right- APP
+APP -[hidden]right- API
+WEB -[hidden]down- REC
+API -down-> ML
+API -down-> OBS : métricas y trazas
+REC -[hidden]right- ML
+ML -[hidden]right- OBS
+REC -[hidden]down- ESB
+API -down--> ESB
+API -down--> ORA : 1521
+ESB -down-> EXT : VPN / TLS 1.3
+ESB -down-> CORE
+ESB -[hidden]right- ORA
+ORA -[hidden]down- CORE
+legend bottom
+<#E7F4EA>| Implementado y verificado en Docker Compose y kind |
+<#FFF6DD>| Preparado y probado en local; no desplegado en la cooperativa |
+<#F1EAF8>| Sistema externo o institucional; en UAT lo sustituye un simulador |
+endlegend
+@enduml
