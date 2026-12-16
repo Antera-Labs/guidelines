@@ -1,28 +1,28 @@
-# core-api · JUnit · 107 pruebas, 0 fallas, 0 omitidas · 2026-12-16T20:13:15Z
-# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+# core-api · JUnit · 107 pruebas, 0 fallas, 0 omitidas · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
 
-testsuite ec.coop.pjl.credito.ActividadEconomicaTest tests=2 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:09:54.861Z
+testsuite ec.coop.pjl.credito.ActividadEconomicaTest tests=2 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:17.573Z
    · seTomaDeLaSolicitudEnOrdenDeDetalle()
    · sinDeclaracionNoSeInventa()
-testsuite ec.coop.pjl.credito.ConsultasParalelasTest tests=2 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:09:59.090Z
+testsuite ec.coop.pjl.credito.ConsultasParalelasTest tests=2 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:20.170Z
    · buroYCentralDeRiesgosConcurren()
    · laFallaDeUnaFuenteSePropagaComoErrorIntegracion()
-testsuite ec.coop.pjl.credito.ContabilidadTest tests=5 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:07.914Z
+testsuite ec.coop.pjl.credito.ContabilidadTest tests=5 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:26.703Z
    · laProvisionEsUnSaldoPorCategoriaYNoAdmiteOtraCuenta()
    · sinMensajeriaNoHaceNada()
    · elPagoCuadraYSuOrigenDependeDelCanal()
    · elDesembolsoCuadraYCumpleElContrato()
    · acreditarMasQueElNetoNoSeContabiliza()
-testsuite ec.coop.pjl.credito.ContratoOpenApiTest tests=1 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:09.791Z
+testsuite ec.coop.pjl.credito.ContratoOpenApiTest tests=1 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:28Z
    · elContratoCubreTodosLosEndpoints()
-testsuite ec.coop.pjl.credito.DecodificadorJwtTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:18.846Z
+testsuite ec.coop.pjl.credito.DecodificadorJwtTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:35.333Z
    · sinIdpConfiguradoRechazaTokensDeOtroEmisor()
    · rechazaSinSegundoFactor()
    · aceptaPersonalDelIdpConMfaYNormalizaElRol()
    · rechazaSocioRolInventadoEmisorAjenoYFirmaDesconocida()
    · aceptaLosTokensPropiosConOSinIdp()
    · claimDeRolConfigurable()
-testsuite ec.coop.pjl.credito.EquivalenciaExcelTest tests=11 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:22.275Z
+testsuite ec.coop.pjl.credito.EquivalenciaExcelTest tests=11 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:37.506Z
    · evaluadorV15RiesgoYCincoC()
    · enProduccionUnModeloNoAprobadoNoInterviene()
    · nanocreditoEvaluador()
@@ -34,14 +34,14 @@ testsuite ec.coop.pjl.credito.EquivalenciaExcelTest tests=11 skipped=0 failures=
    · nanocreditoCuotasDelSimulador()
    · evaluadorV15PricingYVeredicto()
    · nanocreditoConsultasRecientesAlBuro()
-testsuite ec.coop.pjl.credito.IdpFederadoTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:26.093Z
+testsuite ec.coop.pjl.credito.IdpFederadoTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:40.349Z
    · otroEmisorOFirmaNoPublicadaSeRechazan()
    · unGrupoDelDirectorioSeTraduceAlRolDelPersonalConMfa()
    · laRotacionDeClavesDelIdpSeAplicaSinReiniciar()
    · gruposDeDosRolesOSinCorrespondenciaSeRechazan()
    · sinSegundoFactorElTokenDelIdpSeRechaza()
    · laConfiguracionExigeHttpsYEmisor()
-testsuite ec.coop.pjl.credito.IntegracionContratosTest tests=8 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:27.695Z
+testsuite ec.coop.pjl.credito.IntegracionContratosTest tests=8 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:41.948Z
    · enSemiabiertoUnaFallaVuelveAAbrirYSoloPasaUnaPrueba()
    · elInterruptorSeAbreTrasFallasSeguidasYSeCierraAlRecuperarse()
    · unaRespuestaFueraDeContratoNoEntraAlProcesoDeCredito()
@@ -50,21 +50,21 @@ testsuite ec.coop.pjl.credito.IntegracionContratosTest tests=8 skipped=0 failure
    · elBuroPuedeResponderSinScoreCuandoNoTieneHistorial()
    · losDatosDelSimuladorUatCumplenLosContratos()
    · lasCedulasYCuentasSeEnmascaranEnLaAuditoria()
-testsuite ec.coop.pjl.credito.IntegracionResilienciaTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:31.902Z
+testsuite ec.coop.pjl.credito.IntegracionResilienciaTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:45.227Z
    · consultaIdempotenteSeReintentaAnte503YRecupera()
    · tiempoLimiteDeLecturaCortaYSeReintentaHastaElMaximo()
    · operacionQueCambiaEstadoNoSeReintenta()
    · errorDelClienteNoSeReintenta()
    · sinReintentosLaFallaSubeComoErrorIntegracion()
    · politicaRechazaValoresInvalidos()
-testsuite ec.coop.pjl.credito.MensajeriaTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:33.427Z
+testsuite ec.coop.pjl.credito.MensajeriaTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:46.379Z
    · elSobreCumpleCloudEvents10YSuContrato()
    · unEventoFueraDeContratoNoSeRegistra()
    · laBandejaDesactivadaNoEscribe()
    · losReintentosEsperanExponencialmenteConTope()
    · elPublicadorEnviaCloudEventEstructuradoConIdempotenciaYCorrelacion()
    · laCorrelacionSoloAceptaIdentificadoresValidos()
-testsuite ec.coop.pjl.credito.MotorScoringTest tests=45 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:10:34.456Z
+testsuite ec.coop.pjl.credito.MotorScoringTest tests=45 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:28:47.129Z
    · montoAltoVaAComite()
    · glmV15ReproduceLaHoja()
    · nanoNivelPlataApruebaDentroDelCupoDelNivel()
@@ -111,14 +111,14 @@ testsuite ec.coop.pjl.credito.MotorScoringTest tests=45 skipped=0 failures=0 err
    · comparaNombresContraElRegistroCivil()
    · nanoSinParametrosEnOracleNoEvalua()
    Ofertas validadas: [BRONCE:44770, PLATA:44283, ORO:44377]; ajustadas por capacidad: [BRONCE:955, PLATA:546]
-testsuite ec.coop.pjl.credito.ParametrosInstitucionalesTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:11:26.310Z
+testsuite ec.coop.pjl.credito.ParametrosInstitucionalesTest tests=6 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:29:39.074Z
    · fueraDeProduccionLaFaltaSeInformaPeroNoBloquea()
    · elEntornoProductivoSeDetectaPorPropiedadOPerfil()
    · sinParametrosElMargenEsElProxyDelModuloV15()
    · conCapitalYCostoDelCapitalElMargenEsElRarocCompleto()
    · enProduccionFaltaUnParametroOficialYLaAprobacionNoEsAutomatica()
    · enProduccionUnRechazoNoCambiaYConTodoOficialLaAprobacionSigue()
-testsuite ec.coop.pjl.credito.SeguridadCompartidaTest tests=3 skipped=0 failures=0 errors=0 timestamp=2026-12-16T20:11:26.371Z
+testsuite ec.coop.pjl.credito.SeguridadCompartidaTest tests=3 skipped=0 failures=0 errors=0 timestamp=2026-12-16T21:29:39.143Z
    · cargaUnParRsaDe2048BitsEnPem()
    · rechazaClavesRsaDeMenosDe2048Bits()
    · elPersonalIncluyeLosActoresDelSadYNoAlSocio()

@@ -1,5 +1,5 @@
-# Navegador real (tests/navegador/navegador_sad.py) · 2026-12-16T20:13:15Z
-# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+# Navegador real (tests/navegador/navegador_sad.py) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
 
 [OK ] web-trx: sin sesión, una ruta protegida lleva al ingreso — http://localhost:8081/ingreso
 [OK ] web-trx: la carga inicial de pespinosa trae sesión y panel sin avisos de error

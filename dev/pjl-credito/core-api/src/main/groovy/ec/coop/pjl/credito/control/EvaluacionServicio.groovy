@@ -17,6 +17,7 @@ import groovy.transform.CompileStatic
 import groovy.transform.TupleConstructor
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.dao.DataAccessException
 import org.springframework.dao.NonTransientDataAccessResourceException
 import org.springframework.dao.RecoverableDataAccessException
 import org.springframework.dao.TransientDataAccessException
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.CannotCreateTransactionException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.TransactionException
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
@@ -132,24 +134,16 @@ class EvaluacionServicio {
                         'El motor falló varias veces por la misma causa. Corrígela y vuelve a validar los datos externos.', ACTOR, false)
                 log.error("SD-03 detenido para la solicitud ${id} tras ${fallos} fallos: requiere intervención. Causa: ${ex.message}")
             }
-        } catch (Exception otro) {
-            log.warn("No se pudo registrar el fallo de SD-03 de la solicitud ${id}: ${otro.message}")
+        } catch (DataAccessException | TransactionException otro) {     // Oracle no respondió: el próximo intento lo registra
+            log.warn("No se pudo registrar el fallo de SD-03 de la solicitud ${id}", otro)
         }
     }
 
-    /** Recuperación: reintenta SD-03 de las solicitudes consolidadas que quedaron sin decisión. */
+    /** Recuperación: repite SD-03, cada una aislada de las demás, y devuelve cuántas quedaron con decisión. */
     int recuperarPendientes(int minutos) {
-        int hechas = 0
-        pendientes(minutos).each { Long id ->
-            try {
-                nuevaTransaccion.execute { evaluar(id) }
-                hechas++
-            } catch (Exception ex) {
-                log.warn("Recuperación de SD-03 para la solicitud ${id} falló: ${ex.message}")
-                registrarFallo(id, ex)
-            }
-        }
-        hechas
+        List<Long> ids = pendientes(minutos)
+        ids.each { Long id -> alConsolidar(new DatosConsolidados(id)) }
+        ids ? bd.valor("SELECT COUNT(*) FROM tb_decision WHERE instancia = 'MATRIZ_AUTOMATICA' AND id_solicitud IN (:ids)", [ids: ids]) as int : 0
     }
 
     /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos} y con intentos disponibles. */

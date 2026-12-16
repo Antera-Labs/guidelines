@@ -122,8 +122,8 @@ class IntegracionContratosTest {
     @Test
     void elBuroPuedeResponderSinScoreCuandoNoTieneHistorial() {
         Map r = [score: null, deudaVencida: 0, maxDiasMora24m: 0, demandaJudicial: false]
-        assertTrue(ContratosIntegracion.validar('buro', r).isEmpty())
-        assertFalse(ContratosIntegracion.validar('buro', r.findAll { it.key != 'score' }).isEmpty(), 'omitir el campo no equivale a «sin historial»')
+        assertTrue(ContratosIntegracion.validar('buro', r).empty)
+        assertFalse(ContratosIntegracion.validar('buro', r.findAll { it.key != 'score' }).empty, 'omitir el campo no equivale a «sin historial»')
     }
 
     /** Un 404 es «el buró no conoce al socio»; un 503 es una falla y nunca se confunde con la falta de historial. */

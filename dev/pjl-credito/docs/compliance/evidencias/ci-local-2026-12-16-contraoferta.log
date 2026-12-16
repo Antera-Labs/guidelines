@@ -1,5 +1,5 @@
-# CI local, resumen (tests/ci/reproducir_ci_local.sh) · 2026-12-16T20:13:15Z
-# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+# CI local, resumen (tests/ci/reproducir_ci_local.sh) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
 
 Resumen (reproducción local, no GitHub Actions)
 OK    pipeline
@@ -9,3 +9,4 @@ OK    producto
 OK    ui
 OK    servicio
 OK    python
+OK    sast

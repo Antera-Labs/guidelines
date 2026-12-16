@@ -1,5 +1,5 @@
-# INC-01, INC-01b e INC-02 en Oracle (tests/database/inclusion_cartera_test.py) · 2026-12-16T20:13:15Z
-# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+# INC-01, INC-01b e INC-02 en Oracle (tests/database/inclusion_cartera_test.py) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
 
 [OK ] INC-01 · T13 histórica con un 600 real del buró → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
 [OK ] INC-01 · T12 histórica sin fuente y con score → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]

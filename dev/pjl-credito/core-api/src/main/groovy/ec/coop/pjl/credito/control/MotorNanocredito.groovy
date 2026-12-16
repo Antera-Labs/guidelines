@@ -1,14 +1,14 @@
 package ec.coop.pjl.credito.control
 
-import ec.coop.pjl.credito.comun.ErrorNegocio
-import org.springframework.stereotype.Component
-
 import static ec.coop.pjl.credito.control.MotorScoring.cuotaFrancesa
 import static ec.coop.pjl.credito.control.MotorScoring.dec
 import static ec.coop.pjl.credito.control.MotorScoring.pdDelBuro
 import static ec.coop.pjl.credito.control.MotorScoring.scoreDesdePd
 import static ec.coop.pjl.credito.control.MotorScoring.sinHistorialBuro
 import static ec.coop.pjl.credito.control.MotorScoring.valorPresente
+
+import ec.coop.pjl.credito.comun.ErrorNegocio
+import org.springframework.stereotype.Component
 
 /**
  * Producto 25 · Nanocrédito Digital v2 (SAD v2.1.0 §4.4), originación 100 % digital sin biometría.

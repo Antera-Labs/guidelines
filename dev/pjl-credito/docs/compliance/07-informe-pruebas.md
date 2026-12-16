@@ -321,10 +321,12 @@ Corrección descrita en [35](35-tercera-revision-contraofertas.md). Pila Docker 
 | E2E de riesgo A–M | 87/87 (5 nuevas) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-contraoferta.log) |
 | Navegador real | 42/42 | [navegador](evidencias/navegador-docker-2026-12-16-contraoferta.log) |
 | Validaciones del esquema | Sin fallas | [validación](evidencias/validacion-oracle-2026-12-16-contraoferta.log) |
-| CI local, 7 etapas | Correcta | [ci](evidencias/ci-local-2026-12-16-contraoferta.log) |
+| CI local, 8 etapas, con SpotBugs y Semgrep | Correcta | [ci](evidencias/ci-local-2026-12-16-contraoferta.log) |
 
 Los motores dan el mismo resultado que antes en 4.000 casos sintéticos con buró. Ninguno necesitaba el ajuste.
 
 La primera corrida de riesgo dio 86/87: el fallo provocado por la prueba nueva afectaba también a la consolidación y la solicitud no llegaba a 3.1. Se corrigió la prueba, no el código.
+
+Las pruebas se repitieron después de integrar `staging` y de revisar la captura de excepciones de la recuperación. Salvo el registro de la solicitud bloqueada y la validación del esquema, la evidencia es de esa última corrida.
 
 No se repitieron Kubernetes, WAF, DAST ni migraciones. No hay cambios de esquema.

@@ -1,5 +1,5 @@
-# E2E de riesgo A–M (tests/e2e/riesgos_sad.py --programador-rapido --exigir-completo) · 2026-12-16T20:13:15Z
-# Código sin commit sobre 841198c (contraofertas del Nanocrédito). Datos sintéticos.
+# E2E de riesgo A–M (tests/e2e/riesgos_sad.py --programador-rapido --exigir-completo) · 2026-12-16T21:32:16Z
+# Código de la rama con staging integrado (1964b28) y la recuperación de SD-03 revisada. Datos sintéticos.
 
 [OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
 [OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
@@ -32,7 +32,7 @@
 [OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
 [OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
 [OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
-[OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 409] decisiones=1 evaluaciones=1 consultas=2
+[OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 200] decisiones=1 evaluaciones=1 consultas=2
 [OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
 [OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422 — 422 422 422
 [OK ] CU-5.2 novación instrumentada con la operación de origen → 200 — 200
@@ -55,13 +55,13 @@
 [OK ] ESB: la solicitud desembolsada publica DatosConsolidados, DictamenEmitido y CreditoDesembolsado (PUBLICADO) — [['ec.coop.pjl.credito.DatosConsolidados.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.DictamenEmitido.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.CreditoDesembolsado.v1', 'PUBLICADO', '1']]
 [OK ] ESB: el consumidor recibe los 3 eventos con id único, contrato v1, correlación y sin datos personales — 200 [('ec.coop.pjl.credito.DatosConsolidados.v1', 1), ('ec.coop.pjl.credito.DictamenEmitido.v1', 1), ('ec.coop.pjl.credito.CreditoDesembolsado.v1', 1)]
 [OK ] ESB: MovimientoContable del desembolso con DEBE = HABER = monto, desgravamen y plan de cuentas PENDIENTE_INSTITUCIONAL — 200 {'DEBE': 3000, 'HABER': 3000.0} desgravamen=36.9
-[OK ] ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id) — 200 {'id': 'bc7eb87b-7ffa-49c0-9cc3-b70158d75d13', 'duplicado': True}
+[OK ] ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id) — 200 {'id': 'ef5332ca-cafd-4465-8549-cd77e05b41be', 'duplicado': True}
 [OK ] ESB: tras el máximo de intentos el mensaje rechazado queda FALLIDO y se audita (MENSAJE_FALLIDO) — fallido=True auditoría=1
 [OK ] CU-3.1 mora propia vigente: filtro duro y dictamen RECHAZADO en un producto general — 200 [['N', 'N']]
 [OK ] CU-1.3 garantía sin respaldo, código no admitido, sin valor o con valor negativo → 422; después de CU-2.1 → 409 — [422, 422, 422, 422] 409
 [OK ] CU-1.3 garantía respaldada y validada: el colateral de las 5 C's usa su cobertura (A11 de 9.000 sobre 5.000 → 76 puntos) — 201 [['A11', '76']]
 [OK ] Auditoría de solo inserción: UPDATE y DELETE → ORA-20790, TRUNCATE → ORA-20791, incluso con SQL directo — disparadores=2 ['-20790', '-20790', '-20791']
-[OK ] Auditoría de solo inserción: ningún registro cambió tras los intentos — 147 → 147
+[OK ] Auditoría de solo inserción: ningún registro cambió tras los intentos — 148 → 148
 [OK ] Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna — 200 SUJETO_VERIFICACION [['-', '', 'SIN_HISTORIAL', 'S']]
 [OK ] Nanocrédito sin buró: verificación manual y PD no determinada en la respuesta — SUJETO_VERIFICACION score=None puntaje=60/60
 [OK ] Nanocrédito sin buró: tb_evaluacion guarda el relleno marcado y las vistas V_* devuelven NULL — [['nano-digital-v2-sin-pd', '1', '1', '1', '0', 'E', '0', 'NULO', 'NULO', 'NULO', 'NULO', 'Score no determinado / $300.00']]
@@ -82,7 +82,7 @@
 [OK ] Respaldo: al volver scoring-ml la evaluación usa de nuevo el modelo ML (+glm-v15, fuente XGBOOST) — 200 [['xgb-pjl-sint-20261215+glm-v15', 'XGBOOST']]
 [OK ] Caída (docker): core-api muere después del commit de DatosConsolidados y antes de la evaluación — 3.1=True sin decisión=True
 [OK ] Recuperación SD-03: tras reiniciar, el programador evalúa la solicitud pendiente una sola vez — arriba=True recuperada=True [['1', '1']]
-[OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas — ejecuciones [('MONITOREO_CARTERA', 1), ('CALCULO_PROVISIONES', 1)] nodos [['6.1', '461157a1071b'], ['6.3', '461157a1071b']]
+[OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas — ejecuciones [('MONITOREO_CARTERA', 1), ('CALCULO_PROVISIONES', 1)] nodos [['6.1', 'c770a7187a2a'], ['6.3', 'c770a7187a2a']]
 [OK ] CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera — 0
 [OK ] CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica — créditos críticos=3 sin alerta=0
 [OK ] CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle — filas=30 activos=30 pd incoherentes=0 Σ=2648.72 API=2648.72
