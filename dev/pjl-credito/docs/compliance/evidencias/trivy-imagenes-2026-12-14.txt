@@ -1,0 +1,13 @@
+# Trivy 0.67.2 · criterio del release: --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1 · sin .trivyignore ni exclusiones
+# Imágenes locales 2.1.0-local (las desplegadas en kind) · 2026-12-15T01:03:42Z
+## core-api · código de salida 0
+   pjl-credito-core-api:2.1.0-local (ubuntu 26.04) (ubuntu): CRITICAL 0 · HIGH 0
+   Java (jar): CRITICAL 0 · HIGH 0
+   usr/bin/pebble (gobinary): CRITICAL 0 · HIGH 0
+## scoring-ml · código de salida 0
+   pjl-credito-scoring-ml:2.1.0-local (debian 13.8) (debian): CRITICAL 0 · HIGH 0
+   Python (python-pkg): CRITICAL 0 · HIGH 0
+## web-trx · código de salida 0
+   pjl-credito-web-trx:2.1.0-local (alpine 3.24.2) (alpine): CRITICAL 0 · HIGH 0
+## app-socio · código de salida 0
+   pjl-credito-app-socio:2.1.0-local (alpine 3.24.2) (alpine): CRITICAL 0 · HIGH 0

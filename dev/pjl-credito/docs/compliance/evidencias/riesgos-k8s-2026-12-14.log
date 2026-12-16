@@ -1,0 +1,47 @@
+# tests/e2e/riesgos_sad.py contra core-api en kind (port-forward al Service, 2 réplicas, Oracle oracle-0) · 2026-12-15T01:27:02Z
+[OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
+[OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
+[OK ] Autorización vertical: SOCIO asigna cobranza → 403 — 403
+[OK ] Autorización vertical: ASESOR en la app del socio → 403 — 403
+[OK ] Autorización vertical: COBRANZA asigna casos → 403 — 403
+[OK ] Autorización vertical: ASESOR ejecuta cobranza → 403 — 403
+[OK ] Autorización vertical: ASESOR registra pagos → 403 — 403
+[OK ] Autorización vertical: COMITE desembolsa → 403 — 403
+[OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403 — 403
+[OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403 — 403
+[OK ] JWT con el rol alterado (firma inválida) → 401 — 401
+[OK ] JWT sin firma (alg=none) → 401 — 401
+[OK ] El personal no inicia sesión en la app del socio — 403
+[OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404 — 404
+[OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404 — 404
+[OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno — pagos 14
+[OK ] IDOR sin efectos: la solicitud ajena no quedó desistida — DESEMBOLSADA
+[OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA — 201
+[OK ] CU-6.2 fase de cobranza fuera del catálogo → 422 — 422
+[OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422 — 422
+[OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403 — 403
+[OK ] CU-6.2 promesa de pago sin fecha → 422 — 422
+[OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas — 200 [['EJECUTADA', 'LLAMADA', 'PROMESA_PAGO', '2026-12-21']] alertas abiertas=0
+[OK ] CU-6.2 ejecutar dos veces la misma gestión → 409 — 409
+[OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200 — 201 200
+[OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
+[OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
+[OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
+[OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 200] decisiones=1 evaluaciones=1 consultas=2
+[OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
+[OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422 — 422 422 422
+[OK ] CU-5.2 novación instrumentada con la operación de origen → 200 — 200
+[OK ] CU-5.3 desembolso de la novación → 201 — 201
+[OK ] CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas — CANCELADO|0|0|0
+[OK ] CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia — NOVACION|224|5166|0|2999.47|36
+[OK ] CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen — 2999.47 vs 2999.47 (saldo de origen 2166.53, consulta previa 2166.53)
+[OK ] CU-5.2 auditoría de la formalización con el tipo de operación — 1
+[OMITIDA] Respaldo KISS GLM v15 con scoring-ml detenido — sin --ml-contenedor
+[OMITIDA] Caída y recuperación de SD-03 — requiere --api-contenedor, --ml-contenedor y --programador-rapido
+[OMITIDA] Programador SD-06 (candado, MORA_CRITICA, provisiones) — sin --programador-rapido
+
+40/40 comprobaciones correctas · 3 omitida(s)
+código de salida: 0

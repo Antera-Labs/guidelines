@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-dictamen-emitido.schema.json",
+  "title": "DictamenEmitido v1 (CU-4.1)",
+  "description": "Dictamen de la matriz automática.",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "idSolicitud",
+    "dictamen",
+    "instancia"
+  ],
+  "properties": {
+    "idSolicitud": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "dictamen": {
+      "type": "string",
+      "enum": [
+        "APROBADO",
+        "SUJETO_VERIFICACION",
+        "RECHAZADO"
+      ]
+    },
+    "instancia": {
+      "type": "string"
+    },
+    "categoria": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modelo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

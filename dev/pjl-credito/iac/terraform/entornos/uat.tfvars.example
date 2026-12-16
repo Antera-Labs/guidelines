@@ -1,0 +1,11 @@
+# Copiar a uat.tfvars (no versionado) y ajustar. Valores técnicos iniciales, no institucionales.
+kubeconfig      = "~/.kube/pjl-uat.config"
+entorno         = "uat"
+crear_namespace = false
+cuota = {
+  cpu_solicitada     = "8"
+  memoria_solicitada = "16Gi"
+  cpu_limite         = "20"
+  memoria_limite     = "32Gi"
+  pods               = 40
+}

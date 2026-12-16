@@ -1,0 +1,50 @@
+# Migración 2026-12-15_auditoria_solo_insercion sobre una base EXISTENTE (pila Compose pjl-v210-verif creada con el esquema anterior) · 2026-12-15T06:05:22Z
+## validación ANTES de migrar (debe fallar: los disparadores no existen)
+ORA-06512: at line 23
+
+
+código 164
+## migración (vuelta 1)
+
+Trigger created.
+
+
+Trigger created.
+
+Migración 2026-12-15 aplicada: tb_auditoria de solo inserción. Ejecute la validación.
+código 0
+## migración (vuelta 2, idempotente)
+
+Trigger created.
+
+
+Trigger created.
+
+Migración 2026-12-15 aplicada: tb_auditoria de solo inserción. Ejecute la validación.
+código 0
+## validación
+OK los disparadores TRG_AUDITORIA_SOLO_INSERCION y TRG_AUDITORIA_SIN_TRUNCATE
+están habilitados
+OK los disparadores compilan
+OK UPDATE rechazado (ORA-20790)
+OK DELETE rechazado (ORA-20790)
+OK TRUNCATE rechazado (ORA-20791 dentro de ORA-04088)
+OK ningún registro cambió (206 filas)
+Validación auditoría de solo inserción: OK
+
+PL/SQL procedure successfully completed.
+
+código 0
+## reversión
+
+PL/SQL procedure successfully completed.
+
+Reversión 2026-12-15 aplicada: tb_auditoria vuelve a admitir UPDATE, DELETE y TRUNCATE.
+código 0
+## validación tras la reversión (debe fallar)
+
+
+## migración de nuevo + validación
+PL/SQL procedure successfully completed.
+
+código 0

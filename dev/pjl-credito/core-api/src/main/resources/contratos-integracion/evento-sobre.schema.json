@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-sobre.schema.json",
+  "title": "Sobre CloudEvents 1.0 de los eventos de core-api hacia el ESB / Message Queue",
+  "description": "Modo estructurado (application/cloudevents+json). id = clave de idempotencia del consumidor; pjlcorrelacion = correlación de la petición o traza que originó el evento. Sin datos personales: solo identificadores internos (LOPDP).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "specversion",
+    "id",
+    "source",
+    "type",
+    "time",
+    "datacontenttype",
+    "subject",
+    "pjlcorrelacion",
+    "data"
+  ],
+  "properties": {
+    "specversion": {
+      "type": "string",
+      "enum": [
+        "1.0"
+      ]
+    },
+    "id": {
+      "type": "string"
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "urn:pjl:core-api"
+      ]
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "ec.coop.pjl.credito.DatosConsolidados.v1",
+        "ec.coop.pjl.credito.DictamenEmitido.v1",
+        "ec.coop.pjl.credito.CreditoDesembolsado.v1",
+        "ec.coop.pjl.credito.MovimientoContable.v1",
+        "ec.coop.pjl.credito.ProvisionCalculada.v1"
+      ]
+    },
+    "time": {
+      "type": "string"
+    },
+    "datacontenttype": {
+      "type": "string",
+      "enum": [
+        "application/json"
+      ]
+    },
+    "subject": {
+      "type": "string"
+    },
+    "pjlcorrelacion": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object"
+    }
+  }
+}

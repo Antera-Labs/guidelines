@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: pjl-credito
+    folder: PJL Crédito
+    type: file
+    allowUiUpdates: false
+    options: { path: /var/lib/grafana/dashboards }

@@ -1,0 +1,38 @@
+# Overlay de verificación local (kind) del despliegue del SAD v2.1.0 §9. NO es producción:
+#  - imágenes construidas en el equipo y cargadas con «kind load docker-image» (tag 2.1.0-local);
+#  - perfil «simulador» con PJL_ENTORNO=uat-local: las integraciones externas son simuladas, no reales
+#    (GuardiaSimulador impide este perfil en producción);
+#  - el PVC del expediente pasa a ReadWriteOnce: el aprovisionador local-path de kind no ofrece RWX
+#    (en un solo nodo todas las réplicas lo montan; en el clúster institucional sigue siendo RWX).
+# Uso: ver deployments/kind-local/README.md
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s
+images:
+  - { name: ghcr.io/antera-labs/pjl-credito-core-api, newName: pjl-credito-core-api, newTag: 2.1.0-local }
+  - { name: ghcr.io/antera-labs/pjl-credito-scoring-ml, newName: pjl-credito-scoring-ml, newTag: 2.1.0-local }
+  - { name: ghcr.io/antera-labs/pjl-credito-web-trx, newName: pjl-credito-web-trx, newTag: 2.1.0-local }
+  - { name: ghcr.io/antera-labs/pjl-credito-app-socio, newName: pjl-credito-app-socio, newTag: 2.1.0-local }
+  - { name: ghcr.io/antera-labs/pjl-credito-oracle, newName: pjl-credito-oracle, newTag: 2.1.0-local }
+patches:
+  - target: { kind: ConfigMap, name: core-api-config }
+    patch: |
+      - { op: replace, path: /data/SPRING_PROFILES_ACTIVE, value: simulador }
+      - { op: replace, path: /data/PJL_ENTORNO, value: uat-local }
+      - { op: replace, path: /data/PJL_CORS, value: "https://trx.pjl-credito.coop:18443,https://socio.pjl-credito.coop:18443" }
+      - { op: replace, path: /data/PJL_WEB_URL, value: "https://trx.pjl-credito.coop:18443" }
+      # Simuladores dentro del mismo pod (perfil «simulador»): no hay ESB ni sistemas institucionales en kind
+      - { op: remove, path: /data/PJL_CORE_URL }
+      - { op: remove, path: /data/PJL_EXTERNOS_URL }
+      - { op: remove, path: /data/PJL_NUBE_URL }
+      - { op: replace, path: /data/PJL_SMTP_HOST, value: localhost }
+      - { op: replace, path: /data/PJL_SMTP_PORT, value: "1025" }
+      - { op: replace, path: /data/PJL_SMTP_TLS, value: "false" }
+      - { op: replace, path: /data/PJL_SMTP_AUTH, value: "false" }
+      # ESB simulado dentro del pod (UAT): la bandeja de salida publica y se verifica en riesgos_sad.py (sección J)
+      - { op: replace, path: /data/PJL_MENSAJERIA_HABILITADA, value: "true" }
+      - { op: replace, path: /data/PJL_MENSAJERIA_URL, value: "http://localhost:8080/sim/esb" }
+  - target: { kind: PersistentVolumeClaim, name: expediente }
+    patch: |
+      - { op: replace, path: /spec/accessModes, value: [ReadWriteOnce] }

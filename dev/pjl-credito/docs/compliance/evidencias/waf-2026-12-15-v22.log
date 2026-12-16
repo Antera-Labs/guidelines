@@ -1,0 +1,62 @@
+# WAF ModSecurity CRS (tests/waf/ataques_waf.py) y flujo E2E a través del WAF · 2026-12-15T20:07:39Z
+# Código de la directiva v2.2.0. Pila Docker Compose local pjl-v210-verif con base nueva: Oracle Free 23.26, 2 réplicas de core-api
+# (perfil simulador, UAT local), scoring-ml, gateway, WAF, observabilidad. Integraciones SIMULADAS: no acredita una integración institucional.
+[OK ] Bloqueado: SQLi en la consulta — 403
+[OK ] Bloqueado: SQLi UNION — 403
+[OK ] Bloqueado: XSS reflejado — 403
+[OK ] Bloqueado: XSS en JSON — 403
+[OK ] Bloqueado: Recorrido de rutas / LFI — 403
+[OK ] Bloqueado: Inyección de comandos — 403
+[OK ] Bloqueado: Log4Shell en cabecera — 403
+[OK ] Bloqueado: Escáner conocido (User-Agent) — 403
+[OK ] Bloqueado: SSRF a metadatos en JSON — 403
+[OK ] Bloqueado: SQLi en el usuario del login — 403
+[OK ] Bloqueado: Ruta interna /actuator — 403
+[OK ] Bloqueado: Ruta interna /sim — 403
+[OK ] Bloqueado: Ruta interna /v3 — 403
+[OK ] Método fuera del contrato (DELETE) → 405
+[OK ] TRACE bloqueado
+[OK ] Cuerpo de 13 MB rechazado
+[OK ] Legítimo: productos publicados → 200
+[OK ] Legítimo: agencias → 200
+[OK ] Legítimo: cuentas de demostración (perfil simulador) → 200 — 200
+[OK ] Legítimo: una clave con comillas y palabras SQL no la bloquea el WAF (401 del core-api, no 403)
+[OK ] Legítimo: simulación de cuota con JSON válido llega al core-api
+
+WAF: 21 controles · OK
+# código de salida: 0
+[OK ] Sesiones JWT RS256 para cada rol del personal — ADMIN, ANALISTA, ASESOR, CARTERA, COBRANZA, COMITE, CUMPLIMIENTO, JEFE_AGENCIA, OPERACIONES, RIESGO
+[OK ] Sin token → 401 — 401
+[OK ] RBAC: un asesor no emite fallos del comité → 403 — 403
+[OK ] CU-6.1/6.3 sin endpoint público: POST /cartera/monitoreo no existe — 405
+[OK ] CU-6.1/6.3 sin endpoint público: POST /provisiones/calculo no existe — 404
+[OK ] SD-01: sin consentimiento LOPDP vigente → 403 — 403 SIN_CONSENTIMIENTO_LOPDP
+[OK ] CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud — 201
+[OK ] CU-1.2 KYC sin coincidencias → 200 — 200 APROBADO
+[OK ] CU-1.3 documentos → 201 — [201, 201, 201]
+[OK ] CU-2.1 datos internos → 200 — 200
+[OK ] CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados) — 200 dictamen=SUJETO_VERIFICACION en 1896 ms (extremo a extremo, no es la inferencia)
+[OK ] CU-3 PD maestra = 0,60·PD interna + 0,40·PD buró — interna 0.07436 · buró 0.1911 · maestra 0.12106
+[OK ] CU-3 score 0–1000, categoría A–E, RAROC y factores persistidos — score 643 cat C RAROC 14.9 modelo xgb-pjl-sint-20261215+glm-v15
+[OK ] Idempotencia SD-02/SD-03: repetir la consolidación no duplica la decisión — 200 decisiones MATRIZ=1
+[OK ] CU-4.3 condiciones bloqueadas hasta el fallo del comité → 409 — 409
+[OK ] CU-4.2 derivación al comité → 200 — 200
+[OK ] CU-4.2 fallo sin acta → 422 — 422
+[OK ] CU-4.2 fallo con acta, votos, monto y plazo → 200 — 200
+[OK ] tb_decision del comité con acta_comite, usuario_dec e id_evaluacion — {"actaComite": "AC-E2E-001", "usuarioDec": "ccarrion", "idEvaluacion": 81, "veredictoMaestro": "APROBADO"}
+[OK ] CU-4.3 condiciones tras el dictamen final aprobado → 200 — 200
+[OK ] CU-5.1 POST /formalizaciones/validar → 200 — 200
+[OK ] CU-5.2 instrumentar con pendientes de garantía registrados → 200 — 200
+[OK ] CU-5.3 desembolso concurrente: uno 201 y el duplicado 409 — [201, 409]
+[OK ] RBAC CU-5.3: operaciones no legaliza el pagaré → 403 — 403
+[OK ] CU-5.3 el Jefe de Agencia legaliza el pagaré → 200 — 200
+[OK ] CU-5.3 legalizar dos veces → 422 — 422
+[OK ] CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento — 422 estado=BLOQUEADA
+[OK ] App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas — 422 REVISION_CUMPLIMIENTO
+[OK ] SD-05 PATCH /solicitudes/{id} DESISTIDA → 200 — 200
+[OK ] CU-5.3 una solicitud desistida no se desembolsa → 409 — 409
+[OK ] Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle — modelo nano-digital-v2-h6040 pd 0.0442
+[OK ] Nanocrédito v2: antigüedad mínima sin parametrizar → zona gris (no se inventa el parámetro) — dictamen SUJETO_VERIFICACION · antigüedad NO_PARAMETRIZADA
+
+32/32 comprobaciones correctas
+# código de salida: 0

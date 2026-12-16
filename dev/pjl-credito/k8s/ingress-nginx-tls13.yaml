@@ -1,0 +1,14 @@
+# [Objetivo] Configuración del controlador ingress-nginx (namespace ingress-nginx, lo administra plataforma):
+# solo TLS 1.3 y snippets de configuración habilitados para las cabeceras de pjl-ingress.
+# No forma parte de kustomization.yaml porque no pertenece al namespace pjl-credito.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+data:
+  ssl-protocols: TLSv1.3
+  hsts: "true"
+  hsts-include-subdomains: "true"
+  allow-snippet-annotations: "true"
+  annotations-risk-level: Critical

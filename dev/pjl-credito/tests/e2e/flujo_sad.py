@@ -1,0 +1,310 @@
+"""Pruebas E2E de PJL Crédito contra el SAD v2.1.0 (Tabla 7.3 y SD-01 … SD-06).
+
+Recorre la API real de core-api (con Oracle y scoring-ml) en el perfil «simulador» (dev/UAT):
+  CU-01 consentimiento LOPDP (403), KYC (200 / 422 PLA/FT con bloqueo), documentos (201)
+  CU-02 datos internos y externos en paralelo; evento DatosConsolidados → SD-03 y CU-4.1
+  CU-03 PD maestra 60/40, score, categoría y factores persistidos
+  CU-04 zona gris: condiciones bloqueadas hasta el fallo; fallo con acta obligatoria
+  CU-05 validar expediente, instrumentar, desembolsar (201), duplicado concurrente (409),
+        legalización por el Jefe de Agencia (RBAC), desistimiento y bloqueo de desistidas
+  CU-06 sin endpoints públicos de monitoreo ni de provisiones
+  Nanocrédito (Producto 25) con parámetros de Oracle; seguridad 401/403.
+Solo usa la biblioteca estándar. Uso:
+  python3 tests/e2e/flujo_sad.py [--api http://localhost:8080] [--simulador-json ruta/core-bancario.json]
+Sale con código 1 si alguna comprobación falla. No es una integración real: los sistemas externos son simuladores.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+import uuid
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[2]
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+RESULTADOS: list[tuple[str, bool, str]] = []
+
+
+def comprobar(nombre: str, ok: bool, detalle: str = "") -> bool:
+    RESULTADOS.append((nombre, bool(ok), detalle))
+    print(f"[{'OK ' if ok else 'FALLA'}] {nombre}" + (f" — {detalle}" if detalle else ""), flush=True)
+    return ok
+
+
+class Api:
+    def __init__(self, base: str):
+        self.base = base.rstrip("/")
+
+    def llamar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None):
+        url = ruta if ruta.startswith("http") else f"{self.base}/api/v1{ruta}"
+        cab = {"Accept": "application/json"}
+        datos = None
+        if token:
+            cab["Authorization"] = f"Bearer {token}"
+        if multipart is not None:
+            limite = uuid.uuid4().hex
+            partes = []
+            for k, v in multipart.items():
+                if isinstance(v, tuple):
+                    nombre, contenido, mime = v
+                    partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"; filename="{nombre}"\r\n'
+                                  f"Content-Type: {mime}\r\n\r\n".encode() + contenido + b"\r\n")
+                else:
+                    partes.append(f'--{limite}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+            datos = b"".join(partes) + f"--{limite}--\r\n".encode()
+            cab["Content-Type"] = f"multipart/form-data; boundary={limite}"
+        elif cuerpo is not None:
+            datos = json.dumps(cuerpo).encode()
+            cab["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=datos, method=metodo, headers=cab)
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                txt = r.read().decode() or "null"
+                return r.status, json.loads(txt) if txt.strip() else None
+        except urllib.error.HTTPError as e:
+            txt = e.read().decode()
+            try:
+                return e.code, json.loads(txt) if txt else None
+            except json.JSONDecodeError:
+                return e.code, txt
+
+    def login(self, usuario: str, clave: str, app: str = "web") -> str:
+        st, r = self.llamar("POST", "/auth/login", cuerpo={"usuario": usuario, "clave": clave, "app": app})
+        if st != 200:
+            raise RuntimeError(f"No se pudo iniciar sesión con {usuario}: {st} {r}")
+        return r["token"]
+
+
+PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+
+
+def formulario(cedula: str, producto: int, monto: float, plazo: int, firma: bool, sueldo: float = 2600.0,
+               activos: dict | None = None) -> dict:
+    f = {
+        "cedula": cedula, "idProducto": producto, "monto": monto, "plazoMeses": plazo, "destino": "Prueba E2E del SAD v2.1.0",
+        "actividades": [{"condicion": "EMPLEADO_PUBLICO", "empresa": "Unidad educativa fiscal", "actividadEmpresa": "Docencia",
+                         "sector": "SERVICIO", "afiliacion": "IESS", "tiempoTrabajoMeses": 48}],
+        "situacion": {"sueldo": sueldo, "alimentacion": 220, "serviciosBasicos": 60, "transporte": 40, "educacion": 50,
+                      "bancos": 1500, "efectivo": 300, **(activos or {})},
+        "declaraciones": {"esPep": False, "declaraLicitud": True},
+    }
+    if firma:
+        f["autorizacion"] = {"acepta": True}
+    return f
+
+
+def subir_documentos(api: Api, token: str, id_sol: int) -> list[int]:
+    codigos = []
+    for tipo in ("CEDULA", "ROL_PAGOS", "PLANILLA_SERVICIO"):
+        st, _ = api.llamar("POST", f"/solicitudes/{id_sol}/documentos", token,
+                           multipart={"tipo": tipo, "archivo": (f"{tipo.lower()}.pdf", PDF, "application/pdf")})
+        codigos.append(st)
+    return codigos
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--api", default="http://localhost:8080")
+    ap.add_argument("--sim", help="URL de core-api para preparar los simuladores (/sim/**) cuando --api pasa por un WAF o "
+                                  "gateway que, con razón, no publica /sim; por defecto, la misma --api")
+    ap.add_argument("--simulador-json", default=str(RAIZ / "core-api/src/main/resources/simulador/core-bancario.json"))
+    a = ap.parse_args()
+    sim = (a.sim or a.api).rstrip("/")
+    api = Api(a.api)
+
+    # ---------------------------------------------------------------- sesiones por rol
+    st, demo = api.llamar("GET", "/auth/demo")
+    if st != 200:
+        print(f"core-api no responde en {a.api}: {st}")
+        return 2
+    clave = demo["clave"]
+    por_rol = {}
+    for p in demo["personal"]:
+        por_rol.setdefault(p["rol"], p["usuario"])
+    t = {rol: api.login(u, clave) for rol, u in por_rol.items()}
+    comprobar("Sesiones JWT RS256 para cada rol del personal", {"ASESOR", "ANALISTA", "COMITE", "OPERACIONES", "JEFE_AGENCIA", "CUMPLIMIENTO"} <= set(t),
+              ", ".join(sorted(t)))
+
+    # ---------------------------------------------------------------- seguridad básica
+    st, _ = api.llamar("GET", "/solicitudes")
+    comprobar("Sin token → 401", st == 401, str(st))
+    st, _ = api.llamar("PUT", "/decisiones/1/comite/fallo", t["ASESOR"], {"dictamen": "APROBADO", "motivo": "x" * 12, "acta": "A"})
+    comprobar("RBAC: un asesor no emite fallos del comité → 403", st == 403, str(st))
+    for ruta in ("/cartera/monitoreo", "/provisiones/calculo"):
+        st, _ = api.llamar("POST", ruta, t["ADMIN"], {})
+        comprobar(f"CU-6.1/6.3 sin endpoint público: POST {ruta} no existe", st in (404, 405), str(st))
+
+    # ---------------------------------------------------------------- socios de prueba
+    cedulas = list(json.loads(Path(a.simulador_json).read_text(encoding="utf-8")).keys())
+    sin_consent, con_consent = [], []
+    for c in cedulas:
+        st, r = api.llamar("GET", f"/core/socios/{c}", t["ASESOR"])
+        if st == 200 and r.get("ficha"):
+            (con_consent if r.get("consentimiento") else sin_consent).append(c)
+    productos = api.llamar("GET", "/catalogos/productos", t["ASESOR"])[1]
+    consumo = next(p for p in productos if p.get("segmento") == "CONSUMO" and float(p["montoMaximo"]) >= 25000)
+    libres = sin_consent + con_consent
+    socio_principal, socio_plaft, socio_desiste, socio_nano = libres[0], libres[1], libres[2], libres[3]
+
+    # ---------------------------------------------------------------- CU-01 consentimiento → 403
+    if sin_consent:
+        st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(sin_consent[0], consumo["idProducto"], 5000, 24, firma=False))
+        comprobar("SD-01: sin consentimiento LOPDP vigente → 403", st == 403, f"{st} {(r or {}).get('codigo') if isinstance(r, dict) else r}")
+    else:
+        # Sin socios libres sin consentimiento (base ya usada por corridas anteriores): la socia de demostración
+        # revoca sus autorizaciones desde la app, se prueba el 403 y las vuelve a firmar. Nunca se da por buena omitida.
+        cedula_demo = "1145525752"
+        t_demo = api.login(cedula_demo, clave, app="movil")
+        vigentes = [c for c in (api.llamar("GET", "/movil/consentimientos", t_demo)[1] or [])
+                    if not c.get("revocado") or c.get("revocado") in ("N", 0, False)]
+        for c in vigentes:
+            api.llamar("POST", f"/movil/consentimientos/{c['idConsentimiento']}/revocacion", t_demo)
+        try:
+            st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_demo, consumo["idProducto"], 5000, 24, firma=False))
+            comprobar("SD-01: sin consentimiento LOPDP vigente → 403 (tras revocar desde la app)", st == 403,
+                      f"{st} {(r or {}).get('codigo') if isinstance(r, dict) else r}")
+        finally:
+            api.llamar("POST", "/movil/consentimientos", t_demo, {"acepta": True})
+
+    # ---------------------------------------------------------------- CU-01 → CU-04 por la zona gris (monto sobre el umbral)
+    st, sol = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_principal, consumo["idProducto"], 25000, 60, firma=True, sueldo=7800,
+                                                                  activos={"bienesInmuebles": 95000, "vehiculos": 18000}))
+    comprobar("CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud", st == 201 and sol.get("idSolicitud"), str(st))
+    sid = sol["idSolicitud"]
+    st, k = api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    comprobar("CU-1.2 KYC sin coincidencias → 200", st == 200 and k["resultado"] in ("APROBADO", "OBSERVADO"), f"{st} {k.get('resultado')}")
+    codigos = subir_documentos(api, t["ASESOR"], sid)
+    comprobar("CU-1.3 documentos → 201", all(c == 201 for c in codigos), str(codigos))
+    st, _ = api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
+    comprobar("CU-2.1 datos internos → 200", st == 200, str(st))
+    inicio = time.perf_counter()
+    st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
+    ms = (time.perf_counter() - inicio) * 1000
+    res = (r or {}).get("resultado") or {}
+    comprobar("CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados)", st == 200 and res.get("dictamen"),
+              f"{st} dictamen={res.get('dictamen')} en {ms:.0f} ms (extremo a extremo, no es la inferencia)")
+    if res.get("pd") is not None and res.get("pdInterna") is not None and res.get("pdBuro") is not None:
+        esperado = 0.60 * float(res["pdInterna"]) + 0.40 * float(res["pdBuro"])
+        comprobar("CU-3 PD maestra = 0,60·PD interna + 0,40·PD buró", abs(esperado - float(res["pd"])) < 2e-5,
+                  f"interna {res['pdInterna']} · buró {res['pdBuro']} · maestra {res['pd']}")
+    comprobar("CU-3 score 0–1000, categoría A–E, RAROC y factores persistidos",
+              0 <= int(res.get("score") or -1) <= 1000 and res.get("categoria") in list("ABCDE") and res.get("tasaRaroc") is not None
+              and isinstance(res.get("factores"), list), f"score {res.get('score')} cat {res.get('categoria')} RAROC {res.get('tasaRaroc')} modelo {res.get('modelo')}")
+    st, _ = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
+    st2, exp = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])
+    matriz = [d for d in exp.get("decisiones", []) if d.get("instancia") == "MATRIZ_AUTOMATICA"]
+    comprobar("Idempotencia SD-02/SD-03: repetir la consolidación no duplica la decisión", len(matriz) == 1, f"{st} decisiones MATRIZ={len(matriz)}")
+
+    dictamen = res.get("dictamen")
+    if dictamen == "SUJETO_VERIFICACION":
+        st, r = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {})
+        comprobar("CU-4.3 condiciones bloqueadas hasta el fallo del comité → 409", st == 409, str(st))
+        st, _ = api.llamar("POST", f"/decisiones/{sid}/comite", t["ANALISTA"], {"motivo": "Monto sobre el umbral automático."})
+        comprobar("CU-4.2 derivación al comité → 200", st == 200, str(st))
+        st, _ = api.llamar("PUT", f"/decisiones/{sid}/comite/fallo", t["COMITE"], {"dictamen": "APROBADO", "motivo": "Capacidad holgada y garantía suficiente."})
+        comprobar("CU-4.2 fallo sin acta → 422", st == 422, str(st))
+        st, _ = api.llamar("PUT", f"/decisiones/{sid}/comite/fallo", t["COMITE"],
+                           {"dictamen": "APROBADO", "motivo": "Capacidad holgada y garantía suficiente.", "acta": "AC-E2E-001",
+                            "votosFavor": 3, "votosContra": 0, "montoAprobado": 25000, "plazo": 60})
+        comprobar("CU-4.2 fallo con acta, votos, monto y plazo → 200", st == 200, str(st))
+        exp = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1]
+        comite = [d for d in exp.get("decisiones", []) if d.get("instancia") == "COMITE"]
+        comprobar("tb_decision del comité con acta_comite, usuario_dec e id_evaluacion",
+                  comite and comite[0].get("actaComite") == "AC-E2E-001" and comite[0].get("usuarioDec") and comite[0].get("idEvaluacion"),
+                  json.dumps({k: comite[0].get(k) for k in ("actaComite", "usuarioDec", "idEvaluacion", "veredictoMaestro")} if comite else {}))
+    if dictamen in ("SUJETO_VERIFICACION", "APROBADO"):
+        st, _ = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
+        comprobar("CU-4.3 condiciones tras el dictamen final aprobado → 200", st == 200, str(st))
+        # -------------------------------------------------------- CU-05
+        st, _ = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
+        comprobar("CU-5.1 POST /formalizaciones/validar → 200", st == 200, str(st))
+        st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"],
+                           {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
+                            "pendientesGarantia": "Inscripción de la prenda en el registro mercantil", "tipoOperacion": "NUEVA"})
+        comprobar("CU-5.2 instrumentar con pendientes de garantía registrados → 200", st == 200, str(st))
+        with cf.ThreadPoolExecutor(2) as ex:
+            codigos = sorted(f.result()[0] for f in [ex.submit(api.llamar, "POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid}) for _ in range(2)])
+        comprobar("CU-5.3 desembolso concurrente: uno 201 y el duplicado 409", codigos == [201, 409], str(codigos))
+        st, _ = api.llamar("PUT", f"/desembolsos/{sid}/legalizacion", t["OPERACIONES"])
+        comprobar("RBAC CU-5.3: operaciones no legaliza el pagaré → 403", st == 403, str(st))
+        st, _ = api.llamar("PUT", f"/desembolsos/{sid}/legalizacion", t["JEFE_AGENCIA"])
+        comprobar("CU-5.3 el Jefe de Agencia legaliza el pagaré → 200", st == 200, str(st))
+        st, _ = api.llamar("PUT", f"/desembolsos/{sid}/legalizacion", t["JEFE_AGENCIA"])
+        comprobar("CU-5.3 legalizar dos veces → 422", st == 422, str(st))
+    else:
+        comprobar(f"Flujo de aprobación (dictamen {dictamen})", False, "el caso de prueba no llegó a aprobarse; revisar los datos")
+
+    # ---------------------------------------------------------------- KYC con coincidencia PLA/FT → 422 y BLOQUEADA
+    st, s2 = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_plaft, consumo["idProducto"], 3000, 24, firma=True))
+    sid2 = s2["idSolicitud"]
+    api.llamar("PUT", f"{sim}/sim/externos/{socio_plaft}/listas", cuerpo={"uafe": "NO_SATISFACTORIO"})
+    try:
+        st, r = api.llamar("POST", f"/solicitudes/{sid2}/kyc", t["ASESOR"])
+        estado = api.llamar("GET", f"/solicitudes/{sid2}", t["ASESOR"])[1].get("estado")
+        comprobar("CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento",
+                  st == 422 and estado == "BLOQUEADA" and (r or {}).get("derivadaA") == "CUMPLIMIENTO", f"{st} estado={estado}")
+    finally:
+        api.llamar("PUT", f"{sim}/sim/externos/{socio_plaft}/listas", cuerpo={})
+
+    # ------------------------------------------- canal del socio: PLA/FT → 422 sin revelar la lista (app-socio)
+    cedula_socia = "1145525752"
+    try:
+        t_socio = api.login(cedula_socia, clave, app="movil")
+    except RuntimeError as e:
+        t_socio = None
+        comprobar("App del socio: sesión del socio de demostración", False, str(e))
+    if t_socio:
+        st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, {
+            "idProducto": consumo["idProducto"], "monto": 1500, "plazoMeses": 12, "destino": "Prueba E2E canal móvil",
+            "autorizacion": {"acepta": True}, "actividad": {"condicion": "EMPLEADO_PRIVADO", "empresa": "Comercial E2E",
+                                                            "sector": "COMERCIO", "tiempoTrabajoMeses": 36},
+            "ingresos": {"principal": 1800}, "egresos": {"alimentacion": 200}})
+        if st != 201:
+            comprobar("App del socio: POST /movil/solicitudes → 201", False, f"{st} {sm}")
+        else:
+            api.llamar("PUT", f"{sim}/sim/externos/{cedula_socia}/listas", cuerpo={"uafe": "NO_SATISFACTORIO"})
+            try:
+                st, r = api.llamar("POST", f"/movil/solicitudes/{sm['idSolicitud']}/kyc", t_socio)
+                r = r or {}
+                comprobar("App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas",
+                          st == 422 and r.get("codigo") == "REVISION_CUMPLIMIENTO" and "listas" not in r and "derivadaA" not in r,
+                          f"{st} {r.get('codigo')}")
+            finally:
+                api.llamar("PUT", f"{sim}/sim/externos/{cedula_socia}/listas", cuerpo={})
+
+    # ---------------------------------------------------------------- desistimiento y bloqueo del desembolso
+    st, s3 = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_desiste, consumo["idProducto"], 3000, 24, firma=True))
+    sid3 = s3["idSolicitud"]
+    st, r = api.llamar("PATCH", f"/solicitudes/{sid3}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "El socio rechazó las condiciones."})
+    comprobar("SD-05 PATCH /solicitudes/{id} DESISTIDA → 200", st == 200 and r.get("estado") == "DESISTIDA", str(st))
+    st, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid3})
+    comprobar("CU-5.3 una solicitud desistida no se desembolsa → 409", st == 409, str(st))
+
+    # ---------------------------------------------------------------- Nanocrédito (Producto 25, parámetros de Oracle)
+    st, s4 = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_nano, 25, 300, 4, firma=True, sueldo=900))
+    sid4 = s4["idSolicitud"]
+    api.llamar("POST", f"/solicitudes/{sid4}/kyc", t["ASESOR"])
+    subir_documentos(api, t["ASESOR"], sid4)
+    api.llamar("POST", f"/solicitudes/{sid4}/datos-internos", t["ANALISTA"])
+    st, r = api.llamar("POST", f"/solicitudes/{sid4}/datos-externos", t["ANALISTA"])
+    rn = (r or {}).get("resultado") or {}
+    comprobar("Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle", rn.get("modelo") == "nano-digital-v2-h6040"
+              and abs(0.6 * float(rn["pdInterna"]) + 0.4 * float(rn["pdBuro"]) - float(rn["pd"])) < 2e-5,
+              f"modelo {rn.get('modelo')} pd {rn.get('pd')}")
+    eleg = ((rn.get("detalle") or {}).get("elegibilidad") or {})
+    comprobar("Nanocrédito v2: antigüedad mínima sin parametrizar → zona gris (no se inventa el parámetro)",
+              eleg.get("antiguedadMinima") != "NO_PARAMETRIZADA" or rn.get("dictamen") in ("SUJETO_VERIFICACION", "RECHAZADO"),
+              f"dictamen {rn.get('dictamen')} · antigüedad {eleg.get('antiguedadMinima')}")
+
+    fallas = [n for n, ok, _ in RESULTADOS if not ok]
+    print(f"\n{len(RESULTADOS) - len(fallas)}/{len(RESULTADOS)} comprobaciones correctas")
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

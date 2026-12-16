@@ -1,0 +1,248 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+describe('panel', () => {
+  it('resume las etapas, las solicitudes en espera y las alertas', async () => {
+    const p = await Pantalla.abrir('/panel', 'ANALISTA', {
+      'GET /panel': {
+        indicadores: { alertasAbiertas: 1 },
+        etapas: [
+          { idEtapa: 1, nombre: 'Captación', enCurso: 4 },
+          { idEtapa: 6, nombre: 'Cobranza', enCurso: 9 },
+        ],
+        alertas: [
+          {
+            idAlerta: 1,
+            idCredito: 7,
+            severidad: 'ALTA',
+            descripcion: 'Mora de 35 días',
+            numeroOperacion: 'OP-7',
+            socio: 'Luz',
+          },
+        ],
+        recientes: Array.from({ length: 8 }, (_, i) => solicitud(i + 1)),
+      },
+    });
+    expect(p.raiz.querySelectorAll('tbody tr')).toHaveLength(6);
+    expect(p.texto).toContain('Mora de 35 días');
+    expect(p.uno('.etapas li:nth-child(2) a').getAttribute('href')).toBe('/cartera');
+    p.respuestas['GET /panel'] = fallo(503, 'Base de datos en mantenimiento.');
+    await p.pulsar('Actualizar');
+    expect(p.texto).toContain('Base de datos en mantenimiento.');
+  });
+});
+
+describe('bandeja', () => {
+  it('filtra por etapa, estado y texto, y pagina de seis en seis', async () => {
+    const p = await Pantalla.abrir('/solicitudes', 'ASESOR', {
+      'GET /solicitudes': Array.from({ length: 50 }, (_, i) => solicitud(i + 1)),
+    });
+    expect(p.enviada('GET /solicitudes').parametros).toEqual({ activas: 'true' });
+    expect(p.texto).toContain('50 solicitudes');
+    expect(p.texto).toContain('1–6 de 50');
+
+    await p.pulsar('Página siguiente');
+    expect(p.url).toBe('/solicitudes?pagina=2');
+    expect(p.raiz.querySelector('tbody tr')?.textContent).toContain('SC-7');
+    await p.pulsar('Página 9');
+    expect(p.raiz.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(p.raiz.querySelectorAll('.puntos')).toHaveLength(1);
+
+    await p.pulsar('3 Score');
+    expect(p.url).toBe('/solicitudes?etapa=3');
+    await p.llenar('estado', 'APROBADA');
+    expect(p.enviada('GET /solicitudes').parametros).toEqual({
+      etapa: '3',
+      estado: 'APROBADA',
+      activas: 'false',
+    });
+    await p.llenar('q', ' luz ');
+    await p.reposo(300);
+    expect(p.enviada('GET /solicitudes').parametros['q']).toBe('luz');
+
+    p.respuestas['GET /solicitudes'] = [];
+    await p.pulsar('Todas las etapas');
+    expect(p.texto).toContain('No hay solicitudes con estos filtros.');
+    p.respuestas['GET /solicitudes'] = fallo(500);
+    await p.pulsar('1 Captación');
+    expect(p.texto).toContain('El servidor respondió 500.');
+  });
+
+  it('el comité solo ve sus casos y abre el expediente con el teclado', async () => {
+    const p = await Pantalla.abrir('/comite', 'COMITE', {
+      'GET /solicitudes': [
+        solicitud(1, { estado: 'EN_COMITE' }),
+        solicitud(2, { estado: 'ESTADO_NUEVO' }),
+      ],
+      'GET /solicitudes/1': fallo(404, 'La solicitud no existe.'),
+    });
+    expect(p.enviada('GET /solicitudes').parametros).toEqual({
+      estado: 'EN_COMITE',
+      activas: 'false',
+    });
+    expect(p.texto).toContain('ESTADO_NUEVO'); // un estado desconocido se muestra tal cual
+    p.uno('tbody tr').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await p.reposo(50);
+    expect(p.url).toBe('/solicitudes/1');
+    expect(p.texto).toContain('La solicitud no existe.');
+  });
+});
+
+const credito = (id: number, diasMora: number, faseCobranza: string) => ({
+  idCredito: id,
+  numeroOperacion: `OP-${id}`,
+  socio: `Socio ${id}`,
+  saldoCapital: 1000,
+  montoVencido: diasMora ? 100 : null,
+  cuotaMensual: 90,
+  diasMora,
+  faseCobranza,
+  categoriaRiesgo: diasMora > 30 ? 'D' : null,
+});
+
+describe('cartera', () => {
+  it('resume el saldo y la mora, filtra y abre un crédito', async () => {
+    const p = await Pantalla.abrir('/cartera', 'CARTERA', {
+      'GET /cartera': [
+        credito(1, 0, 'PREVENTIVA'),
+        credito(2, 12, 'TEMPRANA'),
+        credito(3, 95, 'JUDICIAL'),
+        ...[4, 5, 6, 7].map((i) => credito(i, 0, 'PREVENTIVA')),
+      ],
+      'GET /cartera/1': fallo(403, 'Sin permiso.'),
+    });
+    const resumen = p.uno('.resumen').textContent;
+    expect(resumen).toContain('$7,000.00');
+    expect(resumen).toContain('$200.00');
+    expect(p.raiz.querySelectorAll('.mora.alta')).toHaveLength(1);
+
+    await p.pulsar('Mora temprana');
+    expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA' });
+    await p.pulsar('Categoría D');
+    expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA', categoria: 'D' });
+    await p.pulsar('Categoría D');
+    expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA' });
+    await p.llenar('q', 'OP');
+    await p.reposo(300);
+    expect(p.url).toContain('q=OP');
+    await p.pulsar('Página 2');
+    expect(p.url).toContain('pagina=2');
+    await p.pulsar('Página anterior');
+    expect(p.url).not.toContain('pagina');
+
+    await p.clic('tbody tr');
+    await p.reposo(50);
+    expect(p.url).toBe('/cartera/1');
+    expect(p.texto).toContain('Sin permiso.');
+    p.respuestas['GET /cartera'] = fallo(500);
+    await p.ir('/cartera');
+    expect(p.texto).toContain('El servidor respondió 500.');
+  });
+});
+
+describe('provisiones', () => {
+  const datos = {
+    periodo: '2026-12',
+    periodos: ['2026-12', '2026-11'],
+    categorias: [
+      { categoria: 'A', creditos: 3, ead: 900, perdidaEsperada: 25 },
+      { categoria: 'E', creditos: 1, ead: 100, perdidaEsperada: 75 },
+    ],
+    total: { creditos: 4, ead: 1000, perdidaEsperada: 100 },
+  };
+
+  it('muestra la pérdida esperada, los reportes diarios y el backtesting', async () => {
+    const p = await Pantalla.abrir('/provisiones', 'RIESGO', {
+      'GET /provisiones': datos,
+      'GET /reportes/diarios': [{ fecha: '2026-12-01', creditos: 4 }],
+      'GET /reportes/nanocredito/backtesting': {
+        diagnostico: { mensaje: 'Muestra insuficiente' },
+        total: { operaciones: 2 },
+        niveles: [{ nivel: 'ORO', operaciones: 2, razonAE: 1.5 }],
+      },
+      'GET /reportes/diarios/2026-12-01': fallo(404, 'El reporte no existe.'),
+    });
+    expect(p.texto).toContain('10,00 % de la EAD');
+    expect(p.texto).toContain('75,0 %');
+    expect(p.texto).toContain('Muestra insuficiente');
+    await p.pulsar('Descargar el reporte del 2026-12-01');
+    expect(p.texto).toContain('El reporte no existe.');
+
+    p.respuestas['GET /provisiones'] = { ...datos, categorias: [], total: { ead: 0 } };
+    await p.llenar('periodo', '2026-11');
+    expect(p.enviada('GET /provisiones').parametros).toEqual({ periodo: '2026-11' });
+    expect(p.texto).toContain('Sin provisiones para este período');
+    p.respuestas['GET /provisiones'] = fallo(500);
+    await p.llenar('periodo', '2026-12');
+    expect(p.texto).toContain('El servidor respondió 500.');
+  });
+
+  it('un fallo de los reportes no oculta las provisiones', async () => {
+    const p = await Pantalla.abrir('/provisiones', 'COMITE', {
+      'GET /provisiones': datos,
+      'GET /reportes/diarios': fallo(500),
+      'GET /reportes/nanocredito/backtesting': fallo(500),
+    });
+    expect(p.texto).toContain('$1,000.00');
+    expect(p.texto).toContain('Aún no hay reportes');
+  });
+});
+
+describe('tarifario', () => {
+  const producto = (id: number, segmento: string, montoMinimo: number, plazo: number) => ({
+    id,
+    codigo: `P-${id}`,
+    nombre: `Producto ${id}`,
+    segmento,
+    subsegmento: 'Minorista',
+    montoMinimo,
+    montoMaximo: montoMinimo * 10,
+    plazoMaximoMeses: plazo,
+    tasaReferencial: 15,
+  });
+
+  it('agrupa por segmento y simula con los límites del producto', async () => {
+    const p = await Pantalla.abrir('/tarifario', 'ASESOR', {
+      'GET /info/productos': {
+        productos: [producto(7, 'CONSUMO', 500, 48), producto(25, 'MICROCREDITO', 50, 6)],
+        meta: { fuente: 'Nube privada', version: '1', nota: 'Prueba' },
+      },
+      'POST /info/simulacion': { cuota: 90.5, nota: 'Referencial' },
+    });
+    expect(p.enviada('POST /info/simulacion').cuerpo).toEqual({
+      idProducto: 7,
+      monto: 5000,
+      plazoMeses: 24,
+    });
+    await p.pulsar('Microcrédito · Minorista');
+    await p.clic('tbody tr');
+    expect(p.enviada('POST /info/simulacion').cuerpo).toEqual({
+      idProducto: 25,
+      monto: 500,
+      plazoMeses: 6,
+    });
+    expect(p.texto).toContain('$90.50');
+
+    p.respuestas['POST /info/simulacion'] = fallo(422, 'Plazo fuera del tarifario.');
+    await p.llenar('sz', 99);
+    await p.pulsar('Calcular cuota');
+    expect(p.texto).toContain('Plazo fuera del tarifario.');
+    const vistas = [...p.raiz.querySelectorAll<HTMLButtonElement>('pjl-vistas button')];
+    vistas[0].click();
+    await p.reposo();
+    expect(p.uno('.grupo h2').textContent).toBe('Consumo');
+    vistas[2].click();
+    await p.reposo();
+    expect(p.uno('.grupo').classList).toContain('fuera-de-vista');
+  });
+
+  it('avisa si el tarifario no carga', async () => {
+    const p = await Pantalla.abrir('/tarifario', 'ASESOR', { 'GET /info/productos': fallo(0) });
+    expect(p.texto).toContain('No hay conexión con el servidor');
+  });
+});

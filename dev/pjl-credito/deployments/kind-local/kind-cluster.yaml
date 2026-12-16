@@ -1,0 +1,17 @@
+# Clúster local DESECHABLE para verificar el despliegue (no es producción). Un nodo con ingress-nginx:
+#   kind create cluster --name pjl-v210-verif --config deployments/kind-local/kind-cluster.yaml
+# kindnet (CNI por defecto de kind ≥ 0.24) aplica NetworkPolicy; se comprueba en la verificación, no se supone.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    # Puertos altos para no chocar con servicios del equipo: https://trx.pjl-credito.coop:18443
+    extraPortMappings:
+      - { containerPort: 80, hostPort: 18480, listenAddress: "127.0.0.1", protocol: TCP }
+      - { containerPort: 443, hostPort: 18443, listenAddress: "127.0.0.1", protocol: TCP }

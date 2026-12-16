@@ -1,0 +1,388 @@
+package ec.coop.pjl.credito.frontera
+
+import ec.coop.pjl.seguridad.CodigoError
+import ec.coop.pjl.seguridad.Cedula
+import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.control.AutenticacionServicio
+import ec.coop.pjl.credito.control.CarteraServicio
+import ec.coop.pjl.credito.control.InformacionServicio
+import ec.coop.pjl.credito.control.ParametroServicio
+import ec.coop.pjl.credito.control.RecuperacionClaveServicio
+import ec.coop.pjl.credito.control.ReporteServicio
+import ec.coop.pjl.credito.control.SolicitudServicio
+import ec.coop.pjl.credito.entidad.CarteraRepositorio
+import ec.coop.pjl.credito.entidad.CatalogoRepositorio
+import ec.coop.pjl.credito.entidad.SocioRepositorio
+import ec.coop.pjl.credito.entidad.SolicitudRepositorio
+import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import org.springframework.core.env.Environment
+import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.http.CacheControl
+import org.springframework.http.ContentDisposition
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.web.bind.annotation.*
+import org.springframework.web.multipart.MultipartFile
+
+import java.time.LocalDate
+
+// =====================================================================
+//  Autenticación
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/auth')
+class AuthController {
+
+    final AutenticacionServicio auth
+    final RecuperacionClaveServicio recuperacion
+    final SocioRepositorio socios
+    final Environment env
+
+    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env) {
+        this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
+    }
+
+    /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
+    @PostMapping('/recuperar')
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    Map recuperar(@RequestBody Map cuerpo) {
+        recuperacion.solicitar(cuerpo.usuario as String)
+        [mensaje: 'Si el usuario existe y tiene un correo registrado, te enviamos un enlace para crear una nueva clave.',
+         minutos: recuperacion.minutos]
+    }
+
+    /** Paso 2: comprobar el enlace antes de mostrar el formulario. */
+    @PostMapping('/recuperar/verificar')
+    Map verificarEnlace(@RequestBody Map cuerpo) { recuperacion.verificar(cuerpo.token as String) }
+
+    /** Paso 3: guardar la nueva clave. */
+    @PostMapping('/recuperar/restablecer')
+    Map restablecer(@RequestBody Map cuerpo) { recuperacion.restablecer(cuerpo.token as String, cuerpo.clave as String) }
+
+    @PostMapping('/login')
+    Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
+
+    @GetMapping('/yo')
+    Map yo() {
+        def j = UsuarioActual.jwt()
+        [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio')]
+    }
+
+    /** Cuentas de demostración (solo con el perfil simulador). */
+    @GetMapping('/demo')
+    Map demo() {
+        if (!env.matchesProfiles('simulador')) throw ErrorNegocio.noEncontrado('El recurso')
+        def socio = socios.porId(1L)
+        [clave: 'Pjl.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
+         buzon: env.getProperty('pjl.recuperacion.buzon-desarrollo')]
+    }
+}
+
+// =====================================================================
+//  Información de la nube privada (pública)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/info')
+class InformacionController {
+
+    final InformacionServicio info
+
+    InformacionController(InformacionServicio info) { this.info = info }
+
+    @GetMapping('/productos') Map productos() { info.productos() }
+
+    @GetMapping('/agencias') Map agencias() { info.agencias() }
+
+    @GetMapping('/avisos') Map avisos() { info.avisos() }
+
+    @PostMapping('/simulacion')
+    Map simular(@RequestBody Map c) {
+        info.simular(c.idProducto as Long, c.monto != null ? new BigDecimal(c.monto.toString()) : null, c.plazoMeses as Integer)
+    }
+}
+
+// =====================================================================
+//  Web Trx (personal): panel, catálogos, solicitudes
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1')
+class PanelController {
+
+    final CatalogoRepositorio catalogo
+    final CarteraRepositorio cartera
+    final SolicitudRepositorio solicitudes
+    final CoreBancarioCliente core
+    final SocioRepositorio socios
+
+    PanelController(CatalogoRepositorio catalogo, CarteraRepositorio cartera, SolicitudRepositorio solicitudes, CoreBancarioCliente core, SocioRepositorio socios) {
+        this.catalogo = catalogo; this.cartera = cartera; this.solicitudes = solicitudes; this.core = core; this.socios = socios
+    }
+
+    @GetMapping('/panel')
+    Map panel() {
+        [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(), alertas: cartera.alertas().take(6),
+         recientes: solicitudes.bandeja([activas: true, limite: 6])]
+    }
+
+    @GetMapping('/catalogos/etapas') List<Map> etapas() { catalogo.etapas() }
+
+    @GetMapping('/catalogos/productos') List<Map> productos() { catalogo.tarifario() }
+
+    /** Prellenado del formulario: datos del core (API) + ficha local + estado LOPDP. */
+    @GetMapping('/core/socios/{cedula}')
+    Map socio(@PathVariable String cedula) {
+        if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
+        Map c = core.socio(cedula)
+        Map local = socios.porCedula(cedula)
+        if (!c && !local) throw ErrorNegocio.noEncontrado('El socio')
+        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long) : null]
+    }
+}
+
+@RestController
+@RequestMapping('/api/v1/solicitudes')
+class SolicitudController {
+
+    final SolicitudServicio servicio
+    final SolicitudRepositorio repo
+
+    SolicitudController(SolicitudServicio servicio, SolicitudRepositorio repo) { this.servicio = servicio; this.repo = repo }
+
+    @GetMapping
+    List<Map> bandeja(@RequestParam Map<String, String> f) {
+        repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
+    }
+
+    @GetMapping('/{id}') Map expediente(@PathVariable Long id) { servicio.expedienteCompleto(id) }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    Map crear(@RequestBody Map f) { servicio.crear(f, 'AGENCIA') }
+
+    /** SD-05 [cliente rechaza]: PATCH con estado DESISTIDA; la solicitud se cierra. */
+    @PatchMapping('/{id}')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','OPERACIONES','ADMIN')")
+    Map desistir(@PathVariable Long id, @RequestBody Map d) { servicio.desistir(id, d) }
+
+    /**
+     * SD-01 · CU-1.2: cédula y datos civiles contra el Registro Civil (sin biometría) y listas PLA/FT → 200, o 422
+     * cuando hay coincidencia en listas: la solicitud queda BLOQUEADA y derivada a Cumplimiento (Tabla 7.3). El
+     * bloqueo se confirma en Oracle antes de responder (no es una excepción que lo revierta).
+     */
+    @PostMapping('/{id}/kyc')
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    ResponseEntity<Map> kyc(@PathVariable Long id) {
+        Map r = servicio.validarIdentidad(id)
+        if (!r.bloqueada) return ResponseEntity.ok(r)
+        ResponseEntity.unprocessableEntity().body(r + [codigo : CodigoError.BLOQUEADA_PLA_FT,
+                                                       mensaje: 'Solicitud bloqueada y derivada a Cumplimiento por coincidencia en listas PLA/FT.'])
+    }
+
+    /** SD-01 · CU-1.3: carga documental al expediente digital → 201 Created; con RESPALDO_GARANTIA, la garantía y su valor. */
+    @PostMapping(path = '/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo,
+                        @RequestParam(required = false) String garantia, @RequestParam(required = false) BigDecimal valorGarantia) {
+        servicio.registrarDocumento(id, tipo, archivo, garantia, valorGarantia)
+    }
+
+    @GetMapping('/{id}/documentos/{idDocumento}/archivo')
+    ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
+        Map a = servicio.descargarDocumento(id, idDocumento)
+        ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(a.mime as String))
+                // El nombre ya se limpió a ASCII al subirlo ([\w.\- ]).
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(a.nombre as String).build().toString())
+                .cacheControl(CacheControl.noStore())
+                .body(a.contenido as byte[])
+    }
+
+    /** SD-02 · CU-2.1: datos internos del core. */
+    @PostMapping('/{id}/datos-internos')
+    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    Map datosInternos(@PathVariable Long id) { servicio.validarDatosInternos(id) }
+
+    /**
+     * SD-02 · CU-2.2 y CU-2.3 (re-verifica el consentimiento LOPDP; buró y SB/SEPS en paralelo) → datos consolidados.
+     * El evento DatosConsolidados dispara SD-03 y CU-4.1 al confirmar; la respuesta incluye su resultado si ya existe.
+     */
+    @PostMapping('/{id}/datos-externos')
+    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    Map datosExternos(@PathVariable Long id) {
+        servicio.validarDatosExternos(id)
+        servicio.conResultado(id)
+    }
+}
+
+// =====================================================================
+//  Decisión crediticia (SD-04 · CU-04)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/decisiones')
+class DecisionController {
+
+    final SolicitudServicio servicio
+
+    DecisionController(SolicitudServicio servicio) { this.servicio = servicio }
+
+    /** CU-4.2: el analista deriva el caso al comité (zona gris o monto alto). */
+    @PostMapping('/{id}/comite')
+    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','ADMIN')")
+    Map derivar(@PathVariable Long id, @RequestBody(required = false) Map d) { servicio.derivarComite(id, d) }
+
+    /** CU-4.2: fallo del comité con acta y votos. */
+    @PutMapping('/{id}/comite/fallo')
+    @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
+    Map fallo(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
+
+    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. */
+    @PutMapping('/{id}/condiciones')
+    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
+    Map condiciones(@PathVariable Long id, @RequestBody(required = false) Map c) { servicio.definirCondiciones(id, c) }
+}
+
+// =====================================================================
+//  Formalización y desembolso (SD-05 · CU-05)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1')
+class FormalizacionController {
+
+    final SolicitudServicio servicio
+
+    FormalizacionController(SolicitudServicio servicio) { this.servicio = servicio }
+
+    /** CU-5.1 Validar expediente (SD-05): aprobación, ficha del socio en el core y declaraciones PEPS; 409 si hay inconsistencias. */
+    @PostMapping('/formalizaciones/validar')
+    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    Map validar(@RequestBody Map f) { servicio.validarExpediente(idSolicitud(f)) }
+
+    /** CU-5.2 [cliente acepta]: operación según su tipo, contrato, pagaré, garantías y firmas. */
+    @PostMapping('/formalizaciones')
+    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    Map formalizar(@RequestBody Map f) { servicio.formalizar(idSolicitud(f), f) }
+
+    /** CU-5.3: acredita en el core (débito de desgravamen) y genera la tabla de amortización → 201 Created. */
+    @PostMapping('/desembolsos')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    Map desembolsar(@RequestBody Map d) { servicio.desembolsar(idSolicitud(d)) }
+
+    /** CU-5.3: el Jefe de Agencia legaliza y carga el pagaré al cierre del día (complementa SD-05; no figura en la Tabla 7.3). */
+    @PutMapping('/desembolsos/{id}/legalizacion')
+    @PreAuthorize("hasAnyRole('JEFE_AGENCIA','ADMIN')")
+    Map legalizar(@PathVariable Long id) { servicio.legalizar(id) }
+
+    private static Long idSolicitud(Map m) {
+        if (!(m?.idSolicitud)) throw ErrorNegocio.regla('Indica la solicitud (idSolicitud).')
+        m.idSolicitud as Long
+    }
+}
+
+// =====================================================================
+//  Cartera, cobranza y provisiones (CU-06)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1')
+class CarteraController {
+
+    final CarteraServicio servicio
+    final CarteraRepositorio repo
+
+    CarteraController(CarteraServicio servicio, CarteraRepositorio repo) { this.servicio = servicio; this.repo = repo }
+
+    @GetMapping('/cartera')
+    List<Map> cartera(@RequestParam Map<String, String> f) {
+        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
+    }
+
+    @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
+
+    @PostMapping('/cartera/{id}/pagos')
+    @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    Map pagar(@PathVariable Long id, @RequestBody Map p) {
+        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
+    }
+
+    /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */
+    @PostMapping('/cobranzas')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('CARTERA','ADMIN')")
+    Map asignar(@RequestBody Map a) { servicio.asignarCobranza(a) }
+
+    /** SD-06 · CU-6.2: el gestor ejecuta la gestión (preventiva, temprana o judicial). */
+    @PutMapping('/cobranzas/{id}')
+    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
+    Map ejecutar(@PathVariable Long id, @RequestBody Map g) { servicio.ejecutarCobranza(id, g) }
+
+    @GetMapping('/cobranzas/gestores') List<Map> gestores() { repo.gestores() }
+
+    /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
+    @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
+
+    // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
+
+    @GetMapping('/alertas') List<Map> alertas() { repo.alertas() }
+
+    @PostMapping('/alertas/{id}/atencion')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO','ADMIN')")
+    void atender(@PathVariable Long id) { servicio.atenderAlerta(id) }
+
+    @GetMapping('/provisiones') Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
+}
+
+// =====================================================================
+//  Reportes de CU-6.3 (solo lectura: los genera el programador)
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/reportes')
+@PreAuthorize("hasAnyRole('CARTERA','RIESGO','ANALISTA','COMITE','JEFE_AGENCIA','ADMIN')")
+class ReporteController {
+
+    final ReporteServicio reportes
+
+    ReporteController(ReporteServicio reportes) { this.reportes = reportes }
+
+    @GetMapping('/diarios') List<Map> diarios() { reportes.diarios() }
+
+    @GetMapping('/diarios/{fecha}')
+    Map diario(@PathVariable @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fecha) { reportes.diario(fecha) }
+
+    @GetMapping('/nanocredito/backtesting') Map backtesting() { reportes.backtestingNanocredito() }
+}
+
+// =====================================================================
+//  Parámetros institucionales versionados (10 §A): propuesta, doble control y retiro
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/parametros')
+class ParametroController {
+
+    final ParametroServicio parametros
+
+    ParametroController(ParametroServicio parametros) { this.parametros = parametros }
+
+    @GetMapping
+    @PreAuthorize("hasAnyRole('RIESGO','ANALISTA','COMITE','OPERACIONES','ADMIN')")
+    Map listar() { parametros.listar() }
+
+    @PostMapping('/{codigo}/versiones')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('RIESGO','ADMIN')")
+    Map proponer(@PathVariable String codigo, @RequestBody Map d) { parametros.proponer(codigo, d) }
+
+    @PutMapping('/versiones/{id}/aprobacion')
+    @PreAuthorize("hasRole('ADMIN')")
+    Map resolver(@PathVariable Long id, @RequestBody Map d) { parametros.resolver(id, d) }
+
+    @PutMapping('/versiones/{id}/retiro')
+    @PreAuthorize("hasRole('ADMIN')")
+    Map retirar(@PathVariable Long id, @RequestBody Map d) { parametros.retirar(id, d) }
+}

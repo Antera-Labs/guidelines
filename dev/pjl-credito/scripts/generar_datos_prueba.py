@@ -3,10 +3,10 @@
 Generador de datos de prueba SINTÉTICOS para PJL Crédito.
 
 Produce, a partir de una sola semilla, datos coherentes entre sí:
-  - src/Database/oracle/05_datos_prueba.sql        (base Oracle: transacciones)
-  - src/Services/core-api/src/main/resources/simulador/core-bancario.json   (core de la cooperativa)
-  - src/Services/core-api/src/main/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
-  - src/Services/core-api/src/main/resources/simulador/nube/*.json          (nube privada: información)
+  - database/05_datos_prueba.sql        (base Oracle: transacciones)
+  - core-api/src/main/resources/simulador/core-bancario.json   (core de la cooperativa)
+  - core-api/src/main/resources/simulador/externos.json        (buró, SB/SEPS, Registro Civil)
+  - core-api/src/main/resources/simulador/nube/*.json          (nube privada: información)
 
 Las personas, cédulas, cuentas y montos son ficticios. El tarifario se toma de 02_catalogos.sql.
 Uso:  python3 -I scripts/generar_datos_prueba.py
@@ -20,9 +20,9 @@ from datetime import date, timedelta
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
-SQL_CATALOGOS = RAIZ / "src/Database/oracle/02_catalogos.sql"
-SALIDA_SQL = RAIZ / "src/Database/oracle/05_datos_prueba.sql"
-SIM = RAIZ / "src/Services/core-api/src/main/resources/simulador"
+SQL_CATALOGOS = RAIZ / "database/02_catalogos.sql"
+SALIDA_SQL = RAIZ / "database/05_datos_prueba.sql"
+SIM = RAIZ / "core-api/src/main/resources/simulador"
 
 R = random.Random(20261115)
 HOY = date.today()
@@ -98,6 +98,13 @@ STAFF = [  # id, usuario, nombre, rol, agencia
     (8, "rceli", "Rocío Celi", "CARTERA", "Matriz"),
     (9, "ajaramillo", "Andrés Jaramillo", "COBRANZA", "Matriz"),
 ]
+# Roles añadidos por el SAD v2.1.0 (CU-05 legalización; CU-1.2 derivación PLA/FT). Usan su propio generador
+# aleatorio para no alterar la secuencia del resto de los datos.
+STAFF_SAD_V210 = [
+    (10, "mcuenca", "Mónica Cuenca", "JEFE_AGENCIA", "Loja Centro"),
+    (11, "gcorrea", "Gabriel Correa", "CUMPLIMIENTO", "Matriz"),
+]
+R_V210 = random.Random(20261214)
 
 
 # ---------------------------------------------------------------- utilidades
@@ -159,8 +166,8 @@ def cedula(prov):
             return c
 
 
-def clave_hash(clave):
-    sal = R.randbytes(16)
+def clave_hash(clave, rng=None):
+    sal = (rng or R).randbytes(16)
     dk = hashlib.pbkdf2_hmac("sha256", clave.encode(), sal, 310000, 32)
     return "{pbkdf2@SpringSecurity_v5_8}" + (sal + dk).hex()
 
@@ -453,6 +460,9 @@ def main():
     for sid, usuario, nombre, rol, agencia in STAFF:
         w(insert("tb_usuario", {"id_usuario": sid, "usuario": usuario, "nombre_completo": nombre, "rol": rol,
                                 "agencia": agencia, "correo": f"{usuario}@pjl-credito.test", "clave_hash": clave_hash(CLAVE_DEMO)}))
+    for sid, usuario, nombre, rol, agencia in STAFF_SAD_V210:
+        w(insert("tb_usuario", {"id_usuario": sid, "usuario": usuario, "nombre_completo": nombre, "rol": rol,
+                                "agencia": agencia, "correo": f"{usuario}@pjl-credito.test", "clave_hash": clave_hash(CLAVE_DEMO, R_V210)}))
 
     # ---- socios
     socios = []
@@ -484,7 +494,7 @@ def main():
         s["nacimiento"] = HOY - timedelta(days=edad * 365 + R.randint(10, 350))
         s["cargas"] = R.randint(0, 4)
         w(insert("tb_socio", {
-            "id_socio": i, "numero_socio": s["numero"], "cedula": ced, "apellido_paterno": ap1, "apellido_materno": ap2,
+            "id_socio": i, "numero_socio": s["numero"], "identificacion": ced, "apellido_paterno": ap1, "apellido_materno": ap2,
             "nombres": nombres, "fecha_nacimiento": Raw(f"DATE '{s['nacimiento'].isoformat()}'"), "sexo": sexo,
             "estado_civil": civil, "nacionalidad": "ECUATORIANA", "cargas_familiares": s["cargas"],
             "separacion_bienes": "N",
@@ -498,6 +508,7 @@ def main():
             "provincia": ubic[0], "canton": ubic[1], "parroquia": ubic[2], "barrio": ubic[3],
             "telefono": "07" + "".join(str(R.randint(0, 9)) for _ in range(7)), "celular": s["celular"],
             "correo": s["correo"], "agencia": s["agencia"], "fecha_ingreso": Raw(fecha(antig * 30.4)),
+            "actividad_economica": arq[2][:100],
         }))
     for s in socios:
         w(insert("tb_usuario", {"id_usuario": 100 + s["id"], "usuario": s["cedula"],
@@ -898,9 +909,12 @@ def main():
                 "filtro_sobreendeudamiento": f["sobreendeudamiento"], "filtro_listas": f["listas"], "supera_filtros": ev["supera"],
                 "ingreso_mensual": ctx["ingresos"], "gasto_mensual": round(ev["gasto"], 2), "cuota_propuesta": ev["cuota"],
                 "cuotas_sfn": ctx["cuota_sfn"], "ratio_cuota_ingreso": round(ev["rci"], 4), "nivel_endeudamiento": round(min(ev["endeud"], 99), 4),
-                "flujo_disponible": round(ev["flujo"], 2), "probabilidad_default": round(ev["pd"], 5), "score": ev["score"],
-                "modelo": "glm-kiss-v15", "categoria_riesgo": ev["cat"], "punto_corte": ev["corte"],
-                "factores": json.dumps(ev["factores"], ensure_ascii=False), "detalle": json.dumps(ev["detalle"], ensure_ascii=False),
+                "flujo_disponible": round(ev["flujo"], 2),
+                "pd_interna": ev["detalle"]["riesgo"]["pdInterna"], "pd_buro": ev["detalle"]["riesgo"]["pdBuro"],
+                "pd_maestra": round(ev["pd"], 5), "score_num": ev["score"],
+                "modelo": "glm-kiss-v15", "categoria": ev["cat"], "punto_corte": ev["corte"],
+                "tasa_raroc": round(ev["detalle"]["pricing"]["tasaAplicable"] * 100, 2),
+                "factores_json": json.dumps(ev["factores"], ensure_ascii=False), "detalle": json.dumps(ev["detalle"], ensure_ascii=False),
                 "fecha_evaluacion": Raw(hace(t_evento(ORDEN.index("3.2")))),
             }))
             evento("3.2", "Filtros de política", "Supera los filtros de política." if ev["supera"] else ev["motivo"])
@@ -911,7 +925,10 @@ def main():
             evento("4.1", "Categoría de riesgo asignada", f"Categoría {ev['cat']} (corte {ev['corte']}). {ev['veredicto']}.", visible="N")
             id_dec += 1
             w(insert("tb_decision", {
-                "id_decision": id_dec, "id_solicitud": sol_id, "instancia": "MATRIZ_AUTOMATICA", "dictamen": ev["dictamen"],
+                "id_decision": id_dec, "id_evaluacion": id_eval, "id_solicitud": sol_id, "instancia": "MATRIZ_AUTOMATICA",
+                "veredicto_maestro": ev["dictamen"], "usuario_dec": "MOTOR_SCORING",
+                "monto_aprobado": ctx["monto"] if ev["dictamen"] == "APROBADO" else None,
+                "plazo": ctx["plazo"] if ev["dictamen"] == "APROBADO" else None,
                 "cruce_score_monto": f"Score {ev['score']} / ${ctx['monto']:,.2f}", "cumple_politica": ev["supera"],
                 "motivo": ev["motivo"], "fecha": Raw(hace(t_evento(ORDEN.index("4.1")))),
             }))
@@ -926,11 +943,12 @@ def main():
         if comite_aprueba or comite_rechaza:
             id_dec += 1
             w(insert("tb_decision", {
-                "id_decision": id_dec, "id_solicitud": sol_id, "instancia": "COMITE",
-                "dictamen": "APROBADO" if comite_aprueba else "RECHAZADO", "cruce_score_monto": f"Score {ev['score']} / ${ctx['monto']:,.2f}",
+                "id_decision": id_dec, "id_evaluacion": id_eval, "id_solicitud": sol_id, "instancia": "COMITE",
+                "veredicto_maestro": "APROBADO" if comite_aprueba else "RECHAZADO", "usuario_dec": STAFF[5][1],
+                "monto_aprobado": ctx["monto"] if comite_aprueba else None, "plazo": ctx["plazo"] if comite_aprueba else None, "cruce_score_monto": f"Score {ev['score']} / ${ctx['monto']:,.2f}",
                 "cumple_politica": "S" if comite_aprueba else "N",
                 "motivo": "Comité aprueba: negocio estable y buen historial de ahorro." if comite_aprueba else "Comité rechaza: capacidad de pago insuficiente para el monto solicitado.",
-                "acta": f"AC-{2026}-{100 + id_dec:03d}", "votos_favor": 3 if comite_aprueba else 1, "votos_contra": 0 if comite_aprueba else 2,
+                "acta_comite": f"AC-{2026}-{100 + id_dec:03d}", "votos_favor": 3 if comite_aprueba else 1, "votos_contra": 0 if comite_aprueba else 2,
                 "id_usuario": 6, "fecha": Raw(hace(t_evento(ORDEN.index("4.2")))),
             }))
             hist.append(("4.2", "Resolución del comité de crédito", "Aprobado por comité." if comite_aprueba else "Rechazado por comité.", "Comité de crédito", "S", t_evento(ORDEN.index("4.2"))))
@@ -974,7 +992,7 @@ def main():
                        ("tb_documento", "id_documento"), ("tb_consulta_externa", "id_consulta"), ("tb_evaluacion", "id_evaluacion"),
                        ("tb_decision", "id_decision"), ("tb_historial_solicitud", "id_historial"),
                        ("tb_feature_vector_local", "id_vector")]:
-        w(f"ALTER TABLE {tabla} MODIFY {col} GENERATED BY DEFAULT ON NULL AS IDENTITY (START WITH LIMIT VALUE);")
+        w(f"ALTER TABLE {tabla} MODIFY {col} GENERATED BY DEFAULT AS IDENTITY (START WITH LIMIT VALUE);")
     # ---- desembolsos, pagos, cartera y provisiones (vía PL/SQL)
     w("")
     w("-- Desembolsos históricos y pagos (usa pkg_credito)")
@@ -1021,6 +1039,9 @@ END;
     w("/")
 
     w("COMMIT;")
+    w("-- El reinicio de las identidades (ALTER TABLE) invalida las vistas: se recompilan para dejar el esquema válido")
+    w("BEGIN DBMS_UTILITY.compile_schema(schema => SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA'), compile_all => FALSE); END;")
+    w("/")
 
     texto = "\n".join(sql).replace("SC-$ANIO-", "SC-")
     SALIDA_SQL.write_text(texto + "\n", encoding="utf-8", newline="\n")

@@ -1,0 +1,214 @@
+# =====================================================================
+#  PJL Crédito · Docker Compose de desarrollo local (SAD v2.1.0, §9.4 y Tabla 8.1b)
+#  Desde dev/pjl-credito:   docker compose up -d --build      (o: make up)
+#
+#   http://localhost:8088        Gateway NGINX (Reverse Proxy, §8.4): trx.localhost → web-trx,
+#                                socio.localhost → app-socio, /api/* → core-api (nginx/)
+#   http://localhost:8081        Web Trx (Angular 22, personal)
+#   http://localhost:8082        App del Socio (React 19 PWA)
+#   http://localhost:8080        core-api (Groovy 5 / Spring Boot 4.1, ADR-0007)
+#   scoring-ml:8000              Motor ML Scoring & RAG (interno; solo lo llama core-api)
+#   localhost:1521               Oracle Database 23 Free (FREEPDB1, esquema SCORE_PJL)
+#   http://localhost:8025        Buzón de correo de desarrollo (Mailpit)
+#
+#  Perfiles opcionales (no se levantan por defecto):
+#   --profile cache   Redis [Opcional, SAD §8.4]: core-api NO depende de él.
+#   --profile tls     Gateway con TLS 1.3 (requiere nginx/certs/, ver nginx/README.md).
+#
+#  No levanta componentes [Objetivo] (WAF, API Manager, Identity Server/LDAP, ESB, MQ, BPMN):
+#  el prototipo funciona sin ellos. Las integraciones externas usan el perfil «simulador»
+#  (solo desarrollo/UAT; ver docs/compliance/10-dependencias-y-bloqueos.md).
+# =====================================================================
+name: pjl-credito
+
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-PjlSys2026}
+      APP_USER: SCORE_PJL
+      APP_USER_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
+      NLS_LANG: AMERICAN_AMERICA.AL32UTF8
+      TZ: America/Guayaquil
+    ports: ["1521:1521"]
+    volumes:
+      - ./database:/opt/pjl/sql:ro,z
+      - ./database/init:/container-entrypoint-initdb.d:ro,z
+      - oracle-datos:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+  correo:
+    image: axllent/mailpit:v1.21
+    ports: ["8025:8025", "1025:1025"]
+    restart: unless-stopped
+
+  scoring-ml:
+    build: ./scoring-ml
+    expose: ["8000"]
+    environment:
+      PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
+    volumes:
+      # Modelo entrenado con la cartera real (no se versiona): si falta, se usa el modelo base de la imagen.
+      - ./scoring-ml/modelos:/app/modelos:ro
+    restart: unless-stopped
+
+  core-api:
+    build:
+      context: ./core-api
+      # shared-core-security.jar (SAD §8.2): biblioteca compartida que core-api compila con includeBuild
+      additional_contexts:
+        shared-core-security: ./shared/core-security
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-simulador}
+      PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
+      PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+      PJL_DB_USER: SCORE_PJL
+      PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
+      # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
+      PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
+      PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
+      PJL_CORS: http://localhost:8081,http://localhost:8082,http://trx.localhost:8088,http://socio.localhost:8088
+      # Integraciones: simuladores de desarrollo/UAT. En producción, las URL reales (adaptadores ESB).
+      PJL_CORE_URL: http://localhost:8080/sim/core
+      PJL_EXTERNOS_URL: http://localhost:8080/sim/externos
+      PJL_NUBE_URL: http://localhost:8080/sim/nube
+      PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8000}
+      PJL_SMTP_HOST: ${PJL_SMTP_HOST:-correo}
+      PJL_SMTP_PORT: ${PJL_SMTP_PORT:-1025}
+      PJL_WEB_URL: ${PJL_WEB_URL:-http://localhost:8081}
+      # Redis [Opcional]: deshabilitado. core-api no lo usa en el prototipo.
+      PJL_CACHE_REDIS_HABILITADO: "false"
+      # [Objetivo] ESB / MQ: bandeja de salida CloudEvents hacia el ESB simulado (UAT). Sin ESB institucional.
+      PJL_MENSAJERIA_HABILITADA: ${PJL_MENSAJERIA_HABILITADA:-true}
+      PJL_MENSAJERIA_URL: http://localhost:8080/sim/esb
+      # [Objetivo] APM: métricas Prometheus (raspado interno, el gateway no publica /actuator) y trazas OTLP
+      PJL_OBSERVABILIDAD_PROMETHEUS: "true"
+      PJL_ACTUATOR_EXPOSICION: health,info,prometheus
+      PJL_TRAZAS_HABILITADAS: ${PJL_TRAZAS_HABILITADAS:-false}
+      PJL_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+      # [Objetivo] Log Storage: archivo JSON ECS que lee el colector (perfil «observabilidad»); vacío = solo consola
+      PJL_LOG_ARCHIVO: ${PJL_LOG_ARCHIVO:-}
+      # Pruebas (CI y verificación): crons de SD-06 y recuperación SD-03 cortos si se exportan; sin valor rigen los de application.yml
+      PJL_PROGRAMADOR_MONITOREO:
+      PJL_PROGRAMADOR_PROVISIONES:
+      PJL_PROGRAMADOR_RECUPERACION_MS:
+      PJL_PROGRAMADOR_RECUPERACION_INICIO_MS:
+    ports: ["8080:8080"]
+    volumes:
+      - expediente:/var/pjl/expediente
+      - registros:/var/pjl/registros
+    depends_on:
+      oracle: { condition: service_healthy }
+      correo: { condition: service_started }
+      scoring-ml: { condition: service_started }
+    restart: unless-stopped
+
+  web-trx:
+    build: ./web-trx
+    ports: ["8081:8080"]
+    depends_on: [core-api]
+
+  app-socio:
+    build: ./app-socio
+    ports: ["8082:8080"]
+    depends_on: [core-api]
+
+  # Reverse Proxy (equivalente local del Ingress pjl-ingress): enrutamiento por host, sin colisiones.
+  gateway:
+    image: nginxinc/nginx-unprivileged:1.31-alpine
+    ports: ["8088:8080"]
+    volumes:
+      - ./nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro,z
+      - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
+    depends_on: [web-trx, app-socio, core-api]
+
+  gateway-tls:
+    profiles: ["tls"]
+    image: nginxinc/nginx-unprivileged:1.31-alpine
+    ports: ["8443:8443"]
+    volumes:
+      - ./nginx/gateway-tls.conf:/etc/nginx/conf.d/default.conf:ro,z
+      - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
+      - ./nginx/certs:/etc/nginx/certs:ro,z
+    depends_on: [web-trx, app-socio, core-api]
+
+  # [Objetivo] WAF (perfil «waf»): ModSecurity v3 + OWASP CRS 4 delante del gateway. Imagen fijada por digest.
+  waf:
+    profiles: ["waf"]
+    image: owasp/modsecurity-crs:nginx-alpine@sha256:5cfb43738c9e45278cf83062e0e757b8aa4d10982472485d3ea618cbec7d6220
+    environment:
+      BACKEND: http://gateway:8080
+      MODSEC_RULE_ENGINE: "on"
+      BLOCKING_PARANOIA: "1"
+      ANOMALY_INBOUND: "5"
+      ANOMALY_OUTBOUND: "4"
+      ALLOWED_METHODS: GET HEAD POST PUT PATCH OPTIONS
+      MODSEC_REQ_BODY_LIMIT: "12582912"
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+    volumes:
+      - ./iac/waf/reglas-pjl.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro,z
+    ports: ["127.0.0.1:8089:8080"]
+    depends_on: [gateway]
+
+  # [Opcional] Cache Server Redis (SAD §8.4, borde punteado): deshabilitado por defecto.
+  redis:
+    profiles: ["cache"]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "yes"]
+    expose: ["6379"]
+
+  # [Objetivo] APM local (perfil «observabilidad»): make up-observabilidad o
+  #   PJL_TRAZAS_HABILITADAS=true PJL_LOG_ARCHIVO=/var/pjl/registros/core-api.json docker compose --profile observabilidad up -d
+  otel-collector:
+    profiles: ["observabilidad"]
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./iac/observabilidad/otel-collector.yaml:/etc/otelcol/config.yaml:ro,z
+      - registros:/var/pjl/registros:ro
+    expose: ["4318", "8888"]
+    depends_on: [loki]
+
+  # Almacén central de logs: retención de 30 días, sin exposición fuera de la red de Compose (se consulta con Grafana)
+  loki:
+    profiles: ["observabilidad"]
+    image: grafana/loki:3.5.8
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./iac/observabilidad/loki.yaml:/etc/loki/loki.yaml:ro,z
+      - loki-datos:/loki
+    expose: ["3100"]
+
+  prometheus:
+    profiles: ["observabilidad"]
+    image: prom/prometheus:v3.7.3
+    volumes:
+      - ./iac/observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
+      - ./iac/observabilidad/prometheus/reglas-asr.yml:/etc/prometheus/reglas-asr.yml:ro,z
+    ports: ["127.0.0.1:9090:9090"]
+    depends_on: [core-api, otel-collector]
+
+  grafana:
+    profiles: ["observabilidad"]
+    image: grafana/grafana:12.2.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./iac/observabilidad/grafana/provisioning:/etc/grafana/provisioning:ro,z
+      - ./iac/observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro,z
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus, loki]
+
+volumes:
+  oracle-datos:
+  expediente:
+  registros:
+  loki-datos:

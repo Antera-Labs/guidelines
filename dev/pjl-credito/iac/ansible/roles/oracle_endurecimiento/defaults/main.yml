@@ -1,0 +1,16 @@
+---
+# [Objetivo] Endurecimiento del servidor Oracle institucional de PJL Crédito (SAD §9 y §12).
+oracle_endurecimiento_usuario: oracle
+oracle_endurecimiento_grupo: oinstall
+oracle_endurecimiento_puerto: 1521
+# IP privada en la que escucha el listener (por defecto, la IP principal del servidor)
+oracle_endurecimiento_ip_escucha: "{{ ansible_facts['default_ipv4']['address'] }}"
+# Red privada del clúster: la define la cooperativa en el inventario (no hay valor por defecto)
+# red_kubernetes_cidr: 10.0.0.0/16
+oracle_endurecimiento_gestionar_firewall: true
+# Cifrado nativo de Oracle Net en tránsito (además de TLS en el Ingress)
+oracle_endurecimiento_net_cifrado: AES256
+oracle_endurecimiento_net_integridad: SHA256
+# Ubicación del keystore TDE (WALLET_ROOT); la activación la ejecuta el DBA con iac/oracle/tde-activacion-fase*.sql
+oracle_endurecimiento_wallet_root: /u01/app/oracle/admin/FREE/wallet
+oracle_endurecimiento_recargar_listener: true

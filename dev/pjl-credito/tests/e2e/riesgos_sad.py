@@ -1,0 +1,766 @@
+"""Pruebas E2E de riesgo del SAD v2.1.0: autorización, cobranza, programador, respaldo y recuperación.
+
+Complementa tests/e2e/flujo_sad.py. Además de los códigos HTTP comprueba en Oracle (SCORE_PJL) la persistencia,
+los estados, los efectos laterales y la auditoría:
+
+  A. Autorización vertical (rol × endpoint) y tokens manipulados (firma alterada, alg=none) → 401/403
+  B. Autorización horizontal: el socio no lee ni paga recursos de otro socio, y no queda pago en tb_pago
+  C. CU-6.2 cobranza preventiva, temprana y judicial: asignación, gestor ajeno (403), validaciones (422),
+     ejecución, doble ejecución (409), DEMANDA → crédito JUDICIAL, alertas atendidas y tb_auditoria
+  D. SD-06 programador (requiere core-api con crons rápidos, ver --programador-rapido): una sola ejecución por día
+     con varias réplicas (candado SKIP LOCKED), MORA_CRITICA, categorías por mora y provisiones PD×LGD×EAD
+  E. Respaldo KISS GLM v15 con scoring-ml detenido y reanudación del modelo ML
+     (Docker: --ml-contenedor · Kubernetes: --k8s-namespace, escala scoring-ml a 0)
+  F. Caída de core-api entre la consolidación y la evaluación y recuperación SD-03 sin duplicados, con --programador-rapido
+     (Docker: --api-contenedor, docker kill · Kubernetes: --k8s-caida-pod y --api-caida, kubectl delete --force)
+  G. Concurrencia: cinco consolidaciones simultáneas de la misma solicitud → una sola decisión de la matriz
+  H. Novación / refinanciamiento / reestructuración (CU-5.2) autocontenida
+  I. Parámetros institucionales: doble control, rangos, auditoría, aislamiento UAT/producción y efecto en la evaluación
+     (RAROC completo) y en el desembolso (desgravamen), con valores SINTETICO_UAT que se retiran al terminar
+  J. Bandeja de salida hacia el ESB: 3 eventos CloudEvents publicados, consumidor idempotente y cola de error (FALLIDO);
+     movimiento contable del desembolso con partida doble (INT-06, por concepto y sin plan de cuentas institucional)
+  L. Controles financieros: mora propia vigente (CU-3.1), Monto Esperado acotado al neto (CU-5.3) y garantía respaldada (CU-1.3)
+  K. Auditoría de solo inserción: UPDATE, DELETE y TRUNCATE sobre tb_auditoria rechazados en Oracle (SQL directo)
+
+Uso (con el sistema levantado en el perfil «simulador», nunca en producción):
+  PJL_E2E_ORACLE_CONEXION='SCORE_PJL/<clave>@//localhost:1521/FREEPDB1' \\
+  python3 -I tests/e2e/riesgos_sad.py --api http://localhost:8080 --oracle-contenedor <contenedor-oracle> \\
+      (o --oracle-exec "kubectl -n pjl-credito exec -i oracle-0 -c oracle --" en Kubernetes) \\
+      [--ml-contenedor <contenedor-scoring-ml>] [--api-contenedor <contenedor-core-api>] [--programador-rapido]
+La cadena de conexión se pasa por stdin a sqlplus (no aparece en la línea de comandos ni en el registro).
+Las pruebas que dependen de un parámetro no dado se informan como OMITIDA y no cuentan como correctas.
+Sale con código 1 si alguna comprobación falla.
+"""
+from __future__ import annotations
+
+import argparse
+import base64
+import concurrent.futures as cf
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from datetime import date, timedelta
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from flujo_sad import PDF, RESULTADOS, Api, comprobar, formulario, subir_documentos  # noqa: E402
+
+OMITIDAS: list[str] = []
+# Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
+# socios sin deudas queden en los datos de prueba después de otras ejecuciones.
+ACTIVOS_SOLVENTES = {"bienesInmuebles": 95000, "vehiculos": 18000}
+
+
+def omitir(nombre: str, motivo: str) -> None:
+    OMITIDAS.append(nombre)
+    print(f"[OMITIDA] {nombre} — {motivo}", flush=True)
+
+
+class Oracle:
+    """sqlplus dentro del contenedor de Oracle; la conexión viaja por stdin."""
+
+    def __init__(self, prefijo: list[str], conexion: str):
+        self.prefijo, self.conexion = prefijo, conexion   # p. ej. docker exec -i <c>  ·  kubectl exec -i oracle-0 --
+
+    def _correr(self, cuerpo: str) -> str:
+        guion = (f"CONNECT {self.conexion}\nWHENEVER SQLERROR EXIT FAILURE\n"
+                 "SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 4000 TRIMSPOOL ON COLSEP '|' VERIFY OFF ECHO OFF\n"
+                 f"{cuerpo}\nEXIT\n")
+        r = subprocess.run([*self.prefijo, "sqlplus", "-S", "/nolog"], input=guion,
+                           capture_output=True, text=True, encoding="utf-8", timeout=120)
+        if r.returncode != 0 or "ORA-" in r.stdout or "SP2-" in r.stdout:
+            raise RuntimeError(f"sqlplus: {r.stdout.strip()[-400:]} {r.stderr.strip()[-200:]}")
+        return r.stdout
+
+    def filas(self, consulta: str) -> list[list[str]]:
+        salida = self._correr(consulta.rstrip().rstrip(";") + ";")
+        return [[c.strip() for c in linea.split("|")] for linea in salida.splitlines() if linea.strip()]
+
+    def valor(self, consulta: str) -> str | None:
+        f = self.filas(consulta)
+        return f[0][0] if f else None
+
+    def ejecutar(self, sentencias: str) -> None:
+        self._correr(sentencias.rstrip() + "\nCOMMIT;")
+
+
+def docker(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=180)
+
+
+def b64url(datos: bytes) -> str:
+    return base64.urlsafe_b64encode(datos).rstrip(b"=").decode()
+
+
+def consolidar(api: Api, t: dict, cedula: str, producto: int, monto: float, plazo: int, **extra) -> tuple[int, int, dict]:
+    st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, producto, monto, plazo, firma=True, **extra))
+    if st != 201:
+        raise RuntimeError(f"No se pudo registrar la solicitud de {cedula}: {st} {s}")
+    sid = s["idSolicitud"]
+    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    subir_documentos(api, t["ASESOR"], sid)
+    api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
+    st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
+    return sid, st, (r or {})
+
+
+def esperar(condicion, segundos: float, paso: float = 2.0) -> bool:
+    fin = time.time() + segundos
+    while time.time() < fin:
+        try:
+            if condicion():
+                return True
+        except Exception:  # noqa: BLE001 — la condición se reintenta hasta el plazo
+            pass
+        time.sleep(paso)
+    return False
+
+
+def eventos_esb(api: Api, base: str, espacio: str | None, subject: int) -> tuple[int, list[dict]]:
+    """Eventos que recibió el ESB simulado. Vive en la memoria de cada réplica y, en Kubernetes, cada pod publica en el
+    suyo: se reúnen los de todos los pods de core-api (así también se ve si dos réplicas publicaron lo mismo)."""
+    if not espacio:
+        st, r = api.llamar("GET", f"{base}/sim/esb/eventos?subject={subject}")
+        return st, r or []
+    pods = subprocess.run(["kubectl", "-n", espacio, "get", "pods", "-l", "app.kubernetes.io/name=core-api", "--field-selector=status.phase=Running",
+                           "-o", "jsonpath={.items[*].metadata.name}"], capture_output=True, text=True, timeout=60, check=True).stdout.split()
+    eventos: list[dict] = []
+    for pod in pods:
+        r = subprocess.run(["kubectl", "get", "--raw", f"/api/v1/namespaces/{espacio}/pods/{pod}:8080/proxy/sim/esb/eventos?subject={subject}"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if r.returncode != 0:
+            return 0, [{"type": f"{pod}: {r.stderr.strip()[:120]}"}]
+        eventos += json.loads(r.stdout)
+    return 200, sorted(eventos, key=lambda e: e.get("time") or "")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--api", default="http://localhost:8080")
+    origen = ap.add_mutually_exclusive_group(required=True)
+    origen.add_argument("--oracle-contenedor", help="contenedor Docker de Oracle")
+    origen.add_argument("--oracle-exec", help='prefijo para ejecutar en el pod de Oracle, p. ej. "kubectl -n pjl-credito exec -i oracle-0 -c oracle --"')
+    ap.add_argument("--ml-contenedor")
+    ap.add_argument("--api-contenedor")
+    ap.add_argument("--k8s-namespace", help="Kubernetes: E escala scoring-ml a 0 y F mata un pod de core-api (equivalentes de Docker)")
+    ap.add_argument("--k8s-caida-pod", help="Kubernetes: pod de core-api que se mata en la prueba F")
+    ap.add_argument("--api-caida", help="Kubernetes: URL que llega a --k8s-caida-pod (port-forward pod/<nombre>)")
+    ap.add_argument("--exigir-completo", action="store_true",
+                    help="falla si alguna sección queda OMITIDA (CI y evidencias: ninguna prueba se salta por accidente)")
+    ap.add_argument("--programador-rapido", action="store_true",
+                    help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
+    a = ap.parse_args()
+    conexion = os.environ.get("PJL_E2E_ORACLE_CONEXION")
+    if not conexion:
+        print("Falta PJL_E2E_ORACLE_CONEXION (usuario/clave@//host:puerto/servicio).")
+        return 2
+    prefijo = ["docker", "exec", "-i", a.oracle_contenedor] if a.oracle_contenedor else a.oracle_exec.split()
+    api, bd = Api(a.api), Oracle(prefijo, conexion)
+    consumo = int(bd.valor("SELECT MIN(id_producto) FROM tb_producto_credito WHERE segmento = 'CONSUMO' AND activo = 'S'"))
+
+    st, demo = api.llamar("GET", "/auth/demo")
+    if st != 200:
+        print(f"core-api no responde en {a.api}: {st}")
+        return 2
+    clave = demo["clave"]
+    usuarios = {}
+    for p in demo["personal"]:
+        usuarios.setdefault(p["rol"], p["usuario"])
+    t = {rol: api.login(u, clave) for rol, u in usuarios.items()}
+    cedula_socia = demo["socio"]["usuario"]
+    t_socia = api.login(cedula_socia, clave, app="movil")
+    id_socia = int(bd.valor(f"SELECT id_socio FROM tb_socio WHERE identificacion = '{cedula_socia}'"))
+
+    # =========================================================== A. autorización vertical
+    matriz = [
+        ("SOCIO en el canal del personal", t_socia, "GET", "/cartera", None, 403),
+        ("SOCIO en expedientes", t_socia, "GET", "/solicitudes/1", None, 403),
+        ("SOCIO asigna cobranza", t_socia, "POST", "/cobranzas", {"idCredito": 1}, 403),
+        ("ASESOR en la app del socio", t["ASESOR"], "GET", "/movil/inicio", None, 403),
+        ("COBRANZA asigna casos", t["COBRANZA"], "POST", "/cobranzas", {"idCredito": 1}, 403),
+        ("ASESOR ejecuta cobranza", t["ASESOR"], "PUT", "/cobranzas/1", {"accion": "LLAMADA", "resultado": "CONTACTADO"}, 403),
+        ("ASESOR registra pagos", t["ASESOR"], "POST", "/cartera/1/pagos", {"monto": 1}, 403),
+        ("COMITE desembolsa", t["COMITE"], "POST", "/desembolsos", {"idSolicitud": 1}, 403),
+        ("ANALISTA atiende alertas de cartera", t["ANALISTA"], "POST", "/alertas/1/atencion", None, 403),
+        ("CUMPLIMIENTO emite fallos del comité", t["CUMPLIMIENTO"], "PUT", "/decisiones/1/comite/fallo", {"veredicto": "APROBADO"}, 403),
+    ]
+    for nombre, tok, metodo, ruta, cuerpo, esperado in matriz:
+        st, _ = api.llamar(metodo, ruta, tok, cuerpo)
+        comprobar(f"Autorización vertical: {nombre} → {esperado}", st == esperado, str(st))
+
+    cab, carga, firma = t["ANALISTA"].split(".")
+    reclamos = json.loads(base64.urlsafe_b64decode(carga + "=" * (-len(carga) % 4)))
+    reclamos["rol"] = "ADMIN"
+    st, _ = api.llamar("GET", "/cartera", f"{cab}.{b64url(json.dumps(reclamos).encode())}.{firma}")
+    comprobar("JWT con el rol alterado (firma inválida) → 401", st == 401, str(st))
+    st, _ = api.llamar("GET", "/cartera", f"{b64url(json.dumps({'alg': 'none', 'typ': 'JWT'}).encode())}.{b64url(json.dumps(reclamos).encode())}.")
+    comprobar("JWT sin firma (alg=none) → 401", st == 401, str(st))
+    st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": usuarios["ASESOR"], "clave": clave, "app": "movil"})
+    comprobar("El personal no inicia sesión en la app del socio", st in (401, 403), str(st))
+
+    # =========================================================== B. autorización horizontal (IDOR)
+    ajena_sol = bd.valor(f"SELECT MIN(id_solicitud) FROM tb_solicitud_credito WHERE id_socio <> {id_socia}")
+    ajeno_cred = bd.valor(f"SELECT MIN(id_credito) FROM tb_credito WHERE id_socio <> {id_socia} AND estado <> 'CANCELADO'")
+    pagos_antes = bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {ajeno_cred}")
+    for nombre, metodo, ruta, cuerpo in [
+        ("lee la solicitud de otro socio", "GET", f"/movil/solicitudes/{ajena_sol}", None),
+        ("desiste la solicitud de otro socio", "PATCH", f"/movil/solicitudes/{ajena_sol}", {"estado": "DESISTIDA", "motivo": "IDOR"}),
+        ("envía la solicitud de otro socio", "POST", f"/movil/solicitudes/{ajena_sol}/envio", None),
+        ("lee el crédito de otro socio", "GET", f"/movil/creditos/{ajeno_cred}", None),
+        ("paga el crédito de otro socio", "POST", f"/movil/creditos/{ajeno_cred}/pagos", {"monto": 5}),
+    ]:
+        st, _ = api.llamar(metodo, ruta, t_socia, cuerpo)
+        comprobar(f"Autorización horizontal: la socia {nombre} → 404", st == 404, str(st))
+    comprobar("IDOR sin efectos: no se registró ningún pago en el crédito ajeno",
+              bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {ajeno_cred}") == pagos_antes, f"pagos {pagos_antes}")
+    estado_ajena = bd.valor(f"SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = {ajena_sol}")
+    comprobar("IDOR sin efectos: la solicitud ajena no quedó desistida", estado_ajena != "DESISTIDA", estado_ajena)
+
+    # =========================================================== C. CU-6.2 cobranza
+    # El caso temprano termina en DEMANDA (crédito JUDICIAL): se toma el crédito en mora no judicial con más días
+    temprana = bd.valor("""SELECT id_credito FROM tb_credito WHERE estado IN ('VIGENTE','VENCIDO')
+                           ORDER BY dias_mora DESC, id_credito FETCH FIRST 1 ROWS ONLY""")
+    preventiva = bd.valor("SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE' AND dias_mora = 0")
+    id_gestor = bd.valor(f"SELECT id_usuario FROM tb_usuario WHERE usuario = '{usuarios['COBRANZA']}'")
+    sql_audit = f"""SELECT accion, COUNT(*) FROM tb_auditoria WHERE entidad = 'CREDITO' AND id_entidad IN ('{temprana}','{preventiva}')
+                     AND accion IN ('ASIGNAR_COBRANZA','EJECUTAR_COBRANZA') AND ip_origen IS NOT NULL AND usuario IS NOT NULL
+                     GROUP BY accion"""
+    audit_antes = {f[0]: int(f[1]) for f in bd.filas(sql_audit)}
+    st, g = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana), "fase": "TEMPRANA", "idGestor": int(id_gestor)})
+    comprobar("CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA", st == 201 and (g or {}).get("estado") == "ASIGNADA", f"{st}")
+    id_g = (g or {}).get("idGestion")
+    st, _ = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana), "fase": "AMISTOSA"})
+    comprobar("CU-6.2 fase de cobranza fuera del catálogo → 422", st == 422, str(st))
+    st, _ = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana),
+                                                            "idGestor": int(bd.valor(f"SELECT id_usuario FROM tb_usuario WHERE usuario = '{usuarios['ASESOR']}'"))})
+    comprobar("CU-6.2 asignar a un usuario sin rol de cobranza → 422", st == 422, str(st))
+
+    # Un segundo gestor (de prueba) no puede ejecutar un caso ajeno
+    bd.ejecutar("""MERGE INTO tb_usuario u USING (SELECT 'e2e_gestor2' usuario FROM dual) x ON (u.usuario = x.usuario)
+                   WHEN MATCHED THEN UPDATE SET u.activo = 'S'
+                   WHEN NOT MATCHED THEN INSERT (usuario, nombre_completo, rol, agencia, clave_hash, activo)
+                   VALUES ('e2e_gestor2', 'Gestor E2E 2', 'COBRANZA', (SELECT agencia FROM tb_usuario WHERE usuario = '"""
+                + usuarios["COBRANZA"] + "'), (SELECT clave_hash FROM tb_usuario WHERE usuario = '"""
+                + usuarios["COBRANZA"] + "'), 'S');")
+    t_gestor2 = api.login("e2e_gestor2", clave)
+    st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t_gestor2, {"accion": "LLAMADA", "resultado": "CONTACTADO"})
+    comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 403", st == 403, str(st))
+    st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "PROMESA_PAGO"})
+    comprobar("CU-6.2 promesa de pago sin fecha → 422", st == 422, str(st))
+    compromiso = (date.today() + timedelta(days=7)).isoformat()
+    st, r = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "PROMESA_PAGO",
+                                                                     "fechaCompromiso": compromiso, "montoCompromiso": 50})
+    fila = bd.filas(f"SELECT estado, accion, resultado, TO_CHAR(fecha_compromiso,'YYYY-MM-DD') FROM tb_gestion_cobranza WHERE id_gestion = {id_g}")
+    abiertas = bd.valor(f"SELECT COUNT(*) FROM tb_alerta_cartera WHERE id_credito = {temprana} AND atendida = 'N'")
+    comprobar("CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas",
+              st == 200 and fila and fila[0] == ["EJECUTADA", "LLAMADA", "PROMESA_PAGO", compromiso] and abiertas == "0",
+              f"{st} {fila} alertas abiertas={abiertas}")
+    st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "CONTACTADO"})
+    comprobar("CU-6.2 ejecutar dos veces la misma gestión → 409", st == 409, str(st))
+    st, gp = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(preventiva), "fase": "PREVENTIVA"})
+    st2, _ = api.llamar("PUT", f"/cobranzas/{(gp or {}).get('idGestion')}", t["COBRANZA"], {"accion": "MENSAJE", "resultado": "CONTACTADO"})
+    comprobar("CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200",
+              st == 201 and st2 == 200 and bd.valor(f"SELECT fase FROM tb_gestion_cobranza WHERE id_gestion = {gp['idGestion']}") == "PREVENTIVA",
+              f"{st} {st2}")
+    st, gj = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana), "fase": "TEMPRANA"})
+    st2, _ = api.llamar("PUT", f"/cobranzas/{(gj or {}).get('idGestion')}", t["COBRANZA"], {"accion": "DEMANDA", "resultado": "RENUENTE"})
+    est = bd.filas(f"""SELECT c.estado, g.fase FROM tb_credito c JOIN tb_gestion_cobranza g ON g.id_credito = c.id_credito
+                       WHERE g.id_gestion = {(gj or {}).get('idGestion')}""")
+    comprobar("CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL",
+              st2 == 200 and est == [["JUDICIAL", "JUDICIAL"]], f"{st2} {est}")
+    audit = {k: int(v) - audit_antes.get(k, 0) for k, v in bd.filas(sql_audit)}
+    comprobar("CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria",
+              audit == {"ASIGNAR_COBRANZA": 3, "EJECUTAR_COBRANZA": 3}, str(audit))
+    rechazos = bd.valor(f"""SELECT COUNT(*) FROM tb_gestion_cobranza WHERE id_gestion = {id_g} AND id_usuario =
+                            (SELECT id_usuario FROM tb_usuario WHERE usuario = 'e2e_gestor2')""")
+    comprobar("CU-6.2 el intento del gestor ajeno no reasignó el caso", rechazos == "0", rechazos)
+    bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
+
+    # =========================================================== G. concurrencia e idempotencia de SD-02/SD-03
+    cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                              WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                              AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+    st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_conc, consumo, 2500, 18, firma=True))
+    sid = (s or {}).get("idSolicitud")
+    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    subir_documentos(api, t["ASESOR"], sid)
+    api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
+    with cf.ThreadPoolExecutor(5) as ex:
+        codigos = sorted(f.result()[0] for f in [ex.submit(api.llamar, "POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"]) for _ in range(5)])
+    n_dec = bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid} AND instancia = 'MATRIZ_AUTOMATICA'")
+    n_eval = bd.valor(f"SELECT COUNT(*) FROM tb_evaluacion WHERE id_solicitud = {sid}")
+    n_ext = bd.valor(f"SELECT COUNT(*) FROM tb_consulta_externa WHERE id_solicitud = {sid}")
+    comprobar("Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas",
+              n_dec == "1" and n_eval == "1" and n_ext == "2" and all(c in (200, 409) for c in codigos),
+              f"códigos {codigos} decisiones={n_dec} evaluaciones={n_eval} consultas={n_ext}")
+    evento = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = 'MOTOR_EVALUACION' AND id_entidad = '{sid}'")
+    comprobar("Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen", evento == "1", evento)
+
+    # =========================================================== H. novación / refinanciamiento / reestructuración (CU-5.2)
+    # Prueba autocontenida y repetible: la operación de origen se crea por el flujo real (NUEVA, desembolsada) para un
+    # socio sin deudas, y luego se nova. No depende de créditos escasos de los datos de prueba.
+    def aprobar(sid_x: int, r_x: dict, monto_x: float, plazo_x: int) -> str | None:
+        d = ((r_x or {}).get("resultado") or {}).get("dictamen")
+        if d == "SUJETO_VERIFICACION":   # zona gris: el comité aprueba con acta (CU-4.2)
+            api.llamar("POST", f"/decisiones/{sid_x}/comite", t["ANALISTA"], {"motivo": "Zona gris (E2E de novación)."})
+            st_f, _ = api.llamar("PUT", f"/decisiones/{sid_x}/comite/fallo", t["COMITE"],
+                                 {"dictamen": "APROBADO", "motivo": "Capacidad suficiente.", "acta": f"AC-NOV-{sid_x}",
+                                  "votosFavor": 3, "votosContra": 0, "montoAprobado": monto_x, "plazo": plazo_x})
+            d = "APROBADO" if st_f == 200 else d
+        return d
+
+    libres = bd.filas("""SELECT s.identificacion FROM tb_socio s
+                          WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                            AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
+                            AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO')
+                          ORDER BY s.identificacion FETCH FIRST 8 ROWS ONLY""")
+    sid_n = origen = saldo_origen = None
+    intentos_n: list[str] = []
+    for (cedula_n,) in libres:
+        sid_o, st, r = consolidar(api, t, cedula_n, consumo, 2000, 12, sueldo=5200, activos=ACTIVOS_SOLVENTES)
+        d_o = aprobar(sid_o, r, 2000, 12)
+        intentos_n.append(f"{cedula_n[-4:]} origen:{d_o}")
+        if d_o != "APROBADO":
+            api.llamar("PATCH", f"/solicitudes/{sid_o}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: sin aprobación"})
+            continue
+        api.llamar("PUT", f"/decisiones/{sid_o}/condiciones", t["ANALISTA"], {"justificacion": "Operación de origen E2E"})
+        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "contratoFirmado": True, "pagareFirmado": True,
+                                                                 "garantiasConstituidas": True, "tipoOperacion": "NUEVA"})
+        st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_o})
+        id_cred = bd.valor(f"SELECT id_credito FROM tb_credito WHERE id_solicitud = {sid_o}")
+        if st_d != 201 or not id_cred:
+            intentos_n.append(f"desembolso origen {st_d}")
+            continue
+        saldo = float(bd.valor(f"SELECT ROUND(pkg_credito.total_adeudado({id_cred}, TRUNC(SYSDATE)), 2) FROM dual"))
+        monto_n = float(int(saldo) + 3000)
+        sid_try, st, r = consolidar(api, t, cedula_n, consumo, monto_n, 36, sueldo=5200, activos=ACTIVOS_SOLVENTES)
+        dict_n = aprobar(sid_try, r, monto_n, 36)
+        intentos_n.append(f"{cedula_n[-4:]} novación:{dict_n}:{str(((r or {}).get('resultado') or {}).get('motivo') or '')[:50]}")
+        if dict_n == "APROBADO":
+            sid_n, origen, saldo_origen = sid_try, id_cred, saldo
+            break
+        api.llamar("PATCH", f"/solicitudes/{sid_try}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: sin aprobación"})
+    if sid_n is None:
+        comprobar("CU-5.2 novación: operación de origen desembolsada y nueva solicitud aprobada (matriz o comité)", False,
+                  f"{len(libres)} socios libres: " + " | ".join(intentos_n))
+    else:
+        api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
+        ajeno = bd.valor(f"""SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE'
+                             AND id_socio <> (SELECT id_socio FROM tb_credito WHERE id_credito = {origen})""")
+        base = {"idSolicitud": sid_n, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": True}
+        st1, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REFINANCIAMIENTO"})
+        st2, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REESTRUCTURACION", "idCreditoOrigen": int(ajeno)})
+        st3, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "PERDON"})
+        comprobar("CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422",
+                  (st1, st2, st3) == (422, 422, 422), f"{st1} {st2} {st3}")
+        st, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "NOVACION", "idCreditoOrigen": int(origen)})
+        comprobar("CU-5.2 novación instrumentada con la operación de origen → 200", st == 200, str(st))
+        saldo_dia = float(bd.valor(f"SELECT ROUND(pkg_credito.total_adeudado({origen}, TRUNC(SYSDATE)), 2) FROM dual"))
+        st, r = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_n})
+        comprobar("CU-5.3 desembolso de la novación → 201", st == 201, str(st))
+        f_orig = bd.filas(f"""SELECT estado, saldo_capital, dias_mora,
+                                     (SELECT COUNT(*) FROM tb_cuota WHERE id_credito = {origen} AND estado <> 'PAGADA')
+                                FROM tb_credito WHERE id_credito = {origen}""")[0]
+        comprobar("CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas",
+                  f_orig[0] == "CANCELADO" and float(f_orig[1]) == 0 and f_orig[3] == "0", "|".join(f_orig))
+        f_new = bd.filas(f"""SELECT c.tipo_operacion, c.id_credito_origen, c.monto, NVL(c.valor_desgravamen, 0), cc.monto_esperado,
+                                    (SELECT COUNT(*) FROM tb_cuota q WHERE q.id_credito = c.id_credito)
+                               FROM tb_credito c JOIN tb_condicion_credito cc ON cc.id_solicitud = c.id_solicitud
+                              WHERE c.id_solicitud = {sid_n}""")[0]
+        esperado = round(float(f_new[2]) - float(f_new[3]) - saldo_dia, 2)
+        comprobar("CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia",
+                  f_new[0] == "NOVACION" and f_new[1] == str(origen) and int(f_new[5]) > 0, "|".join(f_new))
+        comprobar("CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen",
+                  abs(float(f_new[4]) - esperado) < 0.01, f"{f_new[4]} vs {esperado} (saldo de origen {saldo_dia}, consulta previa {saldo_origen})")
+        aud = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = 'FORMALIZACION' AND id_entidad = '{sid_n}' AND detalle = 'NOVACION'")
+        comprobar("CU-5.2 auditoría de la formalización con el tipo de operación", aud == "1", aud)
+
+    # =========================================================== I. parámetros institucionales (UAT, valores SINTÉTICOS)
+    # Los valores que usa esta sección son de prueba (origen SINTETICO_UAT): verifican el mecanismo, no son institucionales.
+    st, par = api.llamar("GET", "/parametros", t["RIESGO"])
+    defs = {d["codigo"]: d for d in (par or {}).get("definiciones", [])}
+    comprobar("Parámetros: catálogo con las 4 definiciones y el entorno no productivo",
+              st == 200 and {"ANTIGUEDAD_MINIMA_MESES", "TASA_DESGRAVAMEN", "RAROC_CAPITAL_ECONOMICO", "RAROC_COSTO_CAPITAL"} <= set(defs)
+              and par.get("produccion") is False, f"{st} {sorted(defs)} produccion={(par or {}).get('produccion')}")
+    hoy = date.today().isoformat()
+    sint = {"origen": "SINTETICO_UAT", "vigenteDesde": hoy, "motivo": "E2E riesgos_sad (sintético)"}
+    st_a, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["ASESOR"], {**sint, "valor": 0.01, "idProducto": consumo})
+    st_b, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["RIESGO"], {**sint, "valor": 2, "idProducto": consumo})
+    st_c, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["RIESGO"],
+                         {"origen": "OFICIAL", "valor": 0.01, "idProducto": consumo, "vigenteDesde": hoy})
+    st_d, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["RIESGO"], {**sint, "valor": 0.01})
+    comprobar("Parámetros: ASESOR no propone (403); fuera de rango, OFICIAL sin documento y sin producto → 422",
+              (st_a, st_b, st_c, st_d) == (403, 422, 422, 422), f"{st_a} {st_b} {st_c} {st_d}")
+    st, propio = api.llamar("POST", "/parametros/RAROC_COSTO_CAPITAL/versiones", t["ADMIN"], {**sint, "valor": 0.12})
+    st2, _ = api.llamar("PUT", f"/parametros/versiones/{(propio or {}).get('idValor')}/aprobacion", t["ADMIN"], {"decision": "APROBAR"})
+    comprobar("Parámetros: doble control, quien propone no aprueba su propia versión (403)", st == 201 and st2 == 403, f"{st} {st2}")
+    api.llamar("PUT", f"/parametros/versiones/{(propio or {}).get('idValor')}/aprobacion", t["ADMIN"],
+               {"decision": "RECHAZAR", "motivo": "E2E"})   # el rechazo propio tampoco procede: queda PROPUESTO sin efecto
+    creados: dict[str, int] = {}
+    for codigo, valor, producto in [("TASA_DESGRAVAMEN", 0.0123, consumo), ("RAROC_CAPITAL_ECONOMICO", 0.08, None),
+                                    ("RAROC_COSTO_CAPITAL", 0.12, None)]:
+        st, v = api.llamar("POST", f"/parametros/{codigo}/versiones", t["RIESGO"],
+                           {**sint, "valor": valor, **({"idProducto": producto} if producto else {})})
+        st2, v2 = api.llamar("PUT", f"/parametros/versiones/{(v or {}).get('idValor')}/aprobacion", t["ADMIN"],
+                             {"decision": "APROBAR", "motivo": "E2E"})
+        if st == 201 and st2 == 200 and (v2 or {}).get("estado") == "VIGENTE":
+            creados[codigo] = int(v["idValor"])
+    comprobar("Parámetros: RIESGO propone y ADMIN aprueba 3 versiones sintéticas (VIGENTE)", len(creados) == 3, str(creados))
+    st, r_par = api.llamar("PUT", f"/parametros/versiones/{creados.get('TASA_DESGRAVAMEN', 0)}/aprobacion", t["ADMIN"],
+                           {"decision": "APROBAR"})
+    comprobar("Parámetros: una versión ya resuelta no se vuelve a aprobar (409, conflicto de estado)", st == 409, str(st))
+    oficial = bd.valor(f"SELECT pkg_credito.parametro('TASA_DESGRAVAMEN', {consumo}, TRUNC(SYSDATE), 'N') FROM dual")
+    uat = bd.valor(f"SELECT pkg_credito.parametro('TASA_DESGRAVAMEN', {consumo}, TRUNC(SYSDATE), 'S') FROM dual")
+    comprobar("Parámetros: el valor sintético solo existe para UAT; producción no lo ve (PKG_CREDITO.parametro)",
+              (oficial in (None, "")) and uat is not None and abs(float(uat) - 0.0123) < 1e-9, f"prod={oficial!r} uat={uat}")
+
+    # Efecto en el flujo: evaluación con RAROC completo y desembolso con la tasa sintética de desgravamen
+    sid_p: int | None = None
+    for (cedula_p,) in bd.filas("""SELECT s.identificacion FROM tb_socio s
+                                    WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                                      AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
+                                      AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO')
+                                    ORDER BY s.identificacion DESC FETCH FIRST 6 ROWS ONLY"""):
+        sid_try, st, r = consolidar(api, t, cedula_p, consumo, 3000, 18, sueldo=5200, activos=ACTIVOS_SOLVENTES)
+        if aprobar(sid_try, r, 3000, 18) == "APROBADO":
+            sid_p = sid_try
+            break
+        api.llamar("PATCH", f"/solicitudes/{sid_try}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: sin aprobación"})
+    if sid_p is None:
+        comprobar("Parámetros: solicitud de consumo aprobada para medir el efecto de los parámetros", False, "sin socio aprobado")
+    else:
+        ev = bd.filas(f"""SELECT JSON_VALUE(detalle, '$.pricing.fuenteMargen' RETURNING VARCHAR2(20)),
+                                 JSON_VALUE(detalle, '$.parametrosInstitucionales.entorno' RETURNING VARCHAR2(30)),
+                                 NVL(JSON_VALUE(detalle, '$.parametrosInstitucionales.bloqueoProduccion' RETURNING VARCHAR2(10)), 'false')
+                            FROM tb_evaluacion WHERE id_solicitud = {sid_p}""")
+        comprobar("Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno",
+                  ev and ev[0][0] == "RAROC_COMPLETO" and ev[0][1] and ev[0][2] == "false", str(ev))
+        api.llamar("PUT", f"/decisiones/{sid_p}/condiciones", t["ANALISTA"], {"justificacion": "Parámetros E2E"})
+        # L. Monto Esperado: nunca más de lo aprobado (422 al formalizar) ni más del neto tras el desgravamen (422 al desembolsar)
+        firma_op = {"idSolicitud": sid_p, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
+        aprobado_p = float(bd.valor(f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud = {sid_p}"))
+        st_x, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p + 1000})
+        st_n, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": -1})
+        st_y, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p})
+        st_z, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_p})
+        sin_credito = bd.valor(f"SELECT COUNT(*) FROM tb_credito WHERE id_solicitud = {sid_p}")
+        comprobar("CU-5.3 Monto Esperado: mayor que lo aprobado o negativo → 422; igual a lo aprobado con desgravamen → 422 al desembolsar y sin crédito",
+                  (st_x, st_n, st_y, st_z) == (422, 422, 200, 422) and sin_credito == "0", f"{st_x} {st_n} {st_y} {st_z} créditos={sin_credito}")
+        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma_op)
+        st, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_p})
+        f = bd.filas(f"""SELECT c.monto, NVL(c.valor_desgravamen, -1), cc.monto_esperado,
+                                (SELECT COUNT(*) FROM tb_historial_solicitud h WHERE h.id_solicitud = c.id_solicitud
+                                    AND h.evento = 'Débito de desgravamen' AND h.detalle LIKE '%sintética de UAT%')
+                           FROM tb_credito c JOIN tb_condicion_credito cc ON cc.id_solicitud = c.id_solicitud
+                          WHERE c.id_solicitud = {sid_p}""")
+        ok_desg = st == 201 and f and abs(float(f[0][1]) - round(float(f[0][0]) * 0.0123, 2)) < 0.005 \
+            and abs(float(f[0][2]) - (float(f[0][0]) - float(f[0][1]))) < 0.01 and f[0][3] == "1"
+        comprobar("Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen "
+                  "y el historial lo marca como no institucional", ok_desg, f"{st} {f}")
+    retirados = [api.llamar("PUT", f"/parametros/versiones/{i}/retiro", t["ADMIN"], {"motivo": "Fin del E2E"})[0] for i in creados.values()]
+    comprobar("Parámetros: las versiones sintéticas se retiran al terminar (quedan en el historial)", retirados == [200] * len(creados), str(retirados))
+    aud = bd.filas(f"""SELECT accion, COUNT(*) FROM tb_auditoria WHERE entidad = 'PAR_VALOR'
+                        AND id_entidad IN ({','.join(str(i) for i in creados.values()) or '0'}) GROUP BY accion ORDER BY accion""")
+    comprobar("Parámetros: auditoría de cada versión (PROPUESTO, VIGENTE, RETIRADO) por trigger en Oracle",
+              dict((x[0], x[1]) for x in aud) == {"PARAMETRO_PROPUESTO": "3", "PARAMETRO_VIGENTE": "3", "PARAMETRO_RETIRADO": "3"}, str(aud))
+
+    # =========================================================== J. bandeja de salida hacia el ESB (CloudEvents)
+    if bd.valor("SELECT COUNT(*) FROM int_mensaje_salida") in (None, "0"):
+        omitir("Bandeja de salida ESB", "core-api con PJL_MENSAJERIA_HABILITADA=false (sin mensajes)")
+    elif sid_p is None:
+        comprobar("ESB: eventos de una solicitud desembolsada", False, "la sección I no logró desembolsar")
+    else:
+        sid_e = sid_p
+        publicados = esperar(lambda: bd.valor(f"""SELECT COUNT(*) FROM int_mensaje_salida WHERE clave_agregado = '{sid_e}'
+                                                  AND estado = 'PUBLICADO'""") == "3", 60, 2)
+        filas_e = bd.filas(f"SELECT tipo, estado, intentos FROM int_mensaje_salida WHERE clave_agregado = '{sid_e}' ORDER BY id_mensaje")
+        comprobar("ESB: la solicitud desembolsada publica DatosConsolidados, DictamenEmitido y CreditoDesembolsado (PUBLICADO)",
+                  publicados and [x[0].split(".")[-2] for x in filas_e] == ["DatosConsolidados", "DictamenEmitido", "CreditoDesembolsado"],
+                  str(filas_e))
+        st, recibidos = eventos_esb(api, a.api, a.k8s_namespace, sid_e)
+        ids = [e.get("id") for e in recibidos or []]
+        comprobar("ESB: el consumidor recibe los 3 eventos con id único, contrato v1, correlación y sin datos personales",
+                  st == 200 and len(ids) == 3 == len(set(ids)) and all(e.get("specversion") == "1.0" and e.get("pjlcorrelacion")
+                                                                       and "cedula" not in json.dumps(e) for e in recibidos),
+                  f"{st} {[(e.get('type'), e.get('entregas')) for e in recibidos or []]}")
+        # INT-06: movimiento contable del mismo desembolso, con partida doble y el plan de cuentas marcado como pendiente
+        op = bd.filas(f"SELECT 'OP-' || LPAD(id_credito, 8, '0'), monto, valor_desgravamen FROM tb_credito WHERE id_solicitud = {sid_e}")[0]
+        esperar(lambda: bd.valor(f"SELECT estado FROM int_mensaje_salida WHERE clave_agregado = '{op[0]}'") == "PUBLICADO", 60, 2)
+        st, cont = eventos_esb(api, a.api, a.k8s_namespace, op[0])
+        dato = (cont or [{}])[0].get("data") or {}
+        suma = {n: round(sum(p["valor"] for p in dato.get("partidas", []) if p["naturaleza"] == n), 2) for n in ("DEBE", "HABER")}
+        desg = next((p["valor"] for p in dato.get("partidas", []) if p["concepto"] == "DESGRAVAMEN_POR_PAGAR"), None)
+        comprobar("ESB: MovimientoContable del desembolso con DEBE = HABER = monto, desgravamen y plan de cuentas PENDIENTE_INSTITUCIONAL",
+                  st == 200 and len(cont or []) == 1 and suma["DEBE"] == suma["HABER"] == float(op[1]) and desg is not None
+                  and abs(desg - float(op[2])) < 0.005 and dato.get("planCuentas") == "PENDIENTE_INSTITUCIONAL", f"{st} {suma} desgravamen={desg}")
+        # Dos envíos seguidos: en Kubernetes el primero puede ser nuevo para esta réplica; el segundo siempre es repetido
+        api.llamar("POST", f"{a.api}/sim/esb/eventos", cuerpo=(recibidos or [{}])[0])
+        st, dup = api.llamar("POST", f"{a.api}/sim/esb/eventos", cuerpo=(recibidos or [{}])[0])
+        comprobar("ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id)",
+                  st == 200 and (dup or {}).get("duplicado") is True, f"{st} {dup}")
+        # Cola de error: un mensaje que el ESB rechaza en su último intento queda FALLIDO y auditado.
+        # La auditoría se cuenta por id (no por hora): la sesión de SQL*Plus y la de core-api pueden tener zonas distintas.
+        id_aud = bd.valor("SELECT NVL(MAX(id_auditoria), 0) FROM tb_auditoria")
+        bd.ejecutar("""INSERT INTO int_mensaje_salida (id_evento, tipo, version_contrato, id_correlacion, clave_agregado, carga, intentos)
+                       VALUES ('e2e-rechazo-' || TO_CHAR(SYSTIMESTAMP, 'HH24MISSFF3'), 'ec.coop.pjl.credito.Prueba.v1', '1', 'e2e',
+                               'E2E-FALLIDO', '{"specversion":"0.3","nota":"rechazado por el ESB simulado"}', 7);""")
+        fallido = esperar(lambda: bd.valor("""SELECT estado FROM int_mensaje_salida WHERE clave_agregado = 'E2E-FALLIDO'
+                                               ORDER BY id_mensaje DESC FETCH FIRST 1 ROW ONLY""") == "FALLIDO", 60, 2)
+        aud_f = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = 'MENSAJE_FALLIDO' AND id_auditoria > {id_aud}")
+        comprobar("ESB: tras el máximo de intentos el mensaje rechazado queda FALLIDO y se audita (MENSAJE_FALLIDO)",
+                  fallido and int(aud_f or 0) >= 1, f"fallido={fallido} auditoría={aud_f}")
+
+    # =========================================================== L. controles financieros de la evaluación
+    cedula_mora = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.estado = 'ACTIVO'
+                                AND EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO' AND c.dias_mora > 0)
+                                AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                                AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))""")
+    if not cedula_mora:
+        comprobar("CU-3.1 mora propia vigente → RECHAZADO", False, "sin socios con operaciones propias en mora en los datos de prueba")
+    else:
+        sid_m, st, r = consolidar(api, t, cedula_mora, consumo, 2500, 18, sueldo=5200, activos=ACTIVOS_SOLVENTES)
+        f_m = bd.filas(f"SELECT filtro_mora_vigente, supera_filtros FROM tb_evaluacion WHERE id_solicitud = {sid_m}")
+        comprobar("CU-3.1 mora propia vigente: filtro duro y dictamen RECHAZADO en un producto general",
+                  st == 200 and ((r or {}).get("resultado") or {}).get("dictamen") == "RECHAZADO" and f_m == [["N", "N"]], f"{st} {f_m}")
+    cedula_g = bd.valor("""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.estado = 'ACTIVO'
+                             AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                             AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
+                             AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+    st, s_g = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_g, consumo, 5000, 24, firma=True, sueldo=5200, activos=ACTIVOS_SOLVENTES))
+    sid_g = (s_g or {}).get("idSolicitud")
+    api.llamar("POST", f"/solicitudes/{sid_g}/kyc", t["ASESOR"])
+    subir_documentos(api, t["ASESOR"], sid_g)
+
+    def respaldo(**campos) -> int:
+        return api.llamar("POST", f"/solicitudes/{sid_g}/documentos", t["ASESOR"],
+                          multipart={"tipo": "RESPALDO_GARANTIA", **campos, "archivo": ("respaldo.pdf", PDF, "application/pdf")})[0]
+    malos = [respaldo(tipo="CEDULA", garantia="A11", valorGarantia="9000"), respaldo(garantia="A17", valorGarantia="9000"),
+             respaldo(garantia="A11"), respaldo(garantia="A11", valorGarantia="-5")]
+    bien = respaldo(garantia="A11", valorGarantia="9000")
+    api.llamar("POST", f"/solicitudes/{sid_g}/datos-internos", t["ANALISTA"])
+    tarde = respaldo(garantia="A13", valorGarantia="90000")
+    api.llamar("POST", f"/solicitudes/{sid_g}/datos-externos", t["ANALISTA"])
+    f_g = bd.filas(f"""SELECT JSON_VALUE(detalle, '$.pricing.garantia' RETURNING VARCHAR2(5)), JSON_VALUE(detalle, '$.cincoC.colateral.puntos' RETURNING NUMBER)
+                         FROM tb_evaluacion WHERE id_solicitud = {sid_g}""")
+    comprobar("CU-1.3 garantía sin respaldo, código no admitido, sin valor o con valor negativo → 422; después de CU-2.1 → 409",
+              malos == [422] * 4 and tarde == 409, f"{malos} {tarde}")
+    comprobar("CU-1.3 garantía respaldada y validada: el colateral de las 5 C's usa su cobertura (A11 de 9.000 sobre 5.000 → 76 puntos)",
+              bien == 201 and f_g and f_g[0][0] == "A11" and abs(float(f_g[0][1]) - 76) < 0.05, f"{bien} {f_g}")
+
+    # =========================================================== K. auditoría de solo inserción (logs inmutables)
+    disparadores = bd.valor("""SELECT COUNT(*) FROM user_triggers WHERE status = 'ENABLED'
+                               AND trigger_name IN ('TRG_AUDITORIA_SOLO_INSERCION', 'TRG_AUDITORIA_SIN_TRUNCATE')""")
+    filas_antes = bd.valor("SELECT COUNT(*) FROM tb_auditoria")
+    # El TRUNCATE solo se intenta con su disparador habilitado: sin él vaciaría la auditoría de verdad.
+    salida = bd._correr("""SET SERVEROUTPUT ON
+DECLARE
+  n NUMBER;
+  FUNCTION probar (q VARCHAR2) RETURN VARCHAR2 IS
+  BEGIN EXECUTE IMMEDIATE q; ROLLBACK; RETURN 'PERMITIDO';
+  EXCEPTION WHEN OTHERS THEN ROLLBACK;
+    -- un disparador DDL responde con ORA-04088 y la causa (ORA-20791) en la pila
+    IF INSTR(DBMS_UTILITY.FORMAT_ERROR_STACK, 'ORA-20791') > 0 THEN RETURN '-20791'; END IF;
+    RETURN TO_CHAR(SQLCODE); END;
+BEGIN
+  SELECT COUNT(*) INTO n FROM user_triggers WHERE trigger_name = 'TRG_AUDITORIA_SIN_TRUNCATE' AND status = 'ENABLED';
+  DBMS_OUTPUT.PUT_LINE('AUD|' || probar(q'[UPDATE tb_auditoria SET detalle = 'alterado' WHERE ROWNUM = 1]') || '|'
+                       || probar('DELETE FROM tb_auditoria WHERE ROWNUM = 1') || '|'
+                       || CASE WHEN n = 1 THEN probar('TRUNCATE TABLE tb_auditoria') ELSE 'SIN_DISPARADOR' END);
+END;
+/""")
+    aud = next((linea.split("|")[1:] for linea in salida.splitlines() if linea.startswith("AUD|")), [])
+    filas_despues = bd.valor("SELECT COUNT(*) FROM tb_auditoria")
+    comprobar("Auditoría de solo inserción: UPDATE y DELETE → ORA-20790, TRUNCATE → ORA-20791, incluso con SQL directo",
+              disparadores == "2" and aud == ["-20790", "-20790", "-20791"], f"disparadores={disparadores} {aud}")
+    comprobar("Auditoría de solo inserción: ningún registro cambió tras los intentos",
+              filas_despues is not None and filas_antes is not None and int(filas_despues) >= int(filas_antes),
+              f"{filas_antes} → {filas_despues}")
+
+    # =========================================================== E. respaldo KISS GLM v15
+    def socio_libre() -> str:
+        return bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                           WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                           AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+
+    # Control de la plataforma para E y F: Docker (contenedores) o Kubernetes (réplicas y pods), mismas comprobaciones.
+    plataforma = "docker" if a.ml_contenedor else ("k8s" if a.k8s_namespace else None)
+
+    def kube(*args: str, entrada: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(["kubectl", "-n", a.k8s_namespace, *args], input=entrada, capture_output=True, text=True, timeout=600)
+
+    replicas_ml = (kube("get", "deploy", "scoring-ml", "-o", "jsonpath={.spec.replicas}").stdout.strip() or "2") if plataforma == "k8s" else "1"
+
+    def ml_detener() -> None:
+        if plataforma == "docker":
+            docker("stop", a.ml_contenedor)
+        else:   # con réplicas = 0 el HPA no actúa; la Service queda sin endpoints (conexión rechazada al instante)
+            kube("scale", "deploy/scoring-ml", "--replicas=0")
+            kube("wait", "--for=delete", "pod", "-l", "app.kubernetes.io/name=scoring-ml", "--timeout=180s")
+
+    def ml_reanudar() -> bool:
+        if plataforma == "docker":
+            docker("start", a.ml_contenedor)
+            return esperar(lambda: docker("exec", a.ml_contenedor, "python", "-c",
+                                          "import urllib.request;urllib.request.urlopen('http://localhost:8000/salud/ready',timeout=2)").returncode == 0, 90)
+        kube("scale", "deploy/scoring-ml", f"--replicas={replicas_ml}")
+        listo = kube("rollout", "status", "deploy/scoring-ml", "--timeout=300s").returncode == 0
+        time.sleep(5)                                # la Service publica los endpoints listos
+        return listo
+
+    def ml_colgar() -> None:
+        """scoring-ml acepta la conexión y no responde (equivale a docker pause): la evaluación espera su timeout."""
+        if plataforma == "docker":
+            docker("pause", a.ml_contenedor)
+            return
+        ml_detener()
+        imagen = kube("get", "deploy", "scoring-ml", "-o", "jsonpath={.spec.template.spec.containers[0].image}").stdout.strip()
+        codigo = ("import socket\ns=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)\n"
+                  "s.bind(('',8000));s.listen(64);c=[]\nwhile True:\n c.append(s.accept())\n")
+        pod = {"apiVersion": "v1", "kind": "Pod",
+               "metadata": {"name": "pjl-ml-colgado", "labels": {"app.kubernetes.io/name": "scoring-ml", "pjl.coop/prueba": "caida-sd03"}},
+               "spec": {"automountServiceAccountToken": False,
+                        "securityContext": {"runAsNonRoot": True, "runAsUser": 10001, "seccompProfile": {"type": "RuntimeDefault"}},
+                        "containers": [{"name": "colgado", "image": imagen, "imagePullPolicy": "IfNotPresent",
+                                        "command": ["python", "-c", codigo], "ports": [{"name": "http", "containerPort": 8000}],
+                                        "securityContext": {"allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                                                            "capabilities": {"drop": ["ALL"]}},
+                                        "resources": {"requests": {"cpu": "50m", "memory": "64Mi"},
+                                                      "limits": {"cpu": "200m", "memory": "128Mi"}}}]}}
+        kube("apply", "-f", "-", entrada=json.dumps(pod))
+        kube("wait", "--for=condition=Ready", "pod/pjl-ml-colgado", "--timeout=120s")
+        time.sleep(3)
+
+    def ml_descolgar() -> None:
+        if plataforma == "docker":
+            docker("unpause", a.ml_contenedor)
+        else:
+            kube("delete", "pod", "pjl-ml-colgado", "--grace-period=0", "--force", "--wait=false")
+            ml_reanudar()
+
+    def api_matar() -> None:                        # caída abrupta: sin apagado ordenado
+        if plataforma == "docker":
+            docker("kill", a.api_contenedor)
+        else:
+            kube("delete", "pod", a.k8s_caida_pod, "--grace-period=0", "--force", "--wait=false")
+
+    def api_levantar() -> None:                     # en Kubernetes el Deployment repone el pod solo
+        if plataforma == "docker":
+            docker("start", a.api_contenedor)
+
+    if plataforma:
+        ml_detener()
+        try:
+            sid_glm, st, r = consolidar(api, t, socio_libre(), consumo, 2500, 18)
+            fila = bd.filas(f"SELECT modelo, JSON_VALUE(detalle, '$.riesgo.fuentePdInterna' RETURNING VARCHAR2(20)), NVL(JSON_VALUE(detalle, '$.riesgo.pdModeloMl' RETURNING VARCHAR2(40)), '-') FROM tb_evaluacion WHERE id_solicitud = {sid_glm}")
+            comprobar(f"Respaldo ({plataforma}): con scoring-ml caído la evaluación usa el KISS GLM v15 y no inventa la PD ML",
+                      st == 200 and fila and fila[0] == ["glm-kiss-v15", "GLM", "-"], f"{st} {fila}")
+            res = r.get("resultado") or {}
+            comprobar("Respaldo: PD maestra 60/40 también con el GLM v15",
+                      res.get("pd") is not None and abs(0.6 * float(res["pdInterna"]) + 0.4 * float(res["pdBuro"]) - float(res["pd"])) < 2e-5,
+                      f"pd {res.get('pd')}")
+        finally:
+            listo = ml_reanudar()
+        sid_ml, st, r = consolidar(api, t, socio_libre(), consumo, 2500, 18)
+        fila = bd.filas(f"""SELECT modelo, JSON_VALUE(detalle, '$.riesgo.fuentePdInterna' RETURNING VARCHAR2(20))
+                            FROM tb_evaluacion WHERE id_solicitud = {sid_ml}""")
+        comprobar("Respaldo: al volver scoring-ml la evaluación usa de nuevo el modelo ML (+glm-v15, fuente XGBOOST)",
+                  listo and st == 200 and fila and fila[0][0].endswith("+glm-v15") and fila[0][1] == "XGBOOST", f"{st} {fila}")
+    else:
+        omitir("Respaldo KISS GLM v15 con scoring-ml detenido", "sin --ml-contenedor ni --k8s-namespace")
+
+    # =========================================================== F. caída entre la consolidación y la evaluación
+    caida_lista = (plataforma == "docker" and a.api_contenedor) or (plataforma == "k8s" and a.k8s_caida_pod and a.api_caida)
+    if caida_lista and a.programador_rapido:
+        api_c = Api(a.api_caida) if a.api_caida else api   # en Kubernetes: port-forward al pod que se va a matar
+        cedula = socio_libre()
+        st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, consumo, 2500, 18, firma=True))
+        sid_c = s["idSolicitud"]
+        api.llamar("POST", f"/solicitudes/{sid_c}/kyc", t["ASESOR"])
+        subir_documentos(api, t["ASESOR"], sid_c)
+        api.llamar("POST", f"/solicitudes/{sid_c}/datos-internos", t["ANALISTA"])
+        ml_colgar()                                  # la evaluación queda esperando a scoring-ml (timeout 3 s)
+        def consolidar_y_caer() -> None:
+            try:
+                api_c.llamar("POST", f"/solicitudes/{sid_c}/datos-externos", t["ANALISTA"])
+            except OSError:
+                pass                                 # esperado: la conexión muere con core-api
+        hilo = threading.Thread(target=consolidar_y_caer, daemon=True)
+        hilo.start()
+        consolidada = esperar(lambda: bd.valor(f"SELECT id_subetapa FROM tb_solicitud_credito WHERE id_solicitud = {sid_c}") == "3.1", 15, 0.2)
+        api_matar()
+        sin_decision = bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid_c}") == "0"
+        ml_descolgar()
+        comprobar(f"Caída ({plataforma}): core-api muere después del commit de DatosConsolidados y antes de la evaluación",
+                  consolidada and sin_decision, f"3.1={consolidada} sin decisión={sin_decision}")
+        api_levantar()
+        arriba = esperar(lambda: api.llamar("GET", "/auth/demo")[0] == 200, 120)
+        recuperada = esperar(lambda: bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid_c} AND instancia = 'MATRIZ_AUTOMATICA'") == "1", 240, 5)
+        time.sleep(15)                               # otra vuelta del recuperador: no debe duplicar
+        n = bd.filas(f"""SELECT (SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid_c}),
+                                (SELECT COUNT(*) FROM tb_evaluacion WHERE id_solicitud = {sid_c}) FROM dual""")
+        comprobar("Recuperación SD-03: tras reiniciar, el programador evalúa la solicitud pendiente una sola vez",
+                  arriba and recuperada and n == [["1", "1"]], f"arriba={arriba} recuperada={recuperada} {n}")
+    else:
+        omitir("Caída y recuperación de SD-03", "requiere --programador-rapido y --api-contenedor/--ml-contenedor (Docker) "
+                                                 "o --k8s-namespace, --k8s-caida-pod y --api-caida (Kubernetes)")
+
+    # =========================================================== D. programador SD-06, MORA_CRITICA y provisiones
+    if a.programador_rapido:
+        antes = {acc: int(bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = '{acc}'"))
+                 for acc in ("MONITOREO_CARTERA", "CALCULO_PROVISIONES")}
+        bd.ejecutar("UPDATE tb_subetapa SET ultima_ejecucion = NULL, ejecutado_por = NULL WHERE id_subetapa IN ('6.1','6.3');")
+        hechas = esperar(lambda: bd.valor("""SELECT COUNT(*) FROM tb_subetapa WHERE id_subetapa IN ('6.1','6.3')
+                                             AND ultima_ejecucion IS NOT NULL""") == "2", 120, 3)
+        time.sleep(45)                               # varias vueltas más del cron en todas las réplicas
+        despues = {acc: int(bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = '{acc}'")) for acc in antes}
+        nodos = bd.filas("SELECT id_subetapa, ejecutado_por FROM tb_subetapa WHERE id_subetapa IN ('6.1','6.3') ORDER BY 1")
+        comprobar("SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas",
+                  hechas and all(despues[k] - antes[k] == 1 for k in antes) and all(n[1] for n in nodos),
+                  f"ejecuciones {[(k, despues[k] - antes[k]) for k in antes]} nodos {nodos}")
+        mal_cat = bd.valor("""SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO'
+                              AND categoria_riesgo <> pkg_credito.categoria_por_mora(dias_mora)""")
+        comprobar("CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera", mal_cat == "0", mal_cat)
+        sin_alerta = bd.valor("""SELECT COUNT(*) FROM tb_credito c WHERE c.estado <> 'CANCELADO' AND c.dias_mora > 90
+                                 AND NOT EXISTS (SELECT 1 FROM tb_alerta_cartera a WHERE a.id_credito = c.id_credito AND a.tipo = 'MORA_CRITICA')""")
+        criticos = bd.valor("SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")
+        comprobar("CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica",
+                  sin_alerta == "0" and int(criticos) > 0, f"créditos críticos={criticos} sin alerta={sin_alerta}")
+        periodo = date.today().strftime("%Y-%m")
+        prov = bd.filas(f"""SELECT COUNT(*), SUM(perdida_esperada),
+                                   SUM(CASE WHEN pd <> DECODE(categoria,'A',0.02,'B',0.08,'C',0.25,'D',0.60,1) THEN 1 ELSE 0 END)
+                              FROM tb_provision WHERE periodo = '{periodo}'""")[0]
+        prov.append(bd.valor("SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO'"))
+        # Sesión nueva: si core-api se reinició (prueba F) sin claves RSA configuradas, las de desarrollo cambian
+        st, pr = api.llamar("GET", f"/provisiones?periodo={periodo}", api.login(usuarios["CARTERA"], clave))
+        total_api = float(((pr or {}).get("total") or {}).get("perdidaEsperada") or -1)
+        comprobar("CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle",
+                  prov[0] == prov[3] and prov[2] == "0" and abs(total_api - float(prov[1])) < 0.01,
+                  f"filas={prov[0]} activos={prov[3]} pd incoherentes={prov[2]} Σ={prov[1]} API={total_api}")
+        cierre = (date.today() - timedelta(days=1)).isoformat()
+        st, rep = api.llamar("GET", f"/reportes/diarios/{cierre}", api.login(usuarios["CARTERA"], clave))
+        c = ((rep or {}).get("contenido") or {})
+        pe = c.get("perdidaEsperada") or {}
+        comprobar("CU-6.3 reporte diario: una fila del cierre de ayer, con la cartera activa y la pérdida esperada del período",
+                  st == 200 and bd.valor(f"SELECT COUNT(*) FROM rep_diario WHERE fecha = DATE '{cierre}'") == "1"
+                  and str(pe.get("creditos")) == prov[0] and abs(float(pe.get("total") or -1) - float(prov[1])) < 0.01
+                  and str((c.get("cartera") or {}).get("creditos")) == prov[3] and bool(c.get("gestion")),
+                  f"HTTP {st} {pe} cartera={c.get('cartera')}")
+        st_r, _ = api.llamar("GET", "/reportes/diarios", api.login(usuarios["ASESOR"], clave))
+        st_n, _ = api.llamar("GET", "/reportes/diarios/2000-01-01", api.login(usuarios["CARTERA"], clave))
+        comprobar("CU-6.3 reportes: el asesor no accede (403) y un día sin reporte responde 404", (st_r, st_n) == (403, 404), f"{st_r}/{st_n}")
+    else:
+        omitir("Programador SD-06 (candado, MORA_CRITICA, provisiones)", "sin --programador-rapido")
+
+    fallas = [n for n, ok, _ in RESULTADOS if not ok]
+    print(f"\n{len(RESULTADOS) - len(fallas)}/{len(RESULTADOS)} comprobaciones correctas · {len(OMITIDAS)} omitida(s)")
+    if a.exigir_completo and OMITIDAS:
+        print(f"--exigir-completo: {len(OMITIDAS)} prueba(s) omitida(s) cuentan como falla: {', '.join(OMITIDAS)}")
+        return 1
+    return 1 if fallas else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

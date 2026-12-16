@@ -1,0 +1,19 @@
+# Oracle TDE · procedimiento de activación (iac/oracle/tde-activacion-fase1/2.sql, tde-reversion.sql) · 2026-12-15T05:16:25Z
+# Base DESECHABLE pjl-param-prueba (gvenzl/oracle-free:23-slim-faststart, esquema SCORE_PJL de database/01…05). Clave aleatoria por stdin, no guardada.
+# Ejecuciones previas fallaron por errores del arnés de prueba (detección de arranque y paso de la clave), corregidos; esta es la ejecución completa.
+[OK ] Estado inicial: TDE no activo (Oracle Free sin keystore)
+[OK ] Sin TDE el marcador insertado en SCORE_PJL se lee en claro en el datafile de USERS — /opt/oracle/oradata/FREE/FREEPDB1/users01.dbf
+[OK ] Fase 1: WALLET_ROOT en el spfile — VERSION|Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Fre
+[OK ] Reinicio tras la fase 1
+[OK ] Fase 2: keystore, clave maestra, auto-login local y USERS cifrado en línea — CIFRADO|USERS|YES
+[OK ] tde-verificacion.sql → TDE_ACTIVO
+[OK ] Con TDE el marcador ya no aparece en el datafile (cifrado en reposo AES256) — /opt/oracle/oradata/FREE/FREEPDB1/users01.dbf
+[OK ] SCORE_PJL sigue legible por SQL con el keystore abierto — tb_socio=60
+[OK ] Reinicio con TDE activo
+[OK ] Tras reiniciar, el keystore auto-login local abre solo — OPEN|LOCAL_AUTOLOGIN
+[OK ] Tras reiniciar: TDE activo y datos íntegros
+[OK ] Reversión: USERS descifrado en línea — CIFRADO|USERS|NO
+[OK ] Tras la reversión: TDE no activo y datos íntegros
+
+TDE (base desechable pjl-param-prueba): OK · no acredita TDE institucional
+# Límite: prueba técnica del procedimiento. NO acredita TDE en la base institucional (SEC-11 sigue pendiente de la cooperativa).

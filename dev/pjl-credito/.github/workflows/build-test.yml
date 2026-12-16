@@ -20,18 +20,18 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Runtimes de mise.toml (JDK 21, Node 22, Python 3)
-        uses: jdx/mise-action@v2
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
 
       - name: Pruebas de core-api y compilación de web y móvil
         run: ./scripts/run-tests.sh todo
 
       - name: Compose válido
-        run: docker compose -f deployments/docker-compose/docker-compose.yaml config -q
+        run: docker compose -f docker-compose.yml config -q
 
       - name: Resultados de pruebas de core-api
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: core-api-test-results
-          path: src/Services/core-api/build/test-results/test/
+          path: core-api/build/test-results/test/
           if-no-files-found: ignore

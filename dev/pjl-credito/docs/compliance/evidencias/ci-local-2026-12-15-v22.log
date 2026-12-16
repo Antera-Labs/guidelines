@@ -1,0 +1,234 @@
+# Reproducción local de la CI (tests/ci/reproducir_ci_local.sh, ya sin fallas ocultas) · 2026-12-15 · NO es una corrida de GitHub Actions
+# Corrida completa: 9 de 10 etapas OK; falló «ui» por el formato de expediente.html. Se formateó el archivo y se repitieron «ui» e «imagenes» (web-trx reconstruida).
+# Al cerrar se repitieron «pipeline», «seguridad» y «secretos» sobre los informes finales. Resultado: las 10 etapas OK.
+######## Corrida completa
+
+=================== job detect (20:15:26Z)
+ui=[{"dir":"dev/pjl-credito/app-nativa","nombre":"pjl-credito-app-nativa","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/app-nativa/package-lock.json","imagen":false},{"dir":"dev/pjl-credito/app-socio","nombre":"pjl-credito-app-socio","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/app-socio/package-lock.json","imagen":true},{"dir":"dev/pjl-credito/web-trx","nombre":"pjl-credito-web-trx","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/web-trx/package-lock.json","imagen":true}]
+servicios=[{"dir":"dev/pjl-credito/core-api","nombre":"pjl-credito-core-api","producto":"dev/pjl-credito","mise":true,"java":"21","imagen":true}]
+python=[{"dir":"dev/pjl-credito/scoring-ml","nombre":"pjl-credito-scoring-ml","producto":"dev/pjl-credito","python":"3.12","pruebas":"dev/pjl-credito/tests/scoring-ml","imagen":true}]
+productos=[{"dir":"dev/pjl-credito","nombre":"pjl-credito","mise":true,"contrato":true,"compose":"docker-compose.yml","release":"deployments/release/docker-compose.release.yaml","tokens":true}]
+pipeline=true
+
+=================== job pipeline (20:15:29Z)
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 436.075232
+
+=================== job seguridad (20:15:36Z)
+
+=================== job secretos (20:16:13Z)
+8:16PM WRN skipping file: too large max_size=5MB, size=48MB path=/repo/core-api/build/libs/core-api.jar
+8:16PM WRN skipping file: too large max_size=5MB, size=55MB path=/repo/iac/terraform/.terraform/providers/registry.terraform.io/hashicorp/kubernetes/2.38.0/linux_amd64/terraform-provider-kubernetes_v2.38.0_x5
+8:16PM INF scanned ~4571707 bytes (4.57 MB) in 5.26s
+8:16PM INF no leaks found
+
+=================== job producto (20:16:19Z)
+
+==> OK (contrato)
+61 operaciones · 19 esquemas · sin cambios
+Summary: 26 resources found in 1 file - Valid: 26, Invalid: 0, Errors: 0, Skipped: 0
+BPMN sin cambios
+24 diagramas (10 generados del código) · 33 tablas · 62 clases · 61 operaciones REST
+[OK ] proceso_cierre_diario: ningún nodo queda sin salida salvo los fines
+[OK ] proceso_cierre_diario: forma o arista DI para cada elemento
+BPMN válido
+[OK ] cuerpo de 13 MB rechazado (413)
+[OK ] límite de 30/min en /auth/login: 429 en la petición 31
+API Manager: OK
+[OK ] promtool test rules (8 casos) — SUCCESS
+[OK ] tablero JSON válido con 10 paneles con consulta
+
+Observabilidad: OK
+Success! The configuration is valid.
+
+pruebas/namespace.tftest.hcl... pass
+
+Success! 4 passed, 0 failed.
+WARNING  /usr/local/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+WARNING  /usr/local/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+
+Passed: 0 failure(s), 0 warning(s) in 9 files processed of 10 encountered. Profile 'production' was required, and it passed.
+
+=================== job ui (20:17:54Z)
+--- ui (web-trx)
+
+added 318 packages in 12s
+npm run format:check
+Checking formatting...
+[warn] src/app/paginas/expediente.html
+[warn] Code style issues found in the above file. Run Prettier with --write to fix.
+--- ui (app-socio)
+
+added 357 packages in 8s
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+(sin script lint)
+npm run typecheck
+(sin script test)
+--- ui (app-nativa)
+  ---
+  duration_ms: 1.852297
+  type: 'test'
+  ...
+# Subtest: sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+ok 11 - sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+  ---
+  duration_ms: 1.497007
+  type: 'test'
+  ...
+# Subtest: contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+ok 12 - contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+  ---
+  duration_ms: 0.330407
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 528.473423
+
+=================== job servicio (20:18:49Z)
+
+=================== job python (20:19:31Z)
+../../../../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+15 passed, 1 warning in 4.55s
+
+=================== job sast (20:20:14Z)
+  ec.coop.pjl.credito.control.SolicitudServicio$__clinit__closure16$_closure19
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure3$_closure10
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure4$_closure11
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure2$_closure9
+  ec.coop.pjl.credito.control.ContabilidadServicio$_cuadrar_closure4$_closure7
+
+=================== job imagenes (20:22:10Z)
+pjl-credito-core-api: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-scoring-ml: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-web-trx: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-app-socio: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-oracle: 0 CRITICAL / 0 HIGH con corrección
+
+=================== Resumen (reproducción local, no GitHub Actions)
+OK    detect
+OK    pipeline
+OK    seguridad
+OK    secretos
+OK    producto
+FALLA ui (1)
+OK    servicio
+OK    python
+OK    sast
+OK    imagenes
+
+######## Repetición: ui imagenes
+
+=================== job ui (20:24:10Z)
+--- ui (web-trx)
+
+added 318 packages in 24s
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+(sin script lint)
+npm run typecheck
+npm run test
+❯ Building...
+✔ Building...
+Application bundle generation complete. [3.974 seconds] - 2026-12-15T20:24:55.511Z
+
+
+ RUN  v4.0.18 /tmp/w/web-trx
+
+ ✓  web  src/app/nucleo/formato.spec.ts (3 tests) 13ms
+
+ Test Files  1 passed (1)
+      Tests  3 passed (3)
+   Start at  20:24:56
+   Duration  2.20s (transform 296ms, setup 654ms, import 180ms, tests 13ms, environment 1.09s)
+
+--- ui (app-socio)
+
+added 357 packages in 12s
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+(sin script lint)
+npm run typecheck
+(sin script test)
+--- ui (app-nativa)
+  ---
+  duration_ms: 1.343709
+  type: 'test'
+  ...
+# Subtest: sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+ok 11 - sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+  ---
+  duration_ms: 0.863412
+  type: 'test'
+  ...
+# Subtest: contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+ok 12 - contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+  ---
+  duration_ms: 0.296224
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 491.642489
+
+=================== job imagenes (20:25:38Z)
+pjl-credito-core-api: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-scoring-ml: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-web-trx: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-app-socio: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-oracle: 0 CRITICAL / 0 HIGH con corrección
+
+=================== Resumen (reproducción local, no GitHub Actions)
+OK    ui
+OK    imagenes
+
+######## Cierre: pipeline seguridad secretos
+
+=================== job pipeline (20:27:05Z)
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 397.573702
+
+=================== job seguridad (20:27:11Z)
+
+=================== job secretos (20:27:43Z)
+8:27PM WRN skipping file: too large max_size=5MB, size=48MB path=/repo/core-api/build/libs/core-api.jar
+8:27PM WRN skipping file: too large max_size=5MB, size=55MB path=/repo/iac/terraform/.terraform/providers/registry.terraform.io/hashicorp/kubernetes/2.38.0/linux_amd64/terraform-provider-kubernetes_v2.38.0_x5
+8:27PM INF scanned ~4639449 bytes (4.64 MB) in 5.01s
+8:27PM INF no leaks found
+
+=================== Resumen (reproducción local, no GitHub Actions)
+OK    pipeline
+OK    seguridad
+OK    secretos

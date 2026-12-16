@@ -1,0 +1,166 @@
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  error:
+    include-message: always
+
+spring:
+  application:
+    name: pjl-core-api
+  profiles:
+    # "simulador" expone /sim/** (core bancario, buró y nube privada simulados) para desarrollo.
+    # En producción: SPRING_PROFILES_ACTIVE=produccion y las URL reales de integración.
+    default: simulador
+  datasource:
+    url: ${PJL_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
+    username: ${PJL_DB_USER:SCORE_PJL}
+    password: ${PJL_DB_PASSWORD:PjlCredito2026}
+    hikari:
+      maximum-pool-size: 10
+      connection-timeout: 20000
+      data-source-properties:
+        oracle.jdbc.J2EE13Compliant: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  # Jackson 3 (Spring Boot 4): las fechas salen en ISO-8601 por defecto
+  # (DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS = false); ya no va en spring.jackson.serialization.
+  jackson:
+    time-zone: America/Guayaquil
+  threads:
+    virtual:
+      enabled: true
+  # Correo saliente (recuperación de clave). En desarrollo: Mailpit del docker-compose.
+  mail:
+    host: ${PJL_SMTP_HOST:localhost}
+    port: ${PJL_SMTP_PORT:1025}
+    username: ${PJL_SMTP_USUARIO:}
+    password: ${PJL_SMTP_CLAVE:}
+    properties:
+      mail.smtp.auth: ${PJL_SMTP_AUTH:false}
+      mail.smtp.starttls.enable: ${PJL_SMTP_TLS:false}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 8000
+      mail.smtp.writetimeout: 8000
+
+pjl:
+  # desarrollo | uat | produccion. Con «produccion» el perfil simulador se niega a arrancar (GuardiaSimulador).
+  entorno: ${PJL_ENTORNO:desarrollo}
+  jwt:
+    # RS256 (SAD §12.1): PEM, DER en Base64 o ruta de archivo. Sin claves solo arranca con el perfil
+    # simulador, que genera un par temporal.
+    clave-privada: ${PJL_JWT_CLAVE_PRIVADA:}
+    clave-publica: ${PJL_JWT_CLAVE_PUBLICA:}
+    minutos: 480
+  seguridad:
+    # [Objetivo] Identity Server institucional (SSO/OIDC, MFA). Vacío: solo los tokens del core-api.
+    idp:
+      jwk-set-uri: ${PJL_IDP_JWK_SET_URI:}
+      emisor: ${PJL_IDP_EMISOR:}
+      claim-rol: ${PJL_IDP_CLAIM_ROL:rol}
+      exigir-mfa: ${PJL_IDP_EXIGIR_MFA:true}
+      # Grupos LDAP / AD → rol («grupo=ROL;…»). Lo define la cooperativa; vacío = el IdP entrega el rol directamente.
+      mapa-grupos: ${PJL_IDP_MAPA_GRUPOS:}
+  cors: ${PJL_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
+  integraciones:
+    core-url: ${PJL_CORE_URL:http://localhost:${server.port}/sim/core}
+    externos-url: ${PJL_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}
+    nube-url: ${PJL_NUBE_URL:http://localhost:${server.port}/sim/nube}
+    # Motor ML Scoring & RAG (scoring-ml). Vacío: solo el GLM v15 institucional.
+    scoring-ml-url: ${PJL_SCORING_ML_URL:}
+    # Tiempos y reintentos de core, servicios externos y nube (vía ESB en la arquitectura objetivo).
+    # Solo se reintentan consultas GET; las operaciones que cambian estado no (ver ClienteHttp).
+    tiempo-conexion-ms: ${PJL_INTEGRACIONES_TIEMPO_CONEXION_MS:3000}
+    tiempo-lectura-ms: ${PJL_INTEGRACIONES_TIEMPO_LECTURA_MS:8000}
+    reintentos: ${PJL_INTEGRACIONES_REINTENTOS:2}
+    espera-ms: ${PJL_INTEGRACIONES_ESPERA_MS:200}
+    expediente-dir: ${PJL_EXPEDIENTE_DIR:${java.io.tmpdir}/pjl-expediente}
+  recuperacion:
+    # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
+    web-url: ${PJL_WEB_URL:http://localhost:8081}
+    remitente: ${PJL_CORREO_REMITENTE:LorenteScore <no-responder@pjl-credito.test>}
+    minutos: 30
+    # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla
+    buzon-desarrollo: ${PJL_BUZON_URL:http://localhost:8025}
+  # Metodología KISS GLM v15.0 de la cooperativa (Scoring, Pricing RAROC v15.0 KISS TNA)
+  motor:
+    umbral-automatico: 20000   # sobre este monto decide el comité
+    apetito-mora: 0.04         # meta de mora institucional (punto de corte = × 1,625 consumo, × 1,95 micro)
+    costo-fondeo: 0.065
+    gasto-operativo: 0.038
+    margen-raroc: 0.015
+    canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
+  # Scheduler de SD-06: monitoreo de cartera (CU-6.1) y provisiones (CU-6.3) al cierre diario
+  programador:
+    activo: ${PJL_PROGRAMADOR_ACTIVO:true}
+    zona: America/Guayaquil
+    monitoreo: "0 0 2 * * *"
+    provisiones: "0 30 2 * * *"
+
+  # [Objetivo] Bandeja de salida hacia el ESB / Message Queue (CloudEvents). Desactivada: el prototipo no depende del ESB.
+  mensajeria:
+    habilitada: ${PJL_MENSAJERIA_HABILITADA:false}
+    url: ${PJL_MENSAJERIA_URL:http://localhost:8080/sim/esb}
+    intervalo-ms: ${PJL_MENSAJERIA_INTERVALO_MS:2000}
+    max-intentos: ${PJL_MENSAJERIA_MAX_INTENTOS:8}
+  observabilidad:
+    prometheus: ${PJL_OBSERVABILIDAD_PROMETHEUS:false}
+
+management:
+  endpoint:
+    health:
+      # Grupos liveness/readiness para las sondas de Kubernetes (k8s/core-api.yaml)
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false
+  endpoints:
+    web:
+      exposure:
+        # [Objetivo] APM: PJL_ACTUATOR_EXPOSICION=health,info,prometheus junto con PJL_OBSERVABILIDAD_PROMETHEUS=true
+        include: ${PJL_ACTUATOR_EXPOSICION:health,info}
+  metrics:
+    tags:
+      application: core-api
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+      slo:
+        # Límite de latencia por petición para la disponibilidad (ASR-02): respuesta < 1 s sin error 5xx
+        http.server.requests: 300ms,1s
+  # Trazas distribuidas OpenTelemetry (OTLP). Desactivadas por defecto: no hay APM institucional.
+  tracing:
+    sampling:
+      probability: ${PJL_TRAZAS_MUESTREO:1.0}
+    export:
+      enabled: ${PJL_TRAZAS_HABILITADAS:false}
+  otlp:
+    metrics:
+      export:
+        # Las métricas salen por Prometheus; OTLP solo lleva las trazas
+        enabled: false
+  opentelemetry:
+    tracing:
+      export:
+        otlp:
+          endpoint: ${PJL_OTLP_ENDPOINT:http://localhost:4318/v1/traces}
+
+logging:
+  # Correlación en cada línea de log: traza (W3C traceparent / X-Correlation-Id) y span
+  pattern:
+    correlation: "[${spring.application.name:core-api},%X{traceId:-},%X{spanId:-},%X{correlacion:-}] "
+  # [Objetivo] Log Storage: PJL_LOG_ARCHIVO activa, además de la consola, un archivo JSON (Elastic Common Schema) que
+  # lee el recolector de logs. Vacío por defecto: solo consola. Los logs no llevan datos personales ni secretos.
+  file:
+    name: ${PJL_LOG_ARCHIVO:}
+  structured:
+    format:
+      file: ecs
+  logback:
+    rollingpolicy:
+      max-file-size: 20MB
+      max-history: 7
+  level:
+    ec.coop.pjl: INFO

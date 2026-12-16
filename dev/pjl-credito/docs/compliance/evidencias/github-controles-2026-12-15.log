@@ -1,0 +1,52 @@
+# Controles activos en GitHub (consulta de solo lectura con gh api) · 2026-12-15T15:22:28Z
+# No se hizo push: los resultados son del commit 703ec18, base de esta rama. Los cambios locales todavía no pasaron por GitHub Actions.
+## Rulesets
+main	branch	active
+nombres-de-rama	branch	active
+staging	branch	active
+tags-de-version	tag	active
+## Reglas de main y staging: GitHub (izquierda) = .github/rulesets/*.json (comparado por tipo de regla)
+main IGUAL code_scanning,deletion,non_fast_forward,pull_request,required_status_checks
+staging IGUAL code_scanning,deletion,non_fast_forward,pull_request,required_status_checks
+## Trabajos en 703ec18
+SAST	detect	success
+SAST	groovy (pjl-credito-core-api)	success
+SAST	codeql (python)	success
+SAST	codeql (javascript-typescript)	success
+SAST	codeql (actions)	success
+CI/CD	seguridad	success
+CI/CD	detect	success
+CI/CD	ui (pjl-credito-web)	success
+CI/CD	servicio (pjl-credito-core-api)	success
+CI/CD	producto (pjl-credito)	success
+CI/CD	pipeline	success
+CI/CD	ui (pjl-credito-movil)	success
+CI/CD	python (pjl-credito-scoring-ml)	success
+CI/CD	ci-ok	success
+CI/CD	release	skipped
+PR Policy	pr-policy	success
+PR Policy	labels	success
+## CodeQL: resultados por análisis (últimos 40 de todas las herramientas)
+refs/heads/main	8534b53	/language:actions	0 resultados
+refs/heads/main	8534b53	/language:javascript-typescript	0 resultados
+refs/heads/main	8534b53	/language:python	0 resultados
+refs/heads/main	d92b7d9	/language:actions	0 resultados
+refs/heads/main	d92b7d9	/language:javascript-typescript	0 resultados
+refs/heads/main	d92b7d9	/language:python	0 resultados
+refs/heads/staging	be65b64	/language:actions	0 resultados
+refs/heads/staging	be65b64	/language:javascript-typescript	0 resultados
+refs/heads/staging	be65b64	/language:python	0 resultados
+refs/heads/staging	c34359b	/language:actions	0 resultados
+refs/heads/staging	c34359b	/language:javascript-typescript	0 resultados
+refs/heads/staging	c34359b	/language:python	0 resultados
+refs/pull/10/merge	7e3e730	/language:actions	0 resultados
+refs/pull/10/merge	7e3e730	/language:javascript-typescript	0 resultados
+refs/pull/10/merge	7e3e730	/language:python	0 resultados
+refs/pull/11/merge	d7f785b	/language:actions	0 resultados
+refs/pull/11/merge	d7f785b	/language:javascript-typescript	0 resultados
+refs/pull/11/merge	d7f785b	/language:python	0 resultados
+refs/pull/9/merge	19338f7	/language:actions	0 resultados
+refs/pull/9/merge	19338f7	/language:javascript-typescript	0 resultados
+refs/pull/9/merge	19338f7	/language:python	0 resultados
+## Fallas en main (d92b7d9)
+CI/CD: la publicación de pjl-credito-web se detuvo en «Escanear con Trivy» (la puerta de seguridad funcionó). SonarQube Cloud: failure.

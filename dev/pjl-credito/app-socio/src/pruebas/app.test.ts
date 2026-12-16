@@ -1,0 +1,550 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App, fallo } from './soporte';
+
+const SESION = 'pjl.movil.sesion';
+const CEDULA = '1100000007'; // sintética: solo cumple el dígito verificador
+const dentroDe = (dias: number) =>
+  new Date(Date.now() + dias * 86_400_000).toISOString().slice(0, 10);
+
+const CREDITO = {
+  idCredito: 5,
+  numeroOperacion: 'OP-5',
+  producto: 'Microcrédito Minorista',
+  monto: 1200,
+  plazoMeses: 12,
+  tasaNominal: 21.8,
+  cuotaMensual: 112,
+  saldoCapital: 900,
+  diasMora: 0,
+  estado: 'VIGENTE',
+  cuotasPagadas: 3,
+  proximoVencimiento: dentroDe(5),
+  montoVencido: 0,
+  fechaDesembolso: '2026-08-01',
+};
+const inicio = (cambios: Record<string, unknown> = {}) => ({
+  socio: {
+    nombres: 'Luz María',
+    apellidos: 'Prueba',
+    numeroSocio: '000123',
+    agencia: 'Matriz',
+    celular: '0990000000',
+    correo: 'luz@ejemplo.test',
+  },
+  cuentas: [
+    { numero: '2201000001', tipo: 'AHORRO_VISTA', nombre: 'Ahorro a la vista', saldo: 300 },
+    { numero: '2201000002', tipo: 'PLAZO_FIJO', nombre: 'Plazo fijo', saldo: 1000 },
+    { numero: '2201000003', tipo: 'AHORRO_PROGRAMADO', nombre: 'Programado', saldo: 50 },
+  ],
+  creditos: [],
+  solicitudes: [],
+  consentimiento: null,
+  avisos: [{ id: 'a', tipo: 'SEGURIDAD', titulo: 'Nunca pedimos tu clave', texto: 'Cuídala.' }],
+  ...cambios,
+});
+const PRODUCTOS = {
+  meta: { nota: 'Tarifario de prueba' },
+  productos: [
+    {
+      id: 7,
+      nombre: 'Consumo',
+      segmento: 'CONSUMO',
+      subsegmento: 'Consumo',
+      descripcion: 'Para tu hogar.',
+      montoMinimo: 500,
+      montoMaximo: 8000,
+      plazoMaximoMeses: 48,
+      tasaReferencial: 15,
+      requisitos: ['Cédula'],
+    },
+    {
+      id: 25,
+      nombre: 'Nanocrédito',
+      segmento: 'MICROCREDITO',
+      subsegmento: 'Minorista',
+      descripcion: 'Para tu negocio.',
+      montoMinimo: 50,
+      montoMaximo: 300,
+      plazoMaximoMeses: 6,
+      tasaReferencial: 22,
+      requisitos: ['RUC o RISE'],
+    },
+  ],
+};
+const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
+
+beforeEach(() => sessionStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe('ingreso', () => {
+  it('sin sesión lleva al ingreso, valida los datos y entra', async () => {
+    let valida = false;
+    const app = await App.abrir(
+      '/',
+      {
+        'GET /auth/demo': { clave: 'Demo.1', socio: { usuario: CEDULA, nombre: 'Luz' } },
+        'POST /auth/login': () =>
+          valida
+            ? { token: 'nuevo', expiraEn: 60, usuario: { nombre: 'Luz' } }
+            : fallo(401, 'Cédula o clave incorrectas.'),
+        'GET /movil/inicio': inicio(),
+      },
+      false,
+    );
+    await app.ver('Tu crédito, en tu teléfono');
+    expect(location.pathname).toBe('/ingreso');
+    await app.llenar('Cédula', '11a0');
+    await app.pulsar('Ingresar');
+    await app.ver('Tu usuario es tu cédula de 10 dígitos.');
+    await app.llenar('Cédula', CEDULA);
+    await app.pulsar('Ingresar');
+    await app.ver('Escribe tu clave.');
+    expect(app.veces('POST /auth/login')).toBe(0);
+
+    await app.pulsar('Datos de prueba');
+    await app.pulsar('Mostrar clave');
+    expect(app.uno<HTMLInputElement>('input[autocomplete=current-password]').type).toBe('text');
+    await app.pulsar('Ingresar');
+    await app.ver('Cédula o clave incorrectas.');
+    expect(sessionStorage.getItem(SESION)).toBeNull();
+
+    valida = true;
+    await app.pulsar('Ingresar');
+    await app.ver('Hola, Luz');
+    expect(app.enviada('POST /auth/login').cuerpo).toEqual({
+      usuario: CEDULA,
+      clave: 'Demo.1',
+      app: 'movil',
+    });
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer nuevo');
+  });
+
+  it('un 401 borra la sesión del navegador', async () => {
+    await App.abrir('/', { 'GET /movil/inicio': fallo(401) });
+    await vi.waitFor(() => expect(sessionStorage.getItem(SESION)).toBeNull());
+  });
+
+  it('una sesión vencida o ilegible no cuenta como sesión', async () => {
+    sessionStorage.setItem(SESION, '{mal');
+    await App.abrir('/ingreso?vencida=1', {}, false);
+    const { leerSesion } = await import('../api');
+    expect(leerSesion()).toBeNull();
+    sessionStorage.setItem(SESION, JSON.stringify({ token: 'x', expira: 1 }));
+    expect(leerSesion()).toBeNull();
+  });
+});
+
+describe('inicio', () => {
+  it('sin créditos invita a solicitar y explica la autorización LOPDP', async () => {
+    const app = await App.abrir('/', { 'GET /movil/inicio': inicio() });
+    await app.ver('Solicita tu crédito');
+    await app.ver('Todavía no tienes créditos activos.');
+    await app.ver('No tienes una autorización vigente.');
+    expect(app.texto).toContain('•••• 0001');
+    expect(app.texto).not.toContain('2201000001'); // la cuenta completa no se muestra
+  });
+
+  it('avisa si no hay conexión y permite reintentar', async () => {
+    const app = await App.abrir('/', { 'GET /movil/inicio': fallo(0) });
+    await app.ver('Sin conexión. Revisa tu internet');
+    app.respuestas['GET /movil/inicio'] = inicio();
+    await app.pulsar('Reintentar');
+    await app.ver('Hola, Luz');
+    expect(app.texto).not.toContain('Sin conexión');
+  });
+
+  it('paga la próxima cuota desde la cuenta de ahorros', async () => {
+    const app = await App.abrir('/', {
+      'GET /movil/inicio': inicio({
+        creditos: [
+          { ...CREDITO, idCredito: 6, proximoVencimiento: dentroDe(40) },
+          CREDITO,
+          { ...CREDITO, idCredito: 8, proximoVencimiento: null },
+        ],
+        solicitudes: [
+          {
+            idSolicitud: 9,
+            numero: 'SC-9',
+            producto: 'Consumo',
+            montoSolicitado: 900,
+            montoAprobado: 800,
+            idEtapa: 5,
+            idSubetapa: '5.1',
+            estado: 'APROBADA',
+          },
+        ],
+        consentimiento: { vigenteHasta: '2028-01-15' },
+      }),
+      'GET /movil/creditos/5': {
+        ...CREDITO,
+        pagos: [],
+        tabla: [
+          { idCuota: 1, numero: 3, estado: 'PAGADA', pendiente: 0 },
+          { idCuota: 2, numero: 4, estado: 'PENDIENTE', pendiente: 112.004 },
+        ],
+      },
+      'POST /movil/creditos/5/pagos': fallo(422, 'La cuenta está bloqueada.'),
+    });
+    await app.ver('Revisa y acepta tu oferta');
+    await app.ver('Próxima cuota');
+    await app.pulsar('Pagar cuota');
+    await app.ver('Pagar $112.00');
+    await app.pulsar('Pagar $112.00');
+    await app.ver('La cuenta está bloqueada.');
+    app.respuestas['POST /movil/creditos/5/pagos'] = { monto: 112, referencia: 'CMP-1' };
+    await app.pulsar('Pagar $112.00');
+    await app.ver('Comprobante CMP-1');
+    expect(app.enviada('POST /movil/creditos/5/pagos').cuerpo).toEqual({ monto: 112 });
+    await app.pulsar('Listo');
+    await vi.waitFor(() => expect(app.raiz.querySelector('.hoja-capa.abierta')).toBeNull());
+  });
+});
+
+describe('crédito', () => {
+  const detalle = (cambios: Record<string, unknown> = {}) => ({
+    ...CREDITO,
+    pagos: [
+      { idPago: 1, monto: 112, canal: 'MOVIL', fechaPago: '2026-11-01T10:00:00' },
+      { idPago: 2, monto: 112, canal: 'VENTANILLA', fechaPago: '2026-10-01T10:00:00' },
+      { idPago: 3, monto: 112, canal: 'DEBITO_AUTOMATICO', fechaPago: '2026-09-01T10:00:00' },
+    ],
+    tabla: [
+      { idCuota: 1, numero: 1, estado: 'PAGADA' },
+      { idCuota: 2, numero: 2, estado: 'VENCIDA', pendiente: 200, diasAtraso: 35 },
+      { idCuota: 3, numero: 3, estado: 'VENCIDA', pendiente: 150, diasAtraso: 5 },
+      { idCuota: 4, numero: 4, estado: 'PARCIAL', pendiente: 10 },
+      { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 112 },
+    ],
+    ...cambios,
+  });
+
+  it('suma las cuotas vencidas y no deja pagar sin saldo', async () => {
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': detalle(),
+    });
+    await app.ver('Vencida 35 d');
+    expect(app.texto).toContain('Débito automático');
+    await app.pulsar('Pagar cuota');
+    await app.ver('2 cuotas vencidas');
+    await app.ver('Tu saldo no alcanza.');
+    const pagar = [...app.raiz.querySelectorAll('button')].find(
+      (b) => b.textContent === 'Pagar $350.00',
+    );
+    expect(pagar?.disabled).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await vi.waitFor(() => expect(app.raiz.querySelector('.hoja-capa.abierta')).toBeNull());
+  });
+
+  it('un crédito cancelado no se paga; uno ajeno muestra el error', async () => {
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': detalle({ estado: 'CANCELADO', pagos: [], tabla: [] }),
+    });
+    await app.ver('Crédito cancelado.');
+    expect(app.raiz.querySelector('.cab-credito button')).toBeNull(); // sin botón de pago
+    const otro = await App.abrir('/creditos/6', {
+      'GET /movil/creditos/6': fallo(403, 'El crédito no es tuyo.'),
+    });
+    await otro.ver('El crédito no es tuyo.');
+  });
+});
+
+describe('simulador', () => {
+  it('es público, respeta los límites del producto y muestra el error del servidor', async () => {
+    const app = await App.abrir(
+      '/simulador',
+      { 'GET /info/productos': PRODUCTOS, 'POST /info/simulacion': SIMULACION },
+      false,
+    );
+    await app.ver('Ingresa para solicitarlo');
+    await app.ver('$52.40');
+    await app.llenar('Producto', 25);
+    await vi.waitFor(() =>
+      expect(app.enviada('POST /info/simulacion').cuerpo).toEqual({
+        idProducto: 25,
+        monto: 300,
+        plazoMeses: 6,
+      }),
+    );
+    expect(app.texto).toContain('RUC o RISE');
+    app.respuestas['POST /info/simulacion'] = fallo(422, 'Monto fuera del tarifario.');
+    await app.llenar('Monto', 9999);
+    await app.ver('Monto fuera del tarifario.');
+    await app.escribir(app.uno('input[aria-label="Ajustar monto"]'), 100);
+    await app.escribir(app.uno('input[aria-label="Plazo en meses"]'), 3);
+    await vi.waitFor(() =>
+      expect(app.enviada('POST /info/simulacion').cuerpo).toMatchObject({
+        monto: 100,
+        plazoMeses: 3,
+      }),
+    );
+  });
+
+  it('avisa si el tarifario no responde', async () => {
+    const app = await App.abrir('/simulador', { 'GET /info/productos': fallo(500) });
+    await app.ver('El servidor respondió 500.');
+    expect(app.veces('POST /info/simulacion')).toBe(0); // sin tarifario no se simula nada
+  });
+});
+
+describe('solicitar', () => {
+  it('pide cada dato, exige la autorización y envía la solicitud', async () => {
+    const app = await App.abrir('/solicitar', {
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulacion': SIMULACION,
+      'POST /movil/solicitudes': fallo(409, 'Ya tienes una solicitud en curso.'),
+    });
+    await app.ver('¿Qué tipo de crédito necesitas?');
+    await app.pulsar('Continuar');
+    await app.ver('Elige el tipo de crédito.');
+    await app.pulsar('Para mí o mi hogar');
+    await app.ver('Consumo');
+    await app.pulsar('Para mi negocio');
+    await app.pulsar('Nanocrédito');
+    await app.pulsar('Continuar');
+
+    await app.llenar('Monto', 9999);
+    await app.pulsar('Continuar');
+    await app.ver('El monto va de $50.00 a $300.00.');
+    await app.escribir(app.uno('input[aria-label="Ajustar monto"]'), 250);
+    await app.escribir(app.uno('input[aria-label="Plazo en meses"]'), 6);
+    await app.pulsar('Continuar');
+    await app.ver('Cuéntanos para qué usarás el dinero.');
+    await app.llenar('¿Para qué usarás', 'Mercadería');
+    await app.ver('Cuota mensual referencial');
+    await app.pulsar('Continuar');
+
+    await app.pulsar('Continuar');
+    await app.ver('Ingresa tu ingreso mensual.');
+    await app.pulsar('Jubilado');
+    await app.llenar('Sueldo o pensión', 600);
+    await app.pulsar('Comerciante');
+    await app.pulsar('Continuar');
+    await app.ver('¿Cuántos meses llevas');
+    await app.llenar('Meses en esta actividad', 24);
+    await app.llenar('Nombre del negocio', 'Tienda');
+    await app.llenar('Ingreso de tu cónyuge', 100);
+    await app.llenar('Ahorros en bancos', 50);
+    await app.llenar('Alimentación', 200);
+    await app.ver('$500.00'); // 700 de ingresos − 200 de gastos
+    await app.ver('7 % de tus ingresos');
+    await app.pulsar('Continuar');
+
+    await app.pulsar('Atrás');
+    await app.pulsar('Continuar');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('necesitamos tu autorización');
+    expect(app.veces('POST /movil/solicitudes')).toBe(0); // sin autorización no se envía nada
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Ya tienes una solicitud en curso.');
+
+    app.respuestas['POST /movil/solicitudes'] = { idSolicitud: 9, numero: 'SC-9' };
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(location.pathname).toBe('/solicitudes/9');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo).toEqual({
+      idProducto: 25,
+      monto: 250,
+      plazoMeses: 6,
+      destino: 'Mercadería',
+      esPep: false,
+      actividad: {
+        condicion: 'COMERCIANTE',
+        empresa: 'Tienda',
+        tiempoTrabajoMeses: 24,
+        sector: 'COMERCIO',
+      },
+      ingresos: { principal: 600, conyuge: 100 },
+      egresos: { alimentacion: 200 },
+      ahorros: 50,
+      autorizacion: { acepta: true, actividadEconomica: 'Comerciante' },
+    });
+  });
+});
+
+describe('seguimiento de la solicitud', () => {
+  const solicitud = (cambios: Record<string, unknown> = {}) => ({
+    idSolicitud: 9,
+    numero: 'SC-9',
+    producto: 'Consumo',
+    montoSolicitado: 900,
+    plazoMeses: 12,
+    idEtapa: 1,
+    idSubetapa: '1.1',
+    estado: 'EN_PROCESO',
+    dictamen: null,
+    condicion: null,
+    documentos: [],
+    lineaTiempo: [
+      { idHistorial: 1, evento: 'Solicitud creada', detalle: 'App', fecha: '2026-12-01' },
+    ],
+    ...cambios,
+  });
+  const CONDICION = { montoAprobado: 800, plazoMeses: 10, cuotaMensual: 90, tasaNominal: 15 };
+  const abrir = (cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
+    App.abrir('/solicitudes/9', { 'GET /movil/solicitudes/9': solicitud(cambios), ...mas });
+
+  it.each([
+    [{ estado: 'RECHAZADA' }, 'Tu solicitud no fue aprobada'],
+    [{ estado: 'BLOQUEADA' }, 'Tu solicitud está en revisión'],
+    [{ estado: 'DESEMBOLSADA' }, '¡Tu crédito ya está en tu cuenta!'],
+    [{ estado: 'DESISTIDA' }, 'Solicitud cerrada'],
+    [{ estado: 'EN_COMITE' }, 'En revisión del comité'],
+    [{ dictamen: 'SUJETO_VERIFICACION' }, 'En revisión del comité'],
+    [{ estado: 'APROBADA' }, '¡Tu solicitud fue preaprobada!'],
+    [{ estado: 'APROBADA', condicion: { aceptadaSocio: true } }, 'Firma en tu agencia'],
+    [
+      { estado: 'APROBADA', condicion: { aceptadaSocio: true, contratoFirmado: true } },
+      'Listo para el desembolso',
+    ],
+  ])('explica al socio qué sigue: %o', async (cambios, texto) => {
+    const app = await abrir(cambios);
+    await app.ver(texto);
+    expect(app.texto).not.toContain('PLA/FT'); // el motivo de un bloqueo no se le comparte
+  });
+
+  it('verifica la identidad y avisa si no se pudo', async () => {
+    const app = await abrir({}, { 'POST /movil/solicitudes/9/kyc': { resultado: 'RECHAZADO' } });
+    await app.ver('Verifica tu identidad');
+    await app.pulsar('Verificar mis datos');
+    await app.ver('Acércate a tu agencia.');
+    app.respuestas['POST /movil/solicitudes/9/kyc'] = { resultado: 'APROBADO' };
+    await app.pulsar('Verificar mis datos');
+    await app.ver('Identidad verificada.');
+    app.respuestas['POST /movil/solicitudes/9/kyc'] = fallo(422, 'No se puede continuar.');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({ estado: 'BLOQUEADA' });
+    await app.pulsar('Verificar mis datos');
+    await app.ver('Tu solicitud está en revisión');
+    expect(app.texto).not.toContain('Verificar mis datos'); // bloqueada: no puede reintentar
+  });
+
+  it('sube los documentos y solo entonces permite enviar a evaluación', async () => {
+    const app = await abrir(
+      { idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }, { tipo: 'ROL_PAGOS' }] },
+      {
+        'POST /movil/solicitudes/9/documentos': fallo(422, 'El archivo supera 10 MB.'),
+        'POST /movil/solicitudes/9/envio': { resultado: null },
+      },
+    );
+    await app.ver('Sube tus documentos');
+    const enviar = () =>
+      [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes('Enviar a'));
+    expect(enviar()?.disabled).toBe(true);
+    const campo = app.uno<HTMLInputElement>('.docs li:not(.ok) input[type=file]');
+    const abrirSelector = vi.spyOn(campo, 'click').mockImplementation(() => undefined);
+    await app.pulsar('Subir');
+    expect(abrirSelector).toHaveBeenCalledOnce();
+
+    const subir = async () => {
+      const archivo = new File(['x'], 'luz.pdf', { type: 'application/pdf' });
+      Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+      campo.dispatchEvent(new Event('change', { bubbles: true }));
+      await app.reposo();
+    };
+    await subir();
+    await app.ver('El archivo supera 10 MB.');
+    app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      idSubetapa: '1.3',
+      documentos: ['CEDULA', 'PLANILLA_SERVICIO', 'RUC_RISE'].map((tipo) => ({ tipo })),
+    });
+    await subir();
+    await app.ver('Documento guardado.');
+    const datos = app.enviada('POST /movil/solicitudes/9/documentos').cuerpo as FormData;
+    expect(datos.get('tipo')).toBe('PLANILLA_SERVICIO');
+    await vi.waitFor(() => expect(enviar()?.disabled).toBe(false));
+    await app.pulsar('Enviar a evaluación');
+    await app.ver('La evaluación termina en unos minutos.');
+  });
+
+  it.each([
+    ['APROBADO', '¡Tu solicitud fue preaprobada!'],
+    ['SUJETO_VERIFICACION', 'necesita una revisión adicional del comité'],
+    ['RECHAZADO', 'no fue aprobada esta vez'],
+  ])('comunica el dictamen %s', async (dictamen, texto) => {
+    const app = await abrir(
+      { idEtapa: 2, idSubetapa: '2.1' },
+      { 'POST /movil/solicitudes/9/envio': { resultado: { dictamen } } },
+    );
+    await app.ver('Lista para evaluación');
+    await app.pulsar('Enviar a evaluación');
+    await app.ver(texto);
+  });
+
+  it('el socio acepta o rechaza su oferta', async () => {
+    const app = await abrir(
+      { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
+      {
+        'POST /movil/solicitudes/9/aceptacion': fallo(409, 'La oferta venció.'),
+        'PATCH /movil/solicitudes/9': {},
+      },
+    );
+    await app.ver('$800.00 con una cuota de $90.00 durante 10 meses.');
+    await app.pulsar('Revisar y aceptar');
+    await app.ver('$900.00'); // total a pagar: 10 × 90
+    await app.pulsar('Acepto la oferta');
+    await app.ver('La oferta venció.');
+    await app.pulsar('No me interesa');
+    await app.ver('Rechazaste la oferta.');
+    expect(app.enviada('PATCH /movil/solicitudes/9').cuerpo).toMatchObject({ estado: 'DESISTIDA' });
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
+    await app.pulsar('Revisar y aceptar');
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Oferta aceptada.');
+  });
+});
+
+describe('perfil', () => {
+  it('revoca la autorización LOPDP solo tras confirmar y cierra la sesión', async () => {
+    const vigente = {
+      idConsentimiento: 3,
+      fechaOtorgamiento: '2026-01-15',
+      vigenteHasta: '2028-01-15',
+      revocado: false,
+    };
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [vigente],
+      'GET /info/agencias': { agencias: [{ codigo: 'M', nombre: 'Agencia Matriz' }] },
+      'GET /auth/demo': fallo(404),
+      'POST /movil/consentimientos/3/revocacion': fallo(500),
+    });
+    await app.ver('Agencia Matriz');
+    await app.pulsar('Revocar');
+    await app.pulsar('Mantener autorización');
+    expect(app.veces('POST /movil/consentimientos/3/revocacion')).toBe(0);
+    await app.pulsar('Revocar');
+    await app.pulsar('Sí, revocar');
+    await app.ver('El servidor respondió 500.');
+    app.respuestas['POST /movil/consentimientos/3/revocacion'] = [
+      { ...vigente, revocado: true, fechaRevocacion: '2026-12-15' },
+    ];
+    await app.pulsar('Sí, revocar');
+    await app.ver('Revocada el');
+
+    await app.pulsar('Cerrar sesión');
+    await app.ver('Tu crédito, en tu teléfono');
+    expect(location.pathname).toBe('/ingreso');
+    expect(sessionStorage.getItem(SESION)).toBeNull();
+  });
+
+  it('sin autorizaciones lo dice', async () => {
+    const app = await App.abrir('/perfil', { 'GET /movil/consentimientos': [] });
+    await app.ver('No has firmado autorizaciones.');
+    expect(app.raiz.querySelector('.lista .btn-peligro')).toBeNull(); // nada que revocar
+  });
+});
+
+describe('formato', () => {
+  it('muestra un guion cuando no hay dato y enmascara las cuentas', async () => {
+    const f = await import('../formato');
+    expect([f.dinero(null), f.pct(undefined), f.fecha(null), f.fechaLarga(''), f.fechaHora(null)]) //
+      .toEqual(['—', '—', '—', '—', '—']);
+    expect(f.pct(21.8)).toBe('21,80 %');
+    expect(f.diasHasta(null)).toBeNull();
+    expect(f.diasHasta(new Date().toISOString())).toBe(0);
+    expect(f.ultimos4('2201000001')).toBe('•••• 0001');
+  });
+});

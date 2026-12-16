@@ -1,0 +1,309 @@
+{
+  "nota": "Las cifras de la cartera (volumen, tasas de impago, mezcla y resultados por grupo) son información reservada de la cooperativa y no se publican. Se entregan a Riesgos por un canal autorizado.",
+  "datos": "sintéticos (UAT local): no acredita el ASR-04",
+  "casos": 240,
+  "discrepancias_con_oracle": 0,
+  "escenarios": {
+    "E0 · Base: código actual, sin antigüedad mínima definida": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 39,
+      "al_comite": 78,
+      "aprobadas": 21,
+      "proporcion_automatica": 0.3333,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.8636
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 0.0333
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.5143
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 58,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 15,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 5
+      },
+      "comite_5c_60_a_65": 8
+    },
+    "E1 · Sin el filtro de mora propia (comportamiento anterior)": {
+      "evaluadas": 240,
+      "viables": 150,
+      "automaticas": 47,
+      "al_comite": 103,
+      "aprobadas": 25,
+      "proporcion_automatica": 0.3133,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 27,
+          "proporcion": 0.8519
+        },
+        "NANOCREDITO": {
+          "viables": 80,
+          "proporcion": 0.0375
+        },
+        "MICROCREDITO": {
+          "viables": 43,
+          "proporcion": 0.4884
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 77,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 19,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 7
+      },
+      "comite_5c_60_a_65": 9
+    },
+    "E2 · PD interna del GLM v15, sin el modelo ML sintético": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 41,
+      "al_comite": 76,
+      "aprobadas": 27,
+      "proporcion_automatica": 0.3504,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.7273
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 0.0333
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.6571
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 58,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 18
+      },
+      "comite_5c_60_a_65": 11
+    },
+    "E3a · EXPERIMENTAL antigüedad mínima de 0 meses": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 97,
+      "al_comite": 20,
+      "aprobadas": 79,
+      "proporcion_automatica": 0.8291,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.8636
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 1.0
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.5143
+        }
+      },
+      "causas_comite": {
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 15,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 5
+      },
+      "comite_5c_60_a_65": 8
+    },
+    "E3b · EXPERIMENTAL antigüedad mínima de 6 meses": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 97,
+      "al_comite": 20,
+      "aprobadas": 79,
+      "proporcion_automatica": 0.8291,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.8636
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 1.0
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.5143
+        }
+      },
+      "causas_comite": {
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 15,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 5
+      },
+      "comite_5c_60_a_65": 8
+    },
+    "E3c · EXPERIMENTAL antigüedad mínima de 12 meses": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 97,
+      "al_comite": 20,
+      "aprobadas": 79,
+      "proporcion_automatica": 0.8291,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.8636
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 1.0
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.5143
+        }
+      },
+      "causas_comite": {
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 15,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 5
+      },
+      "comite_5c_60_a_65": 8
+    },
+    "E4a · Garante personal respaldado por el 100 % del monto": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 41,
+      "al_comite": 76,
+      "aprobadas": 25,
+      "proporcion_automatica": 0.3504,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.7727
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 0.0333
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.6286
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 58,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 16,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 2
+      },
+      "comite_5c_60_a_65": 2
+    },
+    "E4b · Garante personal respaldado por el 125 % del monto": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 41,
+      "al_comite": 76,
+      "aprobadas": 25,
+      "proporcion_automatica": 0.3504,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.7727
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 0.0333
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.6286
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 58,
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 17,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 1
+      },
+      "comite_5c_60_a_65": 1
+    },
+    "E5 · E2 + E3b (GLM v15 y antigüedad de 6 meses)": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 99,
+      "al_comite": 18,
+      "aprobadas": 85,
+      "proporcion_automatica": 0.8462,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.7273
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 1.0
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.6571
+        }
+      },
+      "causas_comite": {
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 18
+      },
+      "comite_5c_60_a_65": 11
+    },
+    "E6 · E2 + E3b + E4b (todo lo anterior y garante del 125 %)": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 106,
+      "al_comite": 11,
+      "aprobadas": 96,
+      "proporcion_automatica": 0.906,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.8182
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 1.0
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.8
+        }
+      },
+      "causas_comite": {
+        "VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)": 10,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 1
+      },
+      "comite_5c_60_a_65": 1
+    },
+    "E7 · Producción sin parámetros OFICIALES": {
+      "evaluadas": 240,
+      "viables": 117,
+      "automaticas": 14,
+      "al_comite": 103,
+      "aprobadas": 0,
+      "proporcion_automatica": 0.1197,
+      "por_segmento": {
+        "CONSUMO": {
+          "viables": 22,
+          "proporcion": 0.4545
+        },
+        "NANOCREDITO": {
+          "viables": 60,
+          "proporcion": 0.0333
+        },
+        "MICROCREDITO": {
+          "viables": 35,
+          "proporcion": 0.0571
+        }
+      },
+      "causas_comite": {
+        "ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE": 58,
+        "APROBACIÓN AUTÓNOMA / FÁBRICA DE CRÉDITO": 27,
+        "COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C's)": 18
+      },
+      "comite_5c_60_a_65": 11
+    }
+  }
+}

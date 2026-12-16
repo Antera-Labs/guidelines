@@ -1,0 +1,635 @@
+# [Objetivo] API Manager · configuración declarativa Kong 3.x (DB-less), una de las implementaciones posibles.
+# Generado por scripts/generar_contratos.py desde las mismas operaciones del OpenAPI: no editar a mano.
+# Verificación: python3 -I tests/iac/validar_api_manager.py [--kong] (kong config parse y prueba en vivo).
+_format_version: "3.0"
+services:
+  - name: core-api
+    url: http://core-api:8080
+    connect_timeout: 5000
+    read_timeout: 60000
+    write_timeout: 60000
+    retries: 0          # sin reintentos en el gateway: los POST (acreditación, débito) no se repiten
+    routes:
+      - name: post-auth-login
+        methods: [POST]
+        paths: ["~/api/v1/auth/login$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-auth-yo
+        methods: [GET]
+        paths: ["~/api/v1/auth/yo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-autenticado]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-auth-demo
+        methods: [GET]
+        paths: ["~/api/v1/auth/demo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-auth-recuperar
+        methods: [POST]
+        paths: ["~/api/v1/auth/recuperar$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-auth-recuperar-verificar
+        methods: [POST]
+        paths: ["~/api/v1/auth/recuperar/verificar$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-auth-recuperar-restablecer
+        methods: [POST]
+        paths: ["~/api/v1/auth/recuperar/restablecer$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-info-productos
+        methods: [GET]
+        paths: ["~/api/v1/info/productos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-info-agencias
+        methods: [GET]
+        paths: ["~/api/v1/info/agencias$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-info-avisos
+        methods: [GET]
+        paths: ["~/api/v1/info/avisos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-info-simulacion
+        methods: [POST]
+        paths: ["~/api/v1/info/simulacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-panel
+        methods: [GET]
+        paths: ["~/api/v1/panel$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-catalogos-etapas
+        methods: [GET]
+        paths: ["~/api/v1/catalogos/etapas$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-catalogos-productos
+        methods: [GET]
+        paths: ["~/api/v1/catalogos/productos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-core-socios-cedula
+        methods: [GET]
+        paths: ["~/api/v1/core/socios/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-solicitudes
+        methods: [GET]
+        paths: ["~/api/v1/solicitudes$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-solicitudes-id
+        methods: [GET]
+        paths: ["~/api/v1/solicitudes/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: patch-solicitudes-id
+        methods: [PATCH]
+        paths: ["~/api/v1/solicitudes/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-OPERACIONES, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes-id-kyc
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes/[^/]+/kyc$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes-id-documentos
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes/[^/]+/documentos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-solicitudes-id-documentos-iddocumento-archivo
+        methods: [GET]
+        paths: ["~/api/v1/solicitudes/[^/]+/documentos/[^/]+/archivo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes-id-datos-internos
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes/[^/]+/datos-internos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ANALISTA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes-id-datos-externos
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes/[^/]+/datos-externos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ANALISTA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-decisiones-id-comite
+        methods: [POST]
+        paths: ["~/api/v1/decisiones/[^/]+/comite$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ANALISTA, rol-RIESGO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-decisiones-id-comite-fallo
+        methods: [PUT]
+        paths: ["~/api/v1/decisiones/[^/]+/comite/fallo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-COMITE, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-decisiones-id-condiciones
+        methods: [PUT]
+        paths: ["~/api/v1/decisiones/[^/]+/condiciones$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-formalizaciones-validar
+        methods: [POST]
+        paths: ["~/api/v1/formalizaciones/validar$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-formalizaciones
+        methods: [POST]
+        paths: ["~/api/v1/formalizaciones$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-desembolsos
+        methods: [POST]
+        paths: ["~/api/v1/desembolsos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-desembolsos-id-legalizacion
+        methods: [PUT]
+        paths: ["~/api/v1/desembolsos/[^/]+/legalizacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-JEFE_AGENCIA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-cartera
+        methods: [GET]
+        paths: ["~/api/v1/cartera$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-cartera-id
+        methods: [GET]
+        paths: ["~/api/v1/cartera/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-cartera-id-pagos
+        methods: [POST]
+        paths: ["~/api/v1/cartera/[^/]+/pagos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-CARTERA, rol-COBRANZA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-cobranzas
+        methods: [POST]
+        paths: ["~/api/v1/cobranzas$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CARTERA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-cobranzas-id
+        methods: [PUT]
+        paths: ["~/api/v1/cobranzas/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-cobranzas-gestores
+        methods: [GET]
+        paths: ["~/api/v1/cobranzas/gestores$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-cobranzas-visitas
+        methods: [GET]
+        paths: ["~/api/v1/cobranzas/visitas$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-alertas
+        methods: [GET]
+        paths: ["~/api/v1/alertas$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-alertas-id-atencion
+        methods: [POST]
+        paths: ["~/api/v1/alertas/[^/]+/atencion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-RIESGO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-provisiones
+        methods: [GET]
+        paths: ["~/api/v1/provisiones$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-reportes-diarios
+        methods: [GET]
+        paths: ["~/api/v1/reportes/diarios$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CARTERA, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-reportes-diarios-fecha
+        methods: [GET]
+        paths: ["~/api/v1/reportes/diarios/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CARTERA, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-reportes-nanocredito-backtesting
+        methods: [GET]
+        paths: ["~/api/v1/reportes/nanocredito/backtesting$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CARTERA, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-parametros
+        methods: [GET]
+        paths: ["~/api/v1/parametros$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-OPERACIONES, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-parametros-codigo-versiones
+        methods: [POST]
+        paths: ["~/api/v1/parametros/[^/]+/versiones$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-RIESGO, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-parametros-versiones-id-aprobacion
+        methods: [PUT]
+        paths: ["~/api/v1/parametros/versiones/[^/]+/aprobacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-parametros-versiones-id-retiro
+        methods: [PUT]
+        paths: ["~/api/v1/parametros/versiones/[^/]+/retiro$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ADMIN]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-inicio
+        methods: [GET]
+        paths: ["~/api/v1/movil/inicio$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-solicitudes
+        methods: [GET]
+        paths: ["~/api/v1/movil/solicitudes$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-solicitudes-id
+        methods: [GET]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-solicitudes
+        methods: [POST]
+        paths: ["~/api/v1/movil/solicitudes$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: patch-movil-solicitudes-id
+        methods: [PATCH]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-solicitudes-id-kyc
+        methods: [POST]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+/kyc$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-solicitudes-id-documentos
+        methods: [POST]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+/documentos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-solicitudes-id-envio
+        methods: [POST]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+/envio$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-solicitudes-id-aceptacion
+        methods: [POST]
+        paths: ["~/api/v1/movil/solicitudes/[^/]+/aceptacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-creditos-id
+        methods: [GET]
+        paths: ["~/api/v1/movil/creditos/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-creditos-id-pagos
+        methods: [POST]
+        paths: ["~/api/v1/movil/creditos/[^/]+/pagos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-consentimientos
+        methods: [GET]
+        paths: ["~/api/v1/movil/consentimientos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-consentimientos
+        methods: [POST]
+        paths: ["~/api/v1/movil/consentimientos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-consentimientos-id-revocacion
+        methods: [POST]
+        paths: ["~/api/v1/movil/consentimientos/[^/]+/revocacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+plugins:
+  - name: correlation-id
+    config: { header_name: X-Correlation-Id, generator: uuid, echo_downstream: true }
+  - name: request-size-limiting
+    config: { allowed_payload_size: 12, size_unit: megabytes, require_content_length: false }
+  - name: response-transformer
+    config:
+      add:
+        headers:
+          - "Strict-Transport-Security: max-age=31536000; includeSubDomains"
+          - "X-Content-Type-Options: nosniff"
+      remove:
+        headers: [Server, X-Powered-By]

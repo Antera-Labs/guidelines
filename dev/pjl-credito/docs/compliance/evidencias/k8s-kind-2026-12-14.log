@@ -1,0 +1,207 @@
+
+== 1. Namespace, réplicas, servicios, configuración (01:03:34Z)
+[OK ] Namespace pjl-credito con Pod Security restricted
+[OK ] web-trx: ≥ 2 réplicas listas, Service ClusterIP:80 — listas=2
+[OK ] app-socio: ≥ 2 réplicas listas, Service ClusterIP:80 — listas=2
+[OK ] core-api: ≥ 2 réplicas listas, Service ClusterIP:8080 — listas=2
+[OK ] scoring-ml: ≥ 2 réplicas listas, Service ClusterIP:8000 — listas=2
+[OK ] oracle: StatefulSet 1/1 y Service privado ClusterIP:1521
+[OK ] Ningún Service NodePort/LoadBalancer en el namespace (solo el Ingress expone)
+[OK ] HPA core-api 2–4 y scoring-ml 2–6 — 2-4 / 2-6
+[OK ] metrics-server entrega métricas de CPU al HPA — 6 %
+[OK ] Secret pjl-credito-secretos con las claves esperadas (solo nombres) — ORACLE_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA
+[OK ] ConfigMap core-api-config: perfil simulador (UAT local), Redis deshabilitado
+[OK ] Sin Redis en el clúster (ni pods ni servicios)
+[OK ] Sondas declaradas en todos los contenedores de la aplicación
+
+== 2. Ingress NGINX, TLS 1.3 y cabeceras (01:03:39Z)
+[OK ] https://trx.pjl-credito.coop → web-trx 200
+[OK ] https://socio.pjl-credito.coop → app-socio 200
+[OK ] https://trx.pjl-credito.coop/api/* → core-api 200
+[OK ] HTTP redirige a HTTPS (308)
+[OK ] Cabecera strict-transport-security presente
+[OK ] Cabecera content-security-policy presente
+[OK ] Cabecera x-frame-options presente
+[OK ] Cabecera x-content-type-options presente
+[OK ] Cabecera referrer-policy presente
+[OK ] TLS 1.3 aceptado — TLSv1.3
+[OK ] TLS 1.2 rechazado (solo TLS 1.3) — negociaciones TLS 1.2=0
+[OK ] scoring-ml y Oracle no tienen ruta en el Ingress
+
+== 3. NetworkPolicies (se prueban con tráfico real, no solo el YAML) (01:03:42Z)
+[OK ] Pod con etiqueta core-api → oracle:1521 permitido
+[OK ] Pod con etiqueta core-api → scoring-ml:8000 permitido
+[OK ] Pod sin rol → oracle:1521 bloqueado
+[OK ] Pod sin rol → scoring-ml:8000 bloqueado
+[OK ] Pod sin rol → core-api:8080 bloqueado (solo entra el ingress)
+[OK ] Pod sin rol → web-trx:80 bloqueado
+[OK ] scoring-ml sin salida: no alcanza Oracle — scoring-ml-6f884688f9-5snhq
+[OK ] scoring-ml sin salida a Internet
+
+== 4. Autorrecuperación de pods (01:04:08Z)
+[OK ] core-api: pod eliminado → reemplazo listo — 21 s
+[OK ] scoring-ml: proceso caído → kubelet reinicia el contenedor y vuelve a Ready — reinicios 0 → 1
+
+== 5. Rolling update sin cortes y rollback (01:04:43Z)
+[OK ] Rolling update de core-api sin respuestas fallidas (maxUnavailable 0, preStop, readiness) — 78 peticiones, 0 no-200
+[OK ] Imagen inexistente: el rollout no avanza y web-trx sigue sirviendo (200) — rollout=1
+Warning: resource deployments/web-trx was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+[OK ] rollout undo restaura la imagen anterior — pjl-credito-web-trx:2.1.0-local
+
+== 6. Persistencia de Oracle (PVC) (01:06:13Z)
+[OK ] Oracle reinicia sobre el mismo PVC: datos intactos y sin reinicializar la base — solicitudes 87 → 87 · marca=1 · reinicializaciones=0
+[OK ] core-api se reconecta a Oracle tras el reinicio (inicio de sesión contra la base)
+
+== 7. Escalamiento horizontal bajo carga (01:07:00Z)
+   t+15s core-api cpu=3% réplicas=2 · scoring-ml cpu=1% réplicas=2
+   t+30s core-api cpu=106% réplicas=4 · scoring-ml cpu=130% réplicas=4
+   t+45s core-api cpu=392% réplicas=4 · scoring-ml cpu=305% réplicas=6
+   t+60s core-api cpu=316% réplicas=4 · scoring-ml cpu=260% réplicas=6
+   t+75s core-api cpu=315% réplicas=4 · scoring-ml cpu=281% réplicas=6
+   t+90s core-api cpu=366% réplicas=4 · scoring-ml cpu=280% réplicas=6
+   t+105s core-api cpu=369% réplicas=4 · scoring-ml cpu=275% réplicas=6
+   t+120s core-api cpu=374% réplicas=4 · scoring-ml cpu=275% réplicas=6
+   t+135s core-api cpu=382% réplicas=4 · scoring-ml cpu=279% réplicas=6
+   t+150s core-api cpu=374% réplicas=4 · scoring-ml cpu=281% réplicas=6
+   t+165s core-api cpu=385% réplicas=4 · scoring-ml cpu=279% réplicas=6
+   t+180s core-api cpu=378% réplicas=4 · scoring-ml cpu=289% réplicas=6
+   t+195s core-api cpu=383% réplicas=4 · scoring-ml cpu=286% réplicas=6
+   t+210s core-api cpu=379% réplicas=4 · scoring-ml cpu=271% réplicas=6
+   t+225s core-api cpu=384% réplicas=4 · scoring-ml cpu=281% réplicas=6
+   t+240s core-api cpu=378% réplicas=4 · scoring-ml cpu=282% réplicas=6
+   t+255s core-api cpu=297% réplicas=4 · scoring-ml cpu=222% réplicas=6
+   t+270s core-api cpu=3% réplicas=4 · scoring-ml cpu=14% réplicas=6
+   t+285s core-api cpu=0% réplicas=4 · scoring-ml cpu=0% réplicas=6
+   t+300s core-api cpu=0% réplicas=4 · scoring-ml cpu=0% réplicas=6
+[OK ] HPA core-api escala bajo carga (máx. 4) — réplicas máximas=4
+[OK ] HPA scoring-ml escala bajo carga (máx. 6) — réplicas máximas=6
+   core-api listos/actuales al terminar la carga: 3/4 (los pods que no caben quedan Pending: límite del nodo local)
+
+== 8. Pruebas E2E contra core-api desplegado en Kubernetes (01:12:19Z)
+   [OK ] Sesiones JWT RS256 para cada rol del personal — ADMIN, ANALISTA, ASESOR, CARTERA, COBRANZA, COMITE, CUMPLIMIENTO, JEFE_AGENCIA, OPERACIONES, RIESGO
+   [OK ] Sin token → 401 — 401
+   [OK ] RBAC: un asesor no emite fallos del comité → 403 — 403
+   [OK ] CU-6.1/6.3 sin endpoint público: POST /cartera/monitoreo no existe — 405
+   [OK ] CU-6.1/6.3 sin endpoint público: POST /provisiones/calculo no existe — 404
+   [OK ] SD-01: sin consentimiento LOPDP vigente → 403 — 403 SIN_CONSENTIMIENTO_LOPDP
+   [OK ] CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud — 201
+   [OK ] CU-1.2 KYC sin coincidencias → 200 — 200 APROBADO
+   [OK ] CU-1.3 documentos → 201 — [201, 201, 201]
+   [OK ] CU-2.1 datos internos → 200 — 200
+   [OK ] CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados) — 200 dictamen=SUJETO_VERIFICACION en 618 ms (extremo a extremo, no es la inferencia)
+   [OK ] CU-3 PD maestra = 0,60·PD interna + 0,40·PD buró — interna 0.07781 · buró 0.31117 · maestra 0.17115
+   [OK ] CU-3 score 0–1000, categoría A–E, RAROC y factores persistidos — score 614 cat C RAROC 15.22 modelo xgb-pjl-sint-20261214+glm-v15
+   [OK ] Idempotencia SD-02/SD-03: repetir la consolidación no duplica la decisión — 200 decisiones MATRIZ=1
+   [OK ] CU-4.3 condiciones bloqueadas hasta el fallo del comité → 409 — 409
+   [OK ] CU-4.2 derivación al comité → 200 — 200
+   [OK ] CU-4.2 fallo sin acta → 422 — 422
+   [OK ] CU-4.2 fallo con acta, votos, monto y plazo → 200 — 200
+   [OK ] tb_decision del comité con acta_comite, usuario_dec e id_evaluacion — {"actaComite": "AC-E2E-001", "usuarioDec": "ccarrion", "idEvaluacion": 67, "veredictoMaestro": "APROBADO"}
+   [OK ] CU-4.3 condiciones tras el dictamen final aprobado → 200 — 200
+   [OK ] CU-5.1 POST /formalizaciones/validar → 200 — 200
+   [OK ] CU-5.2 instrumentar con pendientes de garantía registrados → 200 — 200
+   [OK ] CU-5.3 desembolso concurrente: uno 201 y el duplicado 409 — [201, 409]
+   [OK ] RBAC CU-5.3: operaciones no legaliza el pagaré → 403 — 403
+   [OK ] CU-5.3 el Jefe de Agencia legaliza el pagaré → 200 — 200
+   [OK ] CU-5.3 legalizar dos veces → 422 — 422
+   [OK ] CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento — 422 estado=BLOQUEADA
+   [OK ] App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas — 422 REVISION_CUMPLIMIENTO
+   [OK ] SD-05 PATCH /solicitudes/{id} DESISTIDA → 200 — 200
+   [OK ] CU-5.3 una solicitud desistida no se desembolsa → 409 — 409
+   [OK ] Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle — modelo nano-digital-v2-h6040 pd 0.0834
+   [OK ] Nanocrédito v2: antigüedad mínima sin parametrizar → zona gris (no se inventa el parámetro) — dictamen SUJETO_VERIFICACION · antigüedad NO_PARAMETRIZADA
+   
+   32/32 comprobaciones correctas
+[OK ] E2E CU-01…CU-06 (flujo_sad.py) en Kubernetes
+   [OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
+   [OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
+   [OK ] Autorización vertical: SOCIO asigna cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR en la app del socio → 403 — 403
+   [OK ] Autorización vertical: COBRANZA asigna casos → 403 — 403
+   [OK ] Autorización vertical: ASESOR ejecuta cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR registra pagos → 403 — 403
+   [OK ] Autorización vertical: COMITE desembolsa → 403 — 403
+   [OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403 — 403
+   [OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403 — 403
+   [OK ] JWT con el rol alterado (firma inválida) → 401 — 401
+   [OK ] JWT sin firma (alg=none) → 401 — 401
+   [OK ] El personal no inicia sesión en la app del socio — 403
+   [OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404 — 404
+   [OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno — pagos 14
+   [OK ] IDOR sin efectos: la solicitud ajena no quedó desistida — DESEMBOLSADA
+   [OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA — 201
+   [OK ] CU-6.2 fase de cobranza fuera del catálogo → 422 — 422
+   [OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422 — 422
+   [OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403 — 403
+   [OK ] CU-6.2 promesa de pago sin fecha → 422 — 422
+   [OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas — 200 [['EJECUTADA', 'LLAMADA', 'PROMESA_PAGO', '2026-12-21']] alertas abiertas=0
+   [OK ] CU-6.2 ejecutar dos veces la misma gestión → 409 — 409
+   [OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200 — 201 200
+   [OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
+   [OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
+   [OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
+   [OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 409] decisiones=1 evaluaciones=1 consultas=2
+   [OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
+   [OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422 — 422 422 422
+   [OK ] CU-5.2 novación instrumentada con la operación de origen → 200 — 200
+   [OK ] CU-5.3 desembolso de la novación → 201 — 201
+   [OK ] CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas — CANCELADO|0|0|0
+   [OK ] CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia — NOVACION|13|3294|0|2999.78|36
+   [OK ] CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen — 2999.78 vs 2999.78 (saldo de origen 294.22, consulta previa 294.22)
+   [OK ] CU-5.2 auditoría de la formalización con el tipo de operación — 1
+   [OMITIDA] Respaldo KISS GLM v15 con scoring-ml detenido — sin --ml-contenedor
+   [OMITIDA] Caída y recuperación de SD-03 — requiere --api-contenedor, --ml-contenedor y --programador-rapido
+   [OMITIDA] Programador SD-06 (candado, MORA_CRITICA, provisiones) — sin --programador-rapido
+   
+   40/40 comprobaciones correctas · 3 omitida(s)
+[OK ] E2E de autorización, cobranza y concurrencia (riesgos_sad.py) en Kubernetes
+   [OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
+   [OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
+   [OK ] Autorización vertical: SOCIO asigna cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR en la app del socio → 403 — 403
+   [OK ] Autorización vertical: COBRANZA asigna casos → 403 — 403
+   [OK ] Autorización vertical: ASESOR ejecuta cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR registra pagos → 403 — 403
+   [OK ] Autorización vertical: COMITE desembolsa → 403 — 403
+   [OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403 — 403
+   [OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403 — 403
+   [OK ] JWT con el rol alterado (firma inválida) → 401 — 401
+   [OK ] JWT sin firma (alg=none) → 401 — 401
+   [OK ] El personal no inicia sesión en la app del socio — 403
+   [OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404 — 404
+   [OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno — pagos 14
+   [OK ] IDOR sin efectos: la solicitud ajena no quedó desistida — DESEMBOLSADA
+   [OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA — 201
+   [OK ] CU-6.2 fase de cobranza fuera del catálogo → 422 — 422
+   [OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422 — 422
+   [OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403 — 403
+   [OK ] CU-6.2 promesa de pago sin fecha → 422 — 422
+   [OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas — 200 [['EJECUTADA', 'LLAMADA', 'PROMESA_PAGO', '2026-12-21']] alertas abiertas=0
+   [OK ] CU-6.2 ejecutar dos veces la misma gestión → 409 — 409
+   [OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200 — 201 200
+   [OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
+   [OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
+   [OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
+   [OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 200] decisiones=1 evaluaciones=1 consultas=2
+   [OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
+   [FALLA] CU-5.2 novación: hay un socio con crédito vigente y aprobación automática — 4 candidatos
+   [OMITIDA] Respaldo KISS GLM v15 con scoring-ml detenido — sin --ml-contenedor
+   [OMITIDA] Caída y recuperación de SD-03 — requiere --api-contenedor, --ml-contenedor y --programador-rapido
+   [OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas — ejecuciones [('MONITOREO_CARTERA', 1), ('CALCULO_PROVISIONES', 1)] nodos [['6.1', 'core-api-797f6d8898-f9dpt'], ['6.3', 'core-api-797f6d8898-f9dpt']]
+   [OK ] CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera — 0
+   [OK ] CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica — créditos críticos=3 sin alerta=0
+   [OK ] CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle — filas=29 activos=29 pd incoherentes=0 Σ=2692.71 API=2692.71
+   
+   37/38 comprobaciones correctas · 2 omitida(s)
+[FALLA] SD-06 con 2 réplicas de core-api: una sola ejecución diaria (candado Oracle)
+Warning: resource deployments/core-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+
+Resultado: 44 correctas, 1 fallidas · 2026-12-15T01:20:39Z

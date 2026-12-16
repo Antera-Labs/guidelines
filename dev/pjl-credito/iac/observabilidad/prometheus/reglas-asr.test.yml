@@ -1,0 +1,123 @@
+# Pruebas unitarias de las reglas (promtool test rules). Las series son sintéticas: prueban las fórmulas,
+# no miden el sistema real.
+rule_files: [reglas-asr.yml]
+evaluation_interval: 1m
+tests:
+  - name: disponibilidad con 1 % de errores 5xx activa solo la quema lenta
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api"}'
+        values: '1x480'
+      - series: 'http_server_requests_seconds_count{application="core-api",uri="/api/v1/solicitudes",status="200"}'
+        values: '0+594x480'
+      - series: 'http_server_requests_seconds_count{application="core-api",uri="/api/v1/solicitudes",status="503"}'
+        values: '0+6x480'
+      - series: 'http_server_requests_seconds_count{application="core-api",uri="/actuator/health",status="503"}'
+        values: '0+600x480'
+    promql_expr_test:
+      - expr: pjl:asr02:disponibilidad_5m
+        eval_time: 10m
+        exp_samples: [{ labels: 'pjl:asr02:disponibilidad_5m', value: 0.99 }]
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: PjlDisponibilidadQuemaRapida
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: PjlDisponibilidadQuemaLenta
+        exp_alerts:
+          - exp_labels: { severidad: alta, asr: ASR-02 }
+            exp_annotations: { resumen: "core-api consume el presupuesto de error de 99,9 % a más de 6× en 6 h" }
+  - name: core-api caído
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api"}'
+        values: '1 1 0 0 0'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: PjlCoreApiCaido
+        exp_alerts:
+          - exp_labels: { severidad: critica, asr: ASR-02, job: core-api }
+            exp_annotations: { resumen: "Prometheus no puede raspar core-api" }
+  - name: inferencia p95 dentro y fuera de 300 ms
+    interval: 1m
+    input_series:
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="0.1"}'
+        values: '0+90x30'
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="0.3"}'
+        values: '0+100x30'
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="+Inf"}'
+        values: '0+100x30'
+    promql_expr_test:
+      - expr: round(pjl:asr01:inferencia_p95_5m, 0.0001)
+        eval_time: 10m
+        exp_samples: [{ labels: '{}', value: 0.2 }]
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PjlInferenciaLenta
+        exp_alerts: []
+  - name: inferencia lenta
+    interval: 1m
+    input_series:
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="0.1"}'
+        values: '0+50x30'
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="0.3"}'
+        values: '0+80x30'
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="0.5"}'
+        values: '0+100x30'
+      - series: 'pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok",le="+Inf"}'
+        values: '0+100x30'
+    promql_expr_test:
+      - expr: round(pjl:asr01:inferencia_p95_5m, 0.0001)
+        eval_time: 10m
+        exp_samples: [{ labels: '{}', value: 0.45 }]
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: PjlInferenciaLenta
+        exp_alerts:
+          - exp_labels: { severidad: alta, asr: ASR-01 }
+            exp_annotations: { resumen: "p95 de inferencia de scoring-ml sobre 300 ms" }
+  - name: dictamen automático en el 80 % de las viables (sin alerta)
+    interval: 1m
+    input_series:
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen="APROBADO"}'
+        values: '0+7x120'
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen="RECHAZADO"}'
+        values: '0+1x120'
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen="SUJETO_VERIFICACION"}'
+        values: '0+2x120'
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="no",dictamen="RECHAZADO"}'
+        values: '0+50x120'
+    promql_expr_test:
+      - expr: pjl:asr04:dictamen_automatico_viables_7d
+        eval_time: 60m
+        exp_samples: [{ labels: 'pjl:asr04:dictamen_automatico_viables_7d', value: 0.8 }]
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: PjlDictamenAutomaticoBajo
+        exp_alerts: []
+  - name: demasiadas viables van a comité
+    interval: 1m
+    input_series:
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen="APROBADO"}'
+        values: '0+5x120'
+      - series: 'pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen="SUJETO_VERIFICACION"}'
+        values: '0+5x120'
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: PjlDictamenAutomaticoBajo
+        exp_alerts:
+          - exp_labels: { severidad: media, asr: ASR-04 }
+            exp_annotations: { resumen: "Menos del 80 % de las solicitudes viables se dictaminan sin comité (7 días)" }
+  - name: interruptor abierto hacia el buró
+    interval: 1m
+    input_series:
+      - series: 'pjl_integracion_interruptor_abierto{sistema="Buró de crédito"}'
+        values: '0 1 1 1'
+      - series: 'pjl_integracion_interruptor_abierto{sistema="Core bancario"}'
+        values: '0 0 0 0'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PjlInterruptorAbierto
+        exp_alerts:
+          - exp_labels: { severidad: alta, sistema: "Buró de crédito" }
+            exp_annotations: { resumen: "Interruptor abierto hacia Buró de crédito" }

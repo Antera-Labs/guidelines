@@ -1,8 +1,8 @@
 /* =====================================================================
    PJL · Tokens de diseño "Terrazas del escudo"
    Fuente única de verdad. Se copia a:
-     src/UIs/web/src/styles/tokens.css   (Angular · Web Trx)
-     src/UIs/movil/src/estilos/tokens.css (React · App del socio)
+     web-trx/src/styles/tokens.css   (Angular · Web Trx)
+     app-socio/src/estilos/tokens.css (React · App del socio)
    Paleta del logo: #16588E (primario) · #F5B500 (secundario) · #0E3A60 (terciario) · #1A212D (neutro)
    ===================================================================== */
 :root {

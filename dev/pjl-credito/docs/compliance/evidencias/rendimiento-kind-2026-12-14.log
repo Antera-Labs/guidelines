@@ -1,0 +1,100 @@
+# tests/rendimiento/medir_latencia.py · kind pjl-v210-verif (1 nodo, Docker Desktop 8 GB) · port-forward a svc/core-api y svc/scoring-ml (cada port-forward llega a UN pod) · 2026-12-15T01:30:59Z
+# Experimental, datos sintéticos e integraciones simuladas: NO mide los ASR institucionales (99,9 %, −40 %, 80 %).
+Medición experimental contra http://localhost:18120 (300 peticiones, 16 concurrentes)
+
+GET /api/v1/solicitudes (bandeja)            p50    91.8 ms · p95   142.3 ms · p99   158.2 ms · errores 0/300 · 167.2 req/s
+GET /api/v1/cartera                          p50    59.9 ms · p95    92.0 ms · p99   100.7 ms · errores 0/300 · 247.9 req/s
+GET /api/v1/solicitudes/{id} (expediente)    p50    98.0 ms · p95   144.0 ms · p99   173.6 ms · errores 0/300 · 154.4 req/s
+POST /api/v1/auth/login (BCrypt)             p50   579.5 ms · p95   851.0 ms · p99   999.3 ms · errores 0/100 · 25.7 req/s
+POST scoring-ml /v1/pd (red + modelo)        p50    45.5 ms · p95    70.6 ms · p99    81.5 ms · errores 0/300 · 333.1 req/s
+
+Inferencia scoring-ml (solo modelo, inferenciaMs): p50 4.97 ms · p95 12.42 ms · p99 18.65 ms (ASR < 300 ms)
+
+Dictamen SD-02 → SD-03 en 10 solicitudes: p50 67.8 ms · p95 124.6 ms · dictámenes {'SUJETO_VERIFICACION': 1, 'APROBADO': 3, 'RECHAZADO': 6} · automático en la muestra 90% (muestra sintética: no es el ASR del 80 %)
+
+## JSON
+{
+  "entorno": "http://localhost:18120",
+  "fecha": "2026-12-14T20:30:26-0500",
+  "mediciones": [
+    {
+      "endpoint": "GET /api/v1/solicitudes (bandeja)",
+      "peticiones": 300,
+      "concurrencia": 16,
+      "p50_ms": 91.8,
+      "p95_ms": 142.3,
+      "p99_ms": 158.2,
+      "max_ms": 179.3,
+      "errores": 0,
+      "tasa_error": 0.0,
+      "rps": 167.2
+    },
+    {
+      "endpoint": "GET /api/v1/cartera",
+      "peticiones": 300,
+      "concurrencia": 16,
+      "p50_ms": 59.9,
+      "p95_ms": 92.0,
+      "p99_ms": 100.7,
+      "max_ms": 108.0,
+      "errores": 0,
+      "tasa_error": 0.0,
+      "rps": 247.9
+    },
+    {
+      "endpoint": "GET /api/v1/solicitudes/{id} (expediente)",
+      "peticiones": 300,
+      "concurrencia": 16,
+      "p50_ms": 98.0,
+      "p95_ms": 144.0,
+      "p99_ms": 173.6,
+      "max_ms": 192.0,
+      "errores": 0,
+      "tasa_error": 0.0,
+      "rps": 154.4
+    },
+    {
+      "endpoint": "POST /api/v1/auth/login (BCrypt)",
+      "peticiones": 100,
+      "concurrencia": 16,
+      "p50_ms": 579.5,
+      "p95_ms": 851.0,
+      "p99_ms": 999.3,
+      "max_ms": 1015.4,
+      "errores": 0,
+      "tasa_error": 0.0,
+      "rps": 25.7
+    },
+    {
+      "endpoint": "POST scoring-ml /v1/pd (red + modelo)",
+      "peticiones": 300,
+      "concurrencia": 16,
+      "p50_ms": 45.5,
+      "p95_ms": 70.6,
+      "p99_ms": 81.5,
+      "max_ms": 84.3,
+      "errores": 0,
+      "tasa_error": 0.0,
+      "rps": 333.1
+    }
+  ],
+  "inferencia_ml": {
+    "p50_ms": 4.97,
+    "p95_ms": 12.42,
+    "p99_ms": 18.65,
+    "muestras": 300,
+    "asr_300ms": true
+  },
+  "dictamen_extremo_a_extremo": {
+    "solicitudes": 10,
+    "p50_ms": 67.8,
+    "p95_ms": 124.6,
+    "media_ms": 73.9,
+    "dictamenes": {
+      "SUJETO_VERIFICACION": 1,
+      "APROBADO": 3,
+      "RECHAZADO": 6
+    },
+    "proporcion_automatica_muestra": 0.9
+  }
+}

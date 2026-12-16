@@ -1,0 +1,168 @@
+# Reproducción LOCAL de la CI (tests/ci/reproducir_ci_local.sh), código final · 2026-12-16T04:04:53Z
+
+=================== job detect (04:04:54Z)
+ui=[{"dir":"dev/pjl-credito/app-nativa","nombre":"pjl-credito-app-nativa","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/app-nativa/package-lock.json","imagen":false},{"dir":"dev/pjl-credito/app-socio","nombre":"pjl-credito-app-socio","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/app-socio/package-lock.json","imagen":true},{"dir":"dev/pjl-credito/web-trx","nombre":"pjl-credito-web-trx","producto":"dev/pjl-credito","mise":true,"lock":"dev/pjl-credito/web-trx/package-lock.json","imagen":true}]
+servicios=[{"dir":"dev/pjl-credito/core-api","nombre":"pjl-credito-core-api","producto":"dev/pjl-credito","mise":true,"java":"21","imagen":true}]
+python=[{"dir":"dev/pjl-credito/scoring-ml","nombre":"pjl-credito-scoring-ml","producto":"dev/pjl-credito","python":"3.12","pruebas":"dev/pjl-credito/tests/scoring-ml","imagen":true}]
+productos=[{"dir":"dev/pjl-credito","nombre":"pjl-credito","mise":true,"contrato":true,"compose":"docker-compose.yml","release":"deployments/release/docker-compose.release.yaml","tokens":true}]
+pipeline=true
+
+=================== job pipeline (04:04:56Z)
+# tests 58
+# suites 0
+# pass 58
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 584.167578
+
+=================== job seguridad (04:05:03Z)
+
+=================== job secretos (04:05:35Z)
+4:05AM WRN skipping file: too large max_size=5MB, size=48MB path=/repo/core-api/build/libs/core-api.jar
+4:05AM WRN skipping file: too large max_size=5MB, size=55MB path=/repo/iac/terraform/.terraform/providers/registry.terraform.io/hashicorp/kubernetes/2.38.0/linux_amd64/terraform-provider-kubernetes_v2.38.0_x5
+4:05AM INF scanned ~4835710 bytes (4.84 MB) in 10.9s
+4:05AM INF no leaks found
+
+=================== job producto (04:05:47Z)
+
+==> OK (contrato)
+61 operaciones � 19 esquemas � sin cambios
+Summary: 26 resources found in 1 file - Valid: 26, Invalid: 0, Errors: 0, Skipped: 0
+BPMN sin cambios
+24 diagramas (10 generados del código) · 33 tablas · 62 clases · 61 operaciones REST
+[OK ] proceso_cierre_diario: ningún nodo queda sin salida salvo los fines
+[OK ] proceso_cierre_diario: forma o arista DI para cada elemento
+BPMN válido
+[OK ] cuerpo de 13 MB rechazado (413)
+[OK ] límite de 30/min en /auth/login: 429 en la petición 31
+API Manager: OK
+...........................                                              [100%]
+27 passed in 19.85s
+[OK ] promtool test rules (8 casos) — SUCCESS
+[OK ] tablero JSON válido con 10 paneles con consulta
+
+Observabilidad: OK
+Success! The configuration is valid.
+
+pruebas/namespace.tftest.hcl... pass
+
+Success! 4 passed, 0 failed.
+WARNING  /usr/local/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+WARNING  /usr/local/lib/python3.12/site-packages/ansible/_internal/_ssh/_ssh_agent.py:18 CryptographyDeprecationWarning DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+
+Passed: 0 failure(s), 0 warning(s) in 9 files processed of 10 encountered. Profile 'production' was required, and it passed.
+
+=================== job ui (04:08:09Z)
+--- ui (web-trx)
+
+ RUN  v4.1.12 /tmp/w/web-trx
+
+ ✓  web  src/app/nucleo/formato.spec.ts (3 tests) 8ms
+ ✓  web  src/app/paginas/credito.spec.ts (4 tests) 863ms
+     ✓ registra un pago por la cuota más antigua y muestra el rechazo del servidor  615ms
+ ✓  web  src/app/paginas/expediente.spec.ts (17 tests) 1688ms
+     ✓ el asesor valida la identidad; un 422 recarga la solicitud bloqueada  631ms
+ ✓  web  src/app/paginas/listas.spec.ts (8 tests) 2021ms
+     ✓ resume las etapas, las solicitudes en espera y las alertas  541ms
+     ✓ filtra por etapa, estado y texto, y pagina de seis en seis  614ms
+     ✓ resume el saldo y la mora, filtra y abre un crédito  526ms
+ ✓  web  src/app/paginas/nueva-solicitud.spec.ts (4 tests) 2479ms
+     ✓ valida la cédula y los límites del tarifario antes de avanzar  683ms
+     ✓ recorre los ocho pasos, con cónyuge, y registra la solicitud  619ms
+     ✓ guarda solo un borrador, lo recupera y permite descartarlo  1083ms
+ ✓  web  src/app/paginas/acceso.spec.ts (13 tests) 4112ms
+     ✓ exige usuario y clave, muestra el error del servidor y entra con credenciales válidas  1592ms
+     ✓ la carga avisa si algo falla y vuelve al ingreso si la sesión venció  1605ms
+
+ Test Files  6 passed (6)
+      Tests  49 passed (49)
+   Start at  04:08:29
+   Duration  11.92s (transform 22.62s, setup 3.01s, import 31.67s, tests 11.17s, environment 4.82s)
+
+--- ui (app-socio)
+
+added 425 packages in 6s
+npm run format:check
+Checking formatting...
+All matched files use Prettier code style!
+(sin script lint)
+npm run typecheck
+npm run test
+
+ RUN  v4.1.12 /tmp/w/app-socio
+
+Not implemented: navigation to another Document
+ ✓ src/pruebas/app.test.ts (29 tests) 7923ms
+     ✓ sin sesión lleva al ingreso, valida los datos y entra  696ms
+     ✓ avisa si no hay conexión y permite reintentar  1069ms
+     ✓ un crédito cancelado no se paga; uno ajeno muestra el error  1091ms
+     ✓ es público, respeta los límites del producto y muestra el error del servidor  954ms
+     ✓ avisa si el tarifario no responde  1038ms
+     ✓ pide cada dato, exige la autorización y envía la solicitud  1164ms
+
+ Test Files  1 passed (1)
+      Tests  29 passed (29)
+   Start at  04:08:55
+   Duration  8.59s (transform 229ms, setup 0ms, import 109ms, tests 7.92s, environment 442ms)
+
+--- ui (app-nativa)
+  ---
+  duration_ms: 0.669896
+  type: 'test'
+  ...
+# Subtest: sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+ok 11 - sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal
+  ---
+  duration_ms: 0.617495
+  type: 'test'
+  ...
+# Subtest: contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+ok 12 - contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)
+  ---
+  duration_ms: 0.151267
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 247.297013
+
+=================== job servicio (04:09:13Z)
+
+=================== job python (04:10:36Z)
+tests/scoring-ml/test_entrenamiento.py: 59 warnings
+  /usr/local/lib/python3.12/site-packages/sklearn/linear_model/_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+    warnings.warn(depr_msg, FutureWarning)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+27 passed, 60 warnings in 12.96s
+
+=================== job sast (04:11:22Z)
+
+=================== job imagenes (04:11:59Z)
+pjl-credito-core-api: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-scoring-ml: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-web-trx: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-app-socio: 0 CRITICAL / 0 HIGH con corrección
+pjl-credito-oracle: 0 CRITICAL / 0 HIGH con corrección
+
+=================== Resumen (reproducción local, no GitHub Actions)
+OK    detect
+OK    pipeline
+OK    seguridad
+OK    secretos
+OK    producto
+OK    ui
+OK    servicio
+OK    python
+OK    sast
+OK    imagenes
+# código de salida: 0
+mi., 16 de dic. de 2026  4:12:48

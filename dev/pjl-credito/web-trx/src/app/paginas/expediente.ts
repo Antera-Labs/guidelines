@@ -1,0 +1,459 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { Api, ETAPAS, Sesion, mensajeError } from '../nucleo/api';
+import { Avisos, FORMATOS } from '../nucleo/formato';
+import { Riesgo } from '../ui/etapas';
+import { Icono } from '../ui/icono';
+import { OpcionVista, Vistas } from '../ui/vistas';
+import { ESTADOS } from '../ui/tabla-solicitudes';
+import { Metodologia } from '../ui/metodologia';
+
+type Exp = Record<string, any>;
+type Pestana = 'evaluacion' | 'solicitud' | 'datos' | 'documentos' | 'linea';
+
+const DOCS = [
+  { tipo: 'CEDULA', texto: 'Cédula de identidad' },
+  { tipo: 'PLANILLA_SERVICIO', texto: 'Planilla de servicio básico' },
+  { tipo: 'ROL_PAGOS', texto: 'Rol de pagos' },
+  { tipo: 'RUC_RISE', texto: 'RUC o RISE' },
+  { tipo: 'DECLARACION_SRI', texto: 'Declaración de impuestos' },
+  { tipo: 'RESPALDO_GARANTIA', texto: 'Respaldo de garantía' },
+  { tipo: 'OTRO', texto: 'Otro documento' },
+];
+const GARANTIAS = [
+  { codigo: 'A11', texto: 'Garante personal' },
+  { codigo: 'A12', texto: 'Prenda' },
+  { codigo: 'A13', texto: 'Hipoteca' },
+];
+const FILTROS = [
+  {
+    clave: 'filtroEdad',
+    texto: 'Edad y plazo dentro de la política (18 a 75 años al vencimiento)',
+  },
+  {
+    clave: 'filtroCapacidadMinima',
+    texto: 'Cuota dentro de la máxima permisible del ingreso líquido (60 % consumo, 50 % micro)',
+  },
+  {
+    clave: 'filtroMoraVigente',
+    texto: 'Sin deuda vencida, demanda judicial ni operaciones propias en mora',
+  },
+  { clave: 'filtroSobreendeudamiento', texto: 'Endeudamiento proyectado hasta 70 %' },
+  { clave: 'filtroListas', texto: 'Listas UAFE, OFAC y ONU satisfactorias' },
+];
+const CORTES = [
+  { cat: 'E', desde: 0, hasta: 500 },
+  { cat: 'D', desde: 500, hasta: 580 },
+  { cat: 'C', desde: 580, hasta: 650 },
+  { cat: 'B', desde: 650, hasta: 720 },
+  { cat: 'A', desde: 720, hasta: 1000 },
+];
+
+@Component({
+  selector: 'pjl-expediente',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, Metodologia, ...FORMATOS],
+  templateUrl: './expediente.html',
+  styleUrl: './expediente.css',
+})
+export class Expediente {
+  private readonly api = inject(Api);
+  private readonly avisos = inject(Avisos);
+  protected readonly sesion = inject(Sesion);
+  readonly id = input.required<string>();
+
+  protected readonly exp = signal<Exp | null>(null);
+  protected readonly error = signal<string | null>(null);
+  protected readonly trabajando = signal<string | null>(null);
+  protected readonly descargando = signal<number | null>(null);
+  protected readonly errorAccion = signal<string | null>(null);
+  protected readonly pestana = signal<Pestana>('evaluacion');
+  /** Pantallas pequeñas: se ve «Siguiente paso» (ruta y acción) o el contenido de una pestaña. */
+  protected readonly enPaso = signal(true);
+  protected readonly vistaChica = computed(() => (this.enPaso() ? 'paso' : this.pestana()));
+  protected readonly vistasChicas = computed<OpcionVista[]>(() => [
+    { id: 'paso', texto: 'Siguiente paso' },
+    { id: 'evaluacion', texto: 'Evaluación' },
+    { id: 'solicitud', texto: 'Solicitud' },
+    { id: 'datos', texto: 'Datos y buró' },
+    { id: 'documentos', texto: 'Documentos', cuenta: this.exp()?.['documentos']?.length },
+    { id: 'linea', texto: 'Línea de tiempo' },
+  ]);
+  protected readonly etapas = ETAPAS;
+  protected readonly docs = DOCS;
+  protected readonly garantias = GARANTIAS;
+  protected readonly filtros = FILTROS;
+  protected readonly cortes = CORTES;
+  protected readonly ajustando = signal(false);
+
+  // Formularios
+  protected comite = {
+    dictamen: 'APROBADO',
+    motivo: '',
+    acta: '',
+    votosFavor: 3,
+    votosContra: 0,
+  };
+  protected motivoDerivacion = '';
+  protected motivoDesistimiento = '';
+  protected readonly desistiendo = signal(false);
+  protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
+  protected formal: {
+    contratoFirmado: boolean;
+    pagareFirmado: boolean;
+    garantiasConstituidas: boolean;
+    tipoOperacion: 'NUEVA' | 'NOVACION' | 'REFINANCIAMIENTO' | 'REESTRUCTURACION';
+    idCreditoOrigen: number | null;
+    pendientesGarantia: string;
+    montoEsperado: number | null;
+  } = {
+    contratoFirmado: false,
+    pagareFirmado: false,
+    garantiasConstituidas: false,
+    tipoOperacion: 'NUEVA',
+    idCreditoOrigen: null,
+    pendientesGarantia: '',
+    montoEsperado: null,
+  };
+  protected tipoDoc = 'CEDULA';
+  /** CU-1.3 «extend»: garantía que sustenta el respaldo (opcional). */
+  protected garantiaDoc: { codigo: string; valor: number | null } = { codigo: '', valor: null };
+  protected archivo: File | null = null;
+
+  protected readonly estado = computed(
+    () => ESTADOS[this.exp()?.['estado']] ?? { texto: '', clase: 'neutro' },
+  );
+  protected readonly sub = computed(() => String(this.exp()?.['idSubetapa'] ?? '1.1'));
+  protected readonly docsCargados = computed<string[]>(() =>
+    (this.exp()?.['documentos'] ?? []).map((d: Exp) => d['tipo']),
+  );
+  protected readonly docsCompletos = computed(() => {
+    const t = this.docsCargados();
+    return (
+      t.includes('CEDULA') &&
+      t.includes('PLANILLA_SERVICIO') &&
+      ['ROL_PAGOS', 'RUC_RISE', 'DECLARACION_SRI'].some((x) => t.includes(x))
+    );
+  });
+  protected readonly factores = computed(() => {
+    const f: Exp[] = this.exp()?.['factores'] ?? [];
+    const max = Math.max(...f.map((x) => Math.abs(x['aporte'])), 0.01);
+    return f.map((x): Exp => ({ ...x, ancho: Math.round((Math.abs(x['aporte']) / max) * 100) }));
+  });
+  /** Metodología KISS GLM v15 o nanocrédito v2 (tb_evaluacion.detalle). */
+  protected readonly det = computed<Exp | null>(() => this.exp()?.['detalleEvaluacion'] ?? null);
+  protected readonly usoCuota = computed(() => {
+    const c = this.det()?.['capacidad'];
+    if (!c?.['cuotaMaxima']) return null;
+    return Math.round((Number(c['cuota']) / Number(c['cuotaMaxima'])) * 1000) / 10;
+  });
+  protected readonly marcador = computed(() =>
+    Math.min(100, Math.max(0, (Number(this.exp()?.['score'] ?? 0) / 1000) * 100)),
+  );
+  protected readonly lineaPorEtapa = computed(() => {
+    const eventos: Exp[] = this.exp()?.['lineaTiempo'] ?? [];
+    return ETAPAS.map((e) => ({
+      ...e,
+      eventos: eventos.filter((x) => x['idEtapa'] === e.id),
+    })).filter((g) => g.eventos.length);
+  });
+  protected readonly ultimaDecision = computed(() => {
+    const d: Exp[] = this.exp()?.['decisiones'] ?? [];
+    return d.length ? d[d.length - 1] : null;
+  });
+  protected readonly formalizado = computed(() => {
+    const e = this.exp();
+    return !!e && e['contratoFirmado'] && e['pagareFirmado'] && e['garantiasConstituidas'];
+  });
+
+  constructor() {
+    effect(() => {
+      void this.cargar(this.id());
+    });
+  }
+
+  protected async cargar(id = this.id()): Promise<void> {
+    try {
+      const e = await this.api.get<Exp>(`/solicitudes/${id}`);
+      this.exp.set(e);
+      this.error.set(null);
+      this.formal = {
+        contratoFirmado: !!e['contratoFirmado'],
+        pagareFirmado: !!e['pagareFirmado'],
+        garantiasConstituidas: !!e['garantiasConstituidas'],
+        tipoOperacion: e['tipoOperacion'] ?? 'NUEVA',
+        idCreditoOrigen: e['idCreditoOrigen'] ?? null,
+        pendientesGarantia: e['pendientesGarantia'] ?? '',
+        montoEsperado: e['montoEsperado'] ?? null,
+      };
+      this.ajuste = {
+        montoAprobado: e['montoAprobado'] ?? e['montoSolicitado'],
+        plazoMeses: e['plazoAprobado'] ?? e['plazoMeses'],
+        tipoGarantia: e['tipoGarantia'] ?? '',
+        detalleGarantia: e['detalleGarantia'] ?? '',
+      };
+      if (!e['score'] && this.pestana() === 'evaluacion') this.pestana.set('solicitud');
+    } catch (err) {
+      this.error.set(mensajeError(err));
+    }
+  }
+
+  private async accion(nombre: string, fn: () => Promise<unknown>, exito: string): Promise<void> {
+    this.trabajando.set(nombre);
+    this.errorAccion.set(null);
+    try {
+      const r = await fn();
+      await this.cargar();
+      this.avisos.mostrar(typeof exito === 'function' ? (exito as any)(r) : exito);
+    } catch (err) {
+      this.errorAccion.set(mensajeError(err));
+      // Algunas respuestas de error dejan cambios confirmados (p. ej. KYC 422: solicitud BLOQUEADA)
+      await this.cargar().catch(() => undefined);
+    } finally {
+      this.trabajando.set(null);
+    }
+  }
+
+  protected validarIdentidad() {
+    return this.accion(
+      'kyc',
+      () => this.api.post(`/solicitudes/${this.id()}/kyc`),
+      'Identidad validada en el Registro Civil y en las listas restrictivas.',
+    );
+  }
+
+  /** SD-02 · CU-2.1: datos internos del core. */
+  protected datosInternos() {
+    return this.accion(
+      'internos',
+      () => this.api.post(`/solicitudes/${this.id()}/datos-internos`),
+      'Datos internos consultados en el core de la cooperativa.',
+    );
+  }
+
+  /** SD-02 · CU-2.2 y CU-2.3; el motor encadena SD-03 (score) y CU-4.1 (matriz). */
+  protected async datosExternos() {
+    this.trabajando.set('motor');
+    this.errorAccion.set(null);
+    try {
+      const r = await this.api.post<{ resultado: Exp }>(`/solicitudes/${this.id()}/datos-externos`);
+      await this.cargar();
+      this.verVista('evaluacion');
+      const d = r.resultado?.['dictamen'];
+      this.avisos.mostrar(
+        !d
+          ? 'Datos consolidados. La evaluación quedó pendiente y se reintentará automáticamente.'
+          : d === 'APROBADO'
+            ? `Aprobada por la matriz · score ${r.resultado['score']}. Define las condiciones.`
+            : d === 'RECHAZADO'
+              ? 'La matriz rechazó la solicitud. Revisa los factores.'
+              : 'Zona gris: deriva el caso al comité.',
+        d === 'RECHAZADO' ? 'info' : 'ok',
+      );
+    } catch (err) {
+      this.errorAccion.set(mensajeError(err));
+    } finally {
+      this.trabajando.set(null);
+    }
+  }
+
+  /** SD-04 · CU-4.2: el analista deriva el caso al comité. */
+  protected derivarComite() {
+    return this.accion(
+      'derivar',
+      () =>
+        this.api.post(`/decisiones/${this.id()}/comite`, {
+          motivo: this.motivoDerivacion.trim() || null,
+        }),
+      'Caso derivado al comité de crédito.',
+    );
+  }
+
+  /** SD-05 [cliente rechaza]: la solicitud queda desistida. */
+  protected desistir() {
+    return this.accion(
+      'desistir',
+      async () => {
+        await this.api.patch(`/solicitudes/${this.id()}`, {
+          estado: 'DESISTIDA',
+          motivo: this.motivoDesistimiento.trim() || null,
+        });
+        this.desistiendo.set(false);
+      },
+      'Solicitud desistida: el proceso terminó.',
+    );
+  }
+
+  protected resolverComite() {
+    if (this.comite.motivo.trim().length < 10) {
+      this.errorAccion.set('Escribe el motivo de la resolución (mínimo 10 caracteres).');
+      return;
+    }
+    if (!this.comite.acta.trim()) {
+      this.errorAccion.set('Registra el número del acta del comité.');
+      return;
+    }
+    return this.accion(
+      'comite',
+      () => this.api.put(`/decisiones/${this.id()}/comite/fallo`, this.comite),
+      this.comite.dictamen === 'APROBADO'
+        ? 'Fallo registrado: aprobado. El analista define las condiciones.'
+        : 'Fallo registrado: rechazado.',
+    );
+  }
+
+  protected guardarAjuste() {
+    return this.accion(
+      'ajuste',
+      async () => {
+        await this.api.put(`/decisiones/${this.id()}/condiciones`, {
+          ...this.ajuste,
+          tipoGarantia: this.ajuste.tipoGarantia || null,
+          detalleGarantia: this.ajuste.detalleGarantia || null,
+        });
+        this.ajustando.set(false);
+      },
+      'Condiciones definidas y enviadas al socio.',
+    );
+  }
+
+  /** SD-05 · CU-5.1: aprobación, ficha del socio en el core y declaraciones PEPS. */
+  protected validarExpediente() {
+    return this.accion(
+      'validar',
+      () => this.api.post('/formalizaciones/validar', { idSolicitud: this.id() }),
+      'Expediente validado.',
+    );
+  }
+
+  /** SD-05 · CU-5.2: instrumentar y firmar según el tipo de operación. */
+  protected formalizar() {
+    const f = this.formal;
+    return this.accion(
+      'formal',
+      () =>
+        this.api.post('/formalizaciones', {
+          idSolicitud: this.id(),
+          contratoFirmado: f.contratoFirmado,
+          pagareFirmado: f.pagareFirmado,
+          garantiasConstituidas: f.garantiasConstituidas,
+          tipoOperacion: f.tipoOperacion,
+          idCreditoOrigen: f.tipoOperacion === 'NUEVA' ? null : f.idCreditoOrigen,
+          pendientesGarantia: f.garantiasConstituidas ? null : f.pendientesGarantia.trim() || null,
+          montoEsperado: f.montoEsperado || null,
+        }),
+      'Formalización guardada.',
+    );
+  }
+
+  /** SD-05 · CU-5.3: el Jefe de Agencia legaliza y carga el pagaré al cierre del día. */
+  protected legalizar() {
+    return this.accion(
+      'legalizar',
+      () => this.api.put(`/desembolsos/${this.id()}/legalizacion`, {}),
+      'Pagaré legalizado.',
+    );
+  }
+
+  protected desembolsar() {
+    return this.accion(
+      'desembolso',
+      () => this.api.post('/desembolsos', { idSolicitud: this.id() }),
+      'Desembolso acreditado en la cuenta del socio.',
+    );
+  }
+
+  protected elegirArchivo(ev: Event) {
+    this.archivo = (ev.target as HTMLInputElement).files?.[0] ?? null;
+  }
+
+  protected subir(form: HTMLFormElement) {
+    if (!this.archivo) {
+      this.errorAccion.set('Elige un archivo PDF o una imagen.');
+      return;
+    }
+    const datos = new FormData();
+    datos.append('tipo', this.tipoDoc);
+    datos.append('archivo', this.archivo);
+    if (this.tipoDoc === 'RESPALDO_GARANTIA' && this.garantiaDoc.codigo) {
+      if (!this.garantiaDoc.valor) {
+        this.errorAccion.set('Indica el valor o la cobertura de la garantía.');
+        return;
+      }
+      datos.append('garantia', this.garantiaDoc.codigo);
+      datos.append('valorGarantia', String(this.garantiaDoc.valor));
+    }
+    return this.accion(
+      'subir',
+      async () => {
+        await this.api.subir(`/solicitudes/${this.id()}/documentos`, datos);
+        this.archivo = null;
+        this.garantiaDoc = { codigo: '', valor: null };
+        form.reset();
+      },
+      'Documento guardado en el expediente digital.',
+    );
+  }
+
+  protected async descargar(d: Exp): Promise<void> {
+    this.descargando.set(d['idDocumento']);
+    try {
+      await this.api.descargar(
+        `/solicitudes/${this.id()}/documentos/${d['idDocumento']}/archivo`,
+        d['nombreArchivo'],
+      );
+    } catch (e) {
+      this.avisos.mostrar(
+        `No se pudo descargar ${d['nombreArchivo']}: ${mensajeError(e)}`,
+        'error',
+      );
+    } finally {
+      this.descargando.set(null);
+    }
+  }
+
+  /** Abre una pestaña (o «Siguiente paso»); en pantallas pequeñas también cambia la sección visible. */
+  protected verVista(v: string): void {
+    if (v === 'paso') {
+      this.enPaso.set(true);
+      return;
+    }
+    this.pestana.set(v as Pestana);
+    this.enPaso.set(false);
+  }
+
+  protected tieneDoc(tipo: string) {
+    return this.docsCargados().includes(tipo);
+  }
+  protected nombreGarantia(codigo: string) {
+    return GARANTIAS.find((g) => g.codigo === codigo)?.texto ?? codigo;
+  }
+  protected nombreDoc(tipo: string) {
+    return DOCS.find((d) => d.tipo === tipo)?.texto ?? tipo;
+  }
+  protected kb(b: number) {
+    return b > 1048576
+      ? `${(b / 1048576).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(b / 1024))} KB`;
+  }
+  protected marca(idEtapa: number): string {
+    const e = this.exp();
+    if (!e) return 'pendiente';
+    if (e['estado'] === 'DESEMBOLSADA') return idEtapa < 6 ? 'hecha' : 'actual';
+    if (idEtapa < e['idEtapa']) return 'hecha';
+    if (idEtapa === e['idEtapa']) return e['estado'] === 'RECHAZADA' ? 'rechazada' : 'actual';
+    return 'pendiente';
+  }
+  protected suma(obj: Exp | null, claves: string[]): number {
+    return claves.reduce((t, k) => t + Number(obj?.[k] ?? 0), 0);
+  }
+}

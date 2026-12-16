@@ -1,0 +1,4 @@
+*
+!0*.sql
+!migraciones/
+!init/10_cargar_esquema.sql

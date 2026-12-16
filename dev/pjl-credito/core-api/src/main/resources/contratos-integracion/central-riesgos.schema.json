@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/central-riesgos.schema.json",
+  "title": "Central de riesgos SB/SEPS (CU-2.2)",
+  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "deudaTotal",
+    "deudaVencida",
+    "maxDiasMora24m"
+  ],
+  "properties": {
+    "operacionesActivas": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deudaTotal": {
+      "type": "number",
+      "minimum": 0
+    },
+    "deudaVencida": {
+      "type": "number",
+      "minimum": 0
+    },
+    "cuotaMensual": {
+      "type": "number",
+      "minimum": 0
+    },
+    "peorCalificacion": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "maxDiasMora24m": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "demandaJudicial": {
+      "type": "boolean"
+    }
+  }
+}

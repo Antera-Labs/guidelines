@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-datos-consolidados.schema.json",
+  "title": "DatosConsolidados v1 (SD-02 → SD-03)",
+  "description": "Datos de la solicitud consolidados; dispara la evaluación (SD-03).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "idSolicitud"
+  ],
+  "properties": {
+    "idSolicitud": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

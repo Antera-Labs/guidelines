@@ -2,12 +2,11 @@
 #  PJL Crédito · tareas del monorepo (ejecutar desde la raíz)
 #  make help   → lista de tareas
 # =====================================================================
-COMPOSE_DIR := deployments/docker-compose
-COMPOSE     := docker compose -f $(COMPOSE_DIR)/docker-compose.yaml
-INFRA       := docker compose -f $(COMPOSE_DIR)/docker-compose.infrastructure.yaml
+COMPOSE     := docker compose -f docker-compose.yml
+INFRA       := $(COMPOSE) up -d oracle correo
 
 .DEFAULT_GOAL := help
-.PHONY: help prepare env up down reset logs ps infra test test-api test-ml test-web test-movil datos hooks
+.PHONY: up-observabilidad help prepare env up down reset logs ps infra test test-api test-ml test-web test-movil datos hooks
 
 help: ## Lista las tareas
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
@@ -20,15 +19,18 @@ prepare: env ## Instala las herramientas fijadas en mise.toml (con mise) y crea 
 	  echo "o usa solo Docker (make test y make up no necesitan nada más)."; \
 	fi
 
-env: ## Crea deployments/docker-compose/.env desde .env.example (si no existe)
-	@test -f $(COMPOSE_DIR)/.env || cp $(COMPOSE_DIR)/.env.example $(COMPOSE_DIR)/.env
-	@echo "Variables en $(COMPOSE_DIR)/.env"
+env: ## Crea .env desde .env.example (si no existe)
+	@test -f .env || cp .env.example .env
+	@echo "Variables en .env"
 
 up: env ## Levanta todo (Oracle, correo, core-api, web y móvil)
 	$(COMPOSE) up -d --build
 
+up-observabilidad: env ## [Objetivo] Todo más Prometheus (127.0.0.1:9090), Grafana (127.0.0.1:3000), Loki (logs) y el colector OTLP
+	PJL_TRAZAS_HABILITADAS=true PJL_LOG_ARCHIVO=/var/pjl/registros/core-api.json $(COMPOSE) --profile observabilidad up -d --build
+
 down: ## Detiene todo (conserva los datos)
-	$(COMPOSE) down
+	$(COMPOSE) --profile observabilidad --profile tls down
 
 reset: ## Vuelve a los datos iniciales (borra los volúmenes de Oracle y del expediente)
 	$(COMPOSE) down -v
@@ -41,7 +43,7 @@ ps: ## Estado de los contenedores
 	$(COMPOSE) ps
 
 infra: env ## Solo Oracle y el buzón de correo (para desarrollar sin Compose)
-	$(INFRA) up -d
+	$(INFRA)
 
 test: ## Pruebas de core-api y scoring-ml y compilación de las dos apps
 	./scripts/run-tests.sh todo

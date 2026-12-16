@@ -1,0 +1,108 @@
+{
+ "datos": "solicitudes sintéticas (semilla 2100); los libros no están en Git",
+ "modulos": {
+  "v15": {
+   "casos": 200,
+   "comparaciones": 3672,
+   "coinciden": 3672,
+   "distintas": [],
+   "por_cifra": {
+    "cuota F5": 200,
+    "ingreso líquido F6": 200,
+    "cuota máxima F8": 200,
+    "endeudamiento F13": 200,
+    "z B57": 200,
+    "PD interna F57": 200,
+    "PD maestra B58": 200,
+    "corte F58": 200,
+    "carácter E40": 200,
+    "capacidad E41": 200,
+    "capital E42": 200,
+    "colateral E43": 200,
+    "condiciones E44": 200,
+    "índice 5C E45": 200,
+    "LGD E49": 200,
+    "EL E50": 200,
+    "TNA* E51": 200,
+    "margen neto E54": 136,
+    "veredicto B66": 136
+   },
+   "diferencia_maxima": {
+    "cuota F5": 0.00499522,
+    "ingreso líquido F6": 0.0,
+    "cuota máxima F8": 0.005,
+    "endeudamiento F13": 5e-05,
+    "z B57": 0.0,
+    "PD interna F57": 4.935e-06,
+    "PD maestra B58": 4.959e-06,
+    "corte F58": 0.0,
+    "carácter E40": 0.0,
+    "capacidad E41": 0.049939544,
+    "capital E42": 0.049409237,
+    "colateral E43": 0.0,
+    "condiciones E44": 0.0,
+    "índice 5C E45": 0.004993065,
+    "LGD E49": 0.0,
+    "EL E50": 4.992e-06,
+    "TNA* E51": 4.992e-06,
+    "margen neto E54": 4.992e-06,
+    "veredicto B66": 0.0
+   },
+   "diferencias_declaradas": {
+    "tasa: el motor la sube a la TNA* hasta el techo legal (CU-4.3); el libro evalúa la tasa pactada": 64
+   },
+   "dictamenes_del_motor": {
+    "APROBADO": 65,
+    "SUJETO_VERIFICACION": 25,
+    "RECHAZADO": 110
+   }
+  },
+  "nano": {
+   "casos": 200,
+   "comparaciones": 2760,
+   "coinciden": 2760,
+   "distintas": [],
+   "por_cifra": {
+    "cuota E5": 200,
+    "RCI E7": 200,
+    "carga E8": 200,
+    "buró E25": 200,
+    "capacidad E26": 200,
+    "estabilidad E27": 200,
+    "inclusión E28": 200,
+    "filtros E14": 200,
+    "nivel F29": 200,
+    "LGD E42": 200,
+    "PD del nivel E43": 200,
+    "TNA* E45 con 60/40": 200,
+    "dictamen B38": 200,
+    "cupo B36": 80,
+    "plazo B33": 80
+   },
+   "diferencia_maxima": {
+    "cuota E5": 0.004925001,
+    "RCI E7": 6.0606e-05,
+    "carga E8": 5.4084e-05,
+    "buró E25": 0.0,
+    "capacidad E26": 0.0,
+    "estabilidad E27": 0.0,
+    "inclusión E28": 0.0,
+    "filtros E14": 0.0,
+    "nivel F29": 0.0,
+    "LGD E42": 0.0,
+    "PD del nivel E43": 0.0,
+    "TNA* E45 con 60/40": 0.0,
+    "dictamen B38": 0.0,
+    "cupo B36": 0.0,
+    "plazo B33": 0.0
+   },
+   "diferencias_declaradas": {
+    "PD: el libro combina 50/50 y el motor 60/40 (SAD §4.3)": 200
+   },
+   "dictamenes_del_motor": {
+    "APROBADO": 80,
+    "RECHAZADO": 120
+   }
+  }
+ }
+}

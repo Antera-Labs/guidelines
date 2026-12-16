@@ -1,0 +1,141 @@
+<section aria-labelledby="t-met">
+  <h3 id="t-met">{{ detalle()['metodologia'] }}</h3>
+  <p class="veredicto">{{ detalle()['veredicto'] }}</p>
+  @if (detalle()['cincoC']; as c5) {
+    <div class="c5">
+      <div class="cab">
+        <span>Índice técnico de las 5 C's (mínimo {{ c5['minimo'] }})</span
+        ><strong class="num">{{ c5['indice'] | numero: 1 }} · {{ c5['perfil'] }}</strong>
+      </div>
+      <ul class="c5-lista">
+        @for (c of cincoC; track c.clave) {
+          <li>
+            <span
+              >{{ c.texto }} <small>{{ c5[c.clave]['peso'] * 100 }} %</small></span
+            >
+            <span
+              class="c5-barra"
+              role="img"
+              [attr.aria-label]="c.texto + ' ' + c5[c.clave]['puntos'] + ' de 100'"
+              ><i [style.width.%]="c5[c.clave]['puntos']"></i
+            ></span>
+            <strong class="num">{{ c5[c.clave]['puntos'] | numero: 0 }}</strong>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+  @if (detalle()['puntaje']; as p) {
+    <dl class="datos">
+      <div>
+        <dt>Buró (máx. 40)</dt>
+        <dd class="num">{{ p['buro'] }}</dd>
+      </div>
+      <div>
+        <dt>Capacidad (máx. 30)</dt>
+        <dd class="num">{{ p['capacidad'] }}</dd>
+      </div>
+      <div>
+        <dt>Estabilidad (máx. 20)</dt>
+        <dd class="num">{{ p['estabilidad'] }}</dd>
+      </div>
+      <div>
+        <dt>Inclusión (máx. 10)</dt>
+        <dd class="num">{{ p['inclusion'] }}</dd>
+      </div>
+      <div>
+        <dt>Puntaje · nivel</dt>
+        <dd class="num">{{ p['total'] }} · {{ p['nivel'] }}</dd>
+      </div>
+      <div>
+        <dt>Cupo final</dt>
+        <dd class="num">
+          {{ detalle()['cupo']['final'] | dinero }} a {{ detalle()['cupo']['plazo'] }} meses
+        </dd>
+      </div>
+    </dl>
+  }
+  <dl class="datos">
+    @if (detalle()['riesgo']['pdInterna'] != null) {
+      <div>
+        <dt>
+          PD interna ({{
+            detalle()['riesgo']['fuentePdInterna'] === 'XGBOOST' ? 'XGBoost' : 'GLM v15'
+          }})
+        </dt>
+        <dd class="num">{{ detalle()['riesgo']['pdInterna'] | pct: 2 : true }}</dd>
+      </div>
+    }
+    @if (
+      detalle()['riesgo']['pdGlm'] != null && detalle()['riesgo']['fuentePdInterna'] === 'XGBOOST'
+    ) {
+      <div>
+        <dt>PD del GLM v15</dt>
+        <dd class="num">{{ detalle()['riesgo']['pdGlm'] | pct: 2 : true }}</dd>
+      </div>
+    }
+    @if (detalle()['riesgo']['pdNivel'] != null) {
+      <div>
+        <dt>PD del nivel</dt>
+        <dd class="num">{{ detalle()['riesgo']['pdNivel'] | pct: 2 : true }}</dd>
+      </div>
+    }
+    <div>
+      <dt>PD del buró</dt>
+      <dd class="num">{{ detalle()['riesgo']['pdBuro'] | pct: 2 : true }}</dd>
+    </div>
+    <div>
+      <dt>PD maestra</dt>
+      <dd class="num">{{ detalle()['riesgo']['pdMaestra'] | pct: 2 : true }}</dd>
+    </div>
+    @if (detalle()['riesgo']['corteApetito'] != null) {
+      <div>
+        <dt>Corte del apetito</dt>
+        <dd class="num">{{ detalle()['riesgo']['corteApetito'] | pct: 2 : true }}</dd>
+      </div>
+    }
+  </dl>
+  <h4 class="sub">Pricing RAROC (TNA)</h4>
+  <dl class="datos">
+    <div>
+      <dt>LGD · pérdida esperada</dt>
+      <dd class="num">
+        {{ detalle()['pricing']['lgd'] | pct: 0 : true }} ·
+        {{ detalle()['pricing']['perdidaEsperada'] | pct: 2 : true }}
+      </dd>
+    </div>
+    <div>
+      <dt>TNA óptima</dt>
+      <dd class="num">{{ detalle()['pricing']['tnaOptima'] | pct: 2 : true }}</dd>
+    </div>
+    @if (detalle()['pricing']['techoLegal'] != null) {
+      <div>
+        <dt>Tarifa · techo legal</dt>
+        <dd class="num">
+          {{ detalle()['pricing']['tarifa'] | pct: 2 : true }} ·
+          {{ detalle()['pricing']['techoLegal'] | pct: 2 : true }}
+        </dd>
+      </div>
+    }
+    <div>
+      <dt>Tasa aplicable</dt>
+      <dd class="num" [class.negativo]="!detalle()['pricing']['cubreTnaOptima']">
+        {{ detalle()['pricing']['tasaAplicable'] | pct: 2 : true }}
+      </dd>
+    </div>
+  </dl>
+  @if (detalle()['pricing']['tarifaSuperaTecho']) {
+    <p class="aviso-tasa">
+      La tarifa del producto supera el techo legal del segmento: revisa el tarifario.
+    </p>
+  }
+  @if (detalle()['explicacion']; as x) {
+    <h4 class="sub">Explicación del dictamen</h4>
+    <p class="explicacion">{{ x['explicacion'] }}</p>
+    <ul class="fuentes">
+      @for (f of x['fuentes']; track f['titulo']) {
+        <li>{{ f['documento'] }} · {{ f['titulo'] }}</li>
+      }
+    </ul>
+  }
+</section>

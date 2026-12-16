@@ -1,0 +1,67 @@
+# [Objetivo] Medición operativa de los ASR del SAD §3 (no los declara cumplidos: requieren datos de producción).
+#   ASR-01 inferencia p95 < 300 ms · ASR-02 disponibilidad 99,9 % · ASR-03 −40 % del tiempo de colocación
+#   ASR-04 dictamen automático ≥ 80 % de las solicitudes viables (viable = supera los filtros de política).
+# Pruebas unitarias: promtool test rules reglas-asr.test.yml (tests/observabilidad/verificar_observabilidad.py).
+groups:
+  - name: pjl-asr-registro
+    interval: 1m
+    rules:
+      - record: pjl:http_solicitudes:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{application="core-api",uri!~"/actuator.*"}[5m]))
+      - record: pjl:http_errores_5xx:rate5m
+        expr: sum(rate(http_server_requests_seconds_count{application="core-api",uri!~"/actuator.*",status=~"5.."}[5m])) or vector(0)
+      # ASR-02: disponible = el proceso responde a la sonda (up) y las peticiones no fallan con 5xx
+      - record: pjl:asr02:disponibilidad_5m
+        expr: min(up{job="core-api"}) * (1 - pjl:http_errores_5xx:rate5m / clamp_min(pjl:http_solicitudes:rate5m, 1e-9))
+      # ASR-01: latencia de inferencia vista desde core-api (red incluida); solo respuestas correctas del modelo
+      - record: pjl:asr01:inferencia_p95_5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(pjl_inferencia_seconds_bucket{ruta="/v1/pd",resultado="ok"}[5m])))
+      # ASR-04: proporción de solicitudes viables que la matriz dictamina sin comité
+      - record: pjl:asr04:dictamen_automatico_viables_7d
+        expr: |
+          sum(increase(pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si",dictamen!="SUJETO_VERIFICACION"}[7d]))
+            / clamp_min(sum(increase(pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si"}[7d])), 1)
+      - record: pjl:asr04:viables_7d
+        expr: sum(increase(pjl_dictamenes_total{instancia="MATRIZ_AUTOMATICA",viable="si"}[7d]))
+      # ASR-03: mediana de horas solicitud → desembolso; la meta es 0,6 × línea base (la entrega la cooperativa)
+      - record: pjl:asr03:colocacion_p50_horas_30d
+        expr: histogram_quantile(0.5, sum by (le) (increase(pjl_colocacion_horas_bucket[30d])))
+  - name: pjl-asr-alertas
+    interval: 1m
+    rules:
+      # Presupuesto de error de 99,9 %: quema rápida (14,4×, 1 h) y lenta (6×, 6 h), Google SRE workbook
+      - alert: PjlDisponibilidadQuemaRapida
+        expr: avg_over_time(pjl:asr02:disponibilidad_5m[1h]) < 0.9856
+        for: 2m
+        labels: { severidad: critica, asr: ASR-02 }
+        annotations: { resumen: "core-api consume el presupuesto de error de 99,9 % a más de 14,4× en 1 h" }
+      - alert: PjlDisponibilidadQuemaLenta
+        expr: avg_over_time(pjl:asr02:disponibilidad_5m[6h]) < 0.994
+        for: 15m
+        labels: { severidad: alta, asr: ASR-02 }
+        annotations: { resumen: "core-api consume el presupuesto de error de 99,9 % a más de 6× en 6 h" }
+      - alert: PjlCoreApiCaido
+        expr: up{job="core-api"} == 0
+        for: 1m
+        labels: { severidad: critica, asr: ASR-02 }
+        annotations: { resumen: "Prometheus no puede raspar core-api" }
+      - alert: PjlInferenciaLenta
+        expr: pjl:asr01:inferencia_p95_5m > 0.3
+        for: 10m
+        labels: { severidad: alta, asr: ASR-01 }
+        annotations: { resumen: "p95 de inferencia de scoring-ml sobre 300 ms" }
+      - alert: PjlRespaldoGlmFrecuente
+        expr: sum(rate(pjl_inferencia_seconds_count{resultado="respaldo_glm"}[15m])) > 0
+        for: 15m
+        labels: { severidad: media, asr: ASR-01 }
+        annotations: { resumen: "scoring-ml no responde: el motor usa el GLM v15 de respaldo" }
+      - alert: PjlDictamenAutomaticoBajo
+        expr: pjl:asr04:dictamen_automatico_viables_7d < 0.8 and pjl:asr04:viables_7d >= 20
+        for: 1h
+        labels: { severidad: media, asr: ASR-04 }
+        annotations: { resumen: "Menos del 80 % de las solicitudes viables se dictaminan sin comité (7 días)" }
+      - alert: PjlInterruptorAbierto
+        expr: max by (sistema) (pjl_integracion_interruptor_abierto) == 1
+        for: 1m
+        labels: { severidad: alta }
+        annotations: { resumen: "Interruptor abierto hacia {{ $labels.sistema }}" }

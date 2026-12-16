@@ -1,0 +1,102 @@
+# core-api (Groovy 5 / Spring Boot 4.1 [ADR-0007], patrón BCE): ClusterIP:8080, HPA 2–4. Sin endpoints públicos fuera de /api/*.
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-api
+  labels: { app.kubernetes.io/name: core-api }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: core-api }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: expediente
+spec:
+  # Expediente digital compartido por las réplicas. [Objetivo] nube privada / almacenamiento de objetos.
+  accessModes: [ReadWriteMany]
+  resources:
+    requests: { storage: 10Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-api
+  labels: { app.kubernetes.io/name: core-api, app.kubernetes.io/component: negocio }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app.kubernetes.io/name: core-api }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: core-api, app.kubernetes.io/component: negocio }
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: core-api
+          image: pjl-credito-core-api
+          ports: [{ name: http, containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: core-api-config }
+          env:
+            - name: PJL_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_DB_PASSWORD } }
+            - name: PJL_JWT_CLAVE_PRIVADA
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_JWT_CLAVE_PRIVADA } }
+            - name: PJL_JWT_CLAVE_PUBLICA
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_JWT_CLAVE_PUBLICA } }
+            - name: PJL_SMTP_USUARIO
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_SMTP_USUARIO, optional: true } }
+            - name: PJL_SMTP_CLAVE
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_SMTP_CLAVE, optional: true } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 500m, memory: 768Mi }
+            limits: { cpu: "2", memory: 1536Mi }
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: http }
+            periodSeconds: 10
+          lifecycle:
+            preStop: { sleep: { seconds: 10 } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: expediente, mountPath: /var/pjl/expediente }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: expediente, persistentVolumeClaim: { claimName: expediente } }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: core-api
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: core-api }
+  minReplicas: 2
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }

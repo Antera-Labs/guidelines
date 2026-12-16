@@ -1,0 +1,34 @@
+# Configuración no sensible de core-api. Las claves (BD, JWT RS256, SMTP) van en el Secret pjl-credito-secretos.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: core-api-config
+data:
+  SPRING_PROFILES_ACTIVE: produccion
+  PJL_ENTORNO: produccion
+  PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+  PJL_DB_USER: SCORE_PJL
+  PJL_SCORING_ML_URL: http://scoring-ml:8000
+  PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
+  PJL_WEB_URL: https://trx.pjl-credito.coop
+  PJL_EXPEDIENTE_DIR: /var/pjl/expediente
+  # [Objetivo] Adaptadores reales tras el ESB / API Manager de la cooperativa (contratos institucionales pendientes).
+  PJL_CORE_URL: https://esb.pjl-credito.coop/core
+  PJL_EXTERNOS_URL: https://esb.pjl-credito.coop/externos
+  PJL_NUBE_URL: https://esb.pjl-credito.coop/nube
+  PJL_SMTP_HOST: smtp.pjl-credito.coop
+  PJL_SMTP_PORT: "587"
+  PJL_SMTP_TLS: "true"
+  PJL_SMTP_AUTH: "true"
+  # [Objetivo] Bandeja de salida CloudEvents al ESB institucional: desactivada hasta que exista y se confirme su contrato.
+  PJL_MENSAJERIA_HABILITADA: "false"
+  PJL_MENSAJERIA_URL: https://esb.pjl-credito.coop/eventos
+  # [Objetivo] APM: métricas Prometheus (raspado interno; el Ingress solo enruta /api) y trazas OTLP desactivadas
+  PJL_OBSERVABILIDAD_PROMETHEUS: "true"
+  PJL_ACTUATOR_EXPOSICION: health,info,prometheus
+  PJL_TRAZAS_HABILITADAS: "false"
+  # Redis [Opcional]: deshabilitado; core-api no lo necesita.
+  PJL_CACHE_REDIS_HABILITADO: "false"
+  # El programador corre en todas las réplicas; el candado en Oracle (FOR UPDATE SKIP LOCKED) evita duplicados.
+  PJL_PROGRAMADOR_ACTIVO: "true"
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

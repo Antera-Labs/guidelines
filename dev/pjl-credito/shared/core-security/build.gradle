@@ -1,0 +1,32 @@
+// shared-core-security.jar (SAD v2.1.0 §8.2, capa «Compartidos»): entidades y utilidades de seguridad
+// transversales de la plataforma JVM. Sin dependencias de Spring: solo JDK 21 y Groovy (lo aporta quien la usa).
+// core-api la consume como build compuesta (settings.gradle → includeBuild) por sus coordenadas Maven.
+plugins {
+    id 'groovy'
+    id 'java-library'
+}
+
+group = 'ec.coop.pjl'
+version = '2.1.0'
+description = 'Seguridad compartida de la plataforma PJL Crédito (roles, cédula, claves RSA del JWT, códigos de error)'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly 'org.apache.groovy:groovy:5.0.8'
+}
+
+jar {
+    archiveBaseName = 'shared-core-security'
+    manifest {
+        attributes('Implementation-Title': 'shared-core-security', 'Implementation-Version': project.version)
+    }
+}

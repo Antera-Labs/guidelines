@@ -1,0 +1,64 @@
+---
+- name: Validar las variables institucionales obligatorias
+  ansible.builtin.assert:
+    that:
+      - red_kubernetes_cidr is defined
+      - (red_kubernetes_cidr | ansible.utils.ipaddr('net')) == red_kubernetes_cidr
+      - oracle_home is defined
+    fail_msg: "Defina red_kubernetes_cidr (CIDR) y oracle_home en el inventario institucional."
+    quiet: true
+
+- name: Listener solo en la IP privada del servidor
+  ansible.builtin.lineinfile:
+    path: "{{ oracle_home }}/network/admin/listener.ora"
+    regexp: '^\s*\(ADDRESS = \(PROTOCOL = TCP\)'
+    line: "      (ADDRESS = (PROTOCOL = TCP)(HOST = {{ oracle_endurecimiento_ip_escucha }})(PORT = {{ oracle_endurecimiento_puerto }}))"
+    owner: "{{ oracle_endurecimiento_usuario }}"
+    group: "{{ oracle_endurecimiento_grupo }}"
+    mode: "0640"
+    create: true
+  notify: Recargar el listener
+
+- name: Cifrado e integridad de Oracle Net exigidos por el servidor (sqlnet.ora)
+  ansible.builtin.blockinfile:
+    path: "{{ oracle_home }}/network/admin/sqlnet.ora"
+    marker: "# {mark} PJL Crédito · cifrado de Oracle Net (Ansible)"
+    block: |
+      SQLNET.ENCRYPTION_SERVER = REQUIRED
+      SQLNET.ENCRYPTION_TYPES_SERVER = ({{ oracle_endurecimiento_net_cifrado }})
+      SQLNET.CRYPTO_CHECKSUM_SERVER = REQUIRED
+      SQLNET.CRYPTO_CHECKSUM_TYPES_SERVER = ({{ oracle_endurecimiento_net_integridad }})
+    owner: "{{ oracle_endurecimiento_usuario }}"
+    group: "{{ oracle_endurecimiento_grupo }}"
+    mode: "0640"
+    create: true
+  notify: Recargar el listener
+
+- name: Directorio del keystore TDE (WALLET_ROOT) solo para el dueño de Oracle
+  ansible.builtin.file:
+    path: "{{ oracle_endurecimiento_wallet_root }}/tde"
+    state: directory
+    owner: "{{ oracle_endurecimiento_usuario }}"
+    group: "{{ oracle_endurecimiento_grupo }}"
+    mode: "0700"
+
+- name: Scripts de activación y verificación de TDE (la activación la ejecuta el DBA, no Ansible)
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ oracle_home }}/admin/pjl-tde/"
+    owner: "{{ oracle_endurecimiento_usuario }}"
+    group: "{{ oracle_endurecimiento_grupo }}"
+    mode: "0640"
+  loop:
+    - "{{ role_path }}/../../../oracle/tde-activacion-fase1.sql"
+    - "{{ role_path }}/../../../oracle/tde-activacion-fase2.sql"
+    - "{{ role_path }}/../../../oracle/tde-verificacion.sql"
+    - "{{ role_path }}/../../../oracle/tde-reversion.sql"
+
+- name: Firewall · 1521 solo desde la red del clúster
+  ansible.posix.firewalld:
+    rich_rule: "rule family=ipv4 source address={{ red_kubernetes_cidr }} port port={{ oracle_endurecimiento_puerto }} protocol=tcp accept"
+    permanent: true
+    immediate: true
+    state: enabled
+  when: oracle_endurecimiento_gestionar_firewall | bool

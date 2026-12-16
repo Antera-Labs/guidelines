@@ -7,7 +7,7 @@
     "**/build": true,
     "**/.angular": true,
     "**/.gradle": true,
-    "src/Database/oracle/05_datos_prueba.sql": true
+    "database/05_datos_prueba.sql": true
   },
   // Entornos de REST Client para _httpclients/ (selector abajo a la derecha).
   // $shared es el valor por defecto: core-api directo en :8080.

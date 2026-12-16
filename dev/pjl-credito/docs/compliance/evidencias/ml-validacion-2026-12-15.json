@@ -1,0 +1,77 @@
+{
+  "nota": "Las cifras de la cartera (volumen, tasas de impago, mezcla y resultados por grupo) son información reservada de la cooperativa y no se publican. Se entregan a Riesgos por un canal autorizado.",
+  "fecha": "2026-12-15",
+  "definicion_impago": "mora máxima >= 90 días o COBRO LEGAL, LEGAL VENDIDO",
+  "resultados": {
+    "sin_cuota": {
+      "roc_auc": 0.74,
+      "ks": 0.339,
+      "error_calibracion": 0.0469,
+      "pendiente_calibracion": 0.8223
+    },
+    "con_cuota": {
+      "roc_auc": 0.7868,
+      "ks": 0.448,
+      "error_calibracion": 0.037,
+      "pendiente_calibracion": 0.7944
+    },
+    "sin_cuota_ni_garantia": {
+      "roc_auc": 0.7323,
+      "ks": 0.335,
+      "error_calibracion": 0.0483,
+      "pendiente_calibracion": 0.7628
+    },
+    "sin_edad_ni_estado_civil": {
+      "roc_auc": 0.7351,
+      "ks": 0.3331,
+      "error_calibracion": 0.0478,
+      "pendiente_calibracion": 0.8211
+    },
+    "glm_v15_original": {
+      "roc_auc": 0.681,
+      "ks": 0.254,
+      "error_calibracion": 0.0158,
+      "pendiente_calibracion": 2.5159
+    },
+    "glm_v15_recalibrado": {
+      "roc_auc": 0.681,
+      "ks": 0.254,
+      "error_calibracion": 0.0818,
+      "pendiente_calibracion": 2.9967
+    },
+    "regresion_logistica": {
+      "roc_auc": 0.7241,
+      "ks": 0.3265,
+      "error_calibracion": 0.0642,
+      "pendiente_calibracion": 1.0474
+    }
+  },
+  "intervalos": {
+    "auc_xgb_ic95": [
+      0.7206,
+      0.7609
+    ],
+    "diferencia_auc_ic95": [
+      0.038,
+      0.0808
+    ]
+  },
+  "criterios": {
+    "auc_minima": 0.7,
+    "mejora_auc_sobre_glm": 0.0,
+    "error_calibracion_max": 0.02,
+    "pendiente_calibracion": [
+      0.8,
+      1.2
+    ],
+    "auc_minima_por_grupo": 0.6
+  },
+  "cumple": {
+    "auc_minima": true,
+    "mejora_auc_sobre_glm": true,
+    "error_calibracion_max": false,
+    "pendiente_calibracion": true,
+    "auc_minima_por_grupo": true
+  },
+  "apto": false
+}
