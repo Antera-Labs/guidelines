@@ -1,6 +1,6 @@
 'use strict';
 
-// Compose del release de un producto (deployments/docker-compose/docker-compose.release.yaml).
+// Compose del release de un producto (deployments/release/docker-compose.release.yaml).
 //   validar     el CI lo revisa en cada PR: sin build: (usa imágenes), cada
 //               servicio con Dockerfile en GHCR con la versión del release, y
 //               ningún secreto con valor por defecto (${CLAVE:-algo}): el

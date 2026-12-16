@@ -80,11 +80,37 @@ jobs:
               continue
             fi
             echo "::group::$dir"
-            (cd "$dir" && mise install node && mise exec -- npm ci --no-audit --no-fund && mise exec -- npm run test:coverage)
+            (cd "$dir" && mise install node && mise exec -- npm ci --ignore-scripts --no-audit --no-fund && mise exec -- npm run test:coverage)
             echo "::endgroup::"
             while IFS= read -r lcov; do rutas+=("$lcov"); done < <(find "$dir/coverage" -name lcov.info 2>/dev/null)
           done < <(jq -c '.[]' <<<"$UI")
           echo "lcov=$(IFS=,; echo "${rutas[*]}")" >> "$GITHUB_OUTPUT"
+
+      # Los scripts del pipeline no son una app: mismo Node y mismas pruebas que el job «pipeline» del CI.
+      - uses: actions/setup-node@v7
+        if: env.SONAR_TOKEN != ''
+        with:
+          node-version: ${{ vars.NODE_VERSION || '22' }}
+      - name: Cobertura de los scripts del pipeline
+        if: env.SONAR_TOKEN != ''
+        run: |
+          mkdir -p coverage
+          node --test --experimental-test-coverage \
+            --test-coverage-include="devops/scripts/**" --test-coverage-exclude="**/*.test.js" \
+            --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "devops/scripts/**/*.test.js"
+
+      - uses: actions/setup-python@v6
+        if: env.SONAR_TOKEN != ''
+        with:
+          python-version: "3.12"
+
+      # Motor ML y generadores del producto (Cobertura XML).
+      - name: Cobertura de Python
+        if: env.SONAR_TOKEN != ''
+        working-directory: dev/pjl-credito
+        run: |
+          python -m pip install -q --disable-pip-version-check -r scoring-ml/requirements-dev.txt -r tests/scripts/requirements.txt
+          bash scripts/cobertura_python.sh "$GITHUB_WORKSPACE/coverage/python.xml"
 
       - name: Proyecto en SonarQube Cloud
         id: sonar
@@ -109,9 +135,11 @@ jobs:
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
             -Dsonar.sources=.
             -Dsonar.tests=.
-            -Dsonar.test.inclusions=**/*.spec.ts,**/tests/**
-            -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/tests/**,**/src/Database/oracle/05_datos_prueba.sql,**/simulador/**/*.json
-            -Dsonar.javascript.lcov.reportPaths=${{ steps.cobertura.outputs.lcov }}
+            -Dsonar.test.inclusions=**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**
+            -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json
+            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
+            -Dsonar.python.version=3.12
+            -Dsonar.python.coverage.reportPaths=coverage/python.xml
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
 
@@ -120,5 +148,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: cobertura
-          path: "**/coverage/**/lcov.info"
+          path: |
+            **/coverage/**/lcov.info
+            coverage/python.xml
           if-no-files-found: ignore

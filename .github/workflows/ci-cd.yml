@@ -109,7 +109,7 @@ jobs:
           key: npm-${{ runner.os }}-${{ hashFiles(matrix.app.lock) }}
           restore-keys: npm-${{ runner.os }}-
 
-      - run: npm ci --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
 
       # Se corren los scripts que existan, en este orden. Sin build: los
       # artefactos solo se generan en el release (build.yml).
@@ -174,7 +174,7 @@ jobs:
           if-no-files-found: ignore
 
   # Servicios Python (Motor ML Scoring & RAG): pytest con la versión de la imagen
-  # del servicio. Las pruebas viven en tests/Services/<svc>, fuera de su carpeta.
+  # del servicio. Las pruebas viven en tests/<svc>, fuera de su carpeta.
   python:
     needs: detect
     if: needs.detect.outputs.python != '[]'
@@ -239,12 +239,66 @@ jobs:
               echo "::error file=${{ matrix.prod.dir }}/$copia::Difiere de assets/tokens.css (fuente única): cópiala desde la fuente."
               fallo=1
             fi
-          done < <(find src/UIs -name tokens.css -not -path '*/node_modules/*')
+          done < <(find web-trx app-socio -name tokens.css -not -path '*/node_modules/*')
           exit "$fallo"
 
       - name: Compose de desarrollo válido
         if: matrix.prod.compose != ''
         run: docker compose -f "${{ matrix.prod.compose }}" config -q
+
+      # SAD Tabla 7.3: docs/openapi-v1.yaml y los tipos de @pjl/shared-contracts salen de una sola
+      # definición; si alguien los edita a mano o cambia un endpoint sin regenerarlos, falla.
+      - name: Contrato OpenAPI sincronizado
+        run: |
+          if [[ -f scripts/generar_contratos.py ]]; then python3 scripts/generar_contratos.py --verificar; fi
+
+      # SAD §9: los manifiestos de k8s/ se renderizan con kustomize y se validan contra los esquemas
+      # de Kubernetes. Es validación de YAML: no prueba un despliegue.
+      - name: Manifiestos de Kubernetes válidos
+        run: |
+          [[ -f k8s/kustomization.yaml ]] || exit 0
+          kubectl kustomize k8s > "$RUNNER_TEMP/k8s.yaml"
+          docker run --rm -v "$RUNNER_TEMP:/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -kubernetes-version 1.33.0 /w/k8s.yaml
+
+      # Arquitectura objetivo [Objetivo] preparada en iac/: se valida sin aprovisionar nada ni generar costos.
+      - name: BPMN, diagramas del SAD y API Manager sincronizados con el código
+        run: |
+          [[ -f scripts/generar_bpmn.py ]] || exit 0
+          python3 scripts/generar_bpmn.py --verificar
+          python3 scripts/generar_diagramas_sad.py --verificar
+          python3 tests/iac/validar_bpmn.py
+          python3 tests/iac/validar_api_manager.py --kong
+
+      - name: Pruebas de los generadores (contratos, BPMN, diagramas, datos, conformidad y Word)
+        run: |
+          [[ -f tests/scripts/requirements.txt ]] || exit 0
+          python3 -m venv "$RUNNER_TEMP/scripts"
+          "$RUNNER_TEMP/scripts/bin/pip" install -q --disable-pip-version-check -r tests/scripts/requirements.txt
+          "$RUNNER_TEMP/scripts/bin/python" -m pytest tests/scripts -q -p no:cacheprovider
+
+      - name: Reglas de Prometheus (ASR) con promtool
+        run: |
+          [[ -f tests/observabilidad/verificar_observabilidad.py ]] || exit 0
+          python3 tests/observabilidad/verificar_observabilidad.py
+
+      - name: Terraform (fmt, validate y pruebas con proveedor simulado)
+        run: |
+          [[ -d iac/terraform ]] || exit 0
+          tf() { docker run --rm -v "$PWD/iac/terraform:/w" -w /w hashicorp/terraform:1.13.5 "$@"; }
+          tf fmt -check -recursive
+          tf init -backend=false -input=false
+          tf validate
+          tf test -test-directory=pruebas
+
+      - name: Ansible (sintaxis y ansible-lint perfil production)
+        run: |
+          [[ -d iac/ansible ]] || exit 0
+          python3 -m pip install --disable-pip-version-check -q "ansible-core==2.19.15" "ansible-lint==26.11.1"
+          cd iac/ansible
+          ansible-galaxy collection install -r requirements.yml
+          ansible-playbook --syntax-check -i inventarios/uat.example.yml oracle-institucional.yml
+          ansible-lint --profile production
 
       # El Compose del release no compila desde src/ ni trae secretos por
       # defecto; con variables de prueba debe resolver sin errores.
@@ -255,7 +309,7 @@ jobs:
           PRODUCTO: ${{ matrix.prod.nombre }}
         run: |
           imagenes=()
-          for d in src/UIs/* src/Services/*; do
+          for d in web-trx app-socio core-api scoring-ml; do
             [[ -f "$d/Dockerfile" ]] && imagenes+=("$PRODUCTO-$(basename "$d")")
           done
           lista="$(IFS=,; echo "${imagenes[*]}")"
@@ -264,6 +318,101 @@ jobs:
           grep -oE '^[A-Z0-9_]+=' "$ejemplo" | sed 's/=$/=ci/' > "$RUNNER_TEMP/release.env"
           echo "PJL_VERSION=v0.0.0" >> "$RUNNER_TEMP/release.env"
           docker compose --env-file "$RUNNER_TEMP/release.env" -f "$COMPOSE" config -q
+
+  # Oracle 23 real + scoring-ml + core-api con Docker Compose (perfil simulador, dev/UAT):
+  # instalación limpia del esquema, validación del diccionario (29 TB_, 12 V_, PKG_CREDITO) y las
+  # pruebas E2E de los flujos CU-01 a CU-06 (tests/e2e/flujo_sad.py). Las integraciones externas
+  # son simuladores: esto NO verifica integraciones reales.
+  integracion:
+    needs: detect
+    if: needs.detect.outputs.productos != '[]'
+    name: integración (${{ matrix.prod.nombre }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        prod: ${{ fromJSON(needs.detect.outputs.productos) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.prod.dir }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Crons de SD-06 y recuperación SD-03 cortos: así las pruebas D (programador) y F (caída y recuperación)
+      # de riesgos_sad.py corren en el CI en lugar de quedar omitidas.
+      - name: Levantar Oracle, scoring-ml y core-api
+        if: matrix.prod.compose != ''
+        env:
+          PJL_PROGRAMADOR_MONITOREO: "*/15 * * * * *"
+          PJL_PROGRAMADOR_PROVISIONES: "5/15 * * * * *"
+          PJL_PROGRAMADOR_RECUPERACION_MS: "20000"
+          PJL_PROGRAMADOR_RECUPERACION_INICIO_MS: "20000"
+        run: |
+          docker compose -f "${{ matrix.prod.compose }}" up -d --build oracle correo scoring-ml core-api
+          for _ in $(seq 1 90); do
+            docker compose logs oracle 2>&1 | grep -q "DATABASE IS READY TO USE" && break
+            sleep 5
+          done
+          docker compose logs oracle 2>&1 | grep -E "\[PJL\]|INVALIDOS|ORA-|SP2-" || true
+          for _ in $(seq 1 60); do
+            curl -fs http://localhost:8080/actuator/health/readiness >/dev/null && break
+            sleep 5
+          done
+          curl -fs http://localhost:8080/actuator/health/readiness
+
+      - name: Validar el esquema Oracle (SAD §10.1)
+        if: matrix.prod.compose != ''
+        run: |
+          docker compose exec -T oracle bash -c \
+            "cd /opt/pjl/sql && sqlplus -s SCORE_PJL/\"\${APP_USER_PASSWORD}\"@//localhost/FREEPDB1 @migraciones/2026-12-14_sad_v2_1_0_validacion.sql"
+
+      - name: Pruebas E2E CU-01 a CU-06
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/e2e/flujo_sad.py', matrix.prod.dir)) != ''
+        run: python3 tests/e2e/flujo_sad.py --api http://localhost:8080
+
+      # Secciones A–L: autorización vertical/horizontal, cobranza CU-6.2, SD-06, respaldo KISS GLM v15 con scoring-ml
+      # detenido, caída de core-api y recuperación SD-03, concurrencia, novación, parámetros institucionales y bandeja
+      # hacia el ESB simulado. Comprueba efectos en Oracle (no solo códigos HTTP). --exigir-completo: una sección
+      # omitida (falta de un parámetro) hace fallar el job.
+      - name: Pruebas E2E de riesgo A–L (sin omisiones)
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/e2e/riesgos_sad.py', matrix.prod.dir)) != ''
+        run: |
+          clave="$(docker compose exec -T oracle printenv APP_USER_PASSWORD)"
+          echo "::add-mask::$clave"
+          PJL_E2E_ORACLE_CONEXION="SCORE_PJL/$clave@//localhost:1521/FREEPDB1" python3 tests/e2e/riesgos_sad.py \
+            --api http://localhost:8080 --oracle-contenedor "$(docker compose ps -q oracle)" \
+            --ml-contenedor "$(docker compose ps -q scoring-ml)" --api-contenedor "$(docker compose ps -q core-api)" \
+            --programador-rapido --exigir-completo
+
+      - name: Migración e inspección de tb_dictamen_scoring (base desechable del job)
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/database/dictamen_scoring_test.py', matrix.prod.dir)) != ''
+        run: |
+          clave="$(docker compose exec -T oracle printenv APP_USER_PASSWORD)"
+          echo "::add-mask::$clave"
+          PJL_E2E_ORACLE_CONEXION="SCORE_PJL/$clave@//localhost:1521/FREEPDB1" python3 tests/database/dictamen_scoring_test.py \
+            --oracle-contenedor "$(docker compose ps -q oracle)"
+
+      - name: Rendimiento experimental (percentiles; no son los ASR institucionales)
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/rendimiento/medir_latencia.py', matrix.prod.dir)) != ''
+        run: python3 tests/rendimiento/medir_latencia.py --api http://localhost:8080 --peticiones 150 --concurrencia 8 --solicitudes 5
+
+      # SAD §2 y §8.2 (capa DevOps): DAST. Va al final porque el análisis activo escribe datos en la base del job.
+      - name: DAST con OWASP ZAP (falla con alertas altas o medias)
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/dast/ejecutar_zap.sh', matrix.prod.dir)) != ''
+        run: |
+          red="$(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{end}}' "$(docker compose ps -q core-api)")"
+          bash tests/dast/ejecutar_zap.sh "$red" http://core-api:8080 http://localhost:8080 "$RUNNER_TEMP/zap.json"
+
+      - name: Registros de core-api
+        if: failure() && matrix.prod.compose != ''
+        run: docker compose logs --no-color core-api scoring-ml | tail -n 300
+
+      - name: Detener
+        if: always() && matrix.prod.compose != ''
+        run: docker compose down -v
 
   pipeline:
     needs: detect
@@ -315,7 +464,7 @@ jobs:
   # (proyecto sin cambios) cuentan como OK.
   ci-ok:
     if: always()
-    needs: [detect, ui, servicio, python, producto, pipeline, seguridad]
+    needs: [detect, ui, servicio, python, producto, integracion, pipeline, seguridad]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

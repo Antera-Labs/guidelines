@@ -2,17 +2,19 @@
 # Detecta qué proyectos cambiaron y con qué stack se verifican. Lo usan
 # ci-cd.yml, sast.yml, sonarqube.yml y build.yml. Escribe en $GITHUB_OUTPUT
 # (listas JSON):
-#   ui         [{"dir","nombre","producto","mise","lock","imagen"}]                     src/UIs/<app>/package.json
-#   servicios  [{"dir","nombre","producto","mise","java","imagen"}]                     src/Services/<svc>/gradlew
-#   python     [{"dir","nombre","producto","python","pruebas","imagen"}]                src/Services/<svc>/requirements.txt
+#   ui         [{"dir","nombre","producto","mise","lock","imagen"}]                     <app>/package.json
+#   servicios  [{"dir","nombre","producto","mise","java","imagen"}]                     <svc>/gradlew
+#   python     [{"dir","nombre","producto","python","pruebas","imagen"}]                <svc>/requirements.txt
 #   productos  [{"dir","nombre","mise","contrato","compose","release","tokens"}]
 #   pipeline   true|false                                                               cambió .github/ o devops/
 #
-# Producto = carpeta organizada según el manual del equipo: dev/<producto>/ (hoy
-# dev/pjl-credito) o la raíz si algún día el sistema vive ahí. Dentro:
-#   src/UIs/<app>          apps (Angular, React…), con su package.json
-#   src/Services/<svc>     servicios (Groovy/Gradle), con su gradlew, o Python, con su requirements.txt
-#   tests/Services/<svc>   pruebas del servicio, fuera de su carpeta
+# Producto = carpeta con la correspondencia física de la Tabla 8.1b del SAD v2.1.0:
+# dev/<producto>/ (hoy dev/pjl-credito). Dentro, un proyecto por carpeta de primer nivel:
+#   web-trx/, app-socio/   apps (Angular, React…), con su package.json y Dockerfile
+#   core-api/              servicio Groovy/Gradle, con su gradlew
+#   scoring-ml/            servicio Python, con su requirements.txt
+#   tests/<svc>            pruebas del servicio, fuera de su carpeta
+#   shared/, docs/         contratos compartidos y documentación (no son proyectos desplegables)
 #   mise.toml y .config/   runtimes y contrato de herramientas del producto
 #   deployments/           Compose de desarrollo y del release
 #   assets/tokens.css      fuente única de los tokens que copian las apps
@@ -64,7 +66,7 @@ cambio_en() {
 prefijo_de() { if [[ "$1" == "." ]]; then echo ""; else echo "$1/"; fi; }
 
 # Nombre para artefactos, imágenes y jobs: <producto>-<proyecto>
-# (dev/pjl-credito + src/UIs/web → pjl-credito-web).
+# (dev/pjl-credito + web-trx → pjl-credito-web-trx).
 nombre_de() {
   local producto="$1" dir="$2"
   if [[ "$producto" == "." ]]; then basename "$dir"; else echo "$(basename "$producto")-$(basename "$dir")"; fi
@@ -79,9 +81,8 @@ bool() { if "$@"; then echo true; else echo false; fi; }
 productos_dirs=()
 for d in dev/*/; do
   d="${d%/}"
-  if [[ -d "$d/src/UIs" || -d "$d/src/Services" ]]; then productos_dirs+=("$d"); fi
+  if [[ -f "$d/docker-compose.yml" ]]; then productos_dirs+=("$d"); fi
 done
-if [[ -d src/UIs || -d src/Services ]]; then productos_dirs+=("."); fi
 
 ui=()
 servicios=()
@@ -114,8 +115,9 @@ for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
         filas+=("| \`$dir\` | node (npm) | se verifica |")
         ;;
       gradlew)
-        # Las pruebas del servicio viven en tests/Services/<svc>, fuera de su carpeta.
-        if ! cambio_en "$dir/" "${comunes[@]}" "${p}tests/Services/$(basename "$dir")/"; then
+        # Las pruebas del servicio viven en tests/<svc>, fuera de su carpeta; shared/ trae
+        # las bibliotecas que compila con includeBuild (shared-core-security.jar).
+        if ! cambio_en "$dir/" "${comunes[@]}" "${p}tests/$(basename "$dir")/" "${p}docs/openapi-v1.yaml" "${p}database/" "${p}shared/"; then
           filas+=("| \`$dir\` | gradle | — sin cambios |")
           continue
         fi
@@ -126,7 +128,7 @@ for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
         filas+=("| \`$dir\` | gradle (Java $java) | se verifica |")
         ;;
       requirements.txt)
-        pruebas="${p}tests/Services/$(basename "$dir")"
+        pruebas="${p}tests/$(basename "$dir")"
         if ! cambio_en "$dir/" "${comunes[@]}" "$pruebas/"; then
           filas+=("| \`$dir\` | python | — sin cambios |")
           continue
@@ -138,13 +140,15 @@ for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
         filas+=("| \`$dir\` | python $py | se verifica |")
         ;;
     esac
-  done < <(find "${p}src/UIs" "${p}src/Services" -mindepth 2 -maxdepth 2 \
-    \( -name package.json -o -name gradlew -o -name requirements.txt \) 2>/dev/null | sort)
+  done < <(find "${p:-.}" -mindepth 2 -maxdepth 2 \
+    \( -name package.json -o -name gradlew -o -name requirements.txt \) \
+    -not -path '*/node_modules/*' -not -path "${p}shared/*" -not -path "${p}docs/*" -not -path "${p}tests/*" 2>/dev/null \
+    | sed 's#^\./##' | sort)
 
   if cambio_en "$p"; then
     compose="" release=""
-    [[ -f "${p}deployments/docker-compose/docker-compose.yaml" ]] && compose="deployments/docker-compose/docker-compose.yaml"
-    [[ -f "${p}deployments/docker-compose/docker-compose.release.yaml" ]] && release="deployments/docker-compose/docker-compose.release.yaml"
+    [[ -f "${p}docker-compose.yml" ]] && compose="docker-compose.yml"
+    [[ -f "${p}deployments/release/docker-compose.release.yaml" ]] && release="deployments/release/docker-compose.release.yaml"
     nombre_producto="$(basename "$(cd "$producto" && pwd)")"
     productos+=("{\"dir\":\"$producto\",\"nombre\":\"$nombre_producto\",\"mise\":$mise,\"contrato\":$(bool test -f "${p}scripts/run-tests.sh"),\"compose\":\"$compose\",\"release\":\"$release\",\"tokens\":$(bool test -f "${p}assets/tokens.css")}")
     filas+=("| \`$producto\` | producto | se verifica (contrato, tokens, Compose) |")
@@ -170,7 +174,7 @@ fi
   echo "Criterio: ${motivo}. Pipeline (\`.github/\`, \`devops/\`): $([[ "$pipeline" == true ]] && echo "se verifica" || echo "— sin cambios")."
   echo
   if [[ ${#filas[@]} -eq 0 ]]; then
-    echo "No hay productos con \`src/UIs\` o \`src/Services\` (en \`dev/*\` o en la raíz)."
+    echo "No hay productos con \`docker-compose.yml\` en \`dev/*\`."
   else
     echo "| Proyecto | Stack | Estado |"
     echo "|---|---|---|"

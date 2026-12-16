@@ -59,9 +59,9 @@ flowchart LR
 
 | Código | SAST | Calidad | Cobertura |
 |---|---|---|---|
-| Angular / React (`src/UIs`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
-| Groovy (`src/Services/core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
-| Python (`scripts/`, `src/Services/scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
+| Angular / React (`web-trx/`, `app-socio/`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
+| Groovy (`core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
+| Python (`scripts/`, `scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
 | Workflows de Actions | CodeQL | actionlint | — |
 | Dockerfiles / Compose | Trivy (imágenes, en el release) | SonarQube Cloud | — |
 | PL/SQL (Oracle) | — | — (solo planes de pago) | — |
@@ -74,7 +74,7 @@ flowchart LR
 - **Las herramientas del producto mandan.** Las versiones de JDK y Node salen de `mise.toml` (`jdx/mise-action`), y el CI corre `scripts/run-tests.sh contrato`, el mismo chequeo con que arranca `make test`.
 - **CodeNarc bloquea desde el inicio solo la prioridad 1**, con un conjunto de reglas elegido a mano (basic, exceptions, imports, unnecessary). Línea base de core-api: 0 / 4 / 9 (prioridad 1 / 2 / 3).
 - **SpotBugs + FindSecBugs solo reporta** hasta revisar el ruido. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 1 hallazgo (`SERVLET_HEADER` en `UsuarioActual.groovy`).
-- **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección (`TRIVY_SEVERIDAD` para cambiarlo).
+- **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección; el criterio es fijo (sin variable que lo rebaje, sin exclusiones ni `.trivyignore`).
 - **Jobs de release sin cachés:** un job que publica no restaura nada que un PR haya podido escribir.
 
 ## Hallazgos al montar el pipeline
@@ -103,6 +103,6 @@ flowchart LR
 | Deploy a la Nube Privada IaaS | Job `desplegar` en `release.yml` y `rollback.yml` (ya hay un lugar marcado), con environment `produccion` y aprobación |
 | DAST | Un entorno de QA desplegado contra el que escanear |
 | Pruebas | Reales en web y movil (web tiene un smoke test), cobertura de movil y JaCoCo de core-api |
-| React Native | Hoy `src/UIs/movil` es React + Vite (PWA). Con el proyecto Android nativo, el release genera el `.apk` firmado; el `.ipa` requiere macOS y certificados de Apple |
+| React Native | Hoy `app-socio` es React + Vite (PWA). Con el proyecto Android nativo, el release genera el `.apk` firmado; el `.ipa` requiere macOS y certificados de Apple |
 | FindSecBugs bloqueante | `@CompileStatic` en la capa SQL, revisar hallazgos y pasar `ignoreFailures` a `false` |
 | Dependabot de npm y Gradle | Hoy solo actualiza las GitHub Actions |
