@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
 
 beforeEach(() => {
@@ -136,9 +136,12 @@ describe('cartera', () => {
     expect(p.url).not.toContain('pagina');
 
     await p.clic('tbody tr');
-    await p.reposo(50);
+    // La página del crédito se descarga al abrirla: en un equipo lento tarda más que una espera fija
+    await vi.waitFor(async () => {
+      await p.reposo();
+      expect(p.texto).toContain('Sin permiso.');
+    });
     expect(p.url).toBe('/cartera/1');
-    expect(p.texto).toContain('Sin permiso.');
     p.respuestas['GET /cartera'] = fallo(500);
     await p.ir('/cartera');
     expect(p.texto).toContain('El servidor respondió 500.');
