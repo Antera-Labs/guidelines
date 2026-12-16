@@ -162,7 +162,7 @@ vistas = {x for x in objetos if x.startswith('v_')}
 ok((len(tb), len(vistas)) == (29, 12) and '29 tablas' in n.todo and '12 vistas' in n.todo, '29 tablas y 12 vistas en el texto y en el esquema', (len(tb), len(vistas)))
 groovy = '\n'.join(p.read_text(encoding='utf-8') for p in (P / 'core-api/src/main').rglob('*.groovy'))
 clases = set(re.findall(r'\b(?:class|interface|enum|record)\s+(\w+)', groovy))
-nombres = set(re.findall(r'\b[A-Z][a-z]+(?:[A-Z][A-Za-z]*)*(?:Servicio|Controller|Cliente|Programador|Salida|Nano)\b', n.todo)) | \
+nombres = set(re.findall(r'\b[A-Z][a-z][A-Za-z]*(?:Servicio|Controller|Cliente|Programador|Salida|Nano)\b', n.todo)) | \
     {x for x in ('MotorScoring', 'MotorNanocredito', 'Programador') if x in n.todo}
 del_original = {x for x in nombres if x in o.todo}                  # clases de dominio del diccionario (§6.3)
 ok(nombres - del_original <= clases, 'cada clase añadida al texto existe en core-api', sorted(nombres - del_original - clases) or len(nombres - del_original))
