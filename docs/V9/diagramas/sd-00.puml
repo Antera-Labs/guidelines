@@ -26,13 +26,13 @@ end
 API -> DB : tb_feature_vector_local
 == Etapa 3 · Evaluación y score, automática (ref SD-03) ==
 API ->> API : evento DatosConsolidados
-API -> ML : PD interna y explicación
+API -> ML : PD interna y explicación para KISS
 note right of ML : Sin respuesta o modelo no apto:\nrespaldo KISS GLM v15 en core-api
-API -> DB : tb_evaluacion · PD 60/40, score, categoría A–E
+API -> DB : tb_evaluacion · score y categoría A–E solo con PD (ADR 0008)
 == Etapa 4 · Decisión (ref SD-04) ==
 API -> DB : tb_decision · matriz automática
 opt zona gris o monto alto
-  P -> API : POST /api/v1/decisiones/{id}/comite y fallo con acta
+  P -> API : POST /api/v1/decisiones/{id}/comite\nPUT /api/v1/decisiones/{id}/comite/fallo con acta
 end
 P -> API : PUT /api/v1/decisiones/{id}/condiciones
 == Etapa 5 · Formalización y desembolso (ref SD-05) ==

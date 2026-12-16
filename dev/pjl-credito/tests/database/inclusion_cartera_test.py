@@ -164,6 +164,17 @@ def main() -> int:
     ok("T27 INC-01b cuenta las fallas del buró y la central, no las de otros servicios",
        f == [["1999-01", "INTEGRACION_CIRCUITO_ABIERTO", "1"], ["1999-01", "INTEGRACION_FALLA", "1"]], f)
 
+    f = correr(bd, [llamada01(1, HISTORIAL[3]), auditar("INTEGRACION_OPERACION", "/{cedula}/buro · score 0")], inc01b)
+    ok("INC-01b excluye la respuesta exitosa con score 0", not any(x[0] == "1999-01" for x in f))
+    invalida = auditar("INTEGRACION_RESPUESTA_INVALIDA", "/{cedula}/buro · contrato")
+    f = correr(bd, [invalida, invalida], inc01b)
+    ok("INC-01b cuenta cada respuesta inválida", [x for x in f if x[0] == "1999-01"] == [["1999-01", "INTEGRACION_RESPUESTA_INVALIDA", "2"]])
+    f = correr(bd, [auditar("INTEGRACION_FALLA", "/{cedula}/buro · HTTP 503")], inc01)
+    ok("INC-01 no clasifica el fallo sin evaluación como socio sin historial", not f)
+    f = correr(bd, [todas[0], "UPDATE tb_evaluacion SET categoria='E', score_num=0, punto_corte=0, pd_maestra=1;"],
+               "SELECT categoria, score_num, punto_corte, pd_maestra FROM v_evaluacion_scoring;")
+    ok("La E y el cero de un modelo con PD no se ocultan", f == [["E", "0", "0", "1"]], f)
+
     # ------------------------------------------------------------------ INC-02
     def llamada02(i: int, c: tuple) -> str:
         _, dictamen, veredicto, cumple, malos, _ = c

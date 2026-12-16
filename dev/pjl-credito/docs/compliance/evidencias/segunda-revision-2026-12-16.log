@@ -1,0 +1,374 @@
+Revisión 2 | Datos sintéticos UAT | 2026-12-16 | Sin calibración financiera
+Línea base: 96 JUnit, 34 SQL, verificación estructural Word OK.
+Ensayo API de control | producto 25, sueldo 350, USD 300, 4 meses, 404 de socio sin historial, flujo 271, PD null
+Antes | solicitud 81 | derivar 200 | aprobar 300: 200 | condiciones 300: 200 | persistido 300
+Después | solicitud 121 | derivar 200 | aprobar 300: 422 | condiciones 300: 409 | sin oferta persistida
+Pruebas de ajuste válidas e inválidas en la sección riesgos.
+
+== JUnit ==
+ec.coop.pjl.credito.ActividadEconomicaTest tests=2 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.ConsultasParalelasTest tests=2 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.ContabilidadTest tests=5 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.ContratoOpenApiTest tests=1 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.DecodificadorJwtTest tests=6 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.EquivalenciaExcelTest tests=11 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.IdpFederadoTest tests=6 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.IntegracionContratosTest tests=8 errors=0 failures=0 skipped=0
+  enSemiabiertoUnaFallaVuelveAAbrirYSoloPasaUnaPrueba()
+  elInterruptorSeAbreTrasFallasSeguidasYSeCierraAlRecuperarse()
+  unaRespuestaFueraDeContratoNoEntraAlProcesoDeCredito()
+  unErrorTecnicoDelBuroNoEsFaltaDeHistorial()
+  laAcreditacionLlevaClaveDeIdempotenciaYCorrelacionSinReintentarse()
+  elBuroPuedeResponderSinScoreCuandoNoTieneHistorial()
+  losDatosDelSimuladorUatCumplenLosContratos()
+  lasCedulasYCuentasSeEnmascaranEnLaAuditoria()
+ec.coop.pjl.credito.IntegracionResilienciaTest tests=6 errors=0 failures=0 skipped=0
+  consultaIdempotenteSeReintentaAnte503YRecupera()
+  tiempoLimiteDeLecturaCortaYSeReintentaHastaElMaximo()
+  operacionQueCambiaEstadoNoSeReintenta()
+  errorDelClienteNoSeReintenta()
+  sinReintentosLaFallaSubeComoErrorIntegracion()
+  politicaRechazaValoresInvalidos()
+ec.coop.pjl.credito.MensajeriaTest tests=6 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.MotorScoringTest tests=38 errors=0 failures=0 skipped=0
+  montoAltoVaAComite()
+  glmV15ReproduceLaHoja()
+  nanoNivelPlataApruebaDentroDelCupoDelNivel()
+  perfilLaboralDelModulo()
+  tasaFinalEsLaMayorDelProductoYElPricing()
+  sinCapacidadSeNiegaYOfreceAlternativa()
+  nanoExigeElegibilidadDelSad()
+  nanoSinHistorialValidaLaCapacidadEconomica()
+  unaGarantiaPersonalEvaluadaSeExigeTambienEnMontosBajos()
+  polizaConBuroConservaLaReglaBackToBack()
+  moraVigenteEsNegadoPorPolitica()
+  usaLaPdDelModeloMlCuandoResponde()
+  validaCedulaEcuatoriana()
+  laGarantiaRespaldadaEntraAlColateral()
+  puntajeDelProveedorYVectorSonDistintos()
+  nanoSinAntiguedadParametrizadaVaAZonaGris()
+  nanoSinHistorialNoTieneIndicadoresDeRiesgoArtificiales()
+  nanoContraofertaCuandoExcedeElCupoDelNivel()
+  moraPropiaVigenteEsNegadaPorPolitica()
+  conBuroRigenElNivelYElCupoSinConfundirlosConLaCategoria()
+  polizaSinHistorialYSinCapacidadSeRechaza()
+  nanoSinHistorialLosFiltrosObjetivosSiguenRechazando()
+  formulasFinancierasDelModulo()
+  nanoSinHistorialNoSeApruebaNiConElPuntajePropioMaximo()
+  polizaSinHistorialYConEndeudamientoExcesivoSeRechaza()
+  nanoRechazaPorFiltroDuro()
+  perfilSanoSeApruebaDeFormaAutonoma()
+  condicionesUsanElPricingYAjustanElCupo()
+  excesoDeApetitoSeCompensaConPricingSoloSiElTechoLoPermite()
+  backToBackSeApruebaAunConBuroDebil()
+  sinHistorialLosFiltrosObjetivosSiguenRechazando()
+  endeudamientoProyectadoSobre70EsNegado()
+  polizaSinHistorialQueCumpleLosFiltrosVaAVerificacionCubraONoElMonto()
+  nanoNivelOroApruebaAutomaticamente()
+  sinHistorialEnElBuroDecideUnaPersonaYNoSeInventaUnScore()
+  limitesDelFlujoSinPdAlDefinirYModificarCondiciones()
+  comparaNombresContraElRegistroCivil()
+  nanoSinParametrosEnOracleNoEvalua()
+ec.coop.pjl.credito.ParametrosInstitucionalesTest tests=6 errors=0 failures=0 skipped=0
+ec.coop.pjl.credito.SeguridadCompartidaTest tests=3 errors=0 failures=0 skipped=0
+CodeNarc main {'totalFiles': '33', 'filesWithViolations': '18', 'priority1': '0', 'priority2': '21', 'priority3': '17'}
+CodeNarc test {'totalFiles': '15', 'filesWithViolations': '14', 'priority1': '0', 'priority2': '2', 'priority3': '33'}
+SpotBugs SERVLET_HEADER ec/coop/pjl/credito/comun/UsuarioActual.groovy
+SpotBugs SERVLET_HEADER ec/coop/pjl/credito/config/FiltroCorrelacion.groovy
+
+== gradle ==
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.14.3/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build
+> Task :core-security:compileJava NO-SOURCE
+> Task :processResources UP-TO-DATE
+> Task :processTestResources NO-SOURCE
+> Task :core-security:compileGroovy UP-TO-DATE
+> Task :core-security:processResources NO-SOURCE
+> Task :core-security:classes UP-TO-DATE
+> Task :core-security:jar UP-TO-DATE
+> Task :compileJava NO-SOURCE
+> Task :codenarcMain
+> Task :compileGroovy
+> Task :classes
+> Task :resolveMainClassName
+> Task :bootJar
+> Task :compileTestJava NO-SOURCE
+> Task :compileTestGroovy
+> Task :testClasses
+> Task :test
+> Task :codenarcTest
+> Task :spotbugsMain
+The following classes needed for analysis were missing:
+  ec.coop.pjl.credito.control.SolicitudServicio$_recolectarInternos_closure10$_closure18
+  ec.coop.pjl.credito.control.SolicitudServicio$__clinit__closure16$_closure19
+SpotBugs ended with exit code 3
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure3$_closure10
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure4$_closure11
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure2$_closure9
+  ec.coop.pjl.credito.control.ContabilidadServicio$_cuadrar_closure4$_closure7
+The following classes needed for analysis were missing:
+  ec.coop.pjl.credito.control.SolicitudServicio$_recolectarInternos_closure10$_closure18
+  ec.coop.pjl.credito.control.SolicitudServicio$__clinit__closure16$_closure19
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure3$_closure10
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure4$_closure11
+  ec.coop.pjl.credito.control.BacktestingNano$_calcular_closure2$_closure9
+  ec.coop.pjl.credito.control.ContabilidadServicio$_cuadrar_closure4$_closure7
+BUILD SUCCESSFUL in 2m 39s
+11 actionable tasks: 8 executed, 3 up-to-date
+
+== ml ==
+...........................                                              [100%]
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /usr/local/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+test_entrenamiento.py: 59 warnings
+  /usr/local/lib/python3.12/site-packages/sklearn/linear_model/_logistic.py:1556: FutureWarning: 'C' was deprecated in version 1.10 and will be removed in 1.14. Use alpha instead. Note that setting the new parameter alpha=1/C gives the same results as the old C. You can avoid this warning by setting alpha and leaving C to its default.
+    warnings.warn(depr_msg, FutureWarning)
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+27 passed, 60 warnings in 13.93s
+
+== web ==
+Application bundle generation complete. [3.970 seconds] - 2026-12-16T16:48:08.821Z
+ Test Files  6 passed (6)
+      Tests  51 passed (51)
+Application bundle generation complete. [4.649 seconds] - 2026-12-16T16:48:25.413Z
+▲ [WARNING] src/app/paginas/expediente.css exceeded maximum budget. Budget 12.00 kB was not met by 113 bytes with a total of 12.11 kB.
+
+== oracle ==
+ok  29 tablas tb_* (hay 29)
+ok  12 vistas V_* (hay 12)
+ok  listas LST_SOCIOS, LST_CARTERA_ACTIVA y LST_MORA_4M
+ok  PKG_CREDITO (especificación y cuerpo) válido
+ok  sin objetos inválidos
+ok  tb_dictamen_scoring retirada
+ok  tb_socio: identificacion, nombres_completos, actividad_economica
+ok  tb_evaluacion: pd_interna/pd_buro/pd_maestra, score_num, categoria,
+tasa_raroc, factores_json
+ok  tb_decision: id_evaluacion, veredicto_maestro, monto_aprobado, plazo,
+acta_comite, usuario_dec
+ok  PD en NUMBER(6,5)
+ok  claves NUMBER GENERATED BY DEFAULT AS IDENTITY
+ok  claves foráneas habilitadas
+ok  toda decisión apunta a una evaluación
+ok  Nanocrédito sin PD: seis rellenos de persistencia
+ok  KISS sin historial: PD maestra e interna iguales y copia técnica en pd_buro
+ok  PD maestra 60/40 en evaluaciones híbridas y legado compatible
+ok  Producto 25 parametrizado en Oracle (Oro/Plata/Bronce)
+PL/SQL procedure successfully completed.
+Validación SAD v2.1.0: OK
+
+== sql ==
+[OK ] INC-01 · T13 histórica con un 600 real del buró → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · T12 histórica sin fuente y con score → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · T14 histórica que imputó 600: la consulta no tiene score → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · Score 0: se trata como sin historial (ADR 0008) → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · T15 histórica sin consulta → SIN_CONSULTA — [['NEGOCIO_PROPIO', 'SIN_CONSULTA', '1', '0', '0']]
+[OK ] INC-01 · Consulta posterior a la evaluación → INFORMACION_INSUFICIENTE — [['NEGOCIO_PROPIO', 'INFORMACION_INSUFICIENTE', '1', '0', '0']]
+[OK ] INC-01 · T17 la fuente explícita manda sobre la consulta → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · T17 fuente explícita BURO sin consulta → BURO — [['NEGOCIO_PROPIO', 'BURO', '1', '0', '0']]
+[OK ] INC-01 · Fuente desconocida: decide la consulta → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '0', '0']]
+[OK ] INC-01 · El comité resolvió una verificación → SIN_HISTORIAL — [['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '1', '1', '1']]
+[OK ] T23 INC-01: las resueltas suman las solicitudes con dictamen final, sin duplicar por la segunda fuente (T16) — [['NEGOCIO_PROPIO', 'BURO', '3', '0', '0'], ['NEGOCIO_PROPIO', 'INFORMACION_INSUFICIENTE', '1', '0', '0'], ['NEGOCIO_PROPIO', 'SIN_CONSULTA', '1', '0', '0'], ['NEGOCIO_PROPIO', 'SIN_HISTORIAL', '5', '1', '.2']]
+[OK ] T16 el esquema impide dos consultas al buró en una solicitud (uk_cext)
+[OK ] T27 INC-01b cuenta las fallas del buró y la central, no las de otros servicios — [['1999-01', 'INTEGRACION_CIRCUITO_ABIERTO', '1'], ['1999-01', 'INTEGRACION_FALLA', '1']]
+[OK ] INC-01b excluye la respuesta exitosa con score 0
+[OK ] INC-01b cuenta cada respuesta inválida
+[OK ] INC-01 no clasifica el fallo sin evaluación como socio sin historial
+[OK ] La E y el cero de un modelo con PD no se ocultan — [['E', '0', '0', '1']]
+[OK ] INC-02 · Aprobada → aprobadas
+[OK ] INC-02 · T22 verificación → verificacion
+[OK ] INC-02 · T18 antigüedad mínima → rechazo_elegibilidad
+[OK ] INC-02 · T19 rango de monto o plazo → rechazo_elegibilidad
+[OK ] INC-02 · Rango con mora: gana el veredicto del motor → rechazo_elegibilidad
+[OK ] INC-02 · Identidad o consentimiento → rechazo_elegibilidad
+[OK ] INC-02 · Mora y capacidad a la vez: política → rechazo_politica
+[OK ] INC-02 · Edad (Nanocrédito) → rechazo_politica
+[OK ] INC-02 · Política (KISS) → rechazo_politica
+[OK ] INC-02 · Cuota sobre ingreso (Nanocrédito) → rechazo_capacidad
+[OK ] INC-02 · T21 el flujo no alcanza el mínimo → rechazo_capacidad
+[OK ] INC-02 · T21 capacidad (KISS) → rechazo_capacidad
+[OK ] INC-02 · T20 puntaje bajo el corte → rechazo_riesgo
+[OK ] INC-02 · T20 PD fuera del apetito → rechazo_riesgo
+[OK ] INC-02 · Rechazo sin veredicto guardado → no_clasificable
+[OK ] T24 INC-02: evaluadas es la suma exacta de las siete categorías — {'evaluadas': 15, 'aprobadas': 1, 'verificacion': 1, 'rechazo_elegibilidad': 4, 'rechazo_politica': 3, 'rechazo_capacidad': 3, 'rechazo_riesgo': 2, 'no_clasificable': 1, 'rechazo_rango': 2, 'rechazo_antiguedad': 1}
+[OK ] INC-02: rango y antigüedad son parte de elegibilidad
+[OK ] La base quedó igual (ROLLBACK) — 70/64/132
+[OK ] INC-01 con los datos de la base: el total cuadra con los dictámenes finales — 58 [['NEGOCIO_PROPIO', 'BURO', '51', '44', '.8627'], ['OTROS', 'BURO', '6', '6', '1'], ['OTROS', 'SIN_HISTORIAL', '1', '1', '1']]
+[OK ] INC-02 con los datos de la base: cada mes cuadra y el total es el de la matriz — 64 evaluaciones en 27 meses
+[OK ] El archivo completo se ejecuta en SQL*Plus sin errores
+Fallas: 0
+
+== flujo ==
+[OK ] Sesiones JWT RS256 para cada rol del personal
+[OK ] Sin token → 401
+[OK ] RBAC: un asesor no emite fallos del comité → 403
+[OK ] CU-6.1/6.3 sin endpoint público: POST /cartera/monitoreo no existe
+[OK ] CU-6.1/6.3 sin endpoint público: POST /provisiones/calculo no existe
+[OK ] SD-01: sin consentimiento LOPDP vigente → 403
+[OK ] CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud
+[OK ] CU-1.2 KYC sin coincidencias → 200
+[OK ] CU-1.3 documentos → 201
+[OK ] CU-2.1 datos internos → 200
+[OK ] CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados)
+[OK ] CU-3 PD maestra = 0,60·PD interna + 0,40·PD buró
+[OK ] CU-3 score 0–1000, categoría A–E, RAROC y factores persistidos
+[OK ] Idempotencia SD-02/SD-03: repetir la consolidación no duplica la decisión
+[OK ] CU-4.3 condiciones bloqueadas hasta el fallo del comité → 409
+[OK ] CU-4.2 derivación al comité → 200
+[OK ] CU-4.2 fallo sin acta → 422
+[OK ] CU-4.2 fallo con acta, votos, monto y plazo → 200
+[OK ] tb_decision del comité con acta_comite, usuario_dec e id_evaluacion
+[OK ] CU-4.3 condiciones tras el dictamen final aprobado → 200
+[OK ] CU-5.1 POST /formalizaciones/validar → 200
+[OK ] CU-5.2 instrumentar con pendientes de garantía registrados → 200
+[OK ] CU-5.3 desembolso concurrente: uno 201 y el duplicado 409
+[OK ] RBAC CU-5.3: operaciones no legaliza el pagaré → 403
+[OK ] CU-5.3 el Jefe de Agencia legaliza el pagaré → 200
+[OK ] CU-5.3 legalizar dos veces → 422
+[OK ] CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento
+[OK ] App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas
+[OK ] SD-05 PATCH /solicitudes/{id} DESISTIDA → 200
+[OK ] CU-5.3 una solicitud desistida no se desembolsa → 409
+[OK ] Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle
+[OK ] Nanocrédito v2: antigüedad mínima sin parametrizar → zona gris (no se inventa el parámetro)
+32/32 comprobaciones correctas
+
+== riesgos ==
+[OK ] Autorización vertical: SOCIO en el canal del personal → 403
+[OK ] Autorización vertical: SOCIO en expedientes → 403
+[OK ] Autorización vertical: SOCIO asigna cobranza → 403
+[OK ] Autorización vertical: ASESOR en la app del socio → 403
+[OK ] Autorización vertical: COBRANZA asigna casos → 403
+[OK ] Autorización vertical: ASESOR ejecuta cobranza → 403
+[OK ] Autorización vertical: ASESOR registra pagos → 403
+[OK ] Autorización vertical: COMITE desembolsa → 403
+[OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403
+[OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403
+[OK ] JWT con el rol alterado (firma inválida) → 401
+[OK ] JWT sin firma (alg=none) → 401
+[OK ] El personal no inicia sesión en la app del socio
+[OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404
+[OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404
+[OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404
+[OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404
+[OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404
+[OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno
+[OK ] IDOR sin efectos: la solicitud ajena no quedó desistida
+[OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA
+[OK ] CU-6.2 fase de cobranza fuera del catálogo → 422
+[OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422
+[OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403
+[OK ] CU-6.2 promesa de pago sin fecha → 422
+[OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas
+[OK ] CU-6.2 ejecutar dos veces la misma gestión → 409
+[OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200
+[OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL
+[OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria
+[OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso
+[OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas
+[OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen
+[OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422
+[OK ] CU-5.2 novación instrumentada con la operación de origen → 200
+[OK ] CU-5.3 desembolso de la novación → 201
+[OK ] CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas
+[OK ] CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia
+[OK ] CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen
+[OK ] CU-5.2 auditoría de la formalización con el tipo de operación
+[OK ] Parámetros: catálogo con las 4 definiciones y el entorno no productivo
+[OK ] Parámetros: ASESOR no propone (403); fuera de rango, OFICIAL sin documento y sin producto → 422
+[OK ] Parámetros: doble control, quien propone no aprueba su propia versión (403)
+[OK ] Parámetros: RIESGO propone y ADMIN aprueba 3 versiones sintéticas (VIGENTE)
+[OK ] Parámetros: una versión ya resuelta no se vuelve a aprobar (409, conflicto de estado)
+[OK ] Parámetros: el valor sintético solo existe para UAT; producción no lo ve (PKG_CREDITO.parametro)
+[OK ] Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno
+[OK ] CU-5.3 Monto Esperado: mayor que lo aprobado o negativo → 422; igual a lo aprobado con desgravamen → 422 al desembolsar y sin crédito
+[OK ] Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen y el historial lo marca como no institucional
+[OK ] Parámetros: las versiones sintéticas se retiran al terminar (quedan en el historial)
+[OK ] Parámetros: auditoría de cada versión (PROPUESTO, VIGENTE, RETIRADO) por trigger en Oracle
+[OK ] ESB: la solicitud desembolsada publica DatosConsolidados, DictamenEmitido y CreditoDesembolsado (PUBLICADO)
+[OK ] ESB: el consumidor recibe los 3 eventos con id único, contrato v1, correlación y sin datos personales
+[OK ] ESB: MovimientoContable del desembolso con DEBE = HABER = monto, desgravamen y plan de cuentas PENDIENTE_INSTITUCIONAL
+[OK ] ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id)
+[OK ] ESB: tras el máximo de intentos el mensaje rechazado queda FALLIDO y se audita (MENSAJE_FALLIDO)
+[OK ] CU-3.1 mora propia vigente: filtro duro y dictamen RECHAZADO en un producto general
+[OK ] CU-1.3 garantía sin respaldo, código no admitido, sin valor o con valor negativo → 422; después de CU-2.1 → 409
+[OK ] CU-1.3 garantía respaldada y validada: el colateral de las 5 C's usa su cobertura (A11 de 9.000 sobre 5.000 → 76 puntos)
+[OK ] Auditoría de solo inserción: UPDATE y DELETE → ORA-20790, TRUNCATE → ORA-20791, incluso con SQL directo
+[OK ] Auditoría de solo inserción: ningún registro cambió tras los intentos
+[OK ] Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna — 200 SUJETO_VERIFICACION [['-', '', 'SIN_HISTORIAL', 'S']]
+[OK ] Nanocrédito sin buró: verificación manual y PD no determinada en la respuesta — SUJETO_VERIFICACION score=None puntaje=60/60
+[OK ] Nanocrédito sin buró: tb_evaluacion guarda el relleno marcado y las vistas V_* devuelven NULL — [['nano-digital-v2-sin-pd', '1', '1', '1', '0', 'E', '0', 'NULO', 'NULO', 'NULO', 'NULO', 'Score no determinado / $300.00']]
+[OK ] Nanocrédito sin buró: el comité ve el cupo por flujo y ningún indicador artificial — cupo={'nivel': None, 'plazoNivel': None, 'final': None, 'plazo': 4, 'flujo': 697} · Score no determinado Puntaje 60 de 60, sin la dimensión del buró. PD, score y nivel no determinados. Categoría de riesgo no determinada ZONA GRIS: SOCIO SIN HIS
+[OK ] Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto — 200 200 15.6
+[OK ] API comité sin PD: omitir monto, exceder flujo o reducir plazo no permite aprobar — flujo=271, HTTP=422/422/422, actas=0
+[OK ] API condiciones: respeta acta, permite bajar y conserva la oferta ante ajustes inválidos — HTTP=200/200/200/422/422, capital=271/270
+[OK ] Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación — El flujo solo soporta $43.00, menos que el mínimo de $50.00.
+[OK ] Póliza que cubre el monto, sin buró, sueldo $300: RECHAZADO — RECHAZADO Negado por política financiera: la cuota supera la máxima permisible del ingreso líquido.
+[OK ] Póliza que cubre el monto, sin buró, sueldo $2600: SUJETO_VERIFICACION — SUJETO_VERIFICACION El buró no tiene historial del socio: la PD maestra usa solo la PD interna y el caso requiere verificación manual.
+[OK ] Respaldo (docker): con scoring-ml caído la evaluación usa el KISS GLM v15 y no inventa la PD ML
+[OK ] Respaldo: PD maestra 60/40 también con el GLM v15
+[OK ] Respaldo: al volver scoring-ml la evaluación usa de nuevo el modelo ML (+glm-v15, fuente XGBOOST)
+[OK ] Caída (docker): core-api muere después del commit de DatosConsolidados y antes de la evaluación
+[OK ] Recuperación SD-03: tras reiniciar, el programador evalúa la solicitud pendiente una sola vez
+[OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas
+[OK ] CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera
+[OK ] CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica
+[OK ] CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle
+[OK ] CU-6.3 reporte diario: una fila del cierre de ayer, con la cartera activa y la pérdida esperada del período
+[OK ] CU-6.3 reportes: el asesor no accede (403) y un día sin reporte responde 404
+82/82 comprobaciones correctas · 0 omitida(s)
+
+== word ==
+[OK ] el original v2.1.0 está intacto (SHA-256)
+[OK ] ZIP íntegro y sin entradas de carpeta
+[OK ] XML sin entidades
+[OK ] identificadores de imagen únicos — 31
+[OK ] estilos, numeración, encabezado, pie y tema iguales al original — 7
+[OK ] mismo tamaño de página y márgenes
+[OK ] ninguna sección del original se perdió — 44 → 51
+[OK ] capítulos 1 a 13 sin huecos ni repetidos — [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+[OK ] subsecciones en orden y sin repetir — 51
+[OK ] están las siete secciones nuevas
+[OK ] pies de figura sin números repetidos — 31
+[OK ] cada pie de figura tiene su imagen al lado
+[OK ] tantas imágenes como pies de figura — 31 y 31
+[OK ] imágenes dentro de los márgenes, proporcionadas, a 110 ppp o más y con texto alternativo — 31
+[OK ] sin imágenes huérfanas en el archivo — []
+[OK ] títulos de tabla sin números repetidos — 20
+[OK ] cada tabla citada existe — 20
+[OK ] cada figura citada existe — 31
+[OK ] cada sección citada existe — 18
+[OK ] todas las filas tienen las columnas de su tabla — 54
+[OK ] la meta «300 ms» sigue en el texto — 1 → 2
+[OK ] la meta «99.9%» sigue en el texto — 1 → 1
+[OK ] la meta «40%» sigue en el texto — 1 → 1
+[OK ] la meta «80%» sigue en el texto — 1 → 1
+[OK ] se declara propuesta pendiente de aprobación
+[OK ] «Groovy 4» solo aparece como antecedente — []
+[OK ] «Spring Boot 3.5» solo aparece como antecedente — []
+[OK ] sin números de cédula
+[OK ] cada ruta /api/v1 citada está en OpenAPI — 15
+[OK ] cada tabla citada existe en el esquema — 28
+[OK ] 29 tablas y 12 vistas en el texto y en el esquema — (29, 12)
+[OK ] cada clase añadida al texto existe en core-api — 20
+[OK ] versiones del texto = versiones del código — 4
+[OK ] 7 flujos y 4 rulesets — (7, 4)
+[OK ] 4 PodDisruptionBudget
+[OK ] HPA 2–4 y 2–6 — [(2, 4), (2, 6)]
+[OK ] los 8 ADR están en la Sección 5 — 8
+[OK ] cada figura generada coincide byte a byte con su PNG de V9 — 27
+[OK ] SD-03 distingue ausencia de PD y filtros obligatorios
+[OK ] INC-01b en Tabla 11.3 con fuente, periodicidad y acciones
+[OK ] seis campos de SIN_PD con rellenos individuales
+[OK ] tasa por producto y precio, nivel separado de la categoría
+Word: OK
+Dos generaciones independientes: 49 partes idénticas sin contar metadatos ZIP
+SHA-256 DOCX 60e64c8ee74703e174e16dbda0df5bac9e2fdf856b4494f0f1e77a5232b5d43b
+SHA-256 cu-03.png d06574ec7548e633075af677f04b599592ab4e6c7d7e56be223703fda54ce3af
+SHA-256 scoring-hibrido.png 5903fd16982257584662a7165565e6364751e9850e864c610a629a716f239466
+SHA-256 sd-00.png 43a5cfc6e354f1dea2d0143e5d5077e481d8dd9b68e6b4692db0e6660fa4c02f
+SHA-256 sd-03.png 2b9d0413117cae9822d2ecd4592d8e4c2d58280d67aa5457307e987597df235c
+SHA-256 sd-04.png fd40b0c021ff14b72c50a6bdec579102a9af7650fab3297e5381992429a37fff
+SHA-256 vista-general.png 0f24554fd53691ce0643881f505a3b9c3df6f6cb26fbbbb2afcf7d3a197fa62e
+Matriz idéntica por ID y estado final frente a HEAD. {'verificado': 82, 'bloqueado': 8, 'opcional': 2, 'parcial': 4, 'pendiente': 7, 'implementado no verificado': 2}

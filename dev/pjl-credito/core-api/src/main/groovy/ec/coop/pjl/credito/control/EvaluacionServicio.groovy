@@ -193,6 +193,9 @@ class EvaluacionServicio {
     }
 
     // ------------------------------------------------------------------ CU-2.3 vector y motor
+    /** El proveedor puede entregar 0. Se conserva en la consulta, pero no se imputa al vector (ADR 0008). */
+    static Integer puntajeBuro(Map buro) { (buro?.scoreBuro ?: null) as Integer }
+
     Map armarEntrada(Long id, Map s, Map socio) {
         Map sf = repo.situacion(id) ?: [:]
         Map di = repo.datosInternos(id) ?: [:]
@@ -239,7 +242,7 @@ class EvaluacionServicio {
             egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
-            scoreBuro: (buro.scoreBuro ?: null) as Integer,      // sin score no se imputa uno: verificación manual (ADR 0008)
+            scoreBuro: puntajeBuro(buro),
             deudaVencida: n(buro.deudaVencida),
             moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
@@ -346,15 +349,29 @@ class EvaluacionServicio {
         bd.insertar('tb_evaluacion', fila + [id_solicitud: id], 'ID_EVALUACION')
     }
 
-    /** 4.3 Definición de condiciones y oferta al socio (5.1). */
-    Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
+    /** Valida el fallo con la evaluación guardada, antes de registrar el acta. */
+    void validarAprobacion(Long id, Map s, BigDecimal monto, int plazo) {
+        Map datos = armarEntrada(id, s, socios.porId(s.idSocio as Long))
+        MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        e.monto = monto
+        e.plazo = plazo
+        Map c = calcularCondiciones(id, resultado(id), e, s)
+        if (c.monto < monto) throw ErrorNegocio.regla("El monto supera la capacidad de pago. Máximo USD ${c.monto} al plazo indicado.")
+    }
+
+    private Map calcularCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s) {
         Map producto = catalogo.producto(s.idProducto as Long)
-        if (ajuste?.montoAprobado) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
-        if (ajuste?.plazoMeses) e.plazo = ajuste.plazoMeses as Integer
         if (e.monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
         if (e.monto < (producto.montoMinimo as BigDecimal)) throw ErrorNegocio.regla('El monto es menor al mínimo del producto.')
         if (e.plazo < 1 || e.plazo > (producto.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${producto.plazoMaximoMeses} meses.")
-        Map c = motor.condiciones(ev, e, producto, repo.tiposBien(id))
+        motor.condiciones(ev, e, producto, repo.tiposBien(id))
+    }
+
+    /** 4.3 Definición de condiciones y oferta al socio (5.1). */
+    Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
+        if (ajuste.montoAprobado != null) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
+        if (ajuste.plazoMeses != null) e.plazo = ajuste.plazoMeses as Integer
+        Map c = calcularCondiciones(id, ev, e, s)
         bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_condicion_credito', [
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,

@@ -166,6 +166,7 @@ describe('expediente: etapas 1 a 3', () => {
       pdBuro: null,
       tasaRaroc: 15.6,
       modelo: 'nano-digital-v2-sin-pd',
+      montoSolicitado: 500,
       detalleEvaluacion: {
         metodologia: 'Nanocrédito Digital v2',
         veredicto: 'ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ',
@@ -184,6 +185,8 @@ describe('expediente: etapas 1 a 3', () => {
     const panel = p.uno('#panel-evaluacion');
     const texto = panel.textContent!.replace(/\s+/g, ' ');
     expect(texto).toContain('No determinado.');
+    expect((p.uno('#montoComite') as HTMLInputElement).value).toBe('387');
+    expect((p.uno('#plazoComite') as HTMLInputElement).value).toBe('4');
     expect(texto).toContain('41 de 60 · sin nivel');
     expect(texto).toContain('Monto que soporta el flujo (sin cupo asignado)');
     expect(texto).toContain('387');

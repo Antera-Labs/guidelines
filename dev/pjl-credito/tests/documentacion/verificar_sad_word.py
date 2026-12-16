@@ -190,5 +190,35 @@ ok(hpa == [(2, 4), (2, 6)] and '2–4 réplicas' in n.todo and '2–6 réplicas'
 adr = len(list((P / 'docs/adr').glob('0*.md')))
 ok(adr == 8 and all(f'{i:04d}' in n.todo for i in range(1, 9)), 'los 8 ADR están en la Sección 5', adr)
 
+# ADR 0008. Comprobar el contenido del DOCX y las relaciones de cada figura generada.
+figuras = {'2.1': 'arquitectura-general', '4.0': 'vista-general', '4.1': 'cu-01', '4.3': 'cu-03',
+           '4.7': 'scoring-hibrido', '4.8': 'ciclo-vida-modelo', '8.1': 'componentes', '9.1': 'despliegue',
+           '9.2': 'topologias-canal', '12.1': 'seguridad-integraciones',
+           **{f'6.{i}': f'dc-0{i}' for i in range(7)}, **{f'7.{i}': f'sd-0{i}' for i in range(7)},
+           **{f'10.{i}': f'er-{i}' for i in range(1, 4)}}
+diferencias = set(figuras)
+for i, numero in pies:
+    if numero in figuras:
+        png = raiz / 'docs/V9/img' / (figuras[numero] + '.png')
+        for vecino in (i - 1, i + 1):
+            for imagen in n.bloques[vecino][2].iter(A + 'blip'):
+                if n.z.read('word/' + n.rels[imagen.get(R + 'embed')]) == png.read_bytes():
+                    diferencias.discard(numero)
+ok(not diferencias, 'cada figura generada coincide byte a byte con su PNG de V9', sorted(diferencias) or len(figuras))
+ok(any('CU-3.3' in t and 'nano-digital-v2-sin-pd' in t and 'precedencia' in t for t in n.parrafos)
+   and any('CU-3.4' in t and 'Solo con PD válida' in t and 'sin pd' in t.lower() for t in n.parrafos),
+   'SD-03 distingue ausencia de PD y filtros obligatorios')
+indice = next(i for i, (_, t, _) in enumerate(n.bloques) if t.startswith('Tabla 11.3.'))
+indicadores = n.bloques[indice + 1][1]
+ok(all(x in indicadores for x in ('INC-01b', 'tb_auditoria', 'por mes', 'INTEGRACION_FALLA',
+                                  'INTEGRACION_CIRCUITO_ABIERTO', 'INTEGRACION_RESPUESTA_INVALIDA')),
+   'INC-01b en Tabla 11.3 con fuente, periodicidad y acciones')
+campos = {'pd_interna': '1.0', 'pd_buro': '1.0', 'pd_maestra': '1.0', 'score_num': '0', 'categoria': 'E', 'punto_corte': '0'}
+diccionario = next(el for tag, t, el in n.bloques if tag == 'tbl' and 'nano-digital-v2-sin-pd' in t and 'pd_maestra' in t)
+filas = [[n.texto(tc) for tc in tr.findall(W + 'tc')] for tr in diccionario.findall(W + 'tr')]
+ok(all(any(f[0] == campo and 'relleno ' + valor.lower() in f[-1].lower() for f in filas)
+       for campo, valor in campos.items()), 'seis campos de SIN_PD con rellenos individuales')
+ok('pricing.tasaAplicable' in n.todo and 'detalle.puntaje.nivel' in n.todo, 'tasa por producto y precio, nivel separado de la categoría')
+
 print(f"\nWord: {'OK' if not fallas else f'{fallas} falla(s)'}")
 sys.exit(1 if fallas else 0)

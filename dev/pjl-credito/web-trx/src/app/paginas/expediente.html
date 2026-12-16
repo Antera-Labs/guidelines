@@ -143,6 +143,40 @@
                   /><span>Rechazar</span></label
                 >
               </fieldset>
+              @if (comite.dictamen === 'APROBADO') {
+                @if (limiteNano() != null) {
+                  <p class="c12">
+                    Máximo según flujo y solicitud a {{ det()?.['cupo']?.plazo }} meses
+                    {{ limiteNano() | dinero }}. Si cambia el plazo, se vuelve a validar la
+                    capacidad.
+                  </p>
+                }
+                <div class="campo c4">
+                  <label for="montoComite">Monto aprobado (USD)</label>
+                  <input
+                    id="montoComite"
+                    class="entrada num"
+                    type="number"
+                    name="montoComite"
+                    required
+                    step="0.01"
+                    [max]="limiteNano() ?? e['montoSolicitado']"
+                    [(ngModel)]="comite.montoAprobado"
+                  />
+                </div>
+                <div class="campo c4">
+                  <label for="plazoComite">Plazo (meses)</label>
+                  <input
+                    id="plazoComite"
+                    class="entrada num"
+                    type="number"
+                    name="plazoComite"
+                    required
+                    min="1"
+                    [(ngModel)]="comite.plazo"
+                  />
+                </div>
+              }
               <div class="campo c12">
                 <label for="motivo">Motivo de la resolución</label>
                 <textarea
@@ -215,8 +249,8 @@
             <div class="sig-texto">
               <h2 id="sig-titulo">Definir condiciones crediticias</h2>
               <p>
-                Dictamen final aprobado. Se asigna la tasa según la categoría de riesgo y el
-                tarifario; ajusta el cupo, el plazo y la garantía si hace falta.
+                La tasa se calcula según el producto y el precio aplicable. Ajusta el cupo, el plazo
+                y la garantía dentro de la capacidad y el monto aprobado.
               </p>
             </div>
             @if (sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
@@ -669,7 +703,7 @@
     >
       @switch (pestana()) {
         @case ('evaluacion') {
-          @if (e['score'] || sinPd()) {
+          @if (e['score'] != null || sinPd()) {
             <div class="eval">
               <section class="score-bloque" aria-labelledby="t-score">
                 <h3 id="t-score">Score</h3>
@@ -712,7 +746,7 @@
                     }
                     @if (e['tasaRaroc'] != null) {
                       <div>
-                        <dt>{{ sinPd() ? 'Tasa del producto' : 'Tasa RAROC' }}</dt>
+                        <dt>{{ det()?.['cupo'] ? 'Tasa del producto' : 'Tasa RAROC' }}</dt>
                         <dd class="num">{{ e['tasaRaroc'] }} %</dd>
                       </div>
                     }

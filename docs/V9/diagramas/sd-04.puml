@@ -21,6 +21,11 @@ opt «extend» zona gris o monto alto
   J -> C : PUT /api/v1/decisiones/{id}/comite/fallo
   C -> S : resolverComite(id, r)
   S -> S : exige acta, motivo y monto ≤ solicitado
+  opt fallo aprobatorio
+    S -> E : validarAprobacion(id, s, monto, plazo)
+    E -> M : condiciones(ev, e, producto, tiposBien)
+    note over E, M : Si excede la capacidad, 422 sin acta
+  end
   S -> DB : tb_decision · instancia COMITE (acta y votos)
   J <-- C : dictamen final = fallo del comité
 end
@@ -30,12 +35,13 @@ alt dictamen final APROBADO
   C -> S : definirCondiciones(id, a)
   S -> E : guardarCondiciones(id, ev, e, s, ajuste)
   E -> M : condiciones(ev, e, producto, tiposBien)
-  M --> E : tasa (pricing, tarifario y techo legal), plazo, cupo y garantía
+  note over E, M : Validar monto aprobado y capacidad al plazo propuesto.\nNanocrédito: flujo sin PD o cupo del nivel con buró.\nSi se exceden los límites, 422 sin sustituir la oferta.
+  M --> E : tasa por producto y pricing, plazo, cupo y garantía
   E -> DB : tb_condicion_credito
   A <-- C : 200 OK · habilita SD-05
 else dictamen final RECHAZADO
   S -> DB : estado RECHAZADA
   A <-- C : notifica el rechazo
 end
-note over A, DB : Nanocrédito v2: con dictamen APROBADO las condiciones del nivel se guardan solas, sin comité ni analista
+note over A, DB : Nanocrédito v2: solo con aprobación automática las condiciones del nivel se guardan solas, sin comité ni analista
 @enduml

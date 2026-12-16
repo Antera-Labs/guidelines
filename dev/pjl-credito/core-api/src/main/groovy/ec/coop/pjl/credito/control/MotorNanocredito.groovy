@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.control
 
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import org.springframework.stereotype.Component
 
 import static ec.coop.pjl.credito.control.MotorScoring.cuotaFrancesa
@@ -55,6 +56,37 @@ class MotorNanocredito {
         new BigDecimal((perfil == 1 ? p.tasa_dependiente_formal : p.tasa_otros_perfiles).toString()).setScale(2, java.math.RoundingMode.HALF_UP)
     }
 
+    /** Capital en USD, con el mismo plazo y redondeo del módulo v2. */
+    private static BigDecimal porFlujo(BigDecimal ingresos, BigDecimal tasa, int plazo, Map nivel) {
+        BigDecimal cuota = ingresos * new BigDecimal(nivel.factor_flujo.toString())
+        valorPresente(cuota, tasa, Math.min(plazo, nivel.plazo_max as int)).setScale(0, java.math.RoundingMode.HALF_UP)
+    }
+
+    /** CU-4.2 y CU-4.3 conservan el límite evaluado y comprueban el plazo y la cuota de la oferta. */
+    static void validarOferta(Map ev, MotorScoring.Entrada e, Map producto, BigDecimal tasa) {
+        Map det = ev.detalle as Map
+        boolean sinPd = ev.modelo == MODELO_SIN_PD
+        BigDecimal limite = (sinPd ? det?.cupo?.flujo : det?.cupo?.final) as BigDecimal
+        if (limite == null || limite <= 0) throw ErrorNegocio.regla('No hay capacidad por flujo acreditada para el Nanocrédito.')
+
+        Map p = parametros(producto)
+        List<Map> niveles = p.niveles as List<Map>
+        if (!sinPd) {
+            niveles = niveles.findAll { it.nivel == det.puntaje?.nivel }
+            if (!niveles || e.plazo > (det.cupo.plazoNivel as int)) throw ErrorNegocio.regla('El plazo excede el permitido por el nivel evaluado.')
+        }
+        BigDecimal actual = niveles.collect { porFlujo(e.ingresos, tasa, e.plazo, it) }.max()
+        limite = limite.min(actual)
+        if (e.monto > limite) throw ErrorNegocio.regla("El Nanocrédito admite hasta USD ${limite} por flujo y cupo al plazo indicado.")
+
+        double cuota = cuotaFrancesa(e.monto, tasa, e.plazo).doubleValue()
+        double ingreso = e.ingresos.doubleValue()
+        if (ingreso <= 0 || cuota / ingreso > (p.filtros.cuota_ingreso_max as double) ||
+                (cuota + e.cuotaSfn.doubleValue()) / ingreso > (p.filtros.carga_financiera_max as double)) {
+            throw ErrorNegocio.regla('La cuota o la carga financiera excede la capacidad de pago.')
+        }
+    }
+
     Map evaluar(MotorScoring.Entrada e, Map producto) {
         Map p = parametros(producto)
         Map fp = p.filtros as Map
@@ -103,9 +135,7 @@ class MotorNanocredito {
         Map nivel = elegible && !sinBuro && puntaje >= (p.puntaje_corte as int) ? niveles.find { puntaje >= (it.puntaje_min as int) } : null
 
         // Cupo: el menor entre el del nivel, el que soporta el flujo y el pedido
-        def flujoCon = { Map n ->
-            valorPresente(e.ingresos * new BigDecimal(n.factor_flujo.toString()), tasa, Math.min(e.plazo, n.plazo_max as int)).setScale(0, java.math.RoundingMode.HALF_UP)
-        }
+        def flujoCon = { Map n -> porFlujo(e.ingresos, tasa, e.plazo, n) }
         BigDecimal cupo = 0.0G, cupoFlujo = null
         int plazoOferta = e.plazo
         if (nivel) {

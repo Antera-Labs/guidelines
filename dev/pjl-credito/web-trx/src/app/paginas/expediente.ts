@@ -102,6 +102,8 @@ export class Expediente {
     acta: '',
     votosFavor: 3,
     votosContra: 0,
+    montoAprobado: 0,
+    plazo: 0,
   };
   protected motivoDerivacion = '';
   protected motivoDesistimiento = '';
@@ -151,7 +153,7 @@ export class Expediente {
   });
   /** Metodología KISS GLM v15 o nanocrédito v2 (tb_evaluacion.detalle). */
   protected readonly det = computed<Exp | null>(() => this.exp()?.['detalleEvaluacion'] ?? null);
-  /** El buró no conoce al socio: la PD maestra usa solo la PD interna (ADR 0008). */
+  /** Sin historial, solo KISS conserva la PD interna (ADR 0008). */
   protected readonly sinBuro = computed(
     () => this.det()?.['riesgo']?.['fuentePdBuro'] === 'SIN_HISTORIAL',
   );
@@ -159,6 +161,11 @@ export class Expediente {
   protected readonly sinPd = computed(
     () => this.det()?.['riesgo']?.['fuentePdInterna'] === 'NO_DETERMINADA',
   );
+  protected readonly limiteNano = computed<number | null>(() => {
+    const cupo = this.det()?.['cupo'];
+    const limite = this.sinPd() ? cupo?.flujo : cupo?.final;
+    return limite == null ? null : Math.min(limite, this.exp()?.['montoSolicitado']);
+  });
   protected readonly usoCuota = computed(() => {
     const c = this.det()?.['capacidad'];
     if (!c?.['cuotaMaxima']) return null;
@@ -203,13 +210,18 @@ export class Expediente {
         pendientesGarantia: e['pendientesGarantia'] ?? '',
         montoEsperado: e['montoEsperado'] ?? null,
       };
+      this.comite.montoAprobado = this.limiteNano() ?? e['montoSolicitado'];
+      this.comite.plazo = this.det()?.['cupo']?.plazo ?? e['plazoMeses'];
       this.ajuste = {
-        montoAprobado: e['montoAprobado'] ?? e['montoSolicitado'],
-        plazoMeses: e['plazoAprobado'] ?? e['plazoMeses'],
+        montoAprobado:
+          e['montoAprobado'] ??
+          this.ultimaDecision()?.['montoAprobado'] ??
+          this.comite.montoAprobado,
+        plazoMeses: e['plazoAprobado'] ?? this.ultimaDecision()?.['plazo'] ?? this.comite.plazo,
         tipoGarantia: e['tipoGarantia'] ?? '',
         detalleGarantia: e['detalleGarantia'] ?? '',
       };
-      if (!e['score'] && !this.sinPd() && this.pestana() === 'evaluacion')
+      if (e['score'] == null && !this.sinPd() && this.pestana() === 'evaluacion')
         this.pestana.set('solicitud');
     } catch (err) {
       this.error.set(mensajeError(err));

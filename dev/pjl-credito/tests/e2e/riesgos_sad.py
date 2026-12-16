@@ -640,6 +640,37 @@ END;
     tasa = bd.valor(f"SELECT tasa_nominal FROM tb_condicion_credito WHERE id_solicitud = {sid_nb}")
     comprobar("Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto", (st1, st2, tasa) == (200, 200, "15.6"), f"{st1} {st2} {tasa}")
 
+    # Solicitud sintética cuyo ingreso supera el filtro cuota/ingreso, pero cuyo flujo no cubre todo el capital.
+    sid_lim, res = sin_buro(socio_libre(), 25, 300, 4, sueldo=350)
+    limite = res["detalle"]["cupo"]["flujo"]
+    ruta = f"/decisiones/{sid_lim}"
+    api.llamar("POST", ruta + "/comite", t["ANALISTA"], {"motivo": "Flujo sintético limitado."})
+    acta = {"dictamen": "APROBADO", "motivo": "Prueba sintética de capacidad.", "acta": "AC-FLUJO", "plazo": 4}
+    exceso = limite + 0.01
+    sin_monto = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta)[0]
+    mayor = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": exceso, "flujo": 300})[0]
+    corto = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": limite, "plazo": 3})[0]
+    registros = bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud={sid_lim} AND instancia='COMITE'")
+    comprobar("API comité sin PD: omitir monto, exceder flujo o reducir plazo no permite aprobar",
+              0 < limite < 300 and (sin_monto, mayor, corto, registros) == (422, 422, 422, "0"),
+              f"flujo={limite}, HTTP={sin_monto}/{mayor}/{corto}, actas={registros}")
+    igual = api.llamar("PUT", ruta + "/comite/fallo", t["COMITE"], acta | {"montoAprobado": limite})[0]
+
+    def ajustar(**datos) -> int:
+        return api.llamar("PUT", ruta + "/condiciones", t["ANALISTA"], datos)[0]
+
+    consulta_monto = f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud={sid_lim}"
+    inicial = ajustar()
+    monto_inicial = bd.valor(consulta_monto)
+    menor = ajustar(montoAprobado=limite - 1)
+    mayor = ajustar(montoAprobado=exceso, plazoMeses=6)
+    corto = ajustar(montoAprobado=limite, plazoMeses=3)
+    final = bd.valor(consulta_monto)
+    comprobar("API condiciones: respeta acta, permite bajar y conserva la oferta ante ajustes inválidos",
+              (igual, inicial, menor, mayor, corto) == (200, 200, 200, 422, 422)
+              and float(monto_inicial) == limite and float(final) == limite - 1,
+              f"HTTP={igual}/{inicial}/{menor}/{mayor}/{corto}, capital={monto_inicial}/{final}")
+
     sid_nc, res = sin_buro(socio_libre(), 25, 50, 1, sueldo=220)
     det = res.get("detalle") or {}
     comprobar("Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación",

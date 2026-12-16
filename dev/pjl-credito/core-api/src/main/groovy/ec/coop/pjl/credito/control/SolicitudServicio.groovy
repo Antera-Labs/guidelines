@@ -432,7 +432,7 @@ class SolicitudServicio {
         if (!idEvaluacion) throw ErrorNegocio.conflicto('La solicitud no tiene evaluación del motor (SD-03).')
         BigDecimal monto = r.montoAprobado != null ? new BigDecimal(r.montoAprobado.toString()) : s.montoSolicitado as BigDecimal
         Integer plazo = r.plazo != null ? r.plazo as Integer : s.plazoMeses as Integer
-        if (dictamen == 'APROBADO' && monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
+        if (dictamen == 'APROBADO') evaluaciones.validarAprobacion(id, s, monto, plazo)
         bd.insertar('tb_decision', [
             id_evaluacion: idEvaluacion, id_solicitud: id, instancia: 'COMITE', veredicto_maestro: dictamen,
             monto_aprobado: dictamen == 'APROBADO' ? monto : null, plazo: dictamen == 'APROBADO' ? plazo : null,
@@ -461,7 +461,8 @@ class SolicitudServicio {
     Map definirCondiciones(Long id, Map a) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
-        if (!dictamenFinalAutoriza(id)) {
+        Map decision = decisionFinal(id)
+        if (decision?.veredictoMaestro != 'APROBADO') {
             throw ErrorNegocio.conflicto('El caso está en zona gris: las condiciones se definen solo después del fallo aprobatorio del comité.')
         }
         Map c = repo.condicion(id)
@@ -470,18 +471,26 @@ class SolicitudServicio {
         Map socio = socios.porId(s.idSocio as Long)
         Map entrada = evaluaciones.armarEntrada(id, s, socio)
         MotorScoring.Entrada e = entrada.entrada as MotorScoring.Entrada
-        Map ev = evaluaciones.evaluarMotor(e, entrada.producto as Map, false)
-        evaluaciones.guardarCondiciones(id, ev, e, s, a ?: [:])
+        Map producto = entrada.producto as Map
+        // Conservar el nivel y el límite del expediente, incluso si la oferta cambia de plazo.
+        Map ev = MotorNanocredito.esNanocredito(producto) ? evaluaciones.resultado(id) : evaluaciones.evaluarMotor(e, producto, false)
+        Map ajuste = a ?: [:]
+        if (decision.montoAprobado != null) {
+            BigDecimal aprobado = decision.montoAprobado as BigDecimal
+            if (ajuste.montoAprobado == null) ajuste.montoAprobado = aprobado
+            if (new BigDecimal(ajuste.montoAprobado.toString()) > aprobado) throw ErrorNegocio.regla('El monto supera el aprobado en el dictamen final.')
+        }
+        if (ajuste.plazoMeses == null && decision.plazo != null) ajuste.plazoMeses = decision.plazo
+        evaluaciones.guardarCondiciones(id, ev, e, s, ajuste)
         bd.auditar(UsuarioActual.usuario(), 'DEFINIR_CONDICIONES', 'SOLICITUD', id, (a?.justificacion as String)?.take(200), UsuarioActual.ip())
         expedienteCompleto(id)
     }
 
     /** Dictamen final (SD-04): el del comité si revisó el caso; si no, el de la matriz, que debe ser APROBADO. */
-    private boolean dictamenFinalAutoriza(Long id) {
-        Map ultima = bd.uno('''SELECT instancia, veredicto_maestro FROM tb_decision WHERE id_solicitud = :id
+    private Map decisionFinal(Long id) {
+        bd.uno('''SELECT instancia, veredicto_maestro, monto_aprobado, plazo FROM tb_decision WHERE id_solicitud = :id
                                 ORDER BY CASE instancia WHEN 'COMITE' THEN 0 WHEN 'ANALISTA' THEN 1 ELSE 2 END, fecha DESC, id_decision DESC
                                 FETCH FIRST 1 ROWS ONLY''', [id: id])
-        ultima?.veredictoMaestro == 'APROBADO'
     }
 
     // ================================================================ 5.1 Oferta y aceptación del socio
@@ -575,7 +584,7 @@ class SolicitudServicio {
 
     private void comprobarExpediente(Long id, Map s) {
         List<String> fallas = []
-        if (s.dictamen != 'APROBADO' || !dictamenFinalAutoriza(id)) fallas << 'no tiene la aprobación de la matriz o del comité'
+        if (s.dictamen != 'APROBADO' || decisionFinal(id)?.veredictoMaestro != 'APROBADO') fallas << 'no tiene la aprobación de la matriz o del comité'
         Map decision = bd.uno('''SELECT instancia FROM tb_decision WHERE id_solicitud = :id
                                 ORDER BY fecha DESC, id_decision DESC FETCH FIRST 1 ROWS ONLY''', [id: id])
         Map socio = socios.porId(s.idSocio as Long)

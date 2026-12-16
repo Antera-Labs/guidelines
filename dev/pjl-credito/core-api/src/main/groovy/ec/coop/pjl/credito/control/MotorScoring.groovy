@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.control
 
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -455,10 +456,15 @@ class MotorScoring {
         tasa = tasa.setScale(2, RoundingMode.CEILING)
         BigDecimal monto = e.monto
         BigDecimal cuotaMax = (det.capacidad as Map)?.cuotaMaxima as BigDecimal
-        if (cuotaMax != null && !(det.riesgo as Map)?.dictamenEstadistico?.equals('BACK_TO_BACK') && cuotaFrancesa(monto, tasa, e.plazo) > cuotaMax) {
+        boolean nano = MotorNanocredito.esNanocredito(producto)
+        if (nano) MotorNanocredito.validarOferta(ev, e, producto, tasa)
+        boolean exento = det.riesgo?.dictamenEstadistico == 'BACK_TO_BACK' && !sinHistorialBuro(e)
+        if (!nano && !exento && cuotaMax == null) throw ErrorNegocio.regla('No consta la cuota máxima de la evaluación.')
+        if (!nano && !exento && cuotaFrancesa(monto, tasa, e.plazo) > cuotaMax) {
             monto = [(producto.montoMinimo as BigDecimal), truncarCentenas(valorPresente(cuotaMax, tasa, e.plazo))].max()
         }
         BigDecimal cuota = cuotaFrancesa(monto, tasa, e.plazo)
+        if (!nano && !exento && cuota > cuotaMax) throw ErrorNegocio.regla('La cuota mínima supera la capacidad de pago.')
         String garantia
         String detalle
         BigDecimal encaje = 0.0G

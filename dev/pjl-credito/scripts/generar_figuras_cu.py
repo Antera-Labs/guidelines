@@ -133,17 +133,17 @@ ETAPAS = [
         ("1.3 Recolección documental", "F1.3 Simplificación y Digitalización Documental", ["Justificación de ingresos y roles de pago", "Unificación de declaraciones y seguros", "Registro digital de respaldos y garantías"])]),
     ("2. Recolección y consolidación de datos", [
         ("2.1 Validación de datos internos", "F2.1 Extracción de Datos Internos de la Cooperativa", ["Historial crediticio con la entidad", "Saldos, encaje y ahorros del socio", "Comportamiento de pago y días de vencimiento"]),
-        ("2.2 Validación de datos externos (AVAL)", "F2.2 Consulta a Buró AVAL y Central de Riesgos", ["Score y reporte crediticio del Buró AVAL", "Endeudamiento y central de riesgos (SB/SEPS)"]),
+        ("2.2 Validación de datos externos (AVAL)", "F2.2 Consulta a Buró AVAL y Central de Riesgos", ["Reporte AVAL y score si existe", "Endeudamiento y central de riesgos (SB/SEPS)"]),
         ("2.3 Centralización y limpieza", "F2.3 Centralización, Limpieza y Estandarización", ["Depuración de registros (interno + AVAL)", "Sin pérdida de datos en solicitudes simultáneas", "Normalización de variables"])]),
     ("3. Evaluación y cálculo del score híbrido", [
         ("3.1 Filtros de política", "F3.1 Motor de Reglas y Políticas", ["Edad y capacidad mínima", "Mora vigente propia y externa", "Umbral de sobreendeuda-miento"]),
         ("3.2 Capacidad de pago", "F3.2 Indicadores Financieros", ["Ratio cuota / ingreso con piso INEC", "Endeudamiento consolidado", "Flujo de caja disponible"]),
-        ("3.3 Modelo de scoring", "Scoring Híbrido 60/40", ["PD interna: XGBoost o KISS GLM v15", "PD maestra con 40 % Buró AVAL", "5 C's y pricing"]),
-        ("3.4 Segmen-tación", "F3.3 Rating de Riesgo", ["Puntos de corte sobre el score", "Categoría A, B, C, D o E", "Veredicto maestro"])]),
+        ("3.3 Modelo de scoring", "Scoring según producto", ["PD interna según metodología", "60/40 con ambas PD (ver §4.7)", "5 C's y pricing"]),
+        ("3.4 Segmen-tación", "F3.3 Rating de Riesgo", ["Score y corte solo con PD", "Categoría A–E solo con PD", "Veredicto maestro"])]),
     ("4. Decisión crediticia", [
-        ("4.1 Matriz de decisión automatizada", "F4.1 Evaluación en Matriz de Decisión Automatizada", ["Cruce de score y monto", "Contrastación contra la política de riesgo", "Dictamen automático sin dependencia externa"]),
+        ("4.1 Matriz de decisión automatizada", "F4.1 Evaluación en Matriz de Decisión Automatizada", ["Monto y score disponible", "Contrastación contra la política de riesgo", "Dictamen automático sin dependencia externa"]),
         ("4.2 Revisión manual / comité", "F4.2 Gestión de Comité y Revisión de Crédito", ["Análisis de casos en zona gris o excepción", "Evaluación y fallo para montos altos"]),
-        ("4.3 Definición de condiciones por línea", "F4.3 Estructuración de Condiciones por Línea", ["Tasa de interés según riesgo y línea", "Plazo y cupo aprobado", "Garantías y seguros requeridos"])]),
+        ("4.3 Definición de condiciones por línea", "F4.3 Estructuración de Condiciones por Línea", ["Tasa por producto y pricing", "Plazo y cupo según capacidad", "Garantías y seguros requeridos"])]),
     ("5. Formalización y desembolso", [
         ("5.1 Validación del expediente", "F5.1 Control Operativo del Expediente Aprobado", ["Verificación de aprobación (fábrica / comité)", "Revisión de la ficha del socio", "Situación económica y declaraciones (PEPS)"]),
         ("5.2 Instrumentación y firma", "F5.2 Instrumentación y Firma de la Operación", ["Registro según tipo (original / renovación)", "Contrato, pagaré, garantías y tabla de amortización", "Firma y validación con cédula"]),
@@ -165,11 +165,11 @@ FIGURAS = {
          ("CU-1.3 Recolección documental", [("Recolección de ingresos y roles de pago", I, 3), ("Recepción de declaraciones tributarias", I, 3), ("Registro de respaldos y garantías", X, 3)])]),
     "cu-03": lambda: caso_de_uso("CU-03 — Sistema de Evaluación y Cálculo del Score Híbrido — Etapa 3 (automático)",
         [(["Analista de", "Riesgo Crediticio"], [3])],
-        [["Motor de Reglas y", "BD de Políticas"], ["Motor Financiero", "(piso INEC)"], ["KISS GLM v15", "y scoring-ml"], ["Motor de Segmentación", "(categorías A–E)"]],
+        [["Motor de Reglas y", "BD de Políticas"], ["Motor Financiero", "(piso INEC)"], ["KISS y scoring-ml", "o Nanocrédito"], ["Motor de Segmentación", "(categorías A–E)"]],
         [("CU-3.1 Aplicar filtros de política", [("Validación de edad y capacidad mínima", I, 0), ("Verificación de mora vigente", I, 0), ("Control de umbral de sobreendeudamiento", I, 0)]),
          ("CU-3.2 Analizar capacidad de pago", [("Ratio cuota / ingreso con piso de gasto INEC", I, 1), ("Evaluación de endeudamiento", I, 1), ("Determinación de flujo de caja disponible", I, 1)]),
-         ("CU-3.3 Aplicar modelo de scoring híbrido", [("Inferencia de la PD interna (XGBoost o GLM v15)", I, 2), ("PD maestra = 60 % interna + 40 % Buró AVAL", I, 2), ("Evaluación de las 5 C's y pricing", I, 2)]),
-         ("CU-3.4 Segmentar riesgo crediticio", [("Evaluación de puntos de corte (cut-offs)", I, 3), ("Categoría (A, B, C, D, E) y veredicto maestro", I, 3)])], cadena=True),
+         ("CU-3.3 Aplicar modelo de scoring híbrido", [("PD interna según producto y datos", I, 2), ("60/40 con dos PD. Excepciones en §4.7", I, 2), ("Evaluación de las 5 C's y pricing", I, 2)]),
+         ("CU-3.4 Segmentar riesgo crediticio", [("Score y corte solo con PD válida", I, 3), ("Veredicto y categoría A–E si hay PD", I, 3)])], cadena=True),
 }
 
 if __name__ == "__main__":

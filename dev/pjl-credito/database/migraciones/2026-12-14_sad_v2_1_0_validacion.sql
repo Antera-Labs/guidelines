@@ -50,8 +50,21 @@ BEGIN
   SELECT COUNT(*) INTO n FROM tb_decision d WHERE NOT EXISTS (SELECT 1 FROM tb_evaluacion e WHERE e.id_evaluacion = d.id_evaluacion);
   exige(n = 0, 'toda decisión apunta a una evaluación');
   -- Las evaluaciones históricas del modelo nano-digital-v2 (50/50) conservan su valor original.
-  SELECT COUNT(*) INTO n FROM tb_evaluacion WHERE modelo <> 'nano-digital-v2' AND ABS(pd_maestra - (0.6 * pd_interna + 0.4 * pd_buro)) > 0.00002;
-  exige(n = 0, 'PD maestra = 0,60·PD interna + 0,40·PD buró en todas las evaluaciones');
+  -- ADR 0008: validar el relleno por separado. Tres unos no demuestran una mezcla financiera.
+  SELECT COUNT(*) INTO n FROM tb_evaluacion
+   WHERE modelo = 'nano-digital-v2-sin-pd'
+     AND (pd_interna <> 1 OR pd_buro <> 1 OR pd_maestra <> 1 OR score_num <> 0 OR categoria <> 'E' OR punto_corte <> 0);
+  exige(n = 0, 'Nanocrédito sin PD: seis rellenos de persistencia');
+  SELECT COUNT(*) INTO n FROM tb_evaluacion
+   WHERE modelo NOT IN ('nano-digital-v2', 'nano-digital-v2-sin-pd')
+     AND JSON_VALUE(detalle, '$.riesgo.fuentePdBuro') = 'SIN_HISTORIAL'
+     AND (pd_maestra <> pd_interna OR pd_buro <> pd_interna);
+  exige(n = 0, 'KISS sin historial: PD maestra e interna iguales y copia técnica en pd_buro');
+  SELECT COUNT(*) INTO n FROM tb_evaluacion
+   WHERE modelo NOT IN ('nano-digital-v2', 'nano-digital-v2-sin-pd')
+     AND NVL(JSON_VALUE(detalle, '$.riesgo.fuentePdBuro'), 'LEGADO') <> 'SIN_HISTORIAL'
+     AND ABS(pd_maestra - (0.6 * pd_interna + 0.4 * pd_buro)) > 0.00002;
+  exige(n = 0, 'PD maestra 60/40 en evaluaciones híbridas y legado compatible');
   SELECT COUNT(*) INTO n FROM tb_producto_credito WHERE id_producto = 25 AND JSON_EXISTS(parametros_json, '$.niveles[2]');
   exige(n = 1, 'Producto 25 parametrizado en Oracle (Oro/Plata/Bronce)');
 END;

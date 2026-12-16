@@ -45,7 +45,7 @@ D.agregar_fila(B[10], ['2.2.0', '16/12/2026', 'Equipo Antera (propuesta)',
     '(Sección 5, ADR 0007); estado «Preparado» para los componentes objetivo probados en local; separación entre pricing y RAROC; '
     'garantía con respaldo validado; diagramas regenerados desde el código; variables que usa cada motor (Tabla 10.2); verificación manual del socio sin historial en el buró. '
     'Secciones nuevas: 4.5 Gobierno de modelos, 4.6 Fuentes financieras, 4.7 Variables alternativas y socios sin historial, 5 Decisiones de arquitectura, 9.5 Preparación institucional, 11.3 Verificación y conformidad, y 12.4 Protección de datos. '
-    'No cambia metas, casos de uso ni la fórmula 60/40. Aclara la fila 1.3.0: se eliminó el LLM, no el RAG (TF-IDF) que explica el dictamen.'])
+    'Conserva las metas y aclara las excepciones al 60/40. Aclara la fila 1.3.0: se eliminó el LLM, no el RAG (TF-IDF) que explica el dictamen.'])
 
 # ====================================================================== 1. Introducción
 rep('la descomposición del sistema a través de las 4+1 Vistas de Kruchten (Lógica, Procesos, Implementación, Despliegue y Casos de Uso).',
@@ -61,7 +61,7 @@ rep('Registro Civil (validación de datos sin biometría) y PLA/FT.',
     'Registro Civil (validación de datos sin biometría) y PLA/FT. La Tabla 2.1 indica cuáles de estas piezas operan en el prototipo y cuáles no.', ambito=B[26])
 rep('(con evolución móvil React Native .apk/.ipa)', '(con una app nativa React Native preparada y sin publicar)', ambito=B[24])
 rep('que opera junto al motor determinístico KISS GLM v15 en core-api como respaldo (fallback) para calcular la PD maestra híbrida (60 % PD interna + 40 % PD buró), las 5 C\'s y el pricing RAROC, y un Orquestador BPMN',
-    'que solo devuelve la PD de su modelo, los factores y la explicación. core-api combina la PD maestra híbrida (60 % PD interna + 40 % PD buró) y calcula las 5 C\'s y el pricing; su motor KISS GLM v15 da la PD interna '
+    'que solo devuelve la PD de su modelo, los factores y la explicación. core-api combina la PD maestra híbrida cuando tiene ambas fuentes (Sección 4.7) y calcula las 5 C\'s y el pricing; su motor KISS GLM v15 da la PD interna '
     'cuando scoring-ml no responde o su modelo no está aprobado. Completa la capa un Orquestador BPMN', ambito=B[25])
 rep('Pipelines automatizados (.github/workflows/ci-cd.yml)', 'Siete flujos de GitHub Actions (.github/workflows)', ambito=B[30])
 rep('biblioteca JVM shared-core-security.jar y paquete NPM interno @pjl/shared-contracts.',
@@ -104,15 +104,42 @@ rep('y el registro de respaldos y garantías en el RepositorioExpedienteDigital.
     'y el registro de respaldos y garantías en el RepositorioExpedienteDigital. Una garantía solo aporta cobertura al score cuando su documento de respaldo, '
     'con el tipo y el valor, está validado; el valor declarado sin respaldo no puntúa. Entregables', ambito=B[48])
 # CU-03
+for i in (63, 68, 72, 80):
+    rep('reporte y Score AVAL', 'reporte de AVAL con score si existe', ambito=B[i])
+for i in (42, 75):
+    rep('la calificación de riesgo calculada automáticamente', 'la evaluación generada automáticamente', ambito=B[i])
 rep('evalúa automáticamente edad, antigüedad, mora vigente y sobreendeudamiento; si falla alguna regla dura, rechaza y detiene el flujo.',
     'evalúa automáticamente edad, mora vigente (la de la cooperativa y la del sistema financiero), sobreendeudamiento, listas restrictivas y, en el Nanocrédito, '
     'la antigüedad; si falla alguna regla dura, el dictamen es Rechazado y la solicitud se cierra.', ambito=B[83])
-rep('ejecuta el modelo de scoring híbrido en scoring-ml (FastAPI/XGBoost con explicación RAG basada en TF-IDF, y respaldo determinístico KISS GLM v15 en core-api) calculando la PD maestra',
-    'obtiene la PD interna de scoring-ml (FastAPI/XGBoost, con explicación RAG basada en TF-IDF) o del KISS GLM v15 de core-api, y core-api calcula la PD maestra', ambito=B[78])
+D.poner(leyenda(38, 'Los casos de uso'), 'El mapa de capacidades de la cooperativa (modelo_score_crediticio_v4.archimate) organiza el proceso en seis etapas (CU-01 a CU-06). '
+    'Con dos PD válidas se combina 60 % de la interna y 40 % de la del buró. La Sección 4.7 explica las excepciones.')
+rep('y la PD externa del buró (40 % de la PD maestra)', 'y los datos disponibles del buró (Sección 4.7)', ambito=B[42])
+rep("PD maestra = 60 % PD interna XGBoost/GLM v15 + 40 % PD buró AVAL, 5 C's y pricing RAROC", 'según producto y disponibilidad de datos, Sección 4.7', ambito=B[42])
+rep('categorías A–E y veredicto maestro', 'categoría A–E si hay PD y veredicto maestro', ambito=B[42])
+rep(' (60 % Interno / 40 % Buró AVAL)', '', ambito=B[74])
+rep('Inferencia PD interna (scoring-ml XGBoost + RAG TF-IDF o respaldo KISS GLM v15)', 'PD interna según producto y datos disponibles', ambito=B[75])
+rep('Combinación PD maestra = 60 % PD interna + 40 % PD Buró AVAL', 'Combinación 60/40 si existen ambas PD (Sección 4.7)', ambito=B[75])
+rep('Asignación de categoría (A, B, C, D, E)', 'Asignación de categoría A–E si hay PD', ambito=B[75])
+D.poner(leyenda(78, 'Tercera etapa'), 'La evaluación automática aplica filtros (CU-3.1) y calcula la capacidad según el producto (CU-3.2). '
+    'CU-3.3 determina la PD cuando dispone de datos suficientes (Sección 4.7). CU-3.4 registra el veredicto, su fundamento y los indicadores disponibles.')
+for parrafo in D.parrafos(B[83]):
+    if D.texto(parrafo).startswith('CU-3.3'):
+        D.poner(parrafo, 'CU-3.3. KISS usa XGBoost o GLM v15, las cinco C y el pricing. El Nanocrédito usa el puntaje del producto. Con ambas PD se aplica 60/40 (Sección 4.7).')
+    elif D.texto(parrafo).startswith('CU-3.4'):
+        D.poner(parrafo, 'CU-3.4. El analista recibe el dictamen y su fundamento. Solo con PD válida se asignan score, corte y categoría A–E.')
+D.poner(leyenda(88, '• Queda calculado'), '• Queda registrada la evaluación en tb_evaluacion (CU-3.3) y el veredicto en tb_decision (CU-3.4 y CU-4.1). '
+    'Score y categoría requieren PD válida (Sección 4.7).')
 # CU-04
-rep('realizando el cruce del Score AVAL contra el monto solicitado', 'realizando el cruce del score híbrido contra el monto solicitado', ambito=B[93])
-rep('según el perfil AVAL', 'según el perfil de riesgo', ambito=B[93])
-rep('la calificación de riesgo AVAL (categoría A, B, C, D, E)', 'la calificación de riesgo del score híbrido (categoría A, B, C, D, E)', ambito=B[95])
+for i in (90, 101):
+    rep('score vs. monto solicitado', 'monto y score disponible', ambito=B[i])
+for i in (90, 103):
+    rep('tasa de interés según riesgo', 'tasa según producto y pricing (SD-04)', ambito=B[i])
+rep('realizando el cruce del Score AVAL contra el monto solicitado', 'contrastando el monto con el score cuando existe', ambito=B[93])
+rep('según el riesgo (diferenciada entre consumo y vivienda)', 'según producto y pricing (SD-04)', ambito=B[93])
+rep('según el perfil AVAL', 'según la capacidad y la decisión', ambito=B[93])
+rep('cruce de score vs. monto solicitado', 'análisis del monto y del score disponible', n=2, ambito=B[98])
+rep('tasa de interés según riesgo', 'tasa según producto y pricing (SD-04)', ambito=B[98])
+D.poner(leyenda(95, '• Debe haberse obtenido'), '• Deben constar la evaluación del CU-03 y sus filtros. En el caso sin PD de la Sección 4.7 no se exige categoría.')
 D.despues(B[93], p(
     'Pendiente de confirmación: este caso de uso asigna la definición de condiciones (CU-4.3) al AsesorNegocios, mientras que DC-04, SD-04 y la Tabla 7.3 la '
     'asignan al AnalistaCredito. El prototipo sigue a DC-04 y SD-04. La cooperativa debe confirmar el rol; aquí no se cambia el actor.'))
@@ -127,36 +154,43 @@ D.despues(B[123], p(
     'la PD estimada y la mora real del Nanocrédito. En este documento, «previsión» (CU-06) y «provisión» (DC-06 y SD-06) designan el mismo valor: PD × LGD × EAD.'))
 # §4.2 Diagramas: solo cambian los que no reflejaban la garantía respaldada o el score híbrido
 D.imagen(B[136], png('cu-01'), 'Figura 4.1. CU-01: Solicitud y captación')
-rep('CU-03: Evaluación y Cálculo del Score (AVAL)', 'CU-03: Evaluación y Cálculo del Score Híbrido (60 % interno / 40 % AVAL)', ambito=leyenda(139, 'Figura 4.3'))
+rep('CU-03: Evaluación y Cálculo del Score (AVAL)', 'CU-03: Evaluación y Cálculo del Score Híbrido (Sección 4.7)', ambito=leyenda(139, 'Figura 4.3'))
 D.imagen(B[140], png('cu-03'), 'Figura 4.3. CU-03: Evaluación y cálculo del score híbrido')
 
 # §4.3 Metodología
+rep(' (Modelo Híbrido 60 % / 40 %)', '', ambito=B[151])
+rep('Combina la Probabilidad de Incumplimiento interna (60 %, estimada por scoring-ml XGBoost o por el modelo logístico KISS GLM v15) con la PD derivada del Buró AVAL (40 %): PD_maestra = 0.60 × PD_interna + 0.40 × PD_buró.',
+    'Con ambas PD válidas, PD maestra = 60 % PD interna + 40 % PD buró. Sin historial, KISS conserva la interna y el Nanocrédito queda sin PD (Sección 4.7).', ambito=B[151])
+rep('Transforma la PD maestra', 'Con PD válida, transforma la PD maestra', ambito=B[153])
 leyenda(152, 'Pricing Ajustado por Riesgo')
 rep('Determina la tasa de interés objetivo incorporando costo de fondeo, gastos operativos, pérdida esperada (PD × LGD × EAD) y retorno mínimo requerido sobre el '
     'capital económico asignado al segmento.',
-    'Son dos cálculos distintos. Pricing: TNA objetivo = costo de fondeo + gasto operativo + PD maestra × LGD + margen; la tasa aplicable es la mayor entre el '
-    'tarifario y la TNA objetivo, sin pasar el techo legal. Los techos se convierten de TEA a TNA con 12 × ((1 + TEA)^(1/12) − 1). '
+    'Son dos cálculos distintos. Pricing: TNA objetivo = costo de fondeo + gasto operativo + PD maestra × LGD + margen; en KISS la tasa de evaluación es '
+    'máx(tarifario, mín(TNA objetivo, techo)). Si el tarifario supera el techo, el motor lo señala con tarifaSuperaTecho y conserva el piso. Esto requiere revisión institucional. Los techos se convierten de TEA a TNA con 12 × ((1 + TEA)^(1/12) − 1). '
     'RAROC: (tasa − fondeo − gasto operativo − PD × LGD) / capital económico, y se compara con el costo del capital. Solo se calcula con capital económico y costo del '
     'capital oficiales; sin ellos queda sin valor.', ambito=B[152])
 rep('Colateral (respaldo y garantías)', 'Colateral (garantías con respaldo validado)', ambito=B[150])
 D.despues(B[153], p(
     'El modelo de scoring-ml interviene en producción solo si tiene acta de aprobación (Sección 4.5). Si no la tiene, si el servicio no responde en 3 segundos o si '
     'está caído, la PD interna es la del KISS GLM v15. La figura 4.7 muestra el recorrido completo. Ningún LLM participa en la decisión.'),
-    *D.figura('4.7', 'Motor de scoring híbrido: entradas, filtros, PD maestra 60/40, 5 C\'s, pricing y veredicto.', png('scoring-hibrido')),
-    v('PD del buró', 'si AVAL no entrega una PD, se deriva de su score con la curva del libro v15: PD = 1 / (1 + e^−(5,907 − 0,010455 × score)). Un score de 710 equivale a 18 % y uno de 820, a 6,5 %.'),
+    *D.figura('4.7', 'Motor de scoring híbrido: entradas, filtros, PD según disponibilidad, 5 C\'s, pricing y veredicto.', png('scoring-hibrido')),
+    v('PD del buró', 'con score positivo y sin PD directa, se deriva de ese score con la curva del libro v15: PD = 1 / (1 + e^−(5,907 − 0,010455 × score)). Un score de 710 equivale a 18 % y uno de 820, a 6,5 %.'),
     v('Peso 60/40', 'lo fija la versión 2.1.0. Los libros de la cooperativa no traen un estudio que lo respalde, y el del Nanocrédito usaba 50/50. Riesgos debe ratificarlo con datos.'),
     v('Uso de las 5 C\'s', 'forman un índice de 0 a 100 (Carácter 25 %, Capacidad 30 %, Capital 20 %, Colateral 15 %, Condiciones 10 %). No cambian la PD ni la tasa: solo intervienen en el veredicto. '
-      'La aprobación automática exige 65 puntos o más; con menos, el caso va al comité si la tasa compensa el riesgo y se rechaza si no.'),
+      'En la vía ordinaria con historial y sin garantía autoliquidable, la aprobación automática exige 65 puntos o más; con menos, el caso va al comité si la tasa compensa el riesgo y se rechaza si no.'),
     v('Buró en una sola parte', 'ni el GLM v15 ni scoring-ml usan datos del buró para la PD interna, así que en estos productos el buró no se cuenta dos veces. En el Nanocrédito sí ocurre (Sección 4.4).'))
 
 # §4.4 Nanocrédito
 T = B[156]
 rep('consentimiento LOPDP firmado y antigüedad mínima cumplida.',
-    'consentimiento LOPDP firmado y antigüedad mínima cumplida. Mientras la cooperativa no defina esa antigüedad, el caso pasa a verificación manual.', ambito=T)
-rep('y su score híbrido para clasificarlo', 'y su score híbrido (PD 60/40, no la mezcla 50/50 del módulo Excel; más de 3 consultas al buró en 30 días restan 5 puntos) para clasificarlo', ambito=T)
+    'consentimiento LOPDP firmado y antigüedad mínima cumplida. Sin antigüedad parametrizada solo se deriva si supera los demás filtros.', ambito=T)
+rep('Evalúa el comportamiento interno del socio y su score híbrido para clasificarlo automáticamente en tres niveles operativos',
+    'Con buró, el puntaje sobre 100 (más de 3 consultas en 30 días restan 5 puntos) permite alcanzar uno de tres niveles', ambito=T)
+rep('Cada nivel (Oro, Plata, Bronce) asigna sin intervención manual el monto máximo preaprobado, el plazo permitido y la tasa preferencial parametrizada en Oracle (tarifario Producto 25), habilitando formalización y acreditación inmediata.',
+    'El nivel limita monto y plazo. La tasa depende del perfil laboral. Solo la aprobación automática genera la oferta sin intervención manual.', ambito=T)
 
 D.despues(T,
-    p('PD interna del Nanocrédito: MotorNanocredito no llama a scoring-ml ni al GLM v15. El puntaje asigna el nivel y cada nivel tiene una PD parametrizada en Oracle (producto 25); esa es la PD interna que entra en el 60/40.'),
+    p('PD interna del Nanocrédito: MotorNanocredito no llama a scoring-ml ni al GLM v15. Con buró usa la PD del nivel o, si no lo alcanza, la de rechazo sin nivel. Solo con ambas PD se aplica el 60/40. Sin historial no se usa la PD de rechazo (Sección 4.7).'),
     p('Punto por resolver: el buró da hasta 40 de los 100 puntos que fijan el nivel y vuelve a pesar 40 % en la PD maestra, de modo que se cuenta dos veces. La regla viene del libro de la cooperativa combinado con el 60/40 de la '
       'versión 2.1.0. El sistema la aplica tal cual; cambiarla corresponde a Riesgos.'))
 
@@ -194,7 +228,7 @@ D.antes(leyenda(158, '6. VISTA LÓGICA'),
         ['Módulo Scoring, Pricing y RAROC v15.0', 'Coeficientes del GLM, piso INEC, 5 C\'s, LGD, pricing y conversión TEA a TNA.',
          'MotorScoring. Las pruebas comparan los resultados con las celdas del libro.', 'El libro llama «prima RAROC» a un margen fijo. El sistema separa margen y RAROC (Sección 4.3).'],
         ['Módulo Nanocrédito Digital v2', 'Filtros, puntaje, niveles Oro, Plata y Bronce, y backtesting.',
-         'MotorNanocredito y BacktestingNano. Los parámetros están en Oracle (producto 25).', 'El libro mezcla la PD 50/50 y puntúa biometría. El sistema usa 60/40 y no usa biometría.'],
+         'MotorNanocredito y BacktestingNano. Los parámetros están en Oracle (producto 25).', 'El libro mezcla la PD 50/50 y puntúa biometría. El sistema usa 60/40 con ambas PD y prescinde de biometría.'],
         ['Consolidado de préstamos', 'Historial de operaciones de crédito.', 'Solo para validar modelos, en local y sin identificadores.', 'Contiene datos personales: no se guarda en el repositorio ni en las imágenes.'],
     ], [1900, 2400, 2560, 2500]),
     p('Los libros no traen tres parámetros: la tasa del seguro de desgravamen, el capital económico con su costo, y la antigüedad mínima para el Nanocrédito. Cada valor se registra '
@@ -213,10 +247,14 @@ D.antes(leyenda(158, '6. VISTA LÓGICA'),
     ], [1960, 2700, 2300, 2400]),
     p('Los pesos de las variables nuevas no se inventan: se estiman con datos históricos de la cooperativa. El camino previsto es ampliar el GLM v15, que es explicable, y comparar AUC y calibración con y sin las variables '
       'alternativas, en general y en el segmento de negocio propio.'),
+    v('Respuesta de AVAL', 'un score positivo permite derivar la PD del buró. Un 404 de socio desconocido o un score null indican ausencia de historial. '
+      'El vector también normaliza el 0 numérico a null hasta que AVAL confirme su significado. La consulta conserva el dato recibido (Tabla 10.2).'),
     v('Socio sin historial en el buró', 'si AVAL no tiene score del socio, el sistema no supone uno. Primero se aplican los filtros objetivos (edad, mora, listas, capacidad, endeudamiento y elegibilidad), que siguen rechazando aunque una póliza cubra el monto. '
       'Si los pasa, el dictamen es Sujeto a Verificación: nunca se aprueba de forma automática ni se rechaza por riesgo. En el KISS la PD maestra usa solo la PD interna. Decisión: ADR 0008.'),
     v('Nanocrédito sin historial', 'su PD sale de un puntaje en el que el buró vale 40 de 100, así que sin buró la PD, el score, la categoría y la TNA óptima quedan no determinados. La capacidad se valida con el flujo. '
-      'El comité ve el puntaje disponible, sobre 60, y el monto que soporta el flujo. Usar otra PD exige una calibración aprobada por Riesgos.'),
+      'El comité ve el puntaje parcial sobre 60. El límite de capital en USD (cupo.flujo) es el mayor valor presente entre niveles, sin asignar uno. '
+      'Se usa la cuota de cada nivel (ingreso por factor de flujo), la tasa del perfil y el menor plazo entre el pedido y el máximo del nivel, con redondeo al dólar. Usar otra PD exige una calibración aprobada por Riesgos.'),
+    v('Póliza autoliquidable', 'en KISS con historial, la cobertura back-to-back permite aprobar aunque falle la capacidad. Sin historial esta excepción no opera. Riesgos debe ratificar la diferencia.'),
     v('Buró sin respuesta', 'no equivale a no tener historial. La consulta falla con un error, la solicitud conserva su etapa y el analista la repite.'),
     v('Decisión pendiente de Riesgos', 'reducir el peso del buró cuando el historial es corto, o dar al socio sin historial un cupo inicial automático, cambia la fórmula 60/40. Requiere una política y parámetros aprobados; el sistema no lo aplica.'))
 
@@ -228,14 +266,14 @@ D.antes(B[158],
     D.pie_tabla('Tabla 5.1. Registro de decisiones de arquitectura.'),
     D.tabla(['ADR', 'Decisión', 'Motivo y consecuencia', 'Estado'], [
         ['0001', 'Oracle 23, esquema SCORE_PJL, como única base transaccional.', 'Claves IDENTITY, sin PostgreSQL ni NoSQL. Los cambios van por migraciones con reversión y validación.', 'Aceptada'],
-        ['0002', 'PD maestra 60/40 y ningún LLM en la decisión.', 'Se aplica también al Nanocrédito. El RAG (TF-IDF) solo explica.', 'Aceptada'],
+        ['0002', 'PD maestra 60/40 con ambas fuentes y ningún LLM en la decisión.', 'Se aplica también al Nanocrédito. El RAG (TF-IDF) solo explica.', 'Aceptada'],
         ['0003', 'Consolidación en paralelo y evaluación por evento, después del commit.', 'CU-03 y CU-4.1 no tienen endpoint público. Si core-api cae, el programador retoma la solicitud.', 'Aceptada'],
         ['0004', 'Integraciones por adaptador; simuladores solo en desarrollo y UAT.', 'En producción la aplicación no arranca con simuladores.', 'Aceptada'],
         ['0005', 'Redis opcional y deshabilitado.', 'Ningún componente depende de él.', 'Aceptada'],
         ['0006', 'Kubernetes y programador con candado en Oracle.', 'Con varias réplicas, cada tarea diaria la ejecuta una sola.', 'Aceptada'],
         ['0007', 'core-api en Spring Boot 4.1.3 y Groovy 5, en lugar de 3.5 y 4.', 'Cierra CVE-2026-47884 y CVE-2026-47890, que no tienen corrección pública en la línea 3.5.',
          'Aceptada técnicamente. Pendiente de aprobación arquitectónica'],
-        ['0008', 'El socio sin historial en el buró pasa a verificación manual.', 'No se imputa un score. La PD maestra es la PD interna; en el Nanocrédito queda no determinada. Sustituye un valor supuesto de 600 que permitía decidir sin una persona.',
+        ['0008', 'Sin historial, solo se deriva si se superan los filtros.', 'No se imputa un score. En KISS la PD maestra es la PD interna. En el Nanocrédito queda no determinada. Sustituye un valor supuesto de 600 que permitía decidir sin una persona.',
          'Aceptada técnicamente. Pendiente de ratificación de Riesgos'],
     ], [700, 3000, 3760, 1900]),
     p('Sobre el ADR 0007: si se rechaza, core-api vuelve a Spring Boot 3.5 y quedan abiertas las dos vulnerabilidades críticas, porque su corrección en esa línea solo existe con '
@@ -284,8 +322,11 @@ for i, viejo, nuevo in ((213, 'Etapa 1 (mensajes 1–8):', 'Etapa 1:'), (214, 'E
                         (216, 'Etapa 4 (22–29):', 'Etapa 4:'), (217, 'Etapa 5 (30–36):', 'Etapa 5:'), (218, 'Etapa 6 (37–43):', 'Etapa 6:')):
     rep(viejo, nuevo, ambito=B[i])
 rep('la CoreAPI verifica consentimiento y cifrado con el GuardrailLOPDP', 'la CoreAPI verifica el consentimiento', ambito=B[213])
-rep('con los cut-offs oficiales', 'con los puntos de corte vigentes', ambito=B[215])
-rep('devuelve la PD, el Score (0–1000) y la explicación (RAG), y se segmenta', 'devuelve la PD y la explicación (RAG), core-api calcula la PD maestra y el Score (0–1000), y se segmenta', ambito=B[215])
+rep('→ PD, Score (0–1000), categoría A–E y explicación', '→ evaluación explicada, con score y categoría solo si hay PD', ambito=B[209])
+rep('recibirResultadoScoring(score, categoría)', 'Resultado de SD-03', ambito=B[209])
+D.poner(B[215], '• Etapa 3. Se aplican filtros y capacidad. Solo con PD válida se calculan el score y la categoría A–E (Sección 4.7).')
+rep('JSON con score, dictamen', 'JSON con score si existe, dictamen', ambito=B[216])
+rep('el comité registra su fallo (POST /api/v1/decisiones/{id}/comite)', 'el comité registra su fallo (PUT /api/v1/decisiones/{id}/comite/fallo)', ambito=B[216])
 for bloque, nombre in zip((220, 227, 234, 242, 249, 256, 263), [f'sd-0{n}' for n in range(7)]):
     D.imagen(B[bloque], png(nombre), D.texto(B[bloque - 1]))
 D.poner(leyenda(222, 'Participan ClienteSolicitante'),
@@ -299,17 +340,26 @@ D.poner(leyenda(236, 'Flujo completamente automático'),
     'Flujo completamente automático. Participan EvaluacionServicio, ParametroServicio, MotorScoring, MotorNanocredito, ScoringMlCliente, scoring-ml y Oracle. EvaluacionServicio lo inicia en alConsolidar, '
     'al recibir el evento «DatosConsolidados» después del commit; el analista no inicia ni calcula el modelo.')
 rep('dictamen Rechazado (filtro de política), notificación de rechazo al analista y fin de la evaluación.',
-    'dictamen Rechazado (filtro de política), notificación de rechazo al analista y cierre de la solicitud, sin pasar por el comité. El motor calcula igualmente los indicadores de CU-3.2 a CU-3.4: '
-    'tb_evaluacion los exige (Sección 10.3) y sirven para explicar el rechazo.', ambito=B[237])
-rep('variables alternativas dtb_feature_vector_local en Oracle', 'variables alternativas de tb_feature_vector_local en Oracle', ambito=B[239])
-rep('en respaldo) combinando 60 % PD interna + 40 % PD buró AVAL, 5 C\'s y RAROC, calcula la probabilidad de default (PD) y la transforma a Score (0–1000) mediante evaluarScoringHibrido(indicadores, featureVector) en el '
-    'scoring-ml (XGBoost + RAG, respaldo KISS GLM v15).',
-    'en respaldo) para obtener la PD interna. Después MotorScoring, en core-api, combina 60 % PD interna + 40 % PD buró AVAL, calcula las 5 C\'s y el pricing, y transforma la PD maestra a Score (0–1000).', ambito=B[239])
-rep('La explicación con referencia a la política (RAG) acompaña al Score.',
-    'La explicación con referencia a la política (RAG) acompaña al Score. Fragmento alt: [scoring-ml responde y, en producción, el modelo está aprobado] usa XGBoost; en otro caso usa KISS GLM v15. Fragmento alt: [el buró no tiene historial del socio] la PD maestra es la PD interna y el dictamen, Sujeto a Verificación (Sección 4.7).', ambito=B[239])
+    'dictamen Rechazado (filtro de política), notificación de rechazo al analista y cierre de la solicitud, sin pasar por el comité. El motor guarda los indicadores disponibles de CU-3.2 a CU-3.4. '
+    'Los rellenos técnicos se identifican en la Sección 10.3.', ambito=B[237])
+D.poner(leyenda(239, '• CU-3.3'),
+    '• CU-3.3 Aplicar modelo de scoring: Con ambas PD, core-api combina 60 % interna y 40 % del buró. En KISS usa XGBoost si responde y el modelo está habilitado, o GLM v15 como respaldo. '
+    'El Nanocrédito usa su propio motor. Fragmento alt [sin historial] (Sección 4.7). En KISS la PD maestra es la interna. En Nanocrédito (nano-digital-v2-sin-pd) queda sin determinar. '
+    'Los filtros obligatorios tienen precedencia. Solo si los supera, incluida la capacidad, el socio sin historial pasa a Sujeto a Verificación.')
+D.poner(leyenda(240, '• CU-3.4'),
+    '• CU-3.4 Segmentar riesgo crediticio: Solo con PD válida se calculan el score (0–1000), el corte y la categoría A–E. Sin PD, el analista recibe el estado, el motivo, los filtros y los datos disponibles '
+    'para SD-04. El puntaje parcial sobre 60 no sustituye al score crediticio.')
+rep('cruza el score con el monto solicitado', 'evalúa el monto y el score cuando existe', ambito=B[245])
 D.poner(leyenda(244, 'Participan AnalistaCredito, ComiteCredito'),
     'Participan AnalistaCredito, ComiteCredito, DecisionController, EvaluacionServicio (matriz), SolicitudServicio (comité y condiciones), MotorScoring y Oracle. '
     'Inicia cuando EvaluacionServicio guarda la evaluación de SD-03.')
+D.despues(B[246], p('Al aprobar, el comité debe respetar el monto solicitado y la capacidad. En Nanocrédito el límite evaluado es cupo.flujo sin historial o cupo.final con nivel. '
+    'Se verifica también el flujo al plazo propuesto, la cuota respecto del ingreso y la carga total. La API rechaza los excesos (422) antes de guardar el fallo o cambiar la oferta.'))
+D.poner(leyenda(247, '• CU-4.3'),
+    '• CU-4.3 Definir condiciones: Con aprobación final, PUT /api/v1/decisiones/{id}/condiciones permite fijar y ajustar monto, plazo y garantías dentro del monto aprobado y la capacidad, antes de aceptar o firmar. '
+    'El Nanocrédito aprobado automáticamente genera su oferta por nivel. Una verificación requiere fallo favorable. El rechazo cierra la solicitud.')
+D.despues(B[247], p('La categoría A–E no fija la tasa. MotorScoring.condiciones toma el máximo entre tasa del producto y pricing.tasaAplicable × 100, redondeado hacia arriba a dos decimales. '
+    'KISS aplica la fórmula de la Sección 4.3. En Nanocrédito ambas tasas corresponden al perfil del producto 25. Su TNA óptima es solo una referencia y sin PD queda indeterminada.'))
 D.poner(leyenda(251, 'Participan SocioSolicitante'),
     'Participan SocioSolicitante, OficialOperaciones, JefeAgencia, FormalizacionController, SolicitudServicio, ContabilidadServicio, PKG_CREDITO, CoreBancarioCliente y Oracle.')
 rep('CoreCooperativa acredita fondos y debita valores, y JefeAgencia',
@@ -321,9 +371,9 @@ rep('y la CoreAPI publica el reporte de provisiones al analista.', 'y la CoreAPI
 T = B[267]
 rep('Dispara iniciarEvaluacionAutomatica(idSolicitud) sin intervención del analista.', 'Dispara EvaluacionServicio.alConsolidar sin intervención del analista.', ambito=T)
 rep('Dictamen Rechazado (filtro de política) y notificación; no se calcula capacidad de pago ni score.',
-    'Dictamen Rechazado (filtro de política) y notificación; la solicitud se cierra sin comité. Los indicadores se calculan y se guardan para explicar el rechazo.', ambito=T)
+    'Dictamen Rechazado (filtro de política) y notificación; la solicitud se cierra sin comité. Se guardan los indicadores disponibles para explicar el rechazo.', ambito=T)
 D.agregar_fila(T, ['SD-03', 'alt', '[modelo disponible y aprobado] / [sin respuesta en 3 s o no aprobado en producción]', 'PD interna de scoring-ml (XGBoost) o del respaldo KISS GLM v15.'])
-D.agregar_fila(T, ['SD-03', 'alt', '[el buró no tiene historial del socio]', 'PD maestra = PD interna y dictamen Sujeto a Verificación. Los filtros objetivos siguen rechazando.'])
+D.agregar_fila(T, ['SD-03', 'alt', '[el buró no tiene historial del socio]', 'KISS usa la PD interna. Nanocrédito queda sin PD, score ni categoría. Solo se deriva a verificación si supera los filtros (Sección 4.7).'])
 D.agregar_fila(T, ['SD-05 y SD-06', 'Bandeja de salida', 'Evento pendiente en INT_MENSAJE_SALIDA', 'El dato y su evento se guardan en la misma transacción. El envío al ESB es posterior y se reintenta.'])
 D.agregar_fila(T, ['SD-06', 'Candado del programador', '[fila de la tarea libre]', 'Con varias réplicas de core-api, solo una ejecuta cada tarea diaria; las demás la omiten.'])
 D.agregar_fila(B[272], ['GET /api/v1/reportes/diarios y /reportes/nanocredito/backtesting', 'SD-06', 'InterfazCartera', 'Consulta de los reportes de CU-6.3 ya generados. No ejecuta ningún cálculo de provisiones.'])
@@ -353,7 +403,7 @@ rep('y delimitando con borde punteado el componente opcional de caché (Redis):'
 rep('App Móvil (React Native)', 'App del Socio (React PWA)', ambito=B[289])
 rep(' (Rojo y Amarillo)', '', ambito=B[289])
 rep(' (Verde y Azul)', '', ambito=B[290])
-rep('como respaldo— combinando 60 % PD interna + 40 % PD Buró AVAL;', 'como respaldo—, y core-api combina 60 % PD interna + 40 % PD Buró AVAL;', ambito=B[290])
+rep('como respaldo— combinando 60 % PD interna + 40 % PD Buró AVAL;', 'como respaldo—, y core-api combina ambas PD si están disponibles (Sección 4.7);', ambito=B[290])
 rep(' (Azul y Zona Derecha)', '', ambito=B[291])
 D.despues(B[291], p(
     'Los tres párrafos anteriores describen la arquitectura objetivo. En el prototipo, el Ingress NGINX enruta hacia core-api, que valida el JWT y el consentimiento; las etapas las coordina core-api; '
@@ -429,10 +479,39 @@ D.despues(B[329],
     *D.figura('10.2', 'Modelo de datos: expediente de la solicitud y datos consolidados.', png('er-2')),
     *D.figura('10.3', 'Modelo de datos: evaluación, decisión, crédito, cartera y tablas de apoyo.', png('er-3')))
 rep('(vector de variables internas y externas para scoring-ml y KISS GLM v15)', '(vector de variables internas y externas; la Tabla 10.2 indica qué motor usa cada una)', ambito=B[329])
+rep('PD maestra 60/40', 'PD maestra cuando procede (Sección 4.7)', ambito=B[329])
 T = B[335]
-rep('PD interna (scoring-ml XGBoost o GLM v15) y PD Buró AVAL.', 'PD interna (scoring-ml XGBoost, GLM v15 o nivel del Nanocrédito) y PD Buró AVAL. Sin historial en el buró, pd_buro repite pd_interna; en el Nanocrédito las tres PD llevan un relleno que las vistas ocultan (Sección 4.7).', ambito=T)
-D.agregar_fila(T, ['modelo', 'VARCHAR2(40)', 'No', '-', 'Motor y versión que calculó la evaluación: glm-kiss-v15, el modelo de scoring-ml seguido de «+glm-v15», nano-digital-v2-h6040, o nano-digital-v2-sin-pd si la PD no se pudo determinar.'])
-D.agregar_fila(T, ['detalle', 'CLOB (JSON)', 'Sí', '-', '5 C\'s, capacidad, pricing, veredicto, origen de la PD interna y de la PD del buró, y pesos aplicados.'])
+D.antes(T, p('EvaluacionServicio.SIN_PD satisface las restricciones NOT NULL. Solo cuando modelo = nano-digital-v2-sin-pd, los seis rellenos siguientes son datos técnicos sin valor financiero. '
+    'Consultas, auditoría y consumidores deben leerlos como NULL, como en V_EVALUACION_SCORING, y excluirlos de la calibración. Una E o un cero por sí solos no identifican este caso.'))
+# Conserva las claves y separa las columnas agrupadas en el original.
+for fila in T.findall(qn('w:tr'))[3:]:
+    T.remove(fila)
+for campo, tipo, descripcion in [
+    ('modelo', 'VARCHAR2(40)', 'Motor y versión. nano-digital-v2-sin-pd identifica el Nanocrédito sin PD determinada.'),
+    ('pd_interna', 'NUMBER(6,5)', 'De 0 a 1. XGBoost, GLM v15 o parámetros del Nanocrédito. Relleno 1.0.'),
+    ('pd_buro', 'NUMBER(6,5)', 'De 0 a 1. Sin historial, KISS repite pd_interna y marca SIN_HISTORIAL. En Nanocrédito sin PD, relleno 1.0.'),
+    ('pd_maestra', 'NUMBER(6,5)', 'De 0 a 1. Con ambas fuentes, 60 % interna y 40 % buró. Excepciones en la Sección 4.7. Relleno 1.0.'),
+    ('score_num', 'NUMBER(4)', 'Score de 0 a 1000 con PD válida. Relleno 0.'),
+    ('categoria', 'VARCHAR2(2)', 'Riesgo A–E según el score. Relleno E sin PD. El nivel Oro, Plata o Bronce se guarda en detalle.puntaje.nivel.'),
+    ('punto_corte', 'NUMBER(4)', 'Umbral de la categoría. Relleno 0.'),
+    ('tasa_raroc', 'NUMBER(5,2)', 'Tasa aplicable de evaluación (%) por pricing en KISS o por perfil en Nanocrédito, incluso sin PD. La tasa final se guarda en tb_condicion_credito.tasa_nominal (CU-4.3).'),
+    ('factores_json', 'CLOB (JSON)', 'Factores de contribución disponibles.'),
+]:
+    D.agregar_fila(T, [campo, tipo, 'No', '-', descripcion])
+D.agregar_fila(T, ['detalle', 'CLOB (JSON)', 'Sí', '-', 'Capacidad, origen y pesos de las PD, pricing, veredicto y, según el motor, cinco C o puntaje y cupo.'])
+# Dar espacio a las descripciones sin cambiar el ancho ni el estilo de la tabla original.
+anchos = (1900, 1830, 920, 1050, 3660)
+for columna, ancho in zip(T.find(qn('w:tblGrid')).findall(qn('w:gridCol')), anchos):
+    columna.set(qn('w:w'), str(ancho))
+for fila in T.findall(qn('w:tr')):
+    for celda, ancho in zip(fila.findall(qn('w:tc')), anchos):
+        propiedades = celda.find(qn('w:tcPr'))
+        medida = propiedades.find(qn('w:tcW'))
+        if medida is None:
+            medida = propiedades.makeelement(qn('w:tcW'), {})
+            propiedades.insert(0, medida)
+        medida.set(qn('w:type'), 'dxa')
+        medida.set(qn('w:w'), str(ancho))
 D.despues(B[338],
     h3('Columnas y tablas de apoyo añadidas'),
     D.pie_tabla('Tabla 10.1. Columnas y tablas de apoyo del esquema SCORE_PJL.'),
@@ -460,7 +539,7 @@ D.despues(B[338],
         ['moraHistorica, ahorro', 'tb_datos_internos', 'Alternativa', '-', 'Ninguno: se guardan y no puntúan'],
         ['antiguedadMeses', 'tb_datos_internos', 'Interna', '-', 'Filtro del Nanocrédito'],
         ['garantia, valorGarantia', 'tb_documento, tb_datos_internos, tb_bien', 'Interna', 'Depósito a plazo o encaje de ahorro, según el producto, o garantía con respaldo validado. Sin ellos se propone un tipo según el monto: garante personal, sin valor, sobre USD 3.000, o el bien declarado sobre USD 20.000, que siempre va al comité.', 'GLM v15, LGD y Colateral; scoring-ml usa el tipo'],
-        ['scoreBuro, pdBuro', 'tb_consulta_externa', 'Buró', 'La PD se deriva del score. Sin historial quedan vacíos (Sección 4.7).', '40 % de la PD maestra, Carácter y puntaje del Nanocrédito. No entran en la PD interna del GLM v15 ni de scoring-ml'],
+        ['scoreBuro, pdBuro', 'tb_consulta_externa', 'Buró', 'score_buro conserva el 0 recibido o NULL sin puntaje. El vector trata ambos como null. El motor deriva la PD de un score positivo (Sección 4.7).', '40 % con ambas PD, Carácter y puntaje del Nanocrédito. No entran en la PD interna del GLM v15 ni de scoring-ml'],
         ['deudaVencida, demandaJudicial, cuotaSfn', 'tb_consulta_externa', 'Buró', 'Sin cuota del buró se usan los gastos financieros declarados.', 'Filtro de mora y capacidad de pago'],
         ['moraBuro24m, peorCalificacion, consultasBuro30d', 'tb_consulta_externa', 'Buró', 'Sin dato de consultas no se penaliza.', 'Filtros y puntaje del Nanocrédito'],
         ['socioActivo, identidadValidada, consentimientoVigente, listasOk, moraVigenteInterna', 'tb_socio, tb_validacion_kyc, tb_consentimiento_lopdp, tb_credito', 'Control', '-', 'Filtros: los cinco en el Nanocrédito; listas y mora propia en el KISS'],
@@ -492,10 +571,11 @@ D.antes(leyenda(347, '12. SEGURIDAD'),
       'iac/observabilidad/inclusion-y-cartera.sql. No fijan una meta: la línea base y los umbrales los aprueba Riesgos.'),
     D.pie_tabla('Tabla 11.3. Indicadores de inclusión y calidad de cartera, sin meta aprobada.'),
     D.tabla(['Indicador', 'Cómo se mide', 'Qué falta'], [
-        ['Aprobación por segmento', 'Aprobadas entre resueltas, para socios con negocio propio y el resto, con historial en el buró, sin él, sin consulta o sin información suficiente.', 'Tasa de aprobación anterior al sistema.'],
-        ['Rechazos automáticos por causa', 'Por elegibilidad, política, capacidad o riesgo, cada mes. Un rechazo automático cierra la solicitud, así que el comité no lo revierte: para detectar errores, Riesgos revisa una muestra.', 'Tamaño y frecuencia de la muestra.'],
+        ['INC-01 · Aprobación por segmento', 'Aprobadas entre resueltas por tipo de socio e historial. Prima la fuente explícita. En históricos, una consulta previa o simultánea con 0 o NULL indica ausencia de historial. Sin consulta o con consulta posterior se informa por separado.', 'Tasa de aprobación anterior al sistema.'],
+        ['INC-01b · Llamadas fallidas', 'Conteo de filas de tb_auditoria por mes y acción para INTEGRACION, rutas /buro o /central-riesgos. Acciones INTEGRACION_FALLA, INTEGRACION_CIRCUITO_ABIERTO e INTEGRACION_RESPUESTA_INVALIDA.', 'Sin denominador ni meta. Cuenta llamadas, no socios. Un fallo impide evaluar. Un éxito sin historial pertenece a INC-01 si se resuelve.'],
+        ['INC-02 · Rechazos automáticos por causa', 'Por elegibilidad, política, capacidad o riesgo, cada mes. Un rechazo automático cierra la solicitud, así que el comité no lo revierte: para detectar errores, Riesgos revisa una muestra.', 'Tamaño y frecuencia de la muestra.'],
         ['Mora por cosecha', 'Créditos que superaron 30 y 90 días de atraso, por trimestre de desembolso.', 'Mora histórica por cosecha y segmento.'],
-        ['Calibración en operación', 'PD estimada frente al impago observado, por modelo y categoría A–E.', 'Al menos un año de operación.'],
+        ['Calibración en operación', 'PD estimada frente al impago observado, por modelo y categoría A–E, excluyendo el modelo sin PD.', 'Al menos un año de operación.'],
         ['Evaluación retrospectiva', 'Aplicar el motor a solicitudes históricas aprobadas y rechazadas. De las rechazadas se sabe cuántas cambiarían de dictamen, no cuántas habrían pagado.', 'Solicitudes históricas con sus datos, incluidas las rechazadas.'],
     ], [2200, 4560, 2600]),
     p('La conformidad se informa con dos indicadores que no se mezclan. El primero es la conformidad con la versión oficial 2.1.0: requisitos verificados sobre el total de requisitos. El segundo es la coherencia de esta '
@@ -533,7 +613,7 @@ D.antes(leyenda(356, '13. INFORMACIÓN DE CONTACTO'),
     ], [1900, 4960, 2500]))
 
 # ====================================================================== Formato
-for i in (51, 57, 205, 213, 214, 215, 218, 224, 239, 252, 253, 254, 290, 307, 344, 345, 346, 359):
+for i in (51, 57, 205, 213, 214, 215, 218, 224, 239, 240, 247, 252, 253, 254, 290, 307, 344, 345, 346, 359):
     D.formato_vineta(B[i])
 for i in (137, 141, 143, 145):        # figuras 4.2, 4.4, 4.5 y 4.6: se conservan y reciben texto alternativo
     for x in B[i + 1].iter(qn('wp:docPr')):

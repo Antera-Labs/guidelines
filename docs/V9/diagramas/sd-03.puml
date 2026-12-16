@@ -17,8 +17,8 @@ E -> P : paraEvaluacion(idProducto, nanocredito)
 P -> DB : par_valor vigente
 alt producto 25 · Nanocrédito Digital v2
   E -> NN : evaluar(e, producto)
-  NN -> NN : puntaje → nivel → PD interna del nivel\nPD maestra = 60 % interna + 40 % buró
-  NN --> E : filtros, puntaje, nivel Oro/Plata/Bronce y oferta
+  NN -> NN : Con historial: puntaje y PD según nivel o rechazo\nPD maestra = 60 % interna + 40 % buró
+  NN --> E : filtros, puntaje y, si proceden, nivel y oferta
 else productos KISS GLM v15
   E -> C : pd(solicitud)
   C -> ML : POST /v1/pd
@@ -31,8 +31,8 @@ else productos KISS GLM v15
   group Motor KISS GLM v15 (core-api)
     M -> M : CU-3.1 filtros: edad, mora, demanda, sobreendeudamiento y listas
     M -> M : CU-3.2 capacidad: piso INEC, cuota francesa, endeudamiento
-    M -> M : CU-3.3 PD maestra =\n60 % interna + 40 % buró, 5 C's y pricing
-    M -> M : CU-3.4 score 0–1000, categoría A–E y veredicto
+    M -> M : CU-3.3 con ambas PD:\n60 % interna + 40 % buró, 5 C's y pricing
+    M -> M : CU-3.4 con PD: score 0–1000 y categoría A–E. Veredicto
   end
   M --> E : resultado con factores de contribución
   E -> C : explicacion(dictamen, motivo, factores)

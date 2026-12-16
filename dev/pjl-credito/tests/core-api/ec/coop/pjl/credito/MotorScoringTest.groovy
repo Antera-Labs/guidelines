@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito
 
 import ec.coop.pjl.seguridad.Cedula
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.control.MotorNanocredito
 import ec.coop.pjl.credito.control.MotorScoring
 import ec.coop.pjl.credito.control.EvaluacionServicio
@@ -309,6 +310,65 @@ class MotorScoringTest {
     }
 
     // ------------------------------------------------------------------ nanocrédito digital v2
+    @Test
+    void puntajeDelProveedorYVectorSonDistintos() {
+        assertEquals(710, EvaluacionServicio.puntajeBuro([scoreBuro: 710]))
+        [[scoreBuro: 0], [scoreBuro: null], [:], null].each { assertNull(EvaluacionServicio.puntajeBuro(it)) }
+        assertNull(nano.evaluar(nanoBase(scoreBuro: EvaluacionServicio.puntajeBuro([scoreBuro: 0])), producto25()).pd)
+    }
+
+    @Test
+    void limitesDelFlujoSinPdAlDefinirYModificarCondiciones() {
+        // Solicitud sintética, los límites salen del motor y del catálogo.
+        Map producto = producto25()
+        def e = nanoBase(scoreBuro: null, ingresos: 350.0G)
+        Map ev = nano.evaluar(e, producto)
+        BigDecimal limite = ev.detalle.cupo.flujo as BigDecimal
+        assertTrue(limite < e.monto)
+        [limite - 0.01G, limite].each { monto ->
+            e.monto = monto
+            Map c = motor.condiciones(ev, e, producto, [])
+            assertTrue(c.monto == monto && c.tasa == e.tasa)
+        }
+        e.monto = limite + 0.01G
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+        e.monto = limite
+        e.plazo = 3
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+        e.plazo = 4
+        [0, null].each { valor ->
+            ev.detalle.cupo.flujo = valor
+            assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+        }
+    }
+
+    @Test
+    void conBuroRigenElNivelYElCupoSinConfundirlosConLaCategoria() {
+        Map producto = producto25()
+        def e = nanoBase(scoreBuro: 600)
+        Map ev = nano.evaluar(e, producto)
+        assertEquals('BRONCE', ev.detalle.puntaje.nivel)
+        assertTrue(ev.categoria in ['A', 'B', 'C', 'D', 'E'])
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+        e.plazo = ev.detalle.cupo.plazo
+        e.monto = ev.detalle.cupo.final
+        assertTrue(motor.condiciones(ev, e, producto, []).monto == e.monto)
+        e.monto += 0.01G
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+    }
+
+    @Test
+    void tasaFinalEsLaMayorDelProductoYElPricing() {
+        def e = consumo()
+        Map ev = motor.evaluar(e)
+        // Variaciones sintéticas para aislar la selección de tasa.
+        [-1.0G, 1.0G].each { diferencia ->
+            ev.detalle.pricing.tasaAplicable = (e.tasa + diferencia) / 100G
+            Map c = motor.condiciones(ev, e, [montoMinimo: 100.0G], [])
+            assertTrue(c.tasa == e.tasa + diferencia.max(0.0G))
+        }
+    }
+
     /** Producto 25 con los parámetros tal como los carga 02_catalogos.sql en Oracle (no se fijan en el código). */
     static Map producto25(Map cambios = [:]) {
         String sql = new File('../database/02_catalogos.sql').getText('UTF-8')
