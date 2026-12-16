@@ -10,10 +10,10 @@
 
 | Cambio | Ubicación |
 |---|---|
-| API, motor de scoring, integraciones | `src/Services/core-api` (patrón Borde-Control-Entidad) |
-| Pruebas de core-api | `tests/Services/core-api/UnitTests` |
-| Pantallas del personal / del socio | `src/UIs/web` / `src/UIs/movil` |
-| Tablas, vistas, `PKG_CREDITO` | `src/Database/oracle`; para bases ya creadas, un script nuevo en `src/Database/migraciones` |
+| API, motor de scoring, integraciones | `core-api` (patrón Borde-Control-Entidad) |
+| Pruebas de core-api | `tests/core-api` |
+| Pantallas del personal / del socio | `web-trx` / `app-socio` |
+| Tablas, vistas, `PKG_CREDITO` | `database`; para bases ya creadas, un script nuevo en `database/migraciones` |
 | Despliegue (Compose, carga de Oracle) | `deployments/` |
 | Colores, tipografía, espacios | `assets/tokens.css` y, después, la copia idéntica en cada app |
 | Peticiones HTTP de prueba | `_httpclients/core-api` |
@@ -21,9 +21,9 @@
 ## Reglas del proyecto
 
 - **No editar `05_datos_prueba.sql` ni los JSON del simulador a mano**: se regeneran con `make datos` desde una sola semilla.
-- **Solo se versiona `.env.example`**. Los secretos van en `deployments/docker-compose/.env`, que Git ignora.
-- **Los tokens se cambian en `assets/tokens.css`** y se copian a `src/UIs/web/src/styles/` y `src/UIs/movil/src/estilos/`. El hook `pre-commit` avisa si no coinciden.
-- **Formato de las apps con Prettier**: `npm run format` dentro de `src/UIs/web` o `src/UIs/movil`. El CI corre `npm run format:check` y el hook `pre-commit` revisa los archivos que commiteas (solo avisa, no los reescribe). En las plantillas embebidas de Angular, si `format:check` sigue marcando archivos, corre `format` una vez más.
+- **Solo se versiona `.env.example`**. Los secretos van en `.env`, que Git ignora.
+- **Los tokens se cambian en `assets/tokens.css`** y se copian a `web-trx/src/styles/` y `app-socio/src/estilos/`. El hook `pre-commit` avisa si no coinciden.
+- **Formato de las apps con Prettier**: `npm run format` dentro de `web-trx` o `app-socio`. El CI corre `npm run format:check` y el hook `pre-commit` revisa los archivos que commiteas (solo avisa, no los reescribe). En las plantillas embebidas de Angular, si `format:check` sigue marcando archivos, corre `format` una vez más.
 - **Versiones de herramientas**: si cambias una (Dockerfile, wrapper de Gradle, `packageManager`), actualiza también `mise.toml` y `.config/herramientas.json`. `scripts/run-tests.sh` se detiene si hay desfase.
 - **Las lecturas salen de vistas `V_*` y el dinero pasa por `PKG_CREDITO`** (ver `docs/ARQUITECTURA.md`).
 

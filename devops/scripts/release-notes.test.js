@@ -88,7 +88,7 @@ test('documentosEntre: solo docs/ de la raíz y de cada producto, con renombres'
         { filename: 'dev/pjl-credito/docs/ARQUITECTURA.md', status: 'modified' },
         { filename: 'docs/nuevo.md', previous_filename: 'docs/viejo.md', status: 'renamed' },
         { filename: 'docs/borrado.md', status: 'removed' },
-        { filename: 'dev/pjl-credito/src/UIs/web/src/docs/x.ts', status: 'modified' }, // no es documentación
+        { filename: 'dev/pjl-credito/web-trx/src/docs/x.ts', status: 'modified' }, // no es documentación
         { filename: 'README.md', status: 'modified' },
       ],
     },

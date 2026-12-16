@@ -1,0 +1,220 @@
+# kind (1.ª corrida, 2026-12-15): 45/46. La única falla (ESB, cola de error) reveló un DEFECTO real: la bandeja de salida usaba LOCALTIMESTAMP
+# y Oracle (UTC) y core-api (America/Guayaquil) tenían zonas distintas. Corregido con 2026-12-15_bandeja_utc.sql (ver bandeja-utc-2026-12-15.log).
+== clúster (06:46:26Z)
+Creating cluster "pjl-v210-verif" ...
+ • Ensuring node image (kindest/node:v1.37.0) 🖼️  ...
+ ✓ Ensuring node image (kindest/node:v1.37.0) 🖼️
+ • Preparing nodes 📦   ...
+ ✓ Preparing nodes 📦 
+ • Writing configuration 📜  ...
+ ✓ Writing configuration 📜
+ • Starting control-plane 🕹️  ...
+ ✓ Starting control-plane 🕹️
+ • Installing CNI 🔌  ...
+ ✓ Installing CNI 🔌
+ • Installing StorageClass 💾  ...
+ ✓ Installing StorageClass 💾
+Set kubectl context to "kind-pjl-v210-verif"
+You can now use your cluster with:
+
+kubectl cluster-info --context kind-pjl-v210-verif --kubeconfig <equipo>/AppData/Local/Temp/claude/s/504974038406/scratchpad/k8s/kubeconfig
+
+Not sure what to do next? 😅  Check out https://kind.sigs.k8s.io/docs/user/quick-start/
+== ingress-nginx y metrics-server (manifiestos descargados de las versiones del README) (06:46:44Z)
+== imágenes 2.1.0-local (06:47:36Z)
+Image: "pjl-credito-core-api:2.1.0-local" with ID "sha256:3ac5f1b592715b2861e5841c9d1bd0da095226ca1a02dec180ce7e816f2d8909" not yet present on node "pjl-v210-verif-control-plane", loading...
+Image: "pjl-credito-scoring-ml:2.1.0-local" with ID "sha256:7e34ecec1d3d3f8e2eea30fa3de6e5ab250b9cd5b7dd6caf98bab5fa7de2cc3e" not yet present on node "pjl-v210-verif-control-plane", loading...
+Image: "pjl-credito-web-trx:2.1.0-local" with ID "sha256:c8493ab1761398a9cb0d5befe787558f93117fd09a4d5b8bbc12fc8a2c752b1b" not yet present on node "pjl-v210-verif-control-plane", loading...
+Image: "pjl-credito-app-socio:2.1.0-local" with ID "sha256:77b72356acef639b3fcdd7c15a36a92358f08e10903c4b42d9f1d1b4066c0396" not yet present on node "pjl-v210-verif-control-plane", loading...
+Image: "pjl-credito-oracle:2.1.0-local" with ID "sha256:6355c183655f36653c2d5a509f572f19d080796a8a217023038177d47038f821" not yet present on node "pjl-v210-verif-control-plane", loading...
+== secretos generados en el momento (06:49:50Z)
+== despliegue (kubectl apply -k deployments/kind-local) (06:49:52Z)
+== verificar.sh unificado (06:52:07Z)
+
+== 1. Namespace, réplicas, servicios, configuración (06:52:07Z)
+[OK ] Namespace pjl-credito con Pod Security restricted
+[OK ] web-trx: ≥ 2 réplicas listas, Service ClusterIP:80 — listas=2
+[OK ] app-socio: ≥ 2 réplicas listas, Service ClusterIP:80 — listas=2
+[OK ] core-api: ≥ 2 réplicas listas, Service ClusterIP:8080 — listas=2
+[OK ] scoring-ml: ≥ 2 réplicas listas, Service ClusterIP:8000 — listas=2
+[OK ] oracle: StatefulSet 1/1 y Service privado ClusterIP:1521
+[OK ] Ningún Service NodePort/LoadBalancer en el namespace (solo el Ingress expone)
+[OK ] HPA core-api 2–4 y scoring-ml 2–6 — 2-4 / 2-6
+[OK ] metrics-server entrega métricas de CPU al HPA — 4 %
+[OK ] Secret pjl-credito-secretos con las claves esperadas (solo nombres) — ORACLE_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA
+[OK ] ConfigMap core-api-config: perfil simulador (UAT local), Redis deshabilitado
+[OK ] Sin Redis en el clúster (ni pods ni servicios)
+[OK ] Sondas declaradas en todos los contenedores de la aplicación
+
+== 2. Ingress NGINX, TLS 1.3 y cabeceras (06:52:11Z)
+[OK ] https://trx.pjl-credito.coop → web-trx 200
+[OK ] https://socio.pjl-credito.coop → app-socio 200
+[OK ] https://trx.pjl-credito.coop/api/* → core-api 200
+[OK ] HTTP redirige a HTTPS (308)
+[OK ] Cabecera strict-transport-security presente
+[OK ] Cabecera content-security-policy presente
+[OK ] Cabecera x-frame-options presente
+[OK ] Cabecera x-content-type-options presente
+[OK ] Cabecera referrer-policy presente
+[OK ] TLS 1.3 aceptado — TLSv1.3
+[OK ] TLS 1.2 rechazado (solo TLS 1.3) — negociaciones TLS 1.2=0
+[OK ] scoring-ml y Oracle no tienen ruta en el Ingress
+
+== 3. NetworkPolicies (se prueban con tráfico real, no solo el YAML) (06:52:14Z)
+[OK ] Pod con etiqueta core-api → oracle:1521 permitido
+[OK ] Pod con etiqueta core-api → scoring-ml:8000 permitido
+[OK ] Pod sin rol → oracle:1521 bloqueado
+[OK ] Pod sin rol → scoring-ml:8000 bloqueado
+[OK ] Pod sin rol → core-api:8080 bloqueado (solo entra el ingress)
+[OK ] Pod sin rol → web-trx:80 bloqueado
+[OK ] scoring-ml sin salida: no alcanza Oracle — scoring-ml-6f884688f9-98c4l
+[OK ] scoring-ml sin salida a Internet
+
+== 4. Autorrecuperación de pods (06:52:36Z)
+[OK ] core-api: pod eliminado → reemplazo listo — 12 s
+[OK ] scoring-ml: proceso caído → kubelet reinicia el contenedor y vuelve a Ready — reinicios 0 → 1
+
+== 5. Rolling update sin cortes y rollback (06:52:58Z)
+[OK ] Rolling update de core-api sin respuestas fallidas (maxUnavailable 0, preStop, readiness) — 77 peticiones, 0 no-200
+[OK ] Imagen inexistente: el rollout no avanza y web-trx sigue sirviendo (200) — rollout=1
+Warning: resource deployments/web-trx was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+[OK ] rollout undo restaura la imagen anterior — pjl-credito-web-trx:2.1.0-local
+
+== 6. Persistencia de Oracle (PVC) (06:54:12Z)
+[OK ] Oracle reinicia sobre el mismo PVC: datos intactos y sin reinicializar la base — solicitudes 80 → 80 · marca=1 · reinicializaciones=0
+[OK ] core-api se reconecta a Oracle tras el reinicio (inicio de sesión contra la base)
+
+== 7. Escalamiento horizontal bajo carga (06:54:54Z)
+   t+15s core-api cpu=10% réplicas=2 · scoring-ml cpu=1% réplicas=2
+   t+30s core-api cpu=280% réplicas=4 · scoring-ml cpu=187% réplicas=4
+   t+45s core-api cpu=399% réplicas=4 · scoring-ml cpu=379% réplicas=6
+   t+60s core-api cpu=395% réplicas=4 · scoring-ml cpu=357% réplicas=6
+   t+75s core-api cpu=343% réplicas=4 · scoring-ml cpu=136% réplicas=6
+   t+90s core-api cpu=355% réplicas=4 · scoring-ml cpu=175% réplicas=6
+   t+105s core-api cpu=370% réplicas=4 · scoring-ml cpu=258% réplicas=6
+   t+120s core-api cpu=381% réplicas=4 · scoring-ml cpu=285% réplicas=6
+   t+135s core-api cpu=371% réplicas=4 · scoring-ml cpu=270% réplicas=6
+   t+150s core-api cpu=382% réplicas=4 · scoring-ml cpu=220% réplicas=6
+   t+165s core-api cpu=380% réplicas=4 · scoring-ml cpu=271% réplicas=6
+   t+180s core-api cpu=387% réplicas=4 · scoring-ml cpu=275% réplicas=6
+   t+195s core-api cpu=387% réplicas=4 · scoring-ml cpu=235% réplicas=6
+   t+210s core-api cpu=387% réplicas=4 · scoring-ml cpu=204% réplicas=6
+   t+225s core-api cpu=388% réplicas=4 · scoring-ml cpu=275% réplicas=6
+   t+240s core-api cpu=380% réplicas=4 · scoring-ml cpu=285% réplicas=6
+   t+255s core-api cpu=389% réplicas=4 · scoring-ml cpu=261% réplicas=6
+   t+270s core-api cpu=62% réplicas=4 · scoring-ml cpu=118% réplicas=6
+   t+285s core-api cpu=2% réplicas=4 · scoring-ml cpu=1% réplicas=6
+   t+300s core-api cpu=1% réplicas=4 · scoring-ml cpu=0% réplicas=6
+[OK ] HPA core-api escala bajo carga (máx. 4) — réplicas máximas=4
+[OK ] HPA scoring-ml escala bajo carga (máx. 6) — réplicas máximas=6
+   core-api listos/actuales al terminar la carga: 3/4 (los pods que no caben quedan Pending: límite del nodo local)
+
+== 8. Pruebas E2E contra core-api desplegado en Kubernetes (una sola batería, sin omisiones) (07:00:08Z)
+[OK ] Al menos 2 réplicas de core-api listas para la batería (una se matará en la prueba F) — core-api-5f9bbc54f6-drgtz core-api-5f9bbc54f6-zkw9t core-api-7d5649896d-92jfk
+   [OK ] Sesiones JWT RS256 para cada rol del personal — ADMIN, ANALISTA, ASESOR, CARTERA, COBRANZA, COMITE, CUMPLIMIENTO, JEFE_AGENCIA, OPERACIONES, RIESGO
+   [OK ] Sin token → 401 — 401
+   [OK ] RBAC: un asesor no emite fallos del comité → 403 — 403
+   [OK ] CU-6.1/6.3 sin endpoint público: POST /cartera/monitoreo no existe — 405
+   [OK ] CU-6.1/6.3 sin endpoint público: POST /provisiones/calculo no existe — 404
+   [OK ] SD-01: sin consentimiento LOPDP vigente → 403 — 403 SIN_CONSENTIMIENTO_LOPDP
+   [OK ] CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud — 201
+   [OK ] CU-1.2 KYC sin coincidencias → 200 — 200 APROBADO
+   [OK ] CU-1.3 documentos → 201 — [201, 201, 201]
+   [OK ] CU-2.1 datos internos → 200 — 200
+   [OK ] CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados) — 200 dictamen=SUJETO_VERIFICACION en 1474 ms (extremo a extremo, no es la inferencia)
+   [OK ] CU-3 PD maestra = 0,60·PD interna + 0,40·PD buró — interna 0.09035 · buró 0.0442 · maestra 0.07189
+   [OK ] CU-3 score 0–1000, categoría A–E, RAROC y factores persistidos — score 685 cat B RAROC 14.9 modelo xgb-pjl-sint-20261214+glm-v15
+   [OK ] Idempotencia SD-02/SD-03: repetir la consolidación no duplica la decisión — 200 decisiones MATRIZ=1
+   [OK ] CU-4.3 condiciones bloqueadas hasta el fallo del comité → 409 — 409
+   [OK ] CU-4.2 derivación al comité → 200 — 200
+   [OK ] CU-4.2 fallo sin acta → 422 — 422
+   [OK ] CU-4.2 fallo con acta, votos, monto y plazo → 200 — 200
+   [OK ] tb_decision del comité con acta_comite, usuario_dec e id_evaluacion — {"actaComite": "AC-E2E-001", "usuarioDec": "ccarrion", "idEvaluacion": 64, "veredictoMaestro": "APROBADO"}
+   [OK ] CU-4.3 condiciones tras el dictamen final aprobado → 200 — 200
+   [OK ] CU-5.1 POST /formalizaciones/validar → 200 — 200
+   [OK ] CU-5.2 instrumentar con pendientes de garantía registrados → 200 — 200
+   [OK ] CU-5.3 desembolso concurrente: uno 201 y el duplicado 409 — [201, 409]
+   [OK ] RBAC CU-5.3: operaciones no legaliza el pagaré → 403 — 403
+   [OK ] CU-5.3 el Jefe de Agencia legaliza el pagaré → 200 — 200
+   [OK ] CU-5.3 legalizar dos veces → 422 — 422
+   [OK ] CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento — 422 estado=BLOQUEADA
+   [OK ] App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas — 422 REVISION_CUMPLIMIENTO
+   [OK ] SD-05 PATCH /solicitudes/{id} DESISTIDA → 200 — 200
+   [OK ] CU-5.3 una solicitud desistida no se desembolsa → 409 — 409
+   [OK ] Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle — modelo nano-digital-v2-h6040 pd 0.0465
+   [OK ] Nanocrédito v2: antigüedad mínima sin parametrizar → zona gris (no se inventa el parámetro) — dictamen SUJETO_VERIFICACION · antigüedad NO_PARAMETRIZADA
+   
+   32/32 comprobaciones correctas
+[OK ] E2E CU-01…CU-06 (flujo_sad.py) en Kubernetes
+   [OK ] Autorización vertical: SOCIO en el canal del personal → 403 — 403
+   [OK ] Autorización vertical: SOCIO en expedientes → 403 — 403
+   [OK ] Autorización vertical: SOCIO asigna cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR en la app del socio → 403 — 403
+   [OK ] Autorización vertical: COBRANZA asigna casos → 403 — 403
+   [OK ] Autorización vertical: ASESOR ejecuta cobranza → 403 — 403
+   [OK ] Autorización vertical: ASESOR registra pagos → 403 — 403
+   [OK ] Autorización vertical: COMITE desembolsa → 403 — 403
+   [OK ] Autorización vertical: ANALISTA atiende alertas de cartera → 403 — 403
+   [OK ] Autorización vertical: CUMPLIMIENTO emite fallos del comité → 403 — 403
+   [OK ] JWT con el rol alterado (firma inválida) → 401 — 401
+   [OK ] JWT sin firma (alg=none) → 401 — 401
+   [OK ] El personal no inicia sesión en la app del socio — 403
+   [OK ] Autorización horizontal: la socia lee la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia desiste la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia envía la solicitud de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia lee el crédito de otro socio → 404 — 404
+   [OK ] Autorización horizontal: la socia paga el crédito de otro socio → 404 — 404
+   [OK ] IDOR sin efectos: no se registró ningún pago en el crédito ajeno — pagos 14
+   [OK ] IDOR sin efectos: la solicitud ajena no quedó desistida — DESEMBOLSADA
+   [OK ] CU-6.2 cartera asigna cobranza temprana → 201 ASIGNADA — 201
+   [OK ] CU-6.2 fase de cobranza fuera del catálogo → 422 — 422
+   [OK ] CU-6.2 asignar a un usuario sin rol de cobranza → 422 — 422
+   [OK ] CU-6.2 un gestor no ejecuta el caso asignado a otro → 403 — 403
+   [OK ] CU-6.2 promesa de pago sin fecha → 422 — 422
+   [OK ] CU-6.2 ejecución persistida en tb_gestion_cobranza y alertas del crédito atendidas — 200 [['EJECUTADA', 'LLAMADA', 'PROMESA_PAGO', '2026-12-22']] alertas abiertas=0
+   [OK ] CU-6.2 ejecutar dos veces la misma gestión → 409 — 409
+   [OK ] CU-6.2 cobranza preventiva sobre un crédito al día → 201 y 200 — 201 200
+   [OK ] CU-6.2 demanda: la gestión pasa a fase JUDICIAL y el crédito a estado JUDICIAL — 200 [['JUDICIAL', 'JUDICIAL']]
+   [OK ] CU-6.2 auditoría: 3 asignaciones y 3 ejecuciones con usuario e IP en tb_auditoria — {'ASIGNAR_COBRANZA': 3, 'EJECUTAR_COBRANZA': 3}
+   [OK ] CU-6.2 el intento del gestor ajeno no reasignó el caso — 0
+   [OK ] Concurrencia: 5 consolidaciones simultáneas → 1 evaluación, 1 decisión y 2 consultas externas — códigos [200, 200, 200, 200, 200] decisiones=1 evaluaciones=1 consultas=2
+   [OK ] Auditoría del motor: una sola entrada MOTOR_EVALUACION con modelo y dictamen — 1
+   [OK ] CU-5.2 refinanciamiento sin operación de origen, reestructuración de un crédito ajeno y tipo inválido → 422 — 422 422 422
+   [OK ] CU-5.2 novación instrumentada con la operación de origen → 200 — 200
+   [OK ] CU-5.3 desembolso de la novación → 201 — 201
+   [OK ] CU-5.2 la operación de origen queda CANCELADA, con saldo 0 y todas sus cuotas pagadas — CANCELADO|0|0|0
+   [OK ] CU-5.2 el nuevo crédito registra NOVACION, su origen y tabla de amortización propia — NOVACION|222|5165|0|2999.92|36
+   [OK ] CU-5.3 Monto Esperado = monto − desgravamen − saldo cancelado de la operación de origen — 2999.92 vs 2999.92 (saldo de origen 2165.08, consulta previa 2165.08)
+   [OK ] CU-5.2 auditoría de la formalización con el tipo de operación — 1
+   [OK ] Parámetros: catálogo con las 4 definiciones y el entorno no productivo — 200 ['ANTIGUEDAD_MINIMA_MESES', 'RAROC_CAPITAL_ECONOMICO', 'RAROC_COSTO_CAPITAL', 'TASA_DESGRAVAMEN'] produccion=False
+   [OK ] Parámetros: ASESOR no propone (403); fuera de rango, OFICIAL sin documento y sin producto → 422 — 403 422 422 422
+   [OK ] Parámetros: doble control, quien propone no aprueba su propia versión (403) — 201 403
+   [OK ] Parámetros: RIESGO propone y ADMIN aprueba 3 versiones sintéticas (VIGENTE) — {'TASA_DESGRAVAMEN': 2, 'RAROC_CAPITAL_ECONOMICO': 3, 'RAROC_COSTO_CAPITAL': 4}
+   [OK ] Parámetros: una versión ya resuelta no se vuelve a aprobar (409, conflicto de estado) — 409
+   [OK ] Parámetros: el valor sintético solo existe para UAT; producción no lo ve (PKG_CREDITO.parametro) — prod=None uat=.0123
+   [OK ] Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno — [['RAROC_COMPLETO', 'uat-local', 'false']]
+   [OK ] Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen y el historial lo marca como no institucional — 201 [['3000', '36.9', '2963.1', '1']]
+   [OK ] Parámetros: las versiones sintéticas se retiran al terminar (quedan en el historial) — [200, 200, 200]
+   [OK ] Parámetros: auditoría de cada versión (PROPUESTO, VIGENTE, RETIRADO) por trigger en Oracle — [['PARAMETRO_PROPUESTO', '3'], ['PARAMETRO_RETIRADO', '3'], ['PARAMETRO_VIGENTE', '3']]
+   [OK ] ESB: la solicitud desembolsada publica DatosConsolidados, DictamenEmitido y CreditoDesembolsado (PUBLICADO) — [['ec.coop.pjl.credito.DatosConsolidados.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.DictamenEmitido.v1', 'PUBLICADO', '1'], ['ec.coop.pjl.credito.CreditoDesembolsado.v1', 'PUBLICADO', '1']]
+   [OK ] ESB: el consumidor recibe los 3 eventos con id único, contrato v1, correlación y sin datos personales — 200 [('ec.coop.pjl.credito.DatosConsolidados.v1', 1), ('ec.coop.pjl.credito.DictamenEmitido.v1', 1), ('ec.coop.pjl.credito.CreditoDesembolsado.v1', 1)]
+   [OK ] ESB: un reenvío del mismo evento no se duplica (consumidor idempotente por id) — 200 {'id': '724175ec-58ad-4023-8a1c-a3ebbc35bbbd', 'duplicado': True}
+   [FALLA] ESB: tras el máximo de intentos el mensaje rechazado queda FALLIDO y se audita (MENSAJE_FALLIDO) — fallido=False auditoría=0
+   [OK ] Auditoría de solo inserción: UPDATE y DELETE → ORA-20790, TRUNCATE → ORA-20791, incluso con SQL directo — disparadores=2 ['-20790', '-20790', '-20791']
+   [OK ] Auditoría de solo inserción: ningún registro cambió tras los intentos — 14389 → 14389
+   [OK ] Respaldo (k8s): con scoring-ml caído la evaluación usa el KISS GLM v15 y no inventa la PD ML — 200 [['glm-kiss-v15', 'GLM', '-']]
+   [OK ] Respaldo: PD maestra 60/40 también con el GLM v15 — pd 0.04822
+   [OK ] Respaldo: al volver scoring-ml la evaluación usa de nuevo el modelo ML (+glm-v15, fuente XGBOOST) — 200 [['xgb-pjl-sint-20261214+glm-v15', 'XGBOOST']]
+   [OK ] Caída (k8s): core-api muere después del commit de DatosConsolidados y antes de la evaluación — 3.1=True sin decisión=True
+   [OK ] Recuperación SD-03: tras reiniciar, el programador evalúa la solicitud pendiente una sola vez — arriba=True recuperada=True [['1', '1']]
+   [OK ] SD-06: monitoreo y provisiones se ejecutan una sola vez en el día aunque el cron dispare en varias réplicas — ejecuciones [('MONITOREO_CARTERA', 1), ('CALCULO_PROVISIONES', 1)] nodos [['6.1', 'core-api-5f9bbc54f6-drgtz'], ['6.3', 'core-api-5f9bbc54f6-drgtz']]
+   [OK ] CU-6.1 categoría de riesgo coherente con los días de mora en toda la cartera — 0
+   [OK ] CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica — créditos críticos=3 sin alerta=0
+   [OK ] CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle — filas=30 activos=30 pd incoherentes=0 Σ=2648.72 API=2648.72
+   
+   64/65 comprobaciones correctas · 0 omitida(s)
+[FALLA] E2E de riesgo A–J en Kubernetes (autorización, IDOR, cobranza, SD-06 con réplicas, respaldo GLM, caída y recuperación SD-03, concurrencia, novación, parámetros, ESB) — 64/65 comprobaciones correctas · 0 omitida(s)
+Warning: resource deployments/core-api was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation, which may cause unexpected behavior on future 'kubectl apply' operations. Consider using 'kubectl apply' with your previous configuration file instead.
+[OK ] rollout undo de core-api restaura la configuración sin crons rápidos
+
+Resultado: 45 correctas, 1 fallidas · 2026-12-15T07:10:45Z

@@ -1,0 +1,7 @@
+# Trivy 0.67.2 sobre las cinco imágenes del código de la directiva v2.2.0, sin exclusiones · 2026-12-15T19:57:28Z
+# trivy image --scanners vuln --severity CRITICAL,HIGH --ignore-unfixed --exit-code 1
+core-api (4893f7ac6d40): código 0, hallazgos 0
+scoring-ml (9ec7cb30130e): código 0, hallazgos 0
+web-trx (7c7627bce69a): código 0, hallazgos 0
+app-socio (f6d19773bfc5): código 0, hallazgos 0
+oracle (81134c1a4377): código 0, hallazgos 0

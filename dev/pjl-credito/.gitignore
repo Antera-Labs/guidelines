@@ -25,6 +25,8 @@ out/
 dev-dist/
 *.tsbuildinfo
 *.class
+# Salida del compilador del IDE (Gradle usa build/)
+shared/core-security/bin/
 
 # ---- Pruebas y cobertura -------------------------------------------
 coverage/
@@ -38,6 +40,8 @@ venv/
 
 # ---- Registros y volcados ------------------------------------------
 *.log
+# Las evidencias de conformidad sí se versionan (sin secretos ni datos personales)
+!docs/compliance/evidencias/*.log
 npm-debug.log*
 hs_err_pid*
 replay_pid*
@@ -66,3 +70,9 @@ Thumbs.db
 .impeccable/questions/
 .taste-skill/
 .claude/settings.local.json
+
+# Clúster kind de verificación local: el kubeconfig lleva credenciales de cliente
+.kind-kubeconfig
+deployments/kind-local/*.key
+deployments/kind-local/*.crt
+deployments/kind-local/secretos.env

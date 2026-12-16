@@ -22,7 +22,7 @@ function promocion() {
   return {
     tags: [{ name: 'v1.0.0', sha: 'base' }],
     compare: { 'v1.0.0...m1': [commit('c1'), commit('c2'), commit('m1', { padres: 2 })] },
-    archivos: { 'v1.0.0...m1': [{ filename: 'docs/DAS.md', status: 'modified' }, { filename: 'dev/p/src/UIs/web/a.ts', status: 'modified' }] },
+    archivos: { 'v1.0.0...m1': [{ filename: 'docs/DAS.md', status: 'modified' }, { filename: 'dev/p/web-trx/a.ts', status: 'modified' }] },
     prs: [
       pr({ numero: 3, titulo: 'feat(web): login', autor: 'alopez', head: 'feat/42-login', sha: 'c1', labels: ['area:web'] }),
       pr({ numero: 4, titulo: 'fix(api): timeout', autor: 'lgarcia', head: 'fix/50-timeout', sha: 'c2' }),

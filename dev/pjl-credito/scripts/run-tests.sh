@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # =====================================================================
 #  PJL Crédito · pruebas y verificación de compilación del monorepo
-#    api    → pruebas unitarias de core-api (tests/Services/core-api)
-#    web    → compilación de producción de la Web Trx (src/UIs/web)
-#    movil  → tsc + vite build de la App del socio (src/UIs/movil)
-#    todo   → las tres (por defecto)
+#    api    → pruebas unitarias de core-api (tests/core-api)
+#    web    → pruebas y compilación de producción de la Web Trx (web-trx)
+#    movil  → pruebas, tsc y vite build de la App del socio (app-socio)
+#    ml     → pruebas del Motor ML Scoring & RAG (tests/scoring-ml)
+#    todo   → las cuatro (por defecto)
 #    contrato → solo verifica el contrato de herramientas (lo usa el CI)
 #  Contrato de herramientas, como en el monorepo de referencia:
 #    mise.toml                 [tools] → versión mayor de JDK y Node aceptada
@@ -13,11 +14,15 @@
 #  Antes de probar verifica que el manifiesto coincide con donde cada
 #  versión está fijada (Dockerfile, wrapper de Gradle, package.json).
 #  Usa JDK / Node locales solo si su versión mayor coincide; si no, Docker.
-#  Uso: ./scripts/run-tests.sh [api|web|movil|todo|contrato]
+#  Uso: ./scripts/run-tests.sh [api|web|movil|ml|todo|contrato]
 # =====================================================================
 set -euo pipefail
 
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Git Bash (Windows): Docker necesita rutas C:/… y no debe reescribir las rutas del contenedor (/repo…).
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) RAIZ="$(cd "$RAIZ" && pwd -W)"; export MSYS_NO_PATHCONV=1 ;;
+esac
 QUE="${1:-todo}"
 
 titulo() { printf '\n==> %s\n' "$1"; }
@@ -37,18 +42,18 @@ errores = []
 def exige(cond, msg):
     if not cond: errores.append(msg)
 g, n, npm = man["gradle"], man["node"], man["npm"]
-exige(f"gradle-{g['version']}-bin.zip" in lee("src/Services/core-api/gradle/wrapper/gradle-wrapper.properties"),
+exige(f"gradle-{g['version']}-bin.zip" in lee("core-api/gradle/wrapper/gradle-wrapper.properties"),
       f"el wrapper de Gradle no es {g['version']}")
-exige(re.search(rf"^FROM {re.escape(g['image'])}( |$)", lee("src/Services/core-api/Dockerfile"), re.M),
-      f"src/Services/core-api/Dockerfile no compila con {g['image']}")
+exige(re.search(rf"^FROM {re.escape(g['image'])}( |$)", lee("core-api/Dockerfile"), re.M),
+      f"core-api/Dockerfile no compila con {g['image']}")
 exige(g["image"].endswith(f"jdk{mayor(rt['java'])}"), f"{g['image']} no es el JDK {mayor(rt['java'])} de mise.toml")
-for app in ("web", "movil"):
-    exige(re.search(rf"^FROM {re.escape(n['image'])}( |$)", lee(f"src/UIs/{app}/Dockerfile"), re.M),
-          f"src/UIs/{app}/Dockerfile no compila con {n['image']}")
+for app in ("web-trx", "app-socio"):
+    exige(re.search(rf"^FROM {re.escape(n['image'])}( |$)", lee(f"{app}/Dockerfile"), re.M),
+          f"{app}/Dockerfile no compila con {n['image']}")
 exige(n["version"] == mayor(rt["node"]) and n["image"].startswith(f"node:{n['version']}"),
       f"Node {n['version']} / {n['image']} no coincide con node = {rt['node']} de mise.toml")
-exige(json.loads(lee("src/UIs/web/package.json")).get("packageManager") == f"npm@{npm['version']}",
-      f"packageManager de src/UIs/web/package.json no es npm@{npm['version']}")
+exige(json.loads(lee("web-trx/package.json")).get("packageManager") == f"npm@{npm['version']}",
+      f"packageManager de web-trx/package.json no es npm@{npm['version']}")
 if errores:
     print("echo 'Desfase en el contrato de herramientas:' >&2")
     for e in errores: print(f"echo {shlex.quote('  - ' + e)} >&2")
@@ -56,7 +61,9 @@ if errores:
 else:
     for k, val in {"JAVA_MAYOR": mayor(rt["java"]), "NODE_MAYOR": mayor(rt["node"]),
                    "GRADLE_IMAGE": g["image"], "NODE_IMAGE": n["image"],
-                   "GRADLE_CACHE": g["cache"], "NPM_CACHE": n["cache"]}.items():
+                   "GRADLE_CACHE": g["cache"], "NPM_CACHE": n["cache"],
+                   "PYTHON_IMAGE": re.search(r"^FROM (\S+)", lee("scoring-ml/Dockerfile"), re.M).group(1),
+                   "PIP_CACHE": "pjl-pip-cache"}.items():
         print(f"{k}={shlex.quote(val)}")
 PY
 )"
@@ -71,18 +78,20 @@ node_local_ok() {
 }
 
 pruebas_api() {
-  titulo "core-api · pruebas unitarias (tests/Services/core-api)"
-  local api="$RAIZ/src/Services/core-api"
+  titulo "core-api · pruebas unitarias (tests/core-api)"
+  # Contratos compartidos (shared/contracts): el YAML y los tipos deben estar al día.
+  python3 -I "$RAIZ/scripts/generar_contratos.py" --verificar
+  local api="$RAIZ/core-api"
   if java_local_ok; then
     echo "    JDK $JAVA_MAYOR local"
     (cd "$api" && ./gradlew test --no-daemon --console=plain)
   else
     echo "    Sin JDK $JAVA_MAYOR local: Docker $GRADLE_IMAGE"
-    # El repo completo se monta para que Gradle alcance ../../../tests.
+    # El producto completo se monta para que Gradle alcance ../tests.
     # Al terminar se devuelve la propiedad de build/ y .gradle/ al usuario.
     docker run --rm \
       -v "$GRADLE_CACHE":/home/gradle/.gradle \
-      -v "$RAIZ":/repo:z -w /repo/src/Services/core-api \
+      -v "$RAIZ":/repo:z -w /repo/core-api \
       "$GRADLE_IMAGE" \
       sh -c "./gradlew test --no-daemon --console=plain; rc=\$?; chown -R $(id -u):$(id -g) build .gradle 2>/dev/null; exit \$rc"
   fi
@@ -103,22 +112,38 @@ PY
   fi
 }
 
-# $1 = carpeta bajo src/UIs, $2 = comando de compilación
+pruebas_ml() {
+  titulo "scoring-ml · pruebas (tests/scoring-ml)"
+  local ml="$RAIZ/scoring-ml"
+  if python3 -c 'import xgboost, sklearn, fastapi, pytest, httpx' >/dev/null 2>&1; then
+    echo "    Python local"
+    (cd "$ml" && PYTHONPATH="$ml" PYTHONDONTWRITEBYTECODE=1 python3 -m pytest "$RAIZ/tests/scoring-ml" -q -p no:cacheprovider)
+  else
+    echo "    Sin las librerías en Python local: Docker $PYTHON_IMAGE"
+    docker run --rm \
+      -v "$PIP_CACHE":/root/.cache/pip \
+      -v "$ml":/app:ro,z -v "$RAIZ/tests/scoring-ml":/pruebas:ro,z \
+      -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 -w /app "$PYTHON_IMAGE" \
+      sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt && python -m pytest /pruebas -q -p no:cacheprovider"
+  fi
+}
+
+# $1 = carpeta de la app (web-trx | app-socio), $2 = comando de compilación
 compilar_ui() {
   local app="$1" cmd="$2"
-  titulo "$app · compilación (src/UIs/$app)"
+  titulo "$app · pruebas y compilación"
   if node_local_ok; then
     echo "    Node $NODE_MAYOR local"
-    (cd "$RAIZ/src/UIs/$app" && npm ci --no-audit --no-fund && sh -c "$cmd")
+    (cd "$RAIZ/$app" && npm ci --ignore-scripts --no-audit --no-fund && sh -c "$cmd")
   else
     echo "    Sin Node $NODE_MAYOR local: Docker $NODE_IMAGE"
     # Se compila una copia dentro del contenedor: no deja node_modules ni dist en el repo.
     docker run --rm \
       -v "$NPM_CACHE":/root/.npm \
-      -v "$RAIZ/src/UIs/$app":/src:ro,z \
+      -v "$RAIZ/$app":/src:ro,z \
       "$NODE_IMAGE" \
       sh -c "mkdir /work && cd /src && tar -cf - --exclude=./node_modules --exclude=./dist --exclude=./.angular . | tar -xf - -C /work \
-             && cd /work && npm ci --no-audit --no-fund --loglevel=error && $cmd"
+             && cd /work && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error && $cmd"
   fi
 }
 
@@ -127,14 +152,16 @@ case "$QUE" in
   # cambia una app o un Dockerfile sin tocar core-api.
   contrato) ;;
   api)   pruebas_api ;;
-  web)   compilar_ui web "npx ng build --configuration production" ;;
-  movil) compilar_ui movil "npm run build" ;;
+  web)   compilar_ui web-trx "npx ng test --no-watch && npx ng build --configuration production" ;;
+  movil) compilar_ui app-socio "npm test && npm run build" ;;
+  ml)    pruebas_ml ;;
   todo)
     pruebas_api
-    compilar_ui web "npx ng build --configuration production"
-    compilar_ui movil "npm run build"
+    pruebas_ml
+    compilar_ui web-trx "npx ng test --no-watch && npx ng build --configuration production"
+    compilar_ui app-socio "npm test && npm run build"
     ;;
-  *) echo "Uso: $0 [api|web|movil|todo|contrato]" >&2; exit 2 ;;
+  *) echo "Uso: $0 [api|web|movil|ml|todo|contrato]" >&2; exit 2 ;;
 esac
 
 titulo "OK ($QUE)"

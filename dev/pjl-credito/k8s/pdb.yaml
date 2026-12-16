@@ -1,0 +1,28 @@
+# Disponibilidad durante mantenimientos de nodos (ASR de disponibilidad 99,9 %: objetivo, no medido en el prototipo)
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: core-api }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: core-api } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: scoring-ml }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: scoring-ml } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: web-trx }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: web-trx } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: app-socio }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: app-socio } }

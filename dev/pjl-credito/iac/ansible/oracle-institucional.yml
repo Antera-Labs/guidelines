@@ -1,0 +1,8 @@
+---
+# [Objetivo] Ansible: endurecimiento del servidor Oracle institucional (no aplicado; requiere el inventario real).
+# Uso: ansible-playbook -i inventarios/<entorno>.yml oracle-institucional.yml --check --diff
+- name: Oracle 23 institucional para PJL Crédito
+  hosts: oracle_pjl
+  become: true
+  roles:
+    - role: oracle_endurecimiento

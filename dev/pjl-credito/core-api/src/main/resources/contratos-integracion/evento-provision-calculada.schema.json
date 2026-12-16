@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-provision-calculada.schema.json",
+  "title": "ProvisionCalculada v1 (CU-6.3)",
+  "description": "Pérdida esperada requerida (PD × LGD × EAD) por categoría al cierre. Es un saldo, no un asiento: el consumidor contable registra la variación. Contrato propuesto, sin homologar con el sistema contable.",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "periodo",
+    "fecha",
+    "moneda",
+    "planCuentas",
+    "categorias",
+    "total"
+  ],
+  "properties": {
+    "periodo": {
+      "type": "string"
+    },
+    "fecha": {
+      "type": "string"
+    },
+    "moneda": {
+      "type": "string",
+      "enum": [
+        "USD"
+      ]
+    },
+    "planCuentas": {
+      "type": "string",
+      "enum": [
+        "PENDIENTE_INSTITUCIONAL"
+      ]
+    },
+    "categorias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "categoria",
+          "creditos",
+          "exposicion",
+          "perdidaEsperada"
+        ],
+        "properties": {
+          "categoria": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "creditos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "exposicion": {
+            "type": "number",
+            "minimum": 0
+          },
+          "perdidaEsperada": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "total": {
+      "type": "number",
+      "minimum": 0
+    }
+  }
+}

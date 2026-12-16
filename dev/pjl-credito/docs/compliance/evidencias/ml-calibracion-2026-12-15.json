@@ -1,0 +1,188 @@
+{
+  "nota": "Las cifras de la cartera (volumen, tasas de impago, mezcla y resultados por grupo) son información reservada de la cooperativa y no se publican. Se entregan a Riesgos por un canal autorizado.",
+  "criterios": {
+    "auc_minima": 0.7,
+    "mejora_auc_sobre_glm": 0.0,
+    "error_calibracion_max": 0.02,
+    "pendiente_calibracion": [
+      0.8,
+      1.2
+    ],
+    "auc_minima_por_grupo": 0.6
+  },
+  "ventanas": {
+    "previa": {
+      "logloss_calibracion_cv": {
+        "intercepto": 0.324,
+        "platt": 0.3222,
+        "beta": 0.3194,
+        "isotonica": 0.3198
+      },
+      "metodo_elegido": "beta",
+      "prueba": {
+        "sin_recalibrar": {
+          "roc_auc": 0.677,
+          "error_calibracion": 0.0845,
+          "pendiente_calibracion": 0.6455,
+          "cumple": {
+            "auc_minima": false,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": false,
+            "auc_minima_por_grupo": false
+          }
+        },
+        "intercepto": {
+          "roc_auc": 0.677,
+          "error_calibracion": 0.0268,
+          "pendiente_calibracion": 0.6454,
+          "cumple": {
+            "auc_minima": false,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": false,
+            "auc_minima_por_grupo": false
+          }
+        },
+        "platt": {
+          "roc_auc": 0.677,
+          "error_calibracion": 0.0245,
+          "pendiente_calibracion": 0.8571,
+          "cumple": {
+            "auc_minima": false,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": true,
+            "auc_minima_por_grupo": false
+          }
+        },
+        "beta": {
+          "roc_auc": 0.6788,
+          "error_calibracion": 0.024,
+          "pendiente_calibracion": 0.8706,
+          "cumple": {
+            "auc_minima": false,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": true,
+            "auc_minima_por_grupo": false
+          },
+          "falsos_positivos_por_provincia": {
+            "LOJA": 0.1697,
+            "OTRA": 0.3064,
+            "ZAMORA CHINCHIPE": 0.0458
+          }
+        },
+        "isotonica": {
+          "roc_auc": 0.6738,
+          "error_calibracion": 0.0249,
+          "pendiente_calibracion": 0.7952,
+          "cumple": {
+            "auc_minima": false,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": false,
+            "auc_minima_por_grupo": false
+          }
+        },
+        "glm_v15": {
+          "roc_auc": 0.6854,
+          "error_calibracion": 0.0382,
+          "pendiente_calibracion": 2.2661
+        },
+        "glm_v15_intercepto": {
+          "roc_auc": 0.6854,
+          "error_calibracion": 0.0355,
+          "pendiente_calibracion": 2.2651
+        },
+        "glm_v15_platt": {
+          "roc_auc": 0.6854,
+          "error_calibracion": 0.0308,
+          "pendiente_calibracion": 1.3229
+        }
+      }
+    },
+    "final": {
+      "logloss_calibracion_cv": {
+        "intercepto": 0.293,
+        "platt": 0.2931,
+        "beta": 0.2899,
+        "isotonica": 0.2906
+      },
+      "metodo_elegido": "beta",
+      "prueba": {
+        "sin_recalibrar": {
+          "roc_auc": 0.7229,
+          "error_calibracion": 0.0703,
+          "pendiente_calibracion": 0.8086,
+          "cumple": {
+            "auc_minima": true,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": true,
+            "auc_minima_por_grupo": true
+          }
+        },
+        "intercepto": {
+          "roc_auc": 0.7229,
+          "error_calibracion": 0.0293,
+          "pendiente_calibracion": 0.8087,
+          "cumple": {
+            "auc_minima": true,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": true,
+            "auc_minima_por_grupo": true
+          }
+        },
+        "platt": {
+          "roc_auc": 0.7229,
+          "error_calibracion": 0.0293,
+          "pendiente_calibracion": 0.8102,
+          "cumple": {
+            "auc_minima": true,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": true,
+            "auc_minima_por_grupo": true
+          }
+        },
+        "beta": {
+          "roc_auc": 0.7223,
+          "error_calibracion": 0.032,
+          "pendiente_calibracion": 0.6668,
+          "cumple": {
+            "auc_minima": true,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": false,
+            "auc_minima_por_grupo": true
+          },
+          "falsos_positivos_por_provincia": {
+            "LOJA": 0.0497,
+            "OTRA": 0.2681,
+            "ZAMORA CHINCHIPE": 0.0393
+          }
+        },
+        "isotonica": {
+          "roc_auc": 0.7225,
+          "error_calibracion": 0.0309,
+          "pendiente_calibracion": 0.6358,
+          "cumple": {
+            "auc_minima": true,
+            "error_calibracion_max": false,
+            "pendiente_calibracion": false,
+            "auc_minima_por_grupo": true
+          }
+        },
+        "glm_v15": {
+          "roc_auc": 0.681,
+          "error_calibracion": 0.0158,
+          "pendiente_calibracion": 2.5159
+        },
+        "glm_v15_intercepto": {
+          "roc_auc": 0.681,
+          "error_calibracion": 0.0438,
+          "pendiente_calibracion": 2.5435
+        },
+        "glm_v15_platt": {
+          "roc_auc": 0.681,
+          "error_calibracion": 0.0384,
+          "pendiente_calibracion": 1.2664
+        }
+      }
+    }
+  },
+  "cumple_en_todas": false
+}

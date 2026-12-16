@@ -1,0 +1,468 @@
+package ec.coop.pjl.credito.control
+
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.stereotype.Component
+
+import java.math.RoundingMode
+
+/**
+ * Motor de evaluación (CU-03) y matriz de decisión (CU-4.1, CU-4.3) con la metodología KISS GLM v15.0 de la
+ * cooperativa (módulo «Scoring, Pricing RAROC v15.0 KISS TNA»):
+ *
+ *  3.1 Filtros de política   edad, mora vigente (buró u operaciones propias) o demanda, listas PLA/FT; capacidad
+ *                            (cuota ≤ 60 % del ingreso líquido en consumo, 50 % en microcrédito) y endeudamiento ≤ 70 %
+ *  3.2 Capacidad de pago     ingreso líquido = ingresos − máx(gasto familiar declarado, piso INEC) − cuotas vigentes
+ *  3.3 Modelo                PD interna = XGBoost del servicio scoring-ml (cartera histórica) o, si no responde, el
+ *                            GLM v15 por segmento; PD maestra = 60 % PD interna + 40 % PD del buró
+ *  3.4 Segmentación          índice técnico de las 5 C's (mínimo 65) y categoría A–E por score 0-1000
+ *  4.1 Veredicto maestro     apetito de riesgo (4 % × 1,625 consumo, × 1,95 microcrédito), 5 C's y pricing RAROC:
+ *                            TNA* = fondeo + gasto operativo + PD × LGD + margen, sin pasar el techo legal
+ *  4.3 Condiciones           tasa = máx(tarifario, mín(TNA*, techo)); cupo ajustado a la cuota máxima permisible
+ *
+ * La tasa la fija el pricing por riesgo: el tarifario es el piso y el techo legal (TEA de la Junta convertida a TNA)
+ * el tope. Por eso «la tasa cubre la TNA*» equivale a que la TNA* no supere el techo o que la tarifa ya la cubra.
+ */
+@Component
+class MotorScoring {
+
+    /** Versión del vector de variables que guarda CU-2.3 en tb_feature_vector_local. */
+    static final String VERSION_VARIABLES = 'vars-pjl-v3'
+    static final String MODELO_GLM = 'glm-kiss-v15'
+    static final List<List> CORTES = [['A', 720], ['B', 650], ['C', 580], ['D', 500], ['E', 0]]
+    static final double ENDEUDAMIENTO_MAXIMO = 0.70d
+    static final double INDICE_5C_MINIMO = 65d
+
+    /** Parámetros institucionales (hoja Evaluador_Scoring_v15, bloque 6, y Matriz_Compensacion). */
+    static class Parametros {
+        BigDecimal umbralAutomatico = 20000.0G
+        double apetitoMora = 0.04d
+        double costoFondeo = 0.065d
+        double gastoOperativo = 0.038d
+        double margenRaroc = 0.015d
+        double canastaInec = 558.5d
+        int plazoTope = 72
+        /** TEA máxima de la Junta por subsegmento; el techo en TNA es 12 × ((1 + TEA)^(1/12) − 1). */
+        Map<String, Double> teaMaxima = [CONSUMO: 0.1677d, MINORISTA: 0.255d, SIMPLE: 0.225d, AMPLIADA: 0.205d]
+    }
+
+    /** Coeficientes del GLM v15 calibrado (intercepto con mora de 5,62 %): [consumo, microcrédito]. */
+    static final Map<String, List<Double>> BETA = [
+        intercepto: [-2.821d, -2.745d], ingresosMiles: [-0.045d, -0.052d], deudaMiles: [0.0042d, 0.0038d],
+        plazo: [0.0058d, 0.0072d], edad: [-0.0074d, -0.0065d], antiguedad: [-0.032d, -0.048d],
+        soltero: [0.1016d, 0.085d], divorciadoViudo: [-0.0443d, -0.031d],
+        perfil1: [0.0d, 0.045d], perfil2: [0.095d, 0.11d], perfil3: [0.1376d, 0.0d], perfil4: [-0.065d, -0.085d], perfil5: [0.042d, 0.025d],
+        A11: [-0.15d, -0.185d], A12: [-0.293d, -0.34d], A13: [-0.7645d, -0.82d], A16: [-0.85d, -0.88d], A17: [-1.2869d, -1.35d],
+        opsCanceladas: [-0.085d, -0.11d], dual: [-0.05d, -0.075d],
+    ]
+    /** Severidad de pérdida por prelación de la garantía (A17 cubierta al 90 % → 0, back-to-back). */
+    static final Map<String, Double> LGD = [NINGUNA: 0.55d, A11: 0.45d, A12: 0.35d, A13: 0.20d, A16: 0.20d, A17: 0.10d]
+    static final List<String> PRELACION = ['NINGUNA', 'A11', 'A12', 'A13', 'A16', 'A17']
+    static final List<Double> FACTOR_INEC = [0.4d, 0.65d, 0.85d, 1.0d, 1.15d, 1.3d]
+    static final Map<Integer, String> PERFILES = [1: 'Dependiente formal', 2: 'Dependiente informal', 3: 'Independiente / microempresario',
+                                                  4: 'Mixto: formal + microempresa', 5: 'Mixto: informal + microempresa']
+    static final Map<String, String> NOMBRE_GARANTIA = [NINGUNA: 'Sin garantía (sobre firmas)', A11: 'Garante personal (A11)',
+            A12: 'Prendaria (A12)', A13: 'Hipotecaria (A13)', A16: 'Fondo de garantía (A16)', A17: 'Póliza o depósito (A17)']
+
+    final Parametros p
+
+    MotorScoring(Parametros p) { this.p = p }
+
+    @Autowired
+    MotorScoring(@Value('${pjl.motor.umbral-automatico:20000}') BigDecimal umbral,
+                 @Value('${pjl.motor.apetito-mora:0.04}') double apetito,
+                 @Value('${pjl.motor.costo-fondeo:0.065}') double fondeo,
+                 @Value('${pjl.motor.gasto-operativo:0.038}') double operativo,
+                 @Value('${pjl.motor.margen-raroc:0.015}') double margen,
+                 @Value('${pjl.motor.canasta-inec:558.5}') double canasta) {
+        this(new Parametros(umbralAutomatico: umbral, apetitoMora: apetito, costoFondeo: fondeo, gastoOperativo: operativo,
+                margenRaroc: margen, canastaInec: canasta))
+    }
+
+    /** Vector vars-pjl-v3: entrada consolidada de la etapa 2 (datos internos, externos y formulario). */
+    static class Entrada {
+        BigDecimal monto
+        int plazo
+        BigDecimal tasa                       // TNA del tarifario (%)
+        String segmento = 'CONSUMO'           // CONSUMO | MICROCREDITO
+        String subsegmento = ''
+        int perfil = 1                        // 1 a 5 (PERFILES)
+        String estadoCivil = 'CASADO'
+        String sexo = 'M'
+        int cargasFamiliares
+        int edad
+        String provincia = ''
+        BigDecimal ingresos                   // ingresos netos del hogar ($/mes)
+        BigDecimal ingresosFormales = 0.0G    // sueldos y pensión
+        BigDecimal ingresosNegocio = 0.0G     // ventas, comisiones y otros
+        BigDecimal egresos                    // gasto familiar declarado, sin cuotas de deudas ($/mes)
+        BigDecimal cuotaSfn = 0.0G            // cuotas vigentes en el sistema financiero
+        BigDecimal activos = 0.0G
+        BigDecimal pasivos = 0.0G
+        boolean fortaleceActivos
+        String garantia = 'NINGUNA'           // NINGUNA, A11, A12, A13, A16, A17
+        BigDecimal valorGarantia = 0.0G
+        int opsCanceladas
+        int scoreBuro
+        BigDecimal pdBuro                     // si el buró no la entrega, se deriva del score
+        BigDecimal deudaVencida = 0.0G
+        int moraBuro24m
+        Integer consultasBuro30d              // consultas al buró en los últimos 30 días; null = el buró no las informa
+        boolean demandaJudicial
+        boolean listasOk = true
+        boolean identidadValidada = true
+        int moraHistorica
+        int antiguedadMeses
+        int tiempoTrabajoMeses
+        BigDecimal ahorro = 0.0G
+        String peorCalificacion
+        // Elegibilidad del Nanocrédito Digital v2 (SAD §4.4)
+        boolean socioActivo = true            // activo en tb_socio y en el core bancario
+        boolean consentimientoVigente = true  // autorización LOPDP firmada y vigente
+        boolean moraVigenteInterna            // alguna operación propia con días de mora hoy
+        // Parámetros institucionales versionados (PAR_VALOR): null = no definidos por la cooperativa
+        BigDecimal capitalEconomico           // capital económico por unidad de exposición (RAROC completo)
+        BigDecimal costoCapital               // costo del capital, hurdle rate anual (RAROC completo)
+    }
+
+    /**
+     * Margen del pricing: con capital económico y costo del capital vigentes, el cargo de capital del RAROC completo
+     * (capital × costo); sin ellos, el margen RAROC del módulo v15 como proxy (10 §A, A-03).
+     */
+    static Map margenRaroc(Entrada e, double proxy) {
+        if (e.capitalEconomico != null && e.costoCapital != null) {
+            return [margen: e.capitalEconomico.doubleValue() * e.costoCapital.doubleValue(), fuente: 'RAROC_COMPLETO',
+                    nota: 'Margen = capital económico × costo del capital (parámetros institucionales versionados).']
+        }
+        [margen: proxy, fuente: 'PROXY_V15',
+         nota: 'Pérdida esperada PD × LGD y margen RAROC como proxy; el RAROC completo (costo del capital × capital económico) espera los parámetros institucionales.']
+    }
+
+    /**
+     * RAROC de la operación = (tasa − fondeo − gasto operativo − pérdida esperada) / capital económico, comparado con el
+     * costo del capital (hurdle). Sin los parámetros institucionales no se calcula: el margen neto no es un RAROC.
+     */
+    static Map raroc(Entrada e, double margenNeto) {
+        if (e.capitalEconomico == null || e.costoCapital == null || e.capitalEconomico.signum() <= 0) {
+            return [raroc: null, costoCapital: e.costoCapital, capitalEconomico: e.capitalEconomico, superaCostoCapital: null]
+        }
+        double r = margenNeto / e.capitalEconomico.doubleValue()
+        [raroc: dec(r, 5), costoCapital: e.costoCapital, capitalEconomico: e.capitalEconomico,
+         superaCostoCapital: r + 0.000005d >= e.costoCapital.doubleValue()]
+    }
+
+    // ------------------------------------------------------------------ fórmulas financieras
+    static BigDecimal cuotaFrancesa(BigDecimal monto, BigDecimal tasaAnual, int plazo) {
+        double i = tasaAnual.doubleValue() / 100 / 12
+        double c = i == 0 ? monto.doubleValue() / plazo : monto.doubleValue() * i / (1 - Math.pow(1 + i, -plazo))
+        BigDecimal.valueOf(c).setScale(2, RoundingMode.HALF_UP)
+    }
+
+    static BigDecimal valorPresente(BigDecimal cuota, BigDecimal tasaAnual, int plazo) {
+        double i = tasaAnual.doubleValue() / 100 / 12
+        BigDecimal.valueOf(i == 0 ? cuota.doubleValue() * plazo : cuota.doubleValue() * (1 - Math.pow(1 + i, -plazo)) / i)
+    }
+
+    /** NPER: meses para pagar `monto` con `cuota` a la tasa anual (%); null si la cuota no cubre el interés. */
+    static Integer plazoNecesario(BigDecimal monto, BigDecimal cuota, BigDecimal tasaAnual) {
+        double i = tasaAnual.doubleValue() / 100 / 12, c = cuota.doubleValue(), m = monto.doubleValue()
+        if (c <= 0 || c <= m * i) return null
+        (int) Math.ceil(i == 0 ? m / c : -Math.log(1 - m * i / c) / Math.log(1 + i))
+    }
+
+    static double tnaDesdeTea(double tea) { 12 * (Math.pow(1 + tea, 1 / 12d) - 1) }
+
+    /** PD del buró derivada del score con los puntos del módulo v15 (score 710 → 18 %, score 820 → 6,5 %). */
+    static double pdDesdeScoreBuro(int score) { 1 / (1 + Math.exp(-(5.907d - 0.010455d * score))) }
+
+    static int scoreDesdePd(double pd) {
+        double q = Math.min(Math.max(pd, 0.0005d), 0.9995d)
+        (int) Math.max(0, Math.min(1000, Math.round(500 + 72.13475d * Math.log((1 - q) / q))))
+    }
+
+    static BigDecimal truncarCentenas(BigDecimal v) { (v / 100G).setScale(0, RoundingMode.FLOOR) * 100G }
+
+    double techoTna(String segmento, String subsegmento) {
+        if (segmento != 'MICROCREDITO') return tnaDesdeTea(p.teaMaxima.CONSUMO)
+        String s = (subsegmento ?: '').toLowerCase()
+        tnaDesdeTea(s.contains('ampliada') ? p.teaMaxima.AMPLIADA : s.contains('simple') ? p.teaMaxima.SIMPLE : p.teaMaxima.MINORISTA)
+    }
+
+    double pisoInec(int cargasFamiliares) {
+        int miembros = Math.max(1, Math.min(6, cargasFamiliares + 1))
+        Math.round(p.canastaInec * FACTOR_INEC[miembros - 1] * 100) / 100d
+    }
+
+    /**
+     * Garantía con la que se evalúa la operación (la misma regla que aplica 4.3): en los productos garantizados con
+     * depósito a plazo fijo, el depósito pignorado (A17, back-to-back si cubre el monto con margen de 10 %); encaje de
+     * ahorro; la garantía registrada con respaldo validado en CU-1.3 ([codigo, valor]); hipoteca o prenda sobre los bienes
+     * declarados para montos sobre el umbral; garante personal desde $3.000 y sobre firmas por debajo.
+     * Sin respaldo, la cobertura del garante personal es 0: un valor solo declarado no puntúa en el colateral.
+     */
+    Map garantiaPropuesta(BigDecimal monto, Map producto, BigDecimal depositos, BigDecimal ahorro, Map<String, BigDecimal> bienes,
+                          Map respaldada = null) {
+        if (conDepositoAPlazo(producto)) return [codigo: 'A17', valor: depositos ?: 0.0G]
+        if (producto.requiereAhorro) return [codigo: 'A17', valor: ahorro]
+        if (respaldada?.codigo) return [codigo: respaldada.codigo, valor: respaldada.valor as BigDecimal]
+        if (monto > p.umbralAutomatico && bienes.inmueble > 0) return [codigo: 'A13', valor: bienes.inmueble]
+        if (monto > p.umbralAutomatico && bienes.vehiculo > 0) return [codigo: 'A12', valor: bienes.vehiculo]
+        if (monto > 3000.0G) return [codigo: 'A11', valor: 0.0G]
+        [codigo: 'NINGUNA', valor: 0.0G]
+    }
+
+    /** Producto garantizado con el depósito a plazo fijo del socio (p. ej. Credit on Demand, hasta el 90 % del DPF). */
+    static boolean conDepositoAPlazo(Map producto) {
+        "${producto?.rangoVentas ?: ''} ${producto?.descripcion ?: ''}".toLowerCase().contains('plazo fijo')
+    }
+
+    // ------------------------------------------------------------------ GLM v15
+    Map glm(Entrada e) {
+        int s = e.segmento == 'MICROCREDITO' ? 1 : 0
+        def b = { String k -> BETA[k][s] }
+        if (e.ingresos <= 0) return [z: 10.5d, pd: 1 / (1 + Math.exp(-10.5d)), aportes: []]
+        double antig = e.tiempoTrabajoMeses / 12d
+        boolean dual = e.ingresosFormales > 0 && e.ingresosNegocio > 0
+        List<List> aportes = [
+            ['Ingresos netos del hogar', String.format('$%,.2f', e.ingresos), b('ingresosMiles') * e.ingresos.doubleValue() / 1000],
+            ['Deuda actual', String.format('$%,.2f', e.pasivos), b('deudaMiles') * e.pasivos.doubleValue() / 1000],
+            ['Plazo', "${e.plazo} meses".toString(), b('plazo') * e.plazo],
+            ['Edad', "${e.edad} años".toString(), b('edad') * e.edad],
+            ['Antigüedad en la actividad', String.format('%.1f años', antig), b('antiguedad') * antig],
+            ['Estado civil', e.estadoCivil, e.estadoCivil == 'SOLTERO' ? b('soltero') : e.estadoCivil in ['DIVORCIADO', 'VIUDO'] ? b('divorciadoViudo') : 0d],
+            ['Perfil laboral', PERFILES[e.perfil], b("perfil${e.perfil}".toString())],
+            ['Garantía', NOMBRE_GARANTIA[e.garantia], e.garantia == 'NINGUNA' ? 0d : b(e.garantia)],
+            ['Créditos cancelados en la cooperativa', String.valueOf(e.opsCanceladas), b('opsCanceladas') * Math.min(e.opsCanceladas, 5)],
+            ['Ingresos diversificados', dual ? 'Sí' : 'No', dual ? b('dual') : 0d],
+        ]
+        double z = b('intercepto') + (double) aportes.sum { List a -> (double) a[2] }
+        [z: z, pd: 1 / (1 + Math.exp(-z)), aportes: aportes]
+    }
+
+    // ------------------------------------------------------------------ evaluación completa
+    /** @param ml respuesta del servicio scoring-ml ({pd, modelo, factores}); null si no respondió */
+    Map evaluar(Entrada e, Map ml = null) {
+        boolean consumo = e.segmento != 'MICROCREDITO'
+        String gar = e.garantia in PRELACION ? e.garantia : 'NINGUNA'
+        e.garantia = gar
+        boolean backToBack = gar == 'A17' && e.valorGarantia > 0 && e.monto <= e.valorGarantia * 0.9G
+
+        // 3.2 Capacidad de pago y solvencia
+        BigDecimal cuota = cuotaFrancesa(e.monto, e.tasa, e.plazo)
+        double piso = pisoInec(e.cargasFamiliares)
+        double gastoFamiliar = Math.max(e.egresos.doubleValue(), piso)
+        double ingresoLiquido = e.ingresos.doubleValue() - gastoFamiliar - e.cuotaSfn.doubleValue()
+        double factorCuota = consumo ? 0.6d : 0.5d
+        double cuotaMaxima = Math.max(0d, Math.round(ingresoLiquido * factorCuota * 100) / 100d)
+        double rci = ingresoLiquido > 0 ? cuota.doubleValue() / ingresoLiquido : 99d
+        double activoProy = e.activos.doubleValue() + (e.fortaleceActivos ? e.monto.doubleValue() : 0d)
+        double pasivoProy = e.pasivos.doubleValue() + e.monto.doubleValue()
+        double endeud = activoProy > 0 ? pasivoProy / activoProy : 99d
+        boolean capacidadOk = ingresoLiquido > 0 && cuota.doubleValue() <= cuotaMaxima
+
+        Map<String, Boolean> filtros = [
+            edad              : (e.edad >= 18 && e.edad + e.plazo / 12.0d <= 75),
+            capacidad         : capacidadOk,
+            // SAD CU-3.1 «verificación de mora vigente»: la del sistema financiero y la de la propia cooperativa
+            mora              : e.deudaVencida.compareTo(0.0G) == 0 && !e.demandaJudicial && !e.moraVigenteInterna,
+            sobreendeudamiento: endeud <= ENDEUDAMIENTO_MAXIMO,
+            listas            : e.listasOk,
+        ] as Map<String, Boolean>
+
+        // 3.3 PD interna (ML o GLM), PD del buró y PD maestra
+        Map g = glm(e)
+        double pdGlm = (double) g.pd
+        Double pdMl = ml?.pd != null ? (ml.pd as double) : null
+        double pdInterna = pdMl != null ? pdMl : pdGlm
+        double pdBuro = e.pdBuro != null ? e.pdBuro.doubleValue() : pdDesdeScoreBuro(e.scoreBuro)
+        double pdMaestra = 0.6d * pdInterna + 0.4d * pdBuro
+        double corte = p.apetitoMora * (consumo ? 1.625d : 1.95d)
+        String estadistico = backToBack ? 'BACK_TO_BACK' : pdMaestra <= corte ? 'DENTRO_DE_APETITO' :
+                pdMaestra <= corte + 0.02d ? 'CONDICIONADO' : 'EXCEDE_APETITO'
+
+        // 3.4 Índice técnico de las 5 C's
+        double antig = e.tiempoTrabajoMeses / 12d
+        double cobertura = e.monto > 0 ? e.valorGarantia.doubleValue() / e.monto.doubleValue() : 0d
+        Map<String, Double> c5 = [
+            caracter   : acotar((1 - Math.min(pdBuro / 0.2d, 1d)) * 80 + Math.min(e.opsCanceladas, 5) * 4),
+            capacidad  : !capacidadOk ? 0d :
+                    Math.min(100d, Math.max(60d, (1 - (Math.max(0d, rci - 0.3d) / Math.max(0.01d, factorCuota - 0.3d)) * 0.4d) * 100)),
+            capital    : endeud > ENDEUDAMIENTO_MAXIMO ? 0d : acotar((1 - (endeud / ENDEUDAMIENTO_MAXIMO) * 0.45d) * 100),
+            colateral  : backToBack ? 100d : Math.min(100d, Math.min(cobertura / 1.25d, 1d) * 70 + PRELACION.indexOf(gar) * 6),
+            condiciones: Math.min(100d, Math.min(antig / 5d, 1d) * 70 + (e.perfil in [1, 4] ? 30 : e.perfil == 3 ? 20 : 10)),
+        ] as Map<String, Double>
+        Map<String, Double> pesos = [caracter: 0.25d, capacidad: 0.30d, capital: 0.20d, colateral: 0.15d, condiciones: 0.10d] as Map<String, Double>
+        double indice = (double) pesos.collect { k, w -> w * c5[k] }.sum()
+
+        // Pricing RAROC en TNA
+        double lgd = backToBack ? 0d : LGD[gar]
+        double perdidaEsperada = pdMaestra * lgd
+        Map margen = margenRaroc(e, p.margenRaroc)
+        double tnaOptima = p.costoFondeo + p.gastoOperativo + perdidaEsperada + (margen.margen as double)      // pricing
+        double techo = techoTna(e.segmento, e.subsegmento)
+        double tarifa = e.tasa.doubleValue() / 100
+        double tasaAplicable = Math.max(tarifa, Math.min(tnaOptima, techo))
+        boolean cubreTasa = tasaAplicable + 0.000005d >= tnaOptima
+        double margenNeto = tasaAplicable - p.costoFondeo - p.gastoOperativo - perdidaEsperada
+
+        // 4.1 Veredicto maestro
+        Map v = veredicto(filtros, backToBack, estadistico, indice, cubreTasa, tasaAplicable > tarifa + 0.000005d, e.monto)
+        int score = scoreDesdePd(pdMaestra)
+        List corteCat = CORTES.find { List c -> score >= (int) c[1] }
+
+        List<Map> factores = ml?.factores ? (ml.factores as List<Map>).collect { Map f ->
+            [factor: f.factor, valor: f.valor, aporte: f.aporte, efecto: f.efecto]
+        } : (g.aportes as List<List>).collect { List a ->
+            [factor: a[0], valor: a[1], aporte: Math.round((double) a[2] * 1000) / 1000.0d, efecto: ((double) a[2]) > 0 ? 'eleva el riesgo' : 'reduce el riesgo']
+        }.sort { Map f -> -Math.abs((double) f.aporte) }
+
+        BigDecimal tasaPct = BigDecimal.valueOf(tasaAplicable * 100)
+        BigDecimal cuotaMax = BigDecimal.valueOf(cuotaMaxima)
+        BigDecimal montoMaxPlazo = cuotaMaxima > 0 ? truncarCentenas(valorPresente(cuotaMax, tasaPct, e.plazo)) : 0.0G
+        BigDecimal montoMaxTope = cuotaMaxima > 0 ? truncarCentenas(valorPresente(cuotaMax, tasaPct, p.plazoTope)) : 0.0G
+        Integer plazoMinimo = plazoNecesario(e.monto, cuotaMax, tasaPct)
+        String motivo = v.motivo as String
+        if (!capacidadOk && cuotaMaxima > 0 && !backToBack) {
+            motivo += String.format(' Alternativa: hasta $%,.2f a %d meses', montoMaxPlazo, e.plazo) +
+                    (plazoMinimo != null && plazoMinimo <= p.plazoTope ? ", o el monto pedido a ${plazoMinimo} meses." : '.')
+        }
+
+        [
+            metodologia  : 'KISS_GLM_V15',
+            cuota        : cuota,
+            rci          : dec(Math.min(rci, 99d), 4),
+            endeudamiento: dec(Math.min(endeud, 99d), 4),
+            flujo        : dec(ingresoLiquido - cuota.doubleValue(), 2),
+            gastoFamiliar: dec(gastoFamiliar, 2),
+            filtros      : filtros,
+            superaFiltros: filtros.values().every(),
+            pd           : dec(pdMaestra, 5),
+            pdInterna    : dec(pdInterna, 5),
+            pdBuro       : dec(pdBuro, 5),
+            tasaRaroc    : dec(tasaAplicable * 100, 2),
+            score        : score,
+            categoria    : corteCat[0],
+            puntoCorte   : corteCat[1],
+            modelo       : (pdMl != null ? "${ml.modelo}+glm-v15".toString() : MODELO_GLM).take(40),
+            factores     : factores,
+            dictamen     : v.dictamen,
+            motivo       : motivo,
+            detalle      : [
+                metodologia: 'KISS GLM v15.0 · pricing RAROC en TNA',
+                veredicto  : v.veredicto,
+                capacidad  : [ingresos: dec(e.ingresos, 2), gastoFamiliarDeclarado: dec(e.egresos, 2), pisoInec: dec(piso, 2),
+                              gastoFamiliarEfectivo: dec(gastoFamiliar, 2), cuotasVigentes: dec(e.cuotaSfn, 2),
+                              ingresoLiquido: dec(ingresoLiquido, 2), factorCuota: factorCuota, cuotaMaxima: dec(cuotaMaxima, 2),
+                              cuota: cuota, cuotaSobreIngresoLiquido: dec(Math.min(rci, 99d), 4)],
+                solvencia  : [activoProyectado: dec(activoProy, 2), pasivoProyectado: dec(pasivoProy, 2),
+                              endeudamientoProyectado: dec(Math.min(endeud, 99d), 4), limite: ENDEUDAMIENTO_MAXIMO],
+                riesgo     : [fuentePdInterna: pdMl != null ? 'XGBOOST' : 'GLM', pdInterna: dec(pdInterna, 5),
+                              pdModeloMl: pdMl != null ? dec(pdMl, 5) : null, modeloMl: ml?.modelo, pdGlm: dec(pdGlm, 5),
+                              pdBuro: dec(pdBuro, 5), pdMaestra: dec(pdMaestra, 5), corteApetito: dec(corte, 5),
+                              dictamenEstadistico: estadistico],
+                cincoC     : (c5.collectEntries { k, x -> [(k): [puntos: dec(x, 1), peso: pesos[k]]] }) +
+                             [indice: dec(indice, 2), minimo: INDICE_5C_MINIMO,
+                              perfil: indice >= 75 ? 'A (solvente)' : indice >= INDICE_5C_MINIMO ? 'B (viable)' : 'C (débil)'],
+                pricing    : [garantia: gar, lgd: lgd, perdidaEsperada: dec(perdidaEsperada, 5), costoFondeo: p.costoFondeo,
+                              gastoOperativo: p.gastoOperativo, margenRaroc: dec(margen.margen as double, 5), fuenteMargen: margen.fuente,
+                              tnaOptima: dec(tnaOptima, 5),
+                              tarifa: dec(tarifa, 5), techoLegal: dec(techo, 5), tasaAplicable: dec(tasaAplicable, 5),
+                              cubreTnaOptima: cubreTasa, tarifaSuperaTecho: tarifa > techo + 0.00005d,
+                              margenNeto: dec(margenNeto, 5), raroc: raroc(e, margenNeto), nota: margen.nota],
+                oferta     : [montoMaximoAlPlazo: montoMaxPlazo, plazoMinimoViable: plazoMinimo, montoMaximoAlPlazoTope: montoMaxTope,
+                              plazoTope: p.plazoTope],
+            ],
+        ]
+    }
+
+    private Map veredicto(Map<String, Boolean> f, boolean backToBack, String estadistico, double indice,
+                          boolean cubreTasa, boolean tasaAjustada, BigDecimal monto) {
+        List<String> politica = ['edad', 'mora', 'listas'].findAll { !f[it] }
+        if (politica) {
+            return [dictamen: 'RECHAZADO', veredicto: 'NEGADO POR POLÍTICA',
+                    motivo  : "No supera los filtros de política: ${politica.join(', ')}.".toString()]
+        }
+        if (backToBack) {
+            return aprobar('APROBACIÓN AUTÓNOMA / BACK-TO-BACK PÓLIZA',
+                    'Garantía autoliquidable: el monto no supera el 90 % de la póliza o depósito.', monto)
+        }
+        if (!f.capacidad || !f.sobreendeudamiento) {
+            List<String> r = []
+            if (!f.capacidad) r << 'la cuota supera la máxima permisible del ingreso líquido'
+            if (!f.sobreendeudamiento) r << 'el endeudamiento proyectado supera el 70 %'
+            return [dictamen: 'RECHAZADO', veredicto: 'NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD',
+                    motivo  : "Negado por política financiera: ${r.join(' y ')}.".toString()]
+        }
+        boolean dentro = estadistico == 'DENTRO_DE_APETITO'
+        boolean cincoC = indice >= INDICE_5C_MINIMO
+        String i5 = String.format('5 C\'s de %.1f puntos', indice)
+        if (dentro && cincoC && cubreTasa) {
+            return aprobar('APROBACIÓN AUTÓNOMA / FÁBRICA DE CRÉDITO',
+                    "PD maestra dentro del apetito de riesgo y ${i5}${tasaAjustada ? '; la tasa se ajusta a la TNA óptima por riesgo' : ''}.".toString(), monto)
+        }
+        if (dentro && cincoC) {
+            return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'APROBACIÓN CONDICIONADA A AJUSTE DE TASA (GERENCIA)',
+                    motivo  : "Dentro del apetito y ${i5}, pero la TNA óptima supera el techo legal: reforzar la garantía.".toString()]
+        }
+        if (cincoC && cubreTasa) {
+            return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)',
+                    motivo  : "La PD maestra excede el apetito, pero el pricing la compensa y ${i5}: decide el comité.".toString()]
+        }
+        if (cubreTasa) {
+            return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C\'s)',
+                    motivo  : "${i5} bajo el mínimo de 65: el comité debe reforzar la garantía.".toString()]
+        }
+        [dictamen: 'RECHAZADO', veredicto: 'RECHAZADO: RIESGO EXCEDE APETITO SIN COMPENSACIÓN DE PRICING',
+         motivo  : 'La PD maestra excede el apetito de riesgo y la TNA óptima supera el techo legal de la tasa.']
+    }
+
+    private Map aprobar(String veredicto, String motivo, BigDecimal monto) {
+        if (monto > p.umbralAutomatico) {
+            return [dictamen: 'SUJETO_VERIFICACION', veredicto: veredicto,
+                    motivo  : motivo + String.format(' El monto supera $%,.2f: lo resuelve el comité.', p.umbralAutomatico)]
+        }
+        [dictamen: 'APROBADO', veredicto: veredicto, motivo: motivo]
+    }
+
+    /**
+     * 4.3 Condiciones: tasa del pricing (tarifario como piso, techo legal como tope), cupo ajustado a la cuota máxima
+     * permisible (alternativa A del módulo v15) y garantía según la evaluada.
+     */
+    Map condiciones(Map ev, Entrada e, Map producto, List<String> tiposBien) {
+        Map det = ev.detalle as Map ?: [:]
+        Map pr = det.pricing as Map
+        BigDecimal tasa = pr ? [e.tasa, (pr.tasaAplicable as BigDecimal) * 100G].max() : e.tasa
+        tasa = tasa.setScale(2, RoundingMode.CEILING)
+        BigDecimal monto = e.monto
+        BigDecimal cuotaMax = (det.capacidad as Map)?.cuotaMaxima as BigDecimal
+        if (cuotaMax != null && !(det.riesgo as Map)?.dictamenEstadistico?.equals('BACK_TO_BACK') && cuotaFrancesa(monto, tasa, e.plazo) > cuotaMax) {
+            monto = [(producto.montoMinimo as BigDecimal), truncarCentenas(valorPresente(cuotaMax, tasa, e.plazo))].max()
+        }
+        BigDecimal cuota = cuotaFrancesa(monto, tasa, e.plazo)
+        String garantia
+        String detalle
+        BigDecimal encaje = 0.0G
+        if (producto.requiereAhorro) {
+            garantia = 'AHORRO_ENCAJE'; detalle = 'Encaje del 10 % en la cuenta de ahorros'; encaje = 10.0G
+        } else if (e.garantia == 'A17') {
+            garantia = 'AHORRO_ENCAJE'; detalle = 'Pignoración del depósito a plazo fijo (hasta el 90 % de su valor)'
+        } else if (e.garantia == 'A13' || (monto > p.umbralAutomatico && tiposBien.any { it in ['CASA', 'LOTE', 'DEPARTAMENTO', 'LOCAL'] })) {
+            garantia = 'HIPOTECARIA'; detalle = 'Hipoteca abierta sobre el inmueble declarado'
+        } else if (e.garantia == 'A12' || (monto > p.umbralAutomatico && 'VEHICULO' in tiposBien)) {
+            garantia = 'PRENDARIA'; detalle = 'Prenda sobre el vehículo declarado'
+        } else if (monto <= 3000.0G && !(e.garantia == 'A11' && e.valorGarantia > 0)) {
+            garantia = 'SOBRE_FIRMAS'; detalle = 'Firma del deudor y cónyuge'
+        } else if (monto <= p.umbralAutomatico) {
+            garantia = 'GARANTE_PERSONAL'; detalle = 'Un garante personal con ingresos demostrables'
+        } else {
+            garantia = 'GARANTE_PERSONAL'; detalle = 'Dos garantes personales'
+        }
+        BigDecimal tea = BigDecimal.valueOf((Math.pow(1 + tasa.doubleValue() / 1200, 12) - 1) * 100).setScale(2, RoundingMode.HALF_UP)
+        [monto: monto.setScale(2, RoundingMode.HALF_UP), plazo: e.plazo, tasa: tasa, tea: tea, cuota: cuota,
+         garantia: garantia, detalle: detalle, encaje: encaje]
+    }
+
+    static double acotar(double x) { Math.max(0d, Math.min(100d, x)) }
+
+    static BigDecimal dec(Object x, int escala) { new BigDecimal(x.toString()).setScale(escala, RoundingMode.HALF_UP) }
+}

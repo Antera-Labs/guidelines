@@ -1,0 +1,128 @@
+@startuml er-1
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+skinparam class {
+  BackgroundColor<<complementaria>> #F1EAF8
+}
+skinparam nodesep 60
+skinparam ranksep 60
+title Modelo entidad-relación (1 de 3) · Socio, usuarios, consentimiento, catálogos y solicitud
+
+class tb_recuperacion_clave <<entity>> {
+  {field} id_recuperacion: NUMBER «PK»
+  {field} id_usuario: NUMBER «FK»
+  {field} hash_token: CHAR(64)
+  {field} expira: TIMESTAMP
+}
+class tb_usuario <<entity>> {
+  {field} id_usuario: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} usuario: VARCHAR2(40)
+  {field} rol: VARCHAR2(15)
+  {field} clave_hash: VARCHAR2(200)
+}
+class tb_socio <<entity>> {
+  {field} id_socio: NUMBER «PK»
+  {field} identificacion: VARCHAR2(13)
+  {field} nombres_completos: VARCHAR2(150 CHAR)
+  {field} estado: VARCHAR2(10)
+}
+class tb_etapa <<entity>> {
+  {field} id_etapa: NUMBER(1) «PK»
+  {field} nombre: VARCHAR2(60)
+  {field} caso_uso: VARCHAR2(10)
+}
+class tb_solicitud_credito <<entity>> {
+  {field} id_solicitud: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} id_producto: NUMBER(6) «FK»
+  {field} id_consentimiento: NUMBER «FK»
+  {field} id_asesor: NUMBER «FK»
+  {field} id_etapa: NUMBER(1) «FK»
+  {field} id_subetapa: VARCHAR2(4) «FK»
+  {field} id_credito_origen: NUMBER «FK»
+  {field} monto_solicitado: NUMBER(12,2)
+  {field} plazo_meses: NUMBER(3)
+  {field} tipo_operacion: VARCHAR2(20)
+  {field} estado: VARCHAR2(15)
+  {field} dictamen: VARCHAR2(20)
+}
+class tb_consentimiento_lopdp <<entity>> {
+  {field} id_consentimiento: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} firma_hash: VARCHAR2(64)
+  {field} vigente_hasta: DATE
+  {field} revocado: CHAR(1)
+}
+class tb_subetapa <<entity>> {
+  {field} id_subetapa: VARCHAR2(4) «PK»
+  {field} id_etapa: NUMBER(1) «FK»
+  {field} nombre: VARCHAR2(80)
+  {field} automatica: CHAR(1)
+}
+class tb_historial_solicitud <<entity>> {
+  {field} id_historial: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} id_subetapa: VARCHAR2(4) «FK»
+  {field} evento: VARCHAR2(120)
+  {field} actor: VARCHAR2(80)
+  {field} fecha: TIMESTAMP
+}
+class tb_producto_credito <<entity>> {
+  {field} id_producto: NUMBER(6) «PK»
+  {field} codigo: VARCHAR2(6)
+  {field} subsegmento: VARCHAR2(60)
+  {field} tasa_referencial: NUMBER(5,2)
+  {field} parametros_json: CLOB
+}
+tb_recuperacion_clave -[hidden]right- tb_usuario
+tb_usuario -[hidden]right- tb_socio
+tb_etapa -[hidden]right- tb_solicitud_credito
+tb_solicitud_credito -[hidden]right- tb_consentimiento_lopdp
+tb_recuperacion_clave -[hidden]down- tb_etapa
+tb_usuario -[hidden]down- tb_solicitud_credito
+tb_socio -[hidden]down- tb_consentimiento_lopdp
+tb_subetapa -[hidden]right- tb_historial_solicitud
+tb_historial_solicitud -[hidden]right- tb_producto_credito
+tb_etapa -[hidden]down- tb_subetapa
+tb_solicitud_credito -[hidden]down- tb_historial_solicitud
+tb_consentimiento_lopdp -[hidden]down- tb_producto_credito
+tb_usuario "1" -[norank]- "0..*" tb_recuperacion_clave
+tb_socio "0..1" -[norank]- "0..*" tb_usuario
+tb_socio "1" -[norank]- "0..*" tb_solicitud_credito
+tb_producto_credito "1" -[norank]- "0..*" tb_solicitud_credito
+tb_consentimiento_lopdp "0..1" -[norank]- "0..*" tb_solicitud_credito
+tb_usuario "0..1" -[norank]- "0..*" tb_solicitud_credito
+tb_etapa "1" -[norank]- "0..*" tb_solicitud_credito
+tb_subetapa "1" -[norank]- "0..*" tb_solicitud_credito
+tb_socio "1" -[norank]- "0..*" tb_consentimiento_lopdp
+tb_etapa "1" -[norank]- "0..*" tb_subetapa
+tb_solicitud_credito "1" -[norank]- "0..*" tb_historial_solicitud
+tb_subetapa "1" -[norank]- "0..*" tb_historial_solicitud
+@enduml

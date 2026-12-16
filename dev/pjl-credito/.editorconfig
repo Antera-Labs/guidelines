@@ -1,5 +1,5 @@
 # PJL Crédito · estilo de edición para todo el monorepo (https://editorconfig.org)
-# src/UIs/web/.editorconfig conserva las reglas propias de Angular (comillas simples en .ts).
+# web-trx/.editorconfig conserva las reglas propias de Angular (comillas simples en .ts).
 root = true
 
 [*]

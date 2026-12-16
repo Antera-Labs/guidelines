@@ -1,0 +1,15 @@
+# tests/database/dictamen_scoring_test.py · 2026-12-15T06:21:05Z · Oracle Free de la pila desechable pjl-v210-verif · estructuras SINTETICO-PRUEBA
+[OK ] Inspección de la tabla original (SAD v1): filas, huérfanas, diferencias y sin equivalente — {'ESTADO': 'ORIGINAL', 'ESTRUCTURA': 'COINCIDE_SAD_V1', 'FILAS': '4', 'ID_DICTAMEN_DUPLICADOS': '0', 'NULOS_OBLIGATORIOS': '0', 'SCORE_FUERA_DE_RANGO': '0', 'HUERFANAS': '1', 'CON_EVALUACION': '2', 'SCORE_DIFERENTE': '1', 'VEREDICTO_DIFERENTE': '0', 'SIN_EVALUACION_EQUIVALENTE': '1', 'ACCION': 'CONSERVAR_RESPALDO'}
+[OK ] Migración v2.1.0 (vuelta 1) sin errores ORA- — Migración 2026-12-14 aplicada. Ejecute ahora 03_pkg_credito.sql, 04_vistas.sql y la validación.
+[OK ] Migración v2.1.0 (vuelta 2) sin errores ORA- — Migración 2026-12-14 aplicada. Ejecute ahora 03_pkg_credito.sql, 04_vistas.sql y la validación.
+[OK ] Tras migrar: la tabla queda como respaldo BK_V210_DICTAMEN_SCORING — RESPALDO
+[OK ] Tras migrar: mismos números que antes (no se transformó ni se borró ninguna fila) — {'ESTADO': 'RESPALDO', 'ESTRUCTURA': 'COINCIDE_SAD_V1', 'FILAS': '4', 'ID_DICTAMEN_DUPLICADOS': '0', 'NULOS_OBLIGATORIOS': '0', 'SCORE_FUERA_DE_RANGO': '0', 'HUERFANAS': '1', 'CON_EVALUACION': '2', 'SCORE_DIFERENTE': '1', 'VEREDICTO_DIFERENTE': '0', 'SIN_EVALUACION_EQUIVALENTE': '1', 'ACCION': 'CONSERVAR_RESPALDO'}
+[OK ] El respaldo conserva la etiqueta de datos sintéticos (no se confunde con historia institucional) — SINTETICO-PRUEBA: estructura del diccionario del SAD v1, no 
+[OK ] Validación de la migración sin errores — Validación SAD v2.1.0: OK
+[OK ] Variante con id_solicitud UUID → CLAVE INCOMPATIBLE (requiere tabla de equivalencias del origen) — {'ESTADO': 'ORIGINAL', 'ESTRUCTURA': 'COINCIDE_SAD_V1', 'FILAS': '1', 'ID_DICTAMEN_DUPLICADOS': '0', 'NULOS_OBLIGATORIOS': '0', 'SCORE_FUERA_DE_RANGO': '0', 'CLAVE': 'INCOMPATIBLE'}
+[OK ] El respaldo conserva sus 4 filas — COUNT(*)
+----------
+	 4
+
+Sin fallas
+# código de salida: 0

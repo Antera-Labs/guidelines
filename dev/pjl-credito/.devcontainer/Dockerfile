@@ -13,3 +13,5 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && apt-get install -y --no-install-recommends python3 make \
  && rm -rf /var/lib/apt/lists/*
 ENV TZ=America/Guayaquil
+# El mismo usuario que fija remoteUser en devcontainer.json: nada se ejecuta como root.
+USER gradle

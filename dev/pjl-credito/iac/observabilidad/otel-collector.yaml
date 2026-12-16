@@ -1,0 +1,28 @@
+# [Objetivo] APM y Log Storage · OpenTelemetry Collector local: recibe las trazas OTLP/HTTP de core-api (debug) y lee su
+# archivo de logs JSON (ECS) para enviarlo a Loki. En la nube privada, los exportadores apuntan al APM y al almacén de logs
+# que elija la cooperativa (17-requisitos-institucionales-pendientes).
+receivers:
+  otlp:
+    protocols:
+      http: { endpoint: 0.0.0.0:4318 }
+  filelog:
+    include: [/var/pjl/registros/*.json]
+    start_at: beginning
+    operators:
+      - type: json_parser
+        timestamp: { parse_from: 'attributes["@timestamp"]', layout_type: gotime, layout: "2006-01-02T15:04:05.999999999Z07:00" }
+        severity: { parse_from: attributes.log.level }
+    resource: { service.name: core-api }
+processors:
+  batch: {}
+exporters:
+  debug: { verbosity: basic }
+  otlphttp/loki: { endpoint: "http://loki:3100/otlp" }
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull: { exporter: { prometheus: { host: 0.0.0.0, port: 8888 } } }
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [debug] }
+    logs: { receivers: [filelog], processors: [batch], exporters: [otlphttp/loki] }

@@ -1,0 +1,6 @@
+# Modelos entrenados con la cartera real de la cooperativa: no se versionan (información reservada).
+modelos/*
+!modelos/.gitkeep
+modelos-base/
+__pycache__/
+.pytest_cache/

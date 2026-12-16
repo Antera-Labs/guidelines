@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/registro-civil.schema.json",
+  "title": "Registro Civil · identidad (CU-1.2)",
+  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "cedula",
+    "estadoCedula"
+  ],
+  "properties": {
+    "cedula": {
+      "type": "string"
+    },
+    "nombre": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fechaNacimiento": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "estadoCedula": {
+      "type": "string"
+    },
+    "condicion": {
+      "type": "string"
+    }
+  }
+}

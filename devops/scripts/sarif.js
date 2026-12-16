@@ -38,7 +38,7 @@ function texto(xml, tag) {
 
 function atributos(cabecera) {
   const attrs = {};
-  for (const m of cabecera.matchAll(/(\w+)=(?:'([^']*)'|"([^"]*)")/g)) attrs[m[1]] = decodificar(m[2] !== undefined ? m[2] : m[3]);
+  for (const m of cabecera.matchAll(/(?<!\w)(\w{1,64})=(?:'([^']*)'|"([^"]*)")/g)) attrs[m[1]] = decodificar(m[2] !== undefined ? m[2] : m[3]);
   return attrs;
 }
 

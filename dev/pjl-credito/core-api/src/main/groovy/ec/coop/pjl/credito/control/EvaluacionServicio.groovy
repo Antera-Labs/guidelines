@@ -1,0 +1,364 @@
+package ec.coop.pjl.credito.control
+
+import ec.coop.pjl.credito.comun.Entorno
+import ec.coop.pjl.credito.integracion.BandejaSalida
+import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.entidad.Bd
+import ec.coop.pjl.credito.entidad.CatalogoRepositorio
+import ec.coop.pjl.credito.entidad.SocioRepositorio
+import ec.coop.pjl.credito.entidad.SolicitudRepositorio
+import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import ec.coop.pjl.credito.integracion.ScoringMlCliente
+import groovy.json.JsonOutput
+import groovy.transform.CompileStatic
+import groovy.transform.TupleConstructor
+import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.event.TransactionPhase
+import org.springframework.transaction.event.TransactionalEventListener
+import org.springframework.transaction.support.TransactionTemplate
+
+import java.time.LocalDate
+
+/** Evento de dominio de SD-02 (CU-2.3): los datos de la solicitud quedaron consolidados y confirmados en Oracle. */
+@CompileStatic
+@TupleConstructor
+class DatosConsolidados {
+    final Long idSolicitud
+}
+
+/**
+ * SD-03 Evaluación y cálculo del score (CU-3.1 … CU-3.4) y CU-4.1 Matriz de decisión.
+ *
+ * No expone endpoints (SAD §7.4): se dispara con el evento {@link DatosConsolidados} después del commit de la
+ * consolidación (SD-02), en una transacción propia. Si falla (p. ej. scoring-ml y el respaldo no responden o Oracle
+ * se interrumpe), la solicitud queda en 3.1 «Datos integrados y depurados» y el programador la recupera.
+ * Es idempotente: una solicitud tiene a lo sumo una evaluación (uk_eval_solicitud) y una decisión de la matriz.
+ */
+@Slf4j
+@Service
+class EvaluacionServicio {
+
+    static final String ACTOR = 'Motor de decisión'
+
+    final Bd bd
+    final SolicitudRepositorio repo
+    final SocioRepositorio socios
+    final CatalogoRepositorio catalogo
+    final MotorScoring motor
+    final MotorNanocredito nano
+    final ScoringMlCliente ml
+    final CoreBancarioCliente core
+    final TransactionTemplate nuevaTransaccion
+    final ParametroServicio parametros
+    final Entorno entorno
+    /** [Objetivo] eventos al ESB (bandeja de salida) e indicadores de los ASR: opcionales, sin efecto si faltan. */
+    @Autowired(required = false) BandejaSalida bandeja
+    @Autowired(required = false) IndicadoresAsr indicadores
+
+    EvaluacionServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
+                       MotorScoring motor, MotorNanocredito nano, ScoringMlCliente ml, CoreBancarioCliente core,
+                       PlatformTransactionManager tm, ParametroServicio parametros, Entorno entorno) {
+        this.bd = bd; this.repo = repo; this.socios = socios; this.catalogo = catalogo
+        this.motor = motor; this.nano = nano; this.ml = ml; this.core = core
+        this.parametros = parametros; this.entorno = entorno
+        this.nuevaTransaccion = new TransactionTemplate(tm)
+        this.nuevaTransaccion.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
+    }
+
+    /**
+     * DatosConsolidados → SD-03 automático, después del commit de SD-02 y en una transacción nueva: si la evaluación
+     * falla se revierte completa (sin escrituras parciales) y la solicitud queda en 3.1 para la recuperación.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void alConsolidar(DatosConsolidados evento) {
+        try {
+            nuevaTransaccion.execute { evaluar(evento.idSolicitud) }
+        } catch (Exception ex) {
+            log.error("SD-03 falló para la solicitud ${evento.idSolicitud}; queda pendiente de recuperación (programador)", ex)
+        }
+    }
+
+    /** Recuperación: reintenta SD-03 de las solicitudes consolidadas que quedaron sin decisión. */
+    int recuperarPendientes(int minutos) {
+        int hechas = 0
+        pendientes(minutos).each { Long id ->
+            try {
+                nuevaTransaccion.execute { evaluar(id) }
+                hechas++
+            } catch (Exception ex) {
+                log.warn("Recuperación de SD-03 para la solicitud ${id} falló: ${ex.message}")
+            }
+        }
+        hechas
+    }
+
+    /** Solicitudes consolidadas (3.1) sin decisión de la matriz desde hace más de {@code minutos}. */
+    List<Long> pendientes(int minutos) {
+        bd.lista('''SELECT s.id_solicitud FROM tb_solicitud_credito s
+                     WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '3.1'
+                       AND s.fecha_etapa < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                       AND NOT EXISTS (SELECT 1 FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud AND d.instancia = 'MATRIZ_AUTOMATICA')
+                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY''', [m: minutos]).collect { (it.idSolicitud as Number).longValue() }
+    }
+
+    /** CU-3.1 → CU-4.1 para una solicitud consolidada. Idempotente. */
+    @Transactional
+    Map evaluar(Long id) {
+        Map s = repo.bloquear(id)
+        Map previa = bd.uno("SELECT id_decision FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'", [id: id])
+        if (previa) return resultado(id)                                 // ya evaluada: no se duplica
+        if (s.estado != 'EN_PROCESO' || s.idSubetapa != '3.1') {
+            throw ErrorNegocio.conflicto('La solicitud no tiene los datos consolidados (CU-2.3) para evaluarse.')
+        }
+        Map socio = socios.porId(s.idSocio as Long)
+        Map entradaYCalidad = armarEntrada(id, s, socio)
+        MotorScoring.Entrada e = entradaYCalidad.entrada as MotorScoring.Entrada
+        Map ev = evaluarMotor(e, entradaYCalidad.producto as Map, true)
+        Long idEvaluacion = guardarEvaluacion(id, ev, e, entradaYCalidad)
+        Map det = ev.detalle as Map
+        bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, ACTOR)
+        bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada', det.cincoC
+                ? String.format('Ingreso líquido $%,.2f; cuota $%,.2f de una máxima de $%,.2f; endeudamiento proyectado %.1f %%.',
+                    det.capacidad.ingresoLiquido, ev.cuota, det.capacidad.cuotaMaxima, (ev.endeudamiento as BigDecimal) * 100)
+                : String.format('Cuota/ingreso %.1f %%; carga financiera total %.1f %%.', (ev.rci as BigDecimal) * 100, (ev.endeudamiento as BigDecimal) * 100), ACTOR)
+        bd.avanzarEtapa(id, '3.4', 'Score calculado', det.cincoC
+                ? String.format('PD maestra %.2f %% (60 %% interna %s + 40 %% buró), score %d, 5 C\'s %.1f.',
+                    (ev.pd as BigDecimal) * 100, ev.modelo, ev.score, det.cincoC.indice)
+                : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (60/40).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100), ACTOR, false)
+        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). ${det.veredicto}.".toString(), ACTOR, false)
+
+        // CU-4.1 Matriz de decisión: veredicto maestro trazable
+        bd.insertar('tb_decision', [
+            id_evaluacion    : idEvaluacion, id_solicitud: id, instancia: 'MATRIZ_AUTOMATICA', veredicto_maestro: ev.dictamen,
+            monto_aprobado   : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.monto ?: e.monto) : null,
+            plazo            : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.plazo ?: e.plazo) : null,
+            cruce_score_monto: String.format('Score %d / $%,.2f', ev.score, e.monto), cumple_politica: ev.superaFiltros,
+            motivo           : (ev.motivo as String).take(600), usuario_dec: 'MOTOR_SCORING',
+        ])
+        switch (ev.dictamen) {
+            case 'APROBADO':
+                bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA', dictamen = 'APROBADO' WHERE id_solicitud = :id", [id: id])
+                if (ev.oferta) {
+                    // Nanocrédito: condiciones automáticas por nivel (Oracle) y oferta al socio, sin intervención manual
+                    bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', ev.motivo as String, ACTOR)
+                    Map o = ev.oferta as Map
+                    guardarCondiciones(id, ev, e, s, [montoAprobado: o.monto, plazoMeses: o.plazo], ACTOR)
+                } else {
+                    bd.avanzarEtapa(id, '4.3', 'Dictamen automático: aprobado', "${ev.motivo} El analista define las condiciones.".toString(), ACTOR)
+                }
+                break
+            case 'SUJETO_VERIFICACION':
+                bd.ejecutar("UPDATE tb_solicitud_credito SET dictamen = 'SUJETO_VERIFICACION' WHERE id_solicitud = :id", [id: id])
+                bd.avanzarEtapa(id, '4.2', 'Dictamen automático: sujeto a verificación',
+                        "${ev.motivo} El analista deriva el caso al comité.".toString(), ACTOR)
+                break
+            default:
+                bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'RECHAZADA', dictamen = 'RECHAZADO', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
+                bd.avanzarEtapa(id, '4.1', 'Dictamen automático: rechazado', ev.motivo as String, ACTOR)
+        }
+        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
+        bandeja?.registrar('DictamenEmitido', id, [idSolicitud: id, dictamen: ev.dictamen, instancia: 'MATRIZ_AUTOMATICA',
+                                                   categoria: ev.categoria, modelo: ev.modelo])
+        indicadores?.dictamen(ev.dictamen as String, 'MATRIZ_AUTOMATICA', ev.superaFiltros as boolean)
+        resultado(id)
+    }
+
+    /** Resultado de la evaluación y la matriz tal como quedó en Oracle (respuesta de SD-02 y lectura posterior). */
+    Map resultado(Long id) {
+        Map ev = bd.uno('SELECT * FROM tb_evaluacion WHERE id_solicitud = :id', [id: id])
+        if (!ev) return null
+        Map d = bd.uno('''SELECT veredicto_maestro, motivo FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'
+                           ORDER BY id_decision DESC FETCH FIRST 1 ROWS ONLY''', [id: id])
+        Map det = (ev.detalle ?: [:]) as Map
+        [dictamen : d?.veredictoMaestro, motivo: d?.motivo, score: ev.scoreNum, categoria: ev.categoria,
+         pd       : ev.pdMaestra, pdInterna: ev.pdInterna, pdBuro: ev.pdBuro, tasaRaroc: ev.tasaRaroc, rci: ev.ratioCuotaIngreso,
+         filtros  : [edad: ev.filtroEdad, capacidad: ev.filtroCapacidadMinima, mora: ev.filtroMoraVigente,
+                     sobreendeudamiento: ev.filtroSobreendeudamiento, listas: ev.filtroListas],
+         factores : ev.factoresJson, modelo: ev.modelo, detalle: det, explicacion: det.explicacion]
+    }
+
+    // ------------------------------------------------------------------ CU-2.3 vector y motor
+    Map armarEntrada(Long id, Map s, Map socio) {
+        Map sf = repo.situacion(id) ?: [:]
+        Map di = repo.datosInternos(id) ?: [:]
+        List<Map> ext = bd.lista('SELECT * FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
+        Map buro = ext.find { it.fuente == 'BURO_CREDITO' } ?: [:]
+        Map kyc = repo.kyc(id) ?: [:]
+        Map producto = catalogo.producto(s.idProducto as Long)
+        boolean esNano = MotorNanocredito.esNanocredito(producto)
+        // Parámetros institucionales versionados vigentes (OFICIAL; en UAT también SINTETICO_UAT)
+        Map par = parametros.paraEvaluacion(s.idProducto as Long, esNano)
+        if (esNano && par[ParametroServicio.ANTIGUEDAD] != null) {
+            producto = producto + [antiguedadMinimaMeses: (par[ParametroServicio.ANTIGUEDAD] as BigDecimal).intValue()]
+        }
+        List<Map> actividades = bd.lista('SELECT condicion, afiliacion, tiempo_trabajo_meses FROM tb_actividad_economica WHERE id_solicitud = :id ORDER BY orden', [id: id])
+        int imputados = 0
+        def n = { Object v -> (v ?: 0) as BigDecimal }
+        BigDecimal ingresos = n(sf.totalIngresos)
+        if (ingresos <= 0) { imputados++; ingresos = 460.0G }       // imputación: salario básico unificado de referencia
+        // Gasto familiar declarado sin las cuotas de deudas (las cuotas se restan aparte, como en el módulo v15)
+        BigDecimal egresos = sf.totalEgresos != null ? n(sf.totalEgresos) - n(sf.gastosFinancieros) : 0.0G
+        Integer tiempo = repo.tiempoTrabajo(id)
+        if (!tiempo) { imputados++; tiempo = 12 }
+        def peor = (buro.peorCalificacion as String)?.take(1)
+        LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
+        int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
+        int perfil = perfilLaboral(actividades)
+        BigDecimal depositos = n(di.saldoPlazoFijo)
+        // Activos: los declarados o, si son menos, los ahorros que la cooperativa ya conoce (vista, certificados y DPF)
+        BigDecimal activos = [n(sf.totalActivos), n(di.saldoAhorros) + n(di.saldoCertificados) + depositos].max()
+        Map gar = motor.garantiaPropuesta(s.montoSolicitado as BigDecimal, producto, depositos, n(di.saldoAhorros) + n(di.saldoCertificados),
+                [inmueble: n(sf.bienesInmuebles), vehiculo: n(sf.vehiculos)], repo.garantiaRespaldada(id))
+        boolean nanocredito = MotorNanocredito.esNanocredito(producto)
+        Integer moraPropia = bd.valor('SELECT COUNT(*) FROM tb_credito WHERE id_socio = :s AND estado <> \'CANCELADO\' AND dias_mora > 0',
+                [s: s.idSocio]) as Integer
+        boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long) != null
+        def e = new MotorScoring.Entrada(
+            monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
+            tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
+            segmento: producto.segmento, subsegmento: producto.subsegmento, perfil: perfil,
+            estadoCivil: socio.estadoCivil ?: 'SOLTERO', sexo: socio.sexo ?: 'M', cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
+            edad: edad, provincia: socio.provincia ?: '',
+            ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
+            ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
+            egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
+            activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
+            garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
+            scoreBuro: (buro.scoreBuro ?: 600) as Integer, deudaVencida: n(buro.deudaVencida),
+            moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
+            moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
+            tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
+            listasOk: kyc ? (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO') : true,
+            identidadValidada: kyc ? kyc.resultado == 'APROBADO' : false,
+            socioActivo: socio.estado == 'ACTIVO', consentimientoVigente: consentimiento, moraVigenteInterna: (moraPropia ?: 0) > 0,
+            capitalEconomico: par[ParametroServicio.CAPITAL_ECONOMICO] as BigDecimal, costoCapital: par[ParametroServicio.COSTO_CAPITAL] as BigDecimal)
+        if (!buro.scoreBuro) imputados++
+        if (!socio.estadoCivil) imputados++
+        [entrada: e, imputados: imputados, producto: producto]
+    }
+
+    /**
+     * Perfil laboral del módulo v15: 1 dependiente formal (con afiliación o jubilado), 2 dependiente informal,
+     * 3 independiente o microempresario, 4 mixto formal + microempresa, 5 mixto informal + microempresa.
+     */
+    static int perfilLaboral(List<Map> actividades) {
+        boolean formal = false, informal = false, micro = false
+        actividades.each { Map a ->
+            String c = a.condicion
+            if (c in ['NEGOCIO_PROPIO', 'COMERCIANTE', 'HONORARIOS']) micro = true
+            else if (c == 'JUBILADO' || (c in ['EMPLEADO_PUBLICO', 'EMPLEADO_PRIVADO'] && a.afiliacion && a.afiliacion != 'NINGUNO')) formal = true
+            else informal = true
+        }
+        if (micro) return formal ? 4 : informal ? 5 : 3
+        formal ? 1 : 2
+    }
+
+    /** Motor que corresponde al producto; el KISS GLM v15 pide la PD interna a scoring-ml (respaldo: GLM v15). */
+    Map evaluarMotor(MotorScoring.Entrada e, Map producto, boolean explicar) {
+        aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+    }
+
+    /**
+     * Registra en el detalle qué parámetros institucionales usó la evaluación y su origen. En producción, si falta un
+     * parámetro OFICIAL obligatorio la decisión financiera no es automática: un APROBADO pasa a verificación manual.
+     */
+    Map aplicarParametros(Map ev, Map producto) {
+        boolean esNano = MotorNanocredito.esNanocredito(producto)
+        Long idProducto = producto.idProducto as Long
+        Map par = parametros.paraEvaluacion(idProducto, esNano)
+        List<String> faltantes = parametros.faltantesOficiales(idProducto, esNano, false)
+        boolean bloqueo = entorno.produccion && faltantes && ev.dictamen == 'APROBADO'
+        if (bloqueo) {
+            ev.dictamen = 'SUJETO_VERIFICACION'
+            ev.motivo = "Aprobación automática bloqueada: faltan los parámetros oficiales ${faltantes.join(', ')}. ${ev.motivo}".toString()
+        }
+        Map det = (ev.detalle ?: [:]) as Map
+        det.parametrosInstitucionales = [entorno: entorno.nombre, valores: par, faltantesOficiales: faltantes, bloqueoProduccion: bloqueo]
+        ev.detalle = det
+        ev
+    }
+
+    private Map evaluarKiss(MotorScoring.Entrada e, boolean explicar) {
+        Map respuestaMl = ml.pd([
+            edad: e.edad, monto: e.monto, plazoMeses: e.plazo, cuota: MotorScoring.cuotaFrancesa(e.monto, e.tasa, e.plazo),
+            segmento: e.segmento, estadoCivil: e.estadoCivil, garantia: e.garantia,
+            dependencia: e.perfil in [1, 2] ? 'DEPENDIENTE' : 'INDEPENDIENTE', provincia: e.provincia,
+        ])
+        // Un modelo experimental (cartera sintética o sin validar) no interviene en decisiones de producción: rige el GLM v15
+        if (respuestaMl && entorno.produccion && respuestaMl.aptoProduccion != true) {
+            log.warn('El modelo {} no está aprobado para producción: la PD interna sale del GLM v15', respuestaMl.modelo)
+            respuestaMl = null
+        }
+        Map ev = motor.evaluar(e, respuestaMl)
+        if (explicar && respuestaMl) {
+            Map x = ml.explicacion(ev.dictamen as String, ev.motivo as String, ev.factores as List<Map>)
+            if (x) ev.explicacion = x
+        }
+        ev
+    }
+
+    /** CU-2.3: vector de variables consolidado (BD de Datos Consolidados); un vector por solicitud. */
+    void guardarVector(Long id, MotorScoring.Entrada e, Map extra) {
+        Map variables = e.properties.findAll { k, v -> k != 'class' }.sort()
+        bd.ejecutar('DELETE FROM tb_feature_vector_local WHERE id_solicitud = :id', [id: id])
+        bd.insertar('tb_feature_vector_local', [
+            id_solicitud: id, version_variables: MotorScoring.VERSION_VARIABLES, variables: JsonOutput.toJson(variables),
+            valores_imputados: extra.imputados,
+        ])
+    }
+
+    /** CU-3.x: persiste la evaluación sin duplicados (una por solicitud, se actualiza en su lugar). */
+    Long guardarEvaluacion(Long id, Map ev, MotorScoring.Entrada e, Map extra) {
+        Map f = ev.filtros as Map
+        int imputados = extra.imputados as int
+        Map fila = [
+            calidad_datos_pct: Math.max(70, 100 - imputados * 6), valores_imputados: imputados, inconsistencias_depuradas: 0,
+            filtro_edad: f.edad, filtro_capacidad_minima: f.capacidad, filtro_mora_vigente: f.mora,
+            filtro_sobreendeudamiento: f.sobreendeudamiento, filtro_listas: f.listas, supera_filtros: ev.superaFiltros,
+            ingreso_mensual: e.ingresos, gasto_mensual: ev.gastoFamiliar ?: e.egresos, cuota_propuesta: ev.cuota, cuotas_sfn: e.cuotaSfn,
+            ratio_cuota_ingreso: ev.rci, nivel_endeudamiento: ev.endeudamiento, flujo_disponible: ev.flujo,
+            pd_interna: ev.pdInterna, pd_buro: ev.pdBuro, pd_maestra: ev.pd, score_num: ev.score, modelo: ev.modelo,
+            categoria: ev.categoria, punto_corte: ev.puntoCorte, tasa_raroc: ev.tasaRaroc,
+            factores_json: JsonOutput.toJson(ev.factores),
+            detalle: JsonOutput.toJson((ev.detalle as Map) + (ev.explicacion ? [explicacion: ev.explicacion] : [:])),
+        ]
+        Long existente = bd.valor('SELECT id_evaluacion FROM tb_evaluacion WHERE id_solicitud = :id', [id: id]) as Long
+        if (existente) {
+            bd.ejecutar("UPDATE tb_evaluacion SET ${fila.keySet().collect { "${it} = :${it}" }.join(', ')}, fecha_evaluacion = LOCALTIMESTAMP WHERE id_evaluacion = :idEvaluacion",
+                    fila + [idEvaluacion: existente])
+            return existente
+        }
+        bd.insertar('tb_evaluacion', fila + [id_solicitud: id], 'ID_EVALUACION')
+    }
+
+    /** 4.3 Definición de condiciones y oferta al socio (5.1). */
+    Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
+        Map producto = catalogo.producto(s.idProducto as Long)
+        if (ajuste?.montoAprobado) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
+        if (ajuste?.plazoMeses) e.plazo = ajuste.plazoMeses as Integer
+        if (e.monto > (s.montoSolicitado as BigDecimal)) throw ErrorNegocio.regla('El monto aprobado no puede superar el solicitado.')
+        if (e.monto < (producto.montoMinimo as BigDecimal)) throw ErrorNegocio.regla('El monto es menor al mínimo del producto.')
+        if (e.plazo < 1 || e.plazo > (producto.plazoMaximoMeses as Integer)) throw ErrorNegocio.regla("El plazo máximo es ${producto.plazoMaximoMeses} meses.")
+        Map c = motor.condiciones(ev, e, producto, repo.tiposBien(id))
+        bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
+        bd.insertar('tb_condicion_credito', [
+            id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,
+            cuota_mensual: c.cuota, tipo_garantia: ajuste?.tipoGarantia ?: c.garantia,
+            detalle_garantia: (ajuste?.detalleGarantia as String)?.take(250) ?: c.detalle, encaje_ahorro_pct: c.encaje,
+            definido_por: actor ? null : UsuarioActual.idUsuario(),
+        ])
+        String justificacion = (ajuste?.justificacion as String)?.trim()
+        bd.avanzarEtapa(id, '4.3', 'Condiciones definidas',
+                String.format('$%,.2f a %d meses, tasa %s %%, cuota $%,.2f.', c.monto, c.plazo, (c.tasa as BigDecimal).toPlainString().replace('.', ','), c.cuota) +
+                        (justificacion ? " Justificación: ${justificacion.take(300)}" : ''),
+                actor ?: UsuarioActual.nombre())
+        bd.avanzarEtapa(id, '5.1', 'Oferta enviada al socio', 'Revisa y acepta las condiciones para continuar.', 'Sistema')
+        c
+    }
+}

@@ -1,0 +1,6 @@
+# Estado y proveedores descargados: nunca en Git. El .terraform.lock.hcl sí se versiona (proveedores reproducibles).
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!entornos/*.tfvars.example

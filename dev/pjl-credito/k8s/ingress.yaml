@@ -1,0 +1,35 @@
+# pjl-ingress: única entrada pública. TLS (secreto pjl-tls), HSTS, CSP y cabeceras de seguridad;
+# /api/* → core-api; el resto → la SPA de cada dominio. scoring-ml y Oracle no se exponen.
+# TLS 1.3 se fija en el controlador ingress-nginx (ingress-nginx-tls13.yaml, aplicado por el equipo de plataforma).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pjl-ingress
+  annotations:
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 12m
+    nginx.ingress.kubernetes.io/enable-cors: "false"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "Strict-Transport-Security: max-age=31536000; includeSubDomains";
+      more_set_headers "Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
+      more_set_headers "X-Content-Type-Options: nosniff";
+      more_set_headers "X-Frame-Options: DENY";
+      more_set_headers "Referrer-Policy: no-referrer";
+      more_set_headers "Permissions-Policy: camera=(self), geolocation=(self), microphone=()";
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [trx.pjl-credito.coop, socio.pjl-credito.coop]
+      secretName: pjl-tls
+  rules:
+    - host: trx.pjl-credito.coop
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: web-trx, port: { number: 80 } } } }
+    - host: socio.pjl-credito.coop
+      http:
+        paths:
+          - { path: /api, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: app-socio, port: { number: 80 } } } }

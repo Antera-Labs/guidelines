@@ -1,0 +1,203 @@
+{
+  "nota": "Pila Docker Compose local, datos sintéticos e integraciones simuladas. No acredita los ASR institucionales.",
+  "asr01_latencia": {
+    "entorno": "http://core-api:8080",
+    "fecha": "2026-12-15T16:04:19+0000",
+    "mediciones": [
+      {
+        "endpoint": "GET /api/v1/solicitudes (bandeja)",
+        "peticiones": 500,
+        "concurrencia": 16,
+        "p50_ms": 36.7,
+        "p95_ms": 55.5,
+        "p99_ms": 98.8,
+        "max_ms": 114.9,
+        "errores": 0,
+        "tasa_error": 0.0,
+        "rps": 401.9
+      },
+      {
+        "endpoint": "GET /api/v1/cartera",
+        "peticiones": 500,
+        "concurrencia": 16,
+        "p50_ms": 29.6,
+        "p95_ms": 144.8,
+        "p99_ms": 319.6,
+        "max_ms": 338.1,
+        "errores": 0,
+        "tasa_error": 0.0,
+        "rps": 403.9
+      },
+      {
+        "endpoint": "GET /api/v1/solicitudes/{id} (expediente)",
+        "peticiones": 500,
+        "concurrencia": 16,
+        "p50_ms": 25.9,
+        "p95_ms": 40.8,
+        "p99_ms": 50.9,
+        "max_ms": 66.8,
+        "errores": 0,
+        "tasa_error": 0.0,
+        "rps": 575.8
+      },
+      {
+        "endpoint": "POST /api/v1/auth/login (BCrypt)",
+        "peticiones": 166,
+        "concurrencia": 16,
+        "p50_ms": 106.5,
+        "p95_ms": 135.9,
+        "p99_ms": 147.3,
+        "max_ms": 150.8,
+        "errores": 0,
+        "tasa_error": 0.0,
+        "rps": 142.0
+      },
+      {
+        "endpoint": "POST scoring-ml /v1/pd (red + modelo)",
+        "peticiones": 500,
+        "concurrencia": 16,
+        "p50_ms": 25.7,
+        "p95_ms": 32.0,
+        "p99_ms": 34.6,
+        "max_ms": 38.3,
+        "errores": 0,
+        "tasa_error": 0.0,
+        "rps": 608.6
+      }
+    ],
+    "inferencia_ml": {
+      "p50_ms": 3.73,
+      "p95_ms": 8.02,
+      "p99_ms": 9.77,
+      "muestras": 500,
+      "asr_300ms": true
+    },
+    "dictamen_extremo_a_extremo": {
+      "solicitudes": 8,
+      "p50_ms": 398.2,
+      "p95_ms": 424.7,
+      "media_ms": 394.8,
+      "dictamenes": {
+        "APROBADO": 2,
+        "SUJETO_VERIFICACION": 1,
+        "RECHAZADO": 5
+      },
+      "proporcion_automatica_muestra": 0.875
+    }
+  },
+  "asr02_disponibilidad_compose": {
+    "gateway_una_replica": {
+      "url": "http://127.0.0.1:18088/api/v1/info/agencias",
+      "observado_s": 600.2,
+      "muestras": 2397,
+      "fallidas": 26,
+      "caido_s": 6.5,
+      "incidentes": 1,
+      "incidente_provocado": null,
+      "mttr_s": 6.5,
+      "disponibilidad": 0.989156,
+      "incidentes_mes_para_99_9": 398
+    },
+    "core_api_directo": {
+      "url": "http://127.0.0.1:18080/api/v1/info/agencias",
+      "observado_s": 600.2,
+      "muestras": 2396,
+      "fallidas": 25,
+      "caido_s": 6.5,
+      "incidentes": 1,
+      "incidente_provocado": "docker restart -t 0 pjl-v210-verif-core-api-1",
+      "mttr_s": 6.5,
+      "disponibilidad": 0.989139,
+      "incidentes_mes_para_99_9": 398
+    }
+  },
+  "asr03_colocacion": {
+    "creditos": 5,
+    "sistema_p50_s": 0.95,
+    "sistema_max_s": 1.24,
+    "linea_base_horas": null,
+    "linea_base_fuente": null,
+    "alcance": "tiempo de cómputo del sistema, sin la espera de las personas (documentos, firma, comité)",
+    "reduccion": null,
+    "conclusion": "sin línea base documentada: la reducción del 40 % no se puede calcular"
+  },
+  "asr04_corrida_1": {
+    "evaluadas": 60,
+    "viables": 38,
+    "automaticas": 12,
+    "al_comite": 26,
+    "rechazadas_por_politica": 22,
+    "aprobadas": 4,
+    "viables_rechazadas": 8,
+    "errores": 0,
+    "no_registradas": 0,
+    "proporcion_automatica_viables": 0.3158,
+    "meta": 0.8,
+    "por_producto": {
+      "CONSUMO": {
+        "evaluadas": 20,
+        "viables": 9,
+        "automaticas": 9
+      },
+      "MICROCREDITO": {
+        "evaluadas": 20,
+        "viables": 12,
+        "automaticas": 2
+      },
+      "NANOCREDITO": {
+        "evaluadas": 20,
+        "viables": 17,
+        "automaticas": 1
+      }
+    }
+  },
+  "asr04_corrida_2": {
+    "evaluadas": 60,
+    "viables": 35,
+    "automaticas": 11,
+    "al_comite": 24,
+    "rechazadas_por_politica": 25,
+    "aprobadas": 8,
+    "viables_rechazadas": 3,
+    "errores": 0,
+    "no_registradas": 0,
+    "proporcion_automatica_viables": 0.3143,
+    "meta": 0.8,
+    "por_producto": {
+      "CONSUMO": {
+        "evaluadas": 20,
+        "viables": 7,
+        "automaticas": 6
+      },
+      "MICROCREDITO": {
+        "evaluadas": 20,
+        "viables": 13,
+        "automaticas": 5
+      },
+      "NANOCREDITO": {
+        "evaluadas": 20,
+        "viables": 15,
+        "automaticas": 0
+      }
+    },
+    "causas_comite": {
+      "NANOCREDITO · La antigüedad mínima del Producto # no está parametrizada en Oracle: el caso requiere verificación manual.": 15,
+      "MICROCREDITO · # C's de # puntos bajo el mínimo de #: el comité debe reforzar la garantía.": 6,
+      "MICROCREDITO · La PD maestra excede el apetito, pero el pricing la compensa y # C's de # puntos: decide el comité.": 2,
+      "CONSUMO · # C's de # puntos bajo el mínimo de #: el comité debe reforzar la garantía.": 1
+    }
+  },
+  "asr02_disponibilidad_kind_2_replicas": {
+    "url": "https://127.0.0.1:18443/api/v1/info/agencias",
+    "observado_s": 600.1,
+    "muestras": 2397,
+    "fallidas": 0,
+    "caido_s": 0,
+    "incidentes": 0,
+    "incidente_provocado": "kubectl --kubeconfig <temporal>/k8s/kubeconfig -n pjl-credito delete pod/core-api-67b8cb8c88-hx54n --grace-period=0 --force",
+    "mttr_s": null,
+    "disponibilidad": 1.0,
+    "incidentes_mes_para_99_9": null,
+    "comprobacion": "el pod se eliminó y fue reemplazado; ver k8s-kind-2026-12-15.log"
+  }
+}

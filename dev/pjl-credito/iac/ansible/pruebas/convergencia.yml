@@ -1,0 +1,35 @@
+---
+# Prueba local del rol en un contenedor desechable (conexión local): converge, verifica y comprueba idempotencia.
+# No toca ningún servidor. El firewall y la recarga del listener se omiten (no hay firewalld ni Oracle en el contenedor).
+- name: Convergencia del rol oracle_endurecimiento
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    oracle_home: /tmp/pjl-oracle-home
+    oracle_endurecimiento_usuario: root
+    oracle_endurecimiento_grupo: root
+    oracle_endurecimiento_wallet_root: /tmp/pjl-wallet
+    red_kubernetes_cidr: 198.51.100.0/24
+    oracle_endurecimiento_gestionar_firewall: false
+    oracle_endurecimiento_recargar_listener: false
+    oracle_endurecimiento_ip_escucha: 10.20.30.40
+  roles:
+    - role: oracle_endurecimiento
+  post_tasks:
+    - name: Leer sqlnet.ora
+      ansible.builtin.slurp:
+        src: /tmp/pjl-oracle-home/network/admin/sqlnet.ora
+      register: sqlnet
+    - name: Estado del directorio del keystore
+      ansible.builtin.stat:
+        path: /tmp/pjl-wallet/tde
+      register: wallet
+    - name: Verificar el resultado
+      ansible.builtin.assert:
+        that:
+          - "'SQLNET.ENCRYPTION_SERVER = REQUIRED' in (sqlnet.content | b64decode)"
+          - "'SQLNET.CRYPTO_CHECKSUM_SERVER = REQUIRED' in (sqlnet.content | b64decode)"
+          - wallet.stat.isdir and wallet.stat.mode == '0700'
+          - "'(HOST = 10.20.30.40)(PORT = 1521)' in lookup('ansible.builtin.file', '/tmp/pjl-oracle-home/network/admin/listener.ora')"
+        quiet: true

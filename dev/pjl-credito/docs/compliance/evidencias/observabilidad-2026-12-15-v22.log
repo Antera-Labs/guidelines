@@ -1,0 +1,32 @@
+# APM local (tests/observabilidad/verificar_observabilidad.py) · 2026-12-15T20:10:16Z
+# Código de la directiva v2.2.0. Pila Docker Compose local pjl-v210-verif con base nueva: Oracle Free 23.26, 2 réplicas de core-api
+# (perfil simulador, UAT local), scoring-ml, gateway, WAF, observabilidad. Integraciones SIMULADAS: no acredita una integración institucional.
+[OK ] promtool check config —  SUCCESS: prometheus.yml is valid prometheus config file syntax
+[OK ] promtool check rules —   SUCCESS: 14 rules found
+[OK ] promtool test rules (8 casos) — SUCCESS
+[OK ] tablero JSON válido con 10 paneles con consulta
+[OK ] Prometheus raspa core-api y el colector OTLP — {'core-api': 'up', 'otel-collector': 'up'}
+[OK ] reglas de los ASR cargadas — 14 reglas
+[OK ] métricas HTTP de core-api — 376
+[OK ] pjl_dictamenes_total (ASR-04) — 3
+[OK ] pjl_inferencia_seconds (ASR-01) — 3
+[OK ] pjl_colocacion_horas (ASR-03) — 1
+[OK ] pjl_integracion_seconds por sistema y resultado — 99
+[OK ] estado de los interruptores por sistema — 4
+[OK ] spans recibidos por el colector OTLP — 5411
+[OK ] regla ASR-02 evaluada — 1
+[OK ] regla ASR-04 evaluada — 0.5846353784682902
+      p95 de inferencia en los últimos 5 min (UAT local): 0.04997386033275139 s
+[OK ] core-api devuelve el X-Correlation-Id recibido — e2e-4cd03fe396d5
+[OK ] sin cabecera, core-api genera la correlación (traza W3C) — 8f8e3a5a6245a0aa41b2668ccd48f3dd
+[OK ] un X-Correlation-Id malicioso se reemplaza (sin inyección en logs)
+[OK ] Grafana: tablero provisionado — {'fg7do9nv19hxcf': 'PJL Crédito', 'pjl-asr': 'PJL Crédito · ASR y operación'}
+[OK ] Grafana: 10 paneles del tablero de los ASR
+[OK ] Loki: logs de core-api centralizados — 54 líneas en 6 h
+[OK ] Loki: cada línea es un evento JSON ECS
+[OK ] Loki: una operación se localiza por su X-Correlation-Id — e98f3a857493d3d770a88974d726214e
+[OK ] el detector reconoce cédulas, tokens y claves, y descarta identificadores de traza
+[OK ] Loki: sin cédulas completas, tokens ni claves en los logs — 0 líneas con datos sensibles
+
+Observabilidad: OK
+# código de salida: 0

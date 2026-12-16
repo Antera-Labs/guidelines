@@ -1,0 +1,12 @@
+# Oracle TDE — verificación de solo lectura (iac/oracle/tde-verificacion.sql)
+# Entorno: clúster kind pjl-v210-verif, pod oracle-0 (Oracle Free 23.26.4) · 2026-12-15T00:54:26Z
+WALLET|FILE|NOT_AVAILABLE|UNKNOWN
+TABLESPACE|SYSAUX|NO
+TABLESPACE|SYSTEM|NO
+TABLESPACE|TEMP|NO
+TABLESPACE|UNDOTBS1|NO
+TABLESPACE|USERS|NO
+TABLESPACE_SCORE_PJL|USERS|NO
+COLUMNAS_CIFRADAS|0
+VEREDICTO|TDE_NO_ACTIVO
+# Resultado: TDE NO está activo en el prototipo (esperado: Oracle Free sin keystore). SEC-11 sigue pendiente.

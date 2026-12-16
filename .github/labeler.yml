@@ -1,6 +1,6 @@
 # Etiquetas según las carpetas que toca el PR (actions/labeler, job `labels`
 # de pr-policy.yml). Siguen las capas del SAD y la estructura de cada producto
-# (dev/<producto>/src/UIs, src/Services…). devops/setup-repo.sh crea las
+# (dev/<producto>/web-trx, app-socio, core-api, scoring-ml… — Tabla 8.1b). devops/setup-repo.sh crea las
 # etiquetas a partir de este archivo.
 
 # Cambios en los documentos (SAD, diagramas, entregables): la etiqueta avisa
@@ -11,19 +11,19 @@ docs:
 
 "area:ui":
   - changed-files:
-      - any-glob-to-any-file: ["**/src/UIs/**", "**/assets/**"]
+      - any-glob-to-any-file: ["dev/*/web-trx/**", "dev/*/app-socio/**", "dev/*/shared/**", "**/assets/**"]
 
 "area:servicios":
   - changed-files:
-      - any-glob-to-any-file: ["**/src/Services/**", "**/tests/Services/**"]
+      - any-glob-to-any-file: ["dev/*/core-api/**", "dev/*/scoring-ml/**", "dev/*/tests/**", "dev/*/docs/openapi-v1.yaml"]
 
 "area:datos":
   - changed-files:
-      - any-glob-to-any-file: ["**/src/Database/**", "**/deployments/configs/oracle/**", "**/scripts/generar_datos_prueba.py"]
+      - any-glob-to-any-file: ["dev/*/database/**", "**/scripts/generar_datos_prueba.py"]
 
 "area:infra":
   - changed-files:
-      - any-glob-to-any-file: ["**/deployments/**", "**/.devcontainer/**", "**/Dockerfile", "**/nginx.conf"]
+      - any-glob-to-any-file: ["**/deployments/**", "**/.devcontainer/**", "**/Dockerfile", "**/nginx.conf", "dev/*/nginx/**", "dev/*/k8s/**", "dev/*/iac/**", "dev/*/docker-compose.yml"]
 
 "area:devsecops":
   - changed-files:

@@ -1,0 +1,55 @@
+# BPMN 2.0 del proceso de crédito y API Manager (Kong 3.9 OSS DB-less) [Objetivo] · 2026-12-15T05:50:25Z
+# Generados desde el catálogo (tb_subetapa) y desde los controladores de core-api; Kong probado en vivo en Docker local.
+# No es el motor BPMN ni el API Manager institucional.
+
+## scripts/generar_bpmn.py --verificar
+BPMN sin cambios
+código 0
+
+## tests/iac/validar_bpmn.py
+[OK ] raíz bpmn:definitions con el espacio de nombres BPMN 2.0
+[OK ] 133 ids únicos
+[OK ] las 19 subetapas de tb_subetapa aparecen una vez cada una como tarea
+[OK ] mensaje DatosConsolidados.v1 (contrato evento-sobre)
+[OK ] proceso_credito: los flujos unen nodos existentes
+[OK ] proceso_credito: incoming/outgoing coinciden con los sequenceFlow
+[OK ] proceso_credito: compuerta g_kyc con 2 salidas condicionadas
+[OK ] proceso_credito: compuerta g_matriz con 3 salidas condicionadas
+[OK ] proceso_credito: compuerta g_comite con 2 salidas condicionadas
+[OK ] proceso_credito: compuerta g_aceptacion con 2 salidas condicionadas
+[OK ] proceso_credito: un inicio y 4 fin(es)
+[OK ] proceso_credito: los 26 nodos son alcanzables desde el inicio
+[OK ] proceso_credito: ningún nodo queda sin salida salvo los fines
+[OK ] proceso_credito: forma o arista DI para cada elemento
+[OK ] proceso_cierre_diario: los flujos unen nodos existentes
+[OK ] proceso_cierre_diario: incoming/outgoing coinciden con los sequenceFlow
+[OK ] proceso_cierre_diario: un inicio y 1 fin(es)
+[OK ] proceso_cierre_diario: los 5 nodos son alcanzables desde el inicio
+[OK ] proceso_cierre_diario: ningún nodo queda sin salida salvo los fines
+[OK ] proceso_cierre_diario: forma o arista DI para cada elemento
+BPMN válido
+código 0
+
+## tests/iac/validar_api_manager.py --kong
+[OK ] 58 endpoints en los controladores de frontera/
+[OK ] 58 rutas en el API Manager para 58 endpoints
+[OK ] cada endpoint tiene una ruta
+[OK ] el acceso de cada ruta coincide con @PreAuthorize / SeguridadConfig
+[OK ] ninguna ruta sin endpoint en core-api
+[OK ] no se publican /actuator, /sim ni /v3
+[OK ] todas las rutas: solo HTTPS y con límite de peticiones
+[OK ] el gateway no reintenta (acreditaciones y débitos no se repiten)
+[OK ] política global correlation-id
+[OK ] política global request-size-limiting
+[OK ] política global response-transformer
+[OK ] kong config parse: parse successful
+[OK ] GET /api/v1/solicitudes/15 llega a core-api (200)
+[OK ] X-Correlation-Id se propaga al upstream y vuelve al cliente
+[OK ] sin X-Correlation-Id el gateway genera uno
+[OK ] HSTS añadido y cabecera Server retirada
+[OK ] /actuator y /sim no son accesibles por el gateway (404)
+[OK ] un método fuera del contrato no se enruta (404)
+[OK ] cuerpo de 13 MB rechazado (413)
+[OK ] límite de 30/min en /auth/login: 429 en la petición 31
+API Manager: OK
+código 0

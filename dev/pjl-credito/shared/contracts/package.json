@@ -1,0 +1,13 @@
+{
+  "name": "@pjl/shared-contracts",
+  "version": "2.1.0",
+  "private": true,
+  "description": "Tipos TypeScript de los contratos de core-api (docs/openapi-v1.yaml) para la Web Trx y la App del socio, y contratos [Objetivo] de la app nativa (SAD v2.1.0 §2 y §8.2).",
+  "type": "module",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./movil-nativa": "./src/movil-nativa.ts"
+  },
+  "files": ["src"]
+}

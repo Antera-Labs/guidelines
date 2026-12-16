@@ -39,15 +39,15 @@ case "$MODO" in
     cp "${jars[0]}" "$destino"
     ;;
   database)
-    base="$DIR/src/Database"
-    [[ -d "$base" ]] || { echo "::error::$DIR no tiene src/Database"; exit 1; }
+    base="$DIR/database"
+    [[ -d "$base" ]] || { echo "::error::$DIR no tiene database/"; exit 1; }
     destino="$SALIDA/$NOMBRE-database-$TAG.zip"
     # 05_datos_prueba.sql son datos de prueba (personas ficticias): no viajan a producción.
-    (cd "$base" && zip -qr -X "$destino" . -x '*05_datos_prueba.sql')
+    (cd "$base" && zip -qr -X "$destino" . -x '*05_datos_prueba.sql' -x 'init/*')
     ;;
   deployments)
-    compose="$DIR/deployments/docker-compose/docker-compose.release.yaml"
-    ejemplo="$DIR/deployments/docker-compose/release.env.example"
+    compose="$DIR/deployments/release/docker-compose.release.yaml"
+    ejemplo="$DIR/deployments/release/release.env.example"
     [[ -f "$compose" && -f "$ejemplo" ]] || { echo "::error::$DIR: faltan docker-compose.release.yaml o release.env.example"; exit 1; }
     tmp="$(mktemp -d)"
     node "$RAIZ/devops/scripts/compose-release.js" empaquetar "$compose" "$TAG" "$tmp/docker-compose.yaml"

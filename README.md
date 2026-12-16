@@ -68,11 +68,11 @@ Aplicando la **Metodología de Ulrich (Nivel 3)**, la solución se estructura en
 
 3. **Pre-filtro y Validación de Elegibilidad Normativa**: Verificación automática de requisitos mínimos, políticas institucionales, estado del socio, capacidad de pago y condiciones de elegibilidad crediticia.
 
-4. **Evaluación de Riesgo y Scoring Predictivo**: Análisis de indicadores financieros y comportamiento crediticio mediante modelos de Machine Learning (XGBoost / Scikit-Learn), incorporando variables tradicionales y alternativas para determinar la segmentación de riesgo del socio.
+4. **Evaluación de Riesgo y Scoring Predictivo**: Análisis de indicadores financieros y comportamiento crediticio con un score híbrido: la consulta al buró es un insumo, y un modelo de regresión logística en el backend Groovy calcula la probabilidad de default (PD) y el score (0–1000) con variables tradicionales y alternativas, para determinar la segmentación de riesgo del socio. En la arquitectura objetivo, el modelo pasa a un motor de Machine Learning en Python (XGBoost / Scikit-Learn).
 
 5. **Motor de Decisiones y Dictamen Automático**: Integración de resultados predictivos y políticas institucionales para emitir un veredicto (*Aprobado, Rechazado o Sujeto a Verificación*), junto con la recomendación de monto, tasa y plazo.
 
-6. **Explicabilidad Agéntica del Dictamen, RAG y Asistencia UAT**: Asistencia al analista mediante agentes de inteligencia artificial, recuperación aumentada por generación (RAG) y justificación de resultados en lenguaje natural. Incorpora una interfaz interactiva en Streamlit para las pruebas de aceptación de usuario (UAT).
+6. **Explicabilidad del Dictamen y Asistencia UAT**: Cada evaluación guarda el aporte de cada variable al score, y la Web Trx se lo muestra al analista junto con los filtros y la capacidad de pago. Las pruebas de aceptación de usuario (UAT) se hacen sobre la Web Trx y la App del socio. En la arquitectura objetivo se suma la justificación en lenguaje natural con agentes de inteligencia artificial y recuperación aumentada por generación (RAG).
 ---
 ## Stack Tecnológico Cloud-Native
 
@@ -123,21 +123,21 @@ La arquitectura del sistema sigue un enfoque **modular, multicapa y desacoplado*
 
 El proyecto cuenta con un **Documento de Arquitectura de Software (SAD)** estructurado según la norma **ISO/IEC/IEEE 42010:2022** y el **Modelo de 4+1 Vistas de Kruchten**:
 
-📄 **[Consultar el Documento SAD Completo en Markdown](docs/DAS.md)**
+📄 **[Consultar el Documento SAD Completo en Markdown](docs/DAS.md)** (versión 1.6.0: el contenido del [SAD v7 en Word](<docs/V7/SAD_Padre_Julian_Lorente_v7.docx>) más su adecuación al prototipo [`dev/pjl-credito`](dev/pjl-credito/), con cada parte marcada como *Implementado* u *Objetivo*). Las versiones de cada entregable están en [docs/ULTIMAS_VERSIONES.md](docs/ULTIMAS_VERSIONES.md).
 
 * **Vista de Casos de Uso**: Definición de actores y requerimientos significativos (ASRs).
 * **Vista Lógica**: Separación en objetos Borde, Control y Entidad (Patrón BCE).
-* **Vista de Procesos**: Flujo dinámico end-to-end de evaluación y scoring.
-* **Vista de Implementación**: Estructura modular del monorepo en GitHub.
-* **Vista de Despliegue**: Topología física de contenedores Docker para Web y Móvil.
-* **Vista de Datos**: Modelo Entidad-Relación y diccionarios de datos detallados.
+* **Vista de Procesos**: Diagramas de secuencia SD-00 a SD-06 del flujo de valor y endpoints de la `core-api`.
+* **Vista de Implementación**: System-Monorepo de 7 capas y su correspondencia con las rutas del prototipo.
+* **Vista de Despliegue en Nube Privada**: Topología objetivo en la Nube Privada IaaS de la cooperativa (subred DMZ, subred de aplicación y subred de datos) y topología del prototipo UAT con Docker Compose.
+* **Vista de Datos**: Modelo Entidad-Relación de Oracle, diccionario de las 28 tablas, vistas `V_*` y paquete `PKG_CREDITO`.
 
 ---
 
 ## Pilares Tecnológicos y Gobernanza LOPDP 
 
-* **Seguridad & LOPDP**: Encriptación TLS 1.3 en tránsito y AES-256 en reposo. Inspección de prompts por agentes guardianes para garantizar el derecho a la privacidad.
-* **Eficiencia**: Respuesta del scoring en tiempo real (< 300 ms) y lecturas de variables socioeconómicas en Redis (< 50 ms).
+* **Seguridad & LOPDP**: Sin consentimiento LOPDP vigente no se consulta el buró (lo exigen el backend y la base de datos), los roles se verifican en cada endpoint y cada acción queda en una bitácora de auditoría. Objetivo: TLS 1.3 de extremo a extremo y AES-256 en reposo.
+* **Eficiencia**: Meta de respuesta del scoring en tiempo real (< 300 ms), con el motor en memoria dentro del backend y lecturas desde vistas Oracle. Redis queda como caché opcional.
 * **Escalabilidad**: Arquitectura basada en microservicios y contenedores Docker listos para crecimiento horizontal.
 * **Compromiso**: Inclusión financiera real para microempresarios y pequeños comerciantes del sur del Ecuador. 
 

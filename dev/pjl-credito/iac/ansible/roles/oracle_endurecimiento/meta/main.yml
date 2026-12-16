@@ -1,0 +1,10 @@
+---
+galaxy_info:
+  author: PJL Crédito
+  description: Endurecimiento del servidor Oracle institucional (listener privado, Oracle Net cifrado, prerrequisitos de TDE, firewall)
+  license: Apache-2.0
+  min_ansible_version: "2.17"
+  platforms:
+    - name: EL
+      versions: ["8", "9"]
+dependencies: []

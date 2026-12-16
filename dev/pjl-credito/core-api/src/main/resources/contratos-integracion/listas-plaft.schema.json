@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/listas-plaft.schema.json",
+  "title": "Listas restrictivas PLA/FT · UAFE, OFAC, ONU (CU-1.2)",
+  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "uafe",
+    "ofac",
+    "onu"
+  ],
+  "properties": {
+    "uafe": {
+      "type": "string"
+    },
+    "ofac": {
+      "type": "string"
+    },
+    "onu": {
+      "type": "string"
+    }
+  }
+}

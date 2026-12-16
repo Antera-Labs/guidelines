@@ -1,0 +1,28 @@
+@startuml ciclo-vida-modelo
+!include estilo-arquitectura.iuml
+title Ciclo de vida del modelo predictivo
+start
+partition "Datos" {
+  :Cartera histórica en el equipo local (fuera de Git, sin datos identificables);
+  :Cortes temporales con socios disjuntos: entrenamiento, calibración y prueba;
+}
+partition "Modelado" {
+  :Entrenar XGBoost y regresión logística;
+  :Calibrar solo con el tramo de calibración;
+}
+partition "Validación" {
+  :Medir en la prueba futura: AUC, KS, Brier, ECE y deriva;
+  :Comparar con KISS GLM v15;
+}
+if (¿Cumple todos los criterios y lo aprueba\nla cooperativa con validación independiente?) then (sí)
+  :aptoProduccion = true\nXGBoost aporta la PD interna;
+else (no, estado actual)
+  :aptoProduccion = false\nDecide KISS GLM v15;
+endif
+partition "Operación" {
+  :Registrar versión, PD, factores y dictamen (tb_evaluacion, tb_auditoria);
+  :Backtesting con mora real y vigilancia de deriva;
+  :Recalibrar, reentrenar o retirar con nueva aprobación;
+}
+stop
+@enduml

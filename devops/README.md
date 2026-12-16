@@ -45,7 +45,7 @@ flowchart LR
 |---|---|---|
 | Workflows YAML (`.github/workflows/ci-cd.yml`) | `ci-cd.yml` como pipeline principal, más los workflows especializados | Hecho |
 | Compilación | Solo en el release (`build.yml`), por decisión del equipo: los PRs no generan builds | Hecho |
-| Pruebas unitarias/integración | `npm test` (Vitest) y `./gradlew test` en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
+| Pruebas unitarias/integración | `npm test` (Vitest), `./gradlew test` y `pytest` (servicios Python) en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
 | Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) | Hecho, falta el token (§ Puesta en marcha) |
 | Reportes de calidad/seguridad (SAST) | CodeQL, CodeNarc y SpotBugs + FindSecBugs en *Security*; Sonar | Hecho |
 | Reportes de cobertura | `test:coverage` (lcov) en SonarQube Cloud y como artefacto | Hecho (web). movil y core-api: pendiente |
@@ -59,9 +59,9 @@ flowchart LR
 
 | Código | SAST | Calidad | Cobertura |
 |---|---|---|---|
-| Angular / React (`src/UIs`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
-| Groovy (`src/Services/core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
-| Python (`scripts/`) | CodeQL | SonarQube Cloud | — |
+| Angular / React (`web-trx/`, `app-socio/`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
+| Groovy (`core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
+| Python (`scripts/`, `scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
 | Workflows de Actions | CodeQL | actionlint | — |
 | Dockerfiles / Compose | Trivy (imágenes, en el release) | SonarQube Cloud | — |
 | PL/SQL (Oracle) | — | — (solo planes de pago) | — |
@@ -74,15 +74,15 @@ flowchart LR
 - **Las herramientas del producto mandan.** Las versiones de JDK y Node salen de `mise.toml` (`jdx/mise-action`), y el CI corre `scripts/run-tests.sh contrato`, el mismo chequeo con que arranca `make test`.
 - **CodeNarc bloquea desde el inicio solo la prioridad 1**, con un conjunto de reglas elegido a mano (basic, exceptions, imports, unnecessary). Línea base de core-api: 0 / 4 / 9 (prioridad 1 / 2 / 3).
 - **SpotBugs + FindSecBugs solo reporta** hasta revisar el ruido. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 1 hallazgo (`SERVLET_HEADER` en `UsuarioActual.groovy`).
-- **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección (`TRIVY_SEVERIDAD` para cambiarlo).
+- **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección; el criterio es fijo (sin variable que lo rebaje, sin exclusiones ni `.trivyignore`).
 - **Jobs de release sin cachés:** un job que publica no restaura nada que un PR haya podido escribir.
 
 ## Hallazgos al montar el pipeline
 
 1. **SpotBugs se caía en silencio.** El plugin `io.spring.dependency-management` aplica el BOM de Spring Boot también a las configuraciones de las herramientas, y bajaba `commons-lang3` de 3.21.0 a 3.17.0 (`NoClassDefFoundError`). Como el build usa `ignoreFailures`, salía en verde y sin hallazgos. Corregido en `build.gradle`: las herramientas resuelven las versiones que piden.
 2. **FindSecBugs no ve el SQL armado con GString.** En Groovy dinámico, `jdbc.query(sql)` pasa por `CallSite`, y FindSecBugs no lo reconoce como sumidero. Por eso no reporta `Bd` ni los repositorios. Recomendación al backend: `@CompileStatic` en `entidad/` (la capa SQL). Con eso FindSecBugs ve las llamadas y reportará el SQL dinámico para revisarlo.
-3. **`application.yml` trae secretos de desarrollo por defecto** (`CREDITO_JWT_SECRET`, `CREDITO_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
-4. **`dev/credito-app/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `credito-app` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
+3. **`application.yml` trae secretos de desarrollo por defecto** (`PJL_JWT_SECRET`, `PJL_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
+4. **`dev/pjl-credito/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `pjl-credito` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
 5. **Prettier y las plantillas embebidas de Angular:** a veces hace falta correr `npm run format` dos veces para que quede estable.
 
 ## Puesta en marcha
@@ -103,6 +103,6 @@ flowchart LR
 | Deploy a la Nube Privada IaaS | Job `desplegar` en `release.yml` y `rollback.yml` (ya hay un lugar marcado), con environment `produccion` y aprobación |
 | DAST | Un entorno de QA desplegado contra el que escanear |
 | Pruebas | Reales en web y movil (web tiene un smoke test), cobertura de movil y JaCoCo de core-api |
-| React Native | Hoy `src/UIs/movil` es React + Vite (PWA). Con el proyecto Android nativo, el release genera el `.apk` firmado; el `.ipa` requiere macOS y certificados de Apple |
+| React Native | Hoy `app-socio` es React + Vite (PWA). Con el proyecto Android nativo, el release genera el `.apk` firmado; el `.ipa` requiere macOS y certificados de Apple |
 | FindSecBugs bloqueante | `@CompileStatic` en la capa SQL, revisar hallazgos y pasar `ignoreFailures` a `false` |
 | Dependabot de npm y Gradle | Hoy solo actualiza las GitHub Actions |

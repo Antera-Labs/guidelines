@@ -8,22 +8,23 @@ web
 
 ## Stack
 
-- **Socios (miembros):** React + Vite + TypeScript, PWA instalable, mobile-first y responsiva (teléfono, tablet, PC). Ruta: `src/UIs/movil`.
-- **Personal de la cooperativa:** Angular, aplicación web transaccional ("Web Trx"), responsiva. Ruta: `src/UIs/web`.
-- **Backend:** Groovy 4 + Spring Boot 3 + Gradle (`src/Services/core-api`).
-- **Base de datos:** Oracle relacional (vistas `V_*` para lectura, paquete PL/SQL para transacciones). Ruta: `src/Database/oracle`.
+- **Socios (miembros):** React + Vite + TypeScript, PWA instalable, mobile-first y responsiva (teléfono, tablet, PC). Ruta: `app-socio`.
+- **Personal de la cooperativa:** Angular, aplicación web transaccional ("Web Trx"), responsiva. Ruta: `web-trx`.
+- **Backend:** Groovy 5 + Spring Boot 4.1 + Gradle (`core-api`; el SAD fija Spring Boot 3.5: desviación en docs/adr/0007).
+- **Base de datos:** Oracle relacional (vistas `V_*` para lectura, paquete PL/SQL para transacciones). Ruta: `database`.
 - **Integraciones:** Core bancario de la cooperativa vía API REST; nube privada de la cooperativa para información no transaccional.
 - Confirmado por el usuario (2026-11-15). Toda la UI en español de Ecuador.
 
 ## Users
 
-1. **Socio solicitante / deudor** (app React): comerciante o empleado del sur del Ecuador que pide un crédito de consumo o un microcrédito, firma la autorización de consulta al buró (LOPDP), sube sus documentos, sigue el estado de su solicitud, acepta la oferta, ve su tabla de amortización y paga sus cuotas. Lo usa casi siempre desde el teléfono.
-2. **Personal interno** (web Angular), con estos roles del SAD:
-   - Asesor de negocios (captación): digitaliza la Solicitud de Crédito en papel (secciones 1 a 10) y hace el KYC.
-   - Analista de crédito / datos y analista de riesgo: revisa los datos internos (core) y externos (buró, central de riesgos SB/SEPS) y supervisa el score.
-   - Comité de crédito / jefe de crédito: resuelve los casos en zona gris y los montos altos.
-   - Oficial de operaciones / tesorería: formaliza (contrato, pagaré, garantías) y desembolsa.
-   - Analista de cartera y gestor de cobranza: monitorea la cartera, gestiona la cobranza preventiva, temprana y judicial, y calcula las provisiones.
+1. **Socio solicitante / deudor** (`SocioSolicitante` en el SAD; rol `SOCIO`, app React): comerciante o empleado del sur del Ecuador que pide un crédito de consumo o un microcrédito, firma la autorización de consulta al buró (LOPDP), sube sus documentos, sigue el estado de su solicitud, acepta la oferta, ve su tabla de amortización y paga sus cuotas. Lo usa casi siempre desde el teléfono.
+2. **Personal interno** (web Angular), con los actores del SAD (entre paréntesis, el rol en `tb_usuario` y el usuario demo):
+   - `AsesorNegocios` (`ASESOR`, `dmaldonado`): digitaliza la Solicitud de Crédito en papel (secciones 1 a 10) y hace el KYC.
+   - `AnalistaCreditoDatos` (`ANALISTA`, `pespinosa`) y `AnalistaRiesgoCrediticio` (`RIESGO`, `mvaldivieso`): revisan los datos internos (core) y externos (buró, central de riesgos SB/SEPS) y supervisan el score.
+   - `ComiteCreditoJefeCredito` (`COMITE`, `ccarrion`): resuelve los casos en zona gris y los montos altos.
+   - `OficialOperaciones` (`OPERACIONES`, `lburneo`): formaliza (contrato, pagaré, garantías) y desembolsa.
+   - `AnalistaCarteraRiesgos` (`CARTERA`, `rceli`) y `GestorCobranza` (`COBRANZA`, `ajaramillo`): monitorean la cartera, gestionan la cobranza preventiva, temprana y judicial, y calculan las provisiones.
+   - `JefeAgencia` (CU-05 en el SAD) todavía no tiene rol en el prototipo.
 
 ## Product Purpose
 

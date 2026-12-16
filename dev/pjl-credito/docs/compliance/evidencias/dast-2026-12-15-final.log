@@ -1,0 +1,15 @@
+# DAST · OWASP ZAP 2.16.1, análisis activo del contrato OpenAPI (tests/dast/ejecutar_zap.sh) · 2026-12-16T03:18:27Z
+# Código final. Pila desechable pjl-v210-verif, perfil simulador, sesión ADMIN de demostración.
+2026-12-16 03:18:44,804 Number of Imported URLs: 75
+Total of 200 URLs
+FAIL-NEW: 0	FAIL-INPROG: 0	WARN-NEW: 4	WARN-INPROG: 0	INFO: 0	IGNORE: 0	PASS: 112
+[BAJO] Insufficient Site Isolation Against Spectre Vulnerability (regla 90004): 12 caso(s)
+[BAJO] Timestamp Disclosure - Unix (regla 10096): 8 caso(s)
+[BAJO] Unexpected Content-Type was returned (regla 100001): 2 caso(s)
+[BAJO] ZAP is Out of Date (regla 10116): 1 caso(s)
+[INFO] A Client Error response code was returned by the server (regla 100000): 174 caso(s)
+[INFO] Non-Storable Content (regla 10049): 15 caso(s)
+DAST: 6 tipo(s) de alerta; altas o medias: 0
+# código de salida: 0
+# Peticiones durante el análisis según Prometheus, por código HTTP:
+# 200: 343 · 202: 26 · 401: 363 · 403: 243 · 404: 1377 · 405: 67 · 409: 0 · 422: 726 · 201: 43 · 400: 3080

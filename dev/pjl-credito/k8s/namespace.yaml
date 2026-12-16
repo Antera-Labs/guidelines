@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pjl-credito
+  labels:
+    # Pod Security Admission: los pods corren sin root, sin escalamiento y con seccomp RuntimeDefault
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

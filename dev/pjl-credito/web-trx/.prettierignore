@@ -1,0 +1,15 @@
+# Generados, dependencias y binarios.
+dist/
+dev-dist/
+coverage/
+.angular/
+node_modules/
+public/
+package-lock.json
+
+# Copia idéntica de assets/tokens.css (fuente única): se edita allí y se copia.
+# Si Prettier la reformateara, el pre-commit la vería distinta de la fuente.
+src/styles/tokens.css
+
+# Tipos generados por scripts/generar_contratos.py desde shared/contracts: copia exacta.
+src/app/nucleo/contratos.ts

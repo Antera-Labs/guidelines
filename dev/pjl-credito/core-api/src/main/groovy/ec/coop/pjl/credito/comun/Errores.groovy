@@ -1,0 +1,51 @@
+package ec.coop.pjl.credito.comun
+
+import ec.coop.pjl.seguridad.CodigoError
+import groovy.transform.CompileStatic
+import org.springframework.http.HttpStatus
+
+/** Error de negocio con estado HTTP explícito. */
+@CompileStatic
+class ErrorNegocio extends RuntimeException {
+    final HttpStatus estado
+    final String codigo
+
+    ErrorNegocio(HttpStatus estado, String codigo, String mensaje) {
+        super(mensaje)
+        this.estado = estado
+        this.codigo = codigo
+    }
+
+    static ErrorNegocio noEncontrado(String que) {
+        new ErrorNegocio(HttpStatus.NOT_FOUND, 'NO_ENCONTRADO', "${que} no existe." as String)
+    }
+
+    static ErrorNegocio regla(String mensaje) {
+        new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'REGLA_DE_NEGOCIO', mensaje)
+    }
+
+    static ErrorNegocio conflicto(String mensaje) {
+        new ErrorNegocio(HttpStatus.CONFLICT, 'ESTADO_INVALIDO', mensaje)
+    }
+
+    static ErrorNegocio sinConsentimiento() {
+        // SAD SD-01 / Tabla 7.3: sin consentimiento LOPDP vigente → 403
+        new ErrorNegocio(HttpStatus.FORBIDDEN, CodigoError.SIN_CONSENTIMIENTO_LOPDP,
+                'El socio no tiene una autorización LOPDP vigente para el tratamiento y la consulta de sus datos.')
+    }
+
+    static ErrorNegocio prohibido(String mensaje) {
+        new ErrorNegocio(HttpStatus.FORBIDDEN, CodigoError.PROHIBIDO, mensaje)
+    }
+}
+
+/** Falla al comunicarse con un sistema externo (core, buró, nube privada). */
+@CompileStatic
+class ErrorIntegracion extends RuntimeException {
+    final String sistema
+
+    ErrorIntegracion(String sistema, String mensaje, Throwable causa = null) {
+        super(mensaje, causa)
+        this.sistema = sistema
+    }
+}

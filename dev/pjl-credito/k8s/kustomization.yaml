@@ -1,0 +1,38 @@
+# PJL Crédito · Kubernetes (SAD v2.1.0 §9, vista física). Verificación local:
+#   kubectl apply --dry-run=client -k dev/pjl-credito/k8s/
+# Los secretos NO están en Git: créelos antes de aplicar (ver README.md, «Secretos»).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pjl-credito
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pjl-credito
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - oracle.yaml
+  - scoring-ml.yaml
+  - core-api.yaml
+  - web-trx.yaml
+  - app-socio.yaml
+  - ingress.yaml
+  - networkpolicies.yaml
+  - pdb.yaml
+# Versión de las imágenes: el release fija el tag (PJL_VERSION). «kustomize edit set image» la cambia.
+images:
+  - name: pjl-credito-core-api
+    newName: ghcr.io/antera-labs/pjl-credito-core-api
+    newTag: "2.1.0"
+  - name: pjl-credito-scoring-ml
+    newName: ghcr.io/antera-labs/pjl-credito-scoring-ml
+    newTag: "2.1.0"
+  - name: pjl-credito-web-trx
+    newName: ghcr.io/antera-labs/pjl-credito-web-trx
+    newTag: "2.1.0"
+  - name: pjl-credito-app-socio
+    newName: ghcr.io/antera-labs/pjl-credito-app-socio
+    newTag: "2.1.0"
+  - name: pjl-credito-oracle
+    newName: ghcr.io/antera-labs/pjl-credito-oracle
+    newTag: "2.1.0"

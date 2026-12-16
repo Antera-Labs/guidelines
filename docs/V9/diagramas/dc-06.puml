@@ -1,0 +1,150 @@
+@startuml dc-06
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+title DC-06 · Seguimiento y cobranza (CU-06)
+
+class "AnalistaCarteraRiesgos\nrol CARTERA" as R_CARTERA <<rol>>
+class "GestorCobranza\nrol COBRANZA" as R_COBRANZA <<rol>>
+
+class CarteraController <<boundary>> {
+  + cartera(f: Map): List<Map>
+  + alertas(): List<Map>
+  + asignar(a: Map): Map
+  + ejecutar(id: Long, g: Map): Map
+  + provisiones(periodo: String): Map
+}
+class ReporteController <<boundary>> {
+  + diarios(): List<Map>
+  + diario(fecha: LocalDate): Map
+  + backtesting(): Map
+}
+
+class Programador <<control>> {
+  + monitoreoDiario()
+  + provisionesDiarias()
+  + recuperarEvaluaciones()
+}
+class CandadoProgramador <<control>> {
+  + unaVezAlDia(subetapa: String, tarea: Closure): boolean
+}
+class CarteraServicio <<control>> {
+  + monitorear(): Map
+  + asignarCobranza(a: Map): Map
+  + ejecutarCobranza(idGestion: Long, g: Map): Map
+  + pagar(idCredito, monto, canal, idSocioPropietario): Map
+  + calcularProvisiones(periodo: String): Map
+}
+class ReporteServicio <<control>> {
+  + generarDiario(cierre: LocalDate, periodo: YearMonth)
+  + backtestingNanocredito(): Map
+}
+class ContabilidadServicio <<control>> {
+  + pago(idPago: Long)
+  + provision(periodo: String, categorias: List)
+}
+
+class PKG_CREDITO <<entity>> {
+  actualizar_cartera()
+  registrar_pago()
+  calcular_provisiones()
+  generar_reporte_diario()
+}
+class tb_alerta_cartera <<entity>> {
+  {field} id_alerta: NUMBER «PK»
+  {field} id_credito: NUMBER «FK»
+  {field} tipo: VARCHAR2(20)
+  {field} severidad: VARCHAR2(5)
+  {field} atendida: CHAR(1)
+}
+class tb_gestion_cobranza <<entity>> {
+  {field} id_gestion: NUMBER «PK»
+  {field} id_credito: NUMBER «FK»
+  {field} fase: VARCHAR2(10)
+  {field} accion: VARCHAR2(15)
+  {field} resultado: VARCHAR2(15)
+  {field} id_usuario: NUMBER «FK»
+}
+class tb_provision <<entity>> {
+  {field} id_provision: NUMBER «PK»
+  {field} periodo: CHAR(7)
+  {field} id_credito: NUMBER «FK»
+  {field} pd: NUMBER(7,5)
+  {field} lgd: NUMBER(5,4)
+  {field} ead: NUMBER(12,2)
+  {field} perdida_esperada: NUMBER(12,2)
+}
+class rep_diario <<entity>> {
+  {field} fecha: DATE «PK»
+  {field} periodo: CHAR(7)
+  {field} contenido: CLOB
+}
+
+R_COBRANZA -[hidden]right- R_CARTERA
+CarteraController -[hidden]right- ReporteController
+R_COBRANZA -[hidden]down- CarteraController
+R_CARTERA -[hidden]down- ReporteController
+Programador -[hidden]right- CandadoProgramador
+CarteraController -[hidden]down- Programador
+ReporteController -[hidden]down- CandadoProgramador
+CarteraServicio -[hidden]right- ReporteServicio
+Programador -[hidden]down- CarteraServicio
+CandadoProgramador -[hidden]down- ReporteServicio
+tb_gestion_cobranza -[hidden]right- ContabilidadServicio
+CarteraServicio -[hidden]down- tb_gestion_cobranza
+ReporteServicio -[hidden]down- ContabilidadServicio
+tb_alerta_cartera -[hidden]right- PKG_CREDITO
+tb_gestion_cobranza -[hidden]down- tb_alerta_cartera
+ContabilidadServicio -[hidden]down- PKG_CREDITO
+tb_provision -[hidden]right- rep_diario
+tb_alerta_cartera -[hidden]down- tb_provision
+PKG_CREDITO -[hidden]down- rep_diario
+R_CARTERA -[norank]-> CarteraController
+R_COBRANZA -[norank]-> CarteraController
+R_CARTERA -[norank]-> ReporteController
+Programador -[norank]-> CandadoProgramador : una réplica por día
+Programador -[norank]-> CarteraServicio : CU-6.1 y CU-6.3
+Programador -[norank]-> ReporteServicio
+CarteraController -[norank]-> CarteraServicio
+ReporteController -[norank]-> ReporteServicio
+CarteraServicio -[norank]-> ContabilidadServicio
+CarteraServicio -[norank]-> PKG_CREDITO
+ReporteServicio -[norank]-> PKG_CREDITO
+CarteraServicio -[norank]-> tb_gestion_cobranza : CU-6.2
+PKG_CREDITO -[norank]-> tb_alerta_cartera
+PKG_CREDITO -[norank]-> tb_provision
+PKG_CREDITO -[norank]-> rep_diario
+tb_alerta_cartera "0..1" -[norank]- "0..*" tb_gestion_cobranza
+
+legend bottom
+|= Clase del diccionario (SAD §6.3) |= Realización en el código |
+| MonitoreoCarteraActiva, BDMonitoreoCarteraAlertas | Programador.monitoreoDiario · PKG_CREDITO · tb_alerta_cartera |
+| EjecucionGestionCobranza, SistemaCobranzaClienteDeudor | CarteraServicio.asignarCobranza/ejecutarCobranza · tb_gestion_cobranza |
+| CalculoProvisionesContables, SistemaContableBDProvisiones | CarteraServicio.calcularProvisiones · ContabilidadServicio · tb_provision |
+endlegend
+@enduml

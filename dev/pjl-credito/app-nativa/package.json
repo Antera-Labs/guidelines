@@ -1,0 +1,26 @@
+{
+  "name": "pjl-app-nativa",
+  "private": true,
+  "version": "0.1.0",
+  "description": "[Objetivo] App nativa React Native del socio (SAD v2.1.0 §6, §12.3): almacén seguro, Certificate Pinning y contratos compartidos. Preparación verificada; no se compila ni se publica para Android/iOS en este repositorio.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node herramientas/preparar-config.mjs && tsc --noEmit",
+    "test": "node --test \"pruebas/*.test.ts\"",
+    "test:coverage": "node -e \"fs.mkdirSync('coverage',{recursive:true})\" && node --test --experimental-test-coverage --test-coverage-include=\"src/**\" --test-coverage-include=\"herramientas/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"pruebas/*.test.ts\"",
+    "huella": "node herramientas/huella-spki.mjs"
+  },
+  "engines": { "node": ">=22.18" },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-native": "0.89.0",
+    "react-native-keychain": "11.0.0",
+    "react-native-ssl-public-key-pinning": "1.2.6"
+  },
+  "devDependencies": {
+    "@react-native/typescript-config": "0.89.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.0",
+    "typescript": "~5.9.3"
+  }
+}

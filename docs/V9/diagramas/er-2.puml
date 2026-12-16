@@ -1,0 +1,129 @@
+@startuml er-2
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+skinparam class {
+  BackgroundColor<<complementaria>> #F1EAF8
+}
+skinparam nodesep 60
+skinparam ranksep 60
+title Modelo entidad-relación (2 de 3) · Expediente de la solicitud y datos consolidados
+
+class tb_actividad_economica <<entity>> {
+  {field} id_actividad: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} condicion: VARCHAR2(25)
+  {field} sector: VARCHAR2(15)
+}
+class tb_conyuge <<entity>> {
+  {field} id_conyuge: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} cedula: VARCHAR2(13)
+}
+class tb_referencia <<entity>> {
+  {field} id_referencia: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} tipo: VARCHAR2(20)
+  {field} nombre: VARCHAR2(150)
+}
+class tb_bien <<entity>> {
+  {field} id_bien: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} tipo: VARCHAR2(15)
+  {field} valor_comercial: NUMBER(12,2)
+}
+class tb_consulta_externa <<entity>> {
+  {field} id_consulta: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} id_consentimiento: NUMBER «FK»
+  {field} fuente: VARCHAR2(25)
+  {field} score_buro: NUMBER(4)
+  {field} consultas_30d: NUMBER(3)
+}
+class tb_solicitud_credito <<entity>> {
+  {field} id_solicitud: NUMBER «PK»
+}
+class tb_situacion_financiera <<entity>> {
+  {field} id_solicitud: NUMBER «PK» «FK»
+  {field} total_ingresos: NUMBER(14,2)
+  {field} total_egresos: NUMBER(14,2)
+  {field} patrimonio: NUMBER(14,2)
+}
+class tb_validacion_kyc <<entity>> {
+  {field} id_kyc: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} id_usuario: NUMBER «FK»
+  {field} datos_validados: CHAR(1)
+  {field} resultado: VARCHAR2(10)
+}
+class tb_documento <<entity>> {
+  {field} id_documento: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} tipo: VARCHAR2(20)
+  {field} hash_sha256: VARCHAR2(64)
+  {field} garantia: VARCHAR2(3)
+  {field} valor_garantia: NUMBER(12,2)
+}
+class tb_datos_internos <<entity>> {
+  {field} id_solicitud: NUMBER «PK» «FK»
+  {field} antiguedad_meses: NUMBER(4)
+  {field} saldo_ahorros: NUMBER(12,2)
+  {field} comportamiento: VARCHAR2(15)
+}
+class tb_feature_vector_local <<entity>> {
+  {field} id_vector: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} version_variables: VARCHAR2(20)
+  {field} variables: CLOB
+}
+tb_actividad_economica -[hidden]right- tb_conyuge
+tb_conyuge -[hidden]right- tb_referencia
+tb_referencia -[hidden]right- tb_bien
+tb_consulta_externa -[hidden]right- tb_solicitud_credito
+tb_solicitud_credito -[hidden]right- tb_situacion_financiera
+tb_actividad_economica -[hidden]down- tb_consulta_externa
+tb_conyuge -[hidden]down- tb_solicitud_credito
+tb_referencia -[hidden]down- tb_situacion_financiera
+tb_validacion_kyc -[hidden]right- tb_documento
+tb_documento -[hidden]right- tb_datos_internos
+tb_datos_internos -[hidden]right- tb_feature_vector_local
+tb_consulta_externa -[hidden]down- tb_validacion_kyc
+tb_solicitud_credito -[hidden]down- tb_documento
+tb_situacion_financiera -[hidden]down- tb_datos_internos
+tb_situacion_financiera -[hidden]down- tb_feature_vector_local
+tb_solicitud_credito "1" -[norank]- "0..*" tb_actividad_economica
+tb_solicitud_credito "1" -[norank]- "0..1" tb_conyuge
+tb_solicitud_credito "1" -[norank]- "0..*" tb_referencia
+tb_solicitud_credito "1" -[norank]- "0..*" tb_bien
+tb_solicitud_credito "1" -[norank]- "0..*" tb_consulta_externa
+tb_solicitud_credito "1" -[norank]- "0..1" tb_situacion_financiera
+tb_solicitud_credito "1" -[norank]- "0..1" tb_validacion_kyc
+tb_solicitud_credito "1" -[norank]- "0..*" tb_documento
+tb_solicitud_credito "1" -[norank]- "0..1" tb_datos_internos
+tb_solicitud_credito "1" -[norank]- "0..1" tb_feature_vector_local
+@enduml

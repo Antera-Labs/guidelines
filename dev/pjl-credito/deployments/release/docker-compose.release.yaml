@@ -1,0 +1,68 @@
+# PJL Crédito · Compose de un release (no es para desarrollo: para eso, docker-compose.yaml).
+# build.yml lo empaqueta en pjl-credito-deployments-vX.Y.Z.zip con la versión ya fijada.
+#
+# - Usa las imágenes publicadas en GHCR (etiqueta = versión del release); no compila desde src/.
+# - Sin Oracle ni Mailpit: la base de datos y el SMTP son los de la cooperativa (Nube Privada IaaS).
+# - Sin valores por defecto para secretos ni direcciones: si falta una variable obligatoria
+#   (${VAR:?…}), docker compose se detiene en vez de arrancar con credenciales de desarrollo.
+#
+# Uso: cp .env.example .env, completar .env y luego:  docker compose up -d
+name: pjl-credito
+
+services:
+  core-api:
+    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-core-api:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?Falta SPRING_PROFILES_ACTIVE}
+      PJL_DB_URL: ${PJL_DB_URL:?Falta PJL_DB_URL (Oracle de la cooperativa)}
+      PJL_DB_USER: ${PJL_DB_USER:?Falta PJL_DB_USER}
+      PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
+      PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:?Falta PJL_JWT_CLAVE_PRIVADA (RSA PKCS#8, 2048 bits o más)}
+      PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:?Falta PJL_JWT_CLAVE_PUBLICA (RSA X.509)}
+      PJL_CORS: ${PJL_CORS:?Falta PJL_CORS (orígenes de la web y la app)}
+      PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
+      PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
+      PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}
+      # Motor ML Scoring & RAG (SAD §2). Si no responde en 3 s, el motor usa el GLM v15 institucional.
+      PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8000}
+      PJL_SMTP_HOST: ${PJL_SMTP_HOST:?Falta PJL_SMTP_HOST}
+      PJL_SMTP_PORT: ${PJL_SMTP_PORT:?Falta PJL_SMTP_PORT}
+      PJL_SMTP_USUARIO: ${PJL_SMTP_USUARIO:-}
+      PJL_SMTP_CLAVE: ${PJL_SMTP_CLAVE:-}
+      PJL_SMTP_AUTH: ${PJL_SMTP_AUTH:-true}
+      PJL_SMTP_TLS: ${PJL_SMTP_TLS:-true}
+      PJL_WEB_URL: ${PJL_WEB_URL:?Falta PJL_WEB_URL (dirección pública de la web)}
+      PJL_CORREO_REMITENTE: ${PJL_CORREO_REMITENTE:?Falta PJL_CORREO_REMITENTE}
+      PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
+      # Redis [Opcional]: deshabilitado
+      PJL_CACHE_REDIS_HABILITADO: "false"
+    ports: ["8080:8080"]
+    volumes:
+      - expediente:/var/pjl/expediente
+    depends_on: [scoring-ml]
+    restart: unless-stopped
+
+  # Motor ML Scoring & RAG (Python). Solo lo llama core-api: no publica puertos.
+  # El modelo entrenado con la cartera de la cooperativa no viene en la imagen ni en el
+  # release: se monta desde PJL_MODELO_DIR. Sin él, usa el modelo base de la imagen.
+  scoring-ml:
+    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-scoring-ml:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    volumes:
+      - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
+    restart: unless-stopped
+
+  web-trx:
+    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    # nginx sin root escucha en 8080 dentro del contenedor
+    ports: ["8081:8080"]
+    depends_on: [core-api]
+    restart: unless-stopped
+
+  app-socio:
+    image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    ports: ["8082:8080"]
+    depends_on: [core-api]
+    restart: unless-stopped
+
+volumes:
+  expediente:

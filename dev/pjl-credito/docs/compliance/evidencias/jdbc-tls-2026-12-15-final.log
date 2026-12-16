@@ -1,0 +1,9 @@
+# JDBC sobre TLS (tests/database/jdbc_tls_test.sh) · 2026-12-16T03:22:58Z
+# Oracle Free 23 propio y desechable, con certificado de prueba. No acredita la base ni el certificado institucionales.
+[OK] El listener de Oracle atiende TCPS en 2484
+[OK] core-api arranca con su base por TCPS
+[OK] Todas sus conexiones van a 2484 y ninguna a 1521
+[OK] Sin el certificado de confianza, la conexión se rechaza
+
+4/4 comprobaciones correctas
+# código de salida: 0

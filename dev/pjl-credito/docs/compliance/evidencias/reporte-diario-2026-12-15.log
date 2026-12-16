@@ -1,0 +1,59 @@
+# Migración 2026-12-15_reporte_diario · 2026-12-15T15:50:22Z · Oracle Free de la pila desechable pjl-v210-verif (base nueva con el esquema actual)
+## validación sobre la base nueva
+OK las 29 tablas tb_* del SAD siguen intactas (hay 29)
+OK PKG_CREDITO válido
+OK tb_consulta_externa.consultas_30d existe y admite NULL (dato no informado)
+OK una sola fila por día aunque se repita el cálculo
+OK pérdida esperada del reporte = Σ PD × LGD × EAD del período (2548.72)
+OK créditos del reporte = cartera no cancelada (31)
+OK las categorías suman el total
+Validación REP_DIARIO: OK
+
+PL/SQL procedure successfully completed.
+
+código 0
+## reversión (deja la base como antes de la migración)
+
+PL/SQL procedure successfully completed.
+
+Reversión 2026-12-15 aplicada: REP_DIARIO y CONSULTAS_30D retirados (respaldo en BK_REP_DIARIO y BK_CEXT_CONSULTAS_30D).
+código 0
+## validación tras la reversión (debe fallar)
+Help: https://docs.oracle.com/error-help/db/ora-06550/
+
+
+código 150
+## migración (vuelta 1)
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: REP_DIARIO y CONSULTAS_30D. Ejecute 03_pkg_credito.sql y la validación.
+código 0
+## migración (vuelta 2, idempotente)
+
+PL/SQL procedure successfully completed.
+
+Migración 2026-12-15 aplicada: REP_DIARIO y CONSULTAS_30D. Ejecute 03_pkg_credito.sql y la validación.
+código 0
+## 03_pkg_credito.sql (recompila el paquete, como indica la migración)
+Package body created.
+
+No errors.
+código 0
+## validación final
+OK las 29 tablas tb_* del SAD siguen intactas (hay 29)
+OK PKG_CREDITO válido
+OK tb_consulta_externa.consultas_30d existe y admite NULL (dato no informado)
+OK una sola fila por día aunque se repita el cálculo
+OK pérdida esperada del reporte = Σ PD × LGD × EAD del período (2548.72)
+OK créditos del reporte = cartera no cancelada (31)
+OK las categorías suman el total
+Validación REP_DIARIO: OK
+
+PL/SQL procedure successfully completed.
+
+código 0
+## objetos inválidos
+
+	 0
+

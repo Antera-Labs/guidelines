@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/core-socio.schema.json",
+  "title": "Core bancario · socio (CU-1.1, CU-2.1)",
+  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "cedula",
+    "estado",
+    "antiguedadMeses",
+    "cuentas",
+    "historial"
+  ],
+  "properties": {
+    "cedula": {
+      "type": "string"
+    },
+    "numeroSocio": {
+      "type": "string"
+    },
+    "nombres": {
+      "type": "string"
+    },
+    "apellidos": {
+      "type": "string"
+    },
+    "agencia": {
+      "type": "string"
+    },
+    "antiguedadMeses": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "estado": {
+      "type": "string"
+    },
+    "cuentas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "numero",
+          "tipo",
+          "estado"
+        ],
+        "properties": {
+          "numero": {
+            "type": "string"
+          },
+          "tipo": {
+            "type": "string"
+          },
+          "estado": {
+            "type": "string"
+          },
+          "saldo": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "historial": {
+      "type": "object",
+      "required": [
+        "creditosAnteriores",
+        "creditosCancelados",
+        "maxDiasMoraHistorico"
+      ],
+      "properties": {
+        "creditosAnteriores": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "creditosCancelados": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxDiasMoraHistorico": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "promedioDiasMora": {
+          "type": "number",
+          "minimum": 0
+        },
+        "comportamiento": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

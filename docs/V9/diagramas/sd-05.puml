@@ -1,0 +1,50 @@
+@startuml sd-05
+!include estilo-secuencia.iuml
+title SD-05 · Formalización y desembolso (CU-05)
+actor "OficialOperaciones" as O
+actor "JefeAgencia" as J
+boundary "FormalizacionController" as C
+control "SolicitudServicio" as S
+participant "PKG_CREDITO" as PK
+control "ContabilidadServicio" as T
+boundary "CoreBancarioCliente" as K
+database "Oracle SCORE_PJL" as DB
+
+== CU-5.1 Validar expediente ==
+O -> C : POST /api/v1/formalizaciones/validar
+C -> S : validarExpediente(id)
+S -> K : socio(cedula)
+alt expediente conforme
+  S -> DB : tb_historial_solicitud · Expediente validado
+  O <-- C : 200 OK
+else inconsistencias
+  O <-- C : 409 · se devuelve al asesor
+end
+== CU-5.2 Instrumentar y firmar ==
+alt el socio acepta
+  O -> C : POST /api/v1/formalizaciones
+  C -> S : formalizar(id, f)
+  S -> S : tipo de operación, operación de origen y 0 ≤ Monto Esperado ≤ aprobado
+  S -> DB : tb_condicion_credito (contrato, pagaré, garantías)
+  O <-- C : 200 OK · lista para desembolso
+else el socio rechaza
+  O -> S : PATCH /api/v1/solicitudes/{id}\n(SolicitudController.desistir)
+  S -> DB : estado DESISTIDA · fin del proceso
+end
+== CU-5.3 Desembolsar y legalizar ==
+O -> C : POST /api/v1/desembolsos
+C -> S : desembolsar(id)
+S -> PK : PKG_CREDITO.desembolsar
+PK -> PK : desgravamen y saldo de origen;\nerror si Monto Esperado > neto
+PK -> DB : tb_credito, tb_cuota y cierre de la operación de origen
+S -> T : desembolso(idCredito, operacion, …)
+T -> DB : int_mensaje_salida (MovimientoContable, DEBE = HABER)
+opt Monto Esperado > 0
+  S -> K : acreditar(cuenta, monto, referencia)
+end
+O <-- C : 201 Created · operación y comprobante
+J -> C : PUT /api/v1/desembolsos/{id}/legalizacion
+C -> S : legalizar(id)
+S -> PK : PKG_CREDITO.legalizar_pagare
+J <-- C : 200 OK · habilita SD-06
+@enduml

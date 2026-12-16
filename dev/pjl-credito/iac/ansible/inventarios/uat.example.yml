@@ -1,0 +1,9 @@
+---
+# Copiar a uat.yml (no versionado) con los servidores reales. Sin credenciales: SSH con llaves o el gestor de la cooperativa.
+oracle_pjl:
+  hosts:
+    oracle-uat-01:
+      ansible_host: 192.0.2.10        # dirección de documentación (RFC 5737): reemplazar
+  vars:
+    oracle_home: /u01/app/oracle/product/23ai/dbhome_1
+    red_kubernetes_cidr: 198.51.100.0/24   # red del clúster (RFC 5737): reemplazar

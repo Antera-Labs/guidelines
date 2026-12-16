@@ -1,0 +1,30 @@
+# IaC [Objetivo] · Terraform 1.13.5 y Ansible (core 2.19.15, ansible-lint 26.11.1) · 2026-12-15
+# Sin aprovisionar nada ni generar costos: Terraform con proveedor simulado (mock_provider) y -backend=false;
+# Ansible converge en un contenedor local desechable (connection=local). No es despliegue institucional.
+
+## Terraform (iac/terraform)
+Terraform v1.13.5
+terraform fmt -check: OK
+terraform init -backend=false: OK
+Success! The configuration is valid.
+
+pruebas/namespace.tftest.hcl... in progress
+  run "cuota_y_limites_en_el_namespace_existente"... pass
+  run "crea_el_namespace_con_pod_security_restricted"... pass
+  run "rechaza_un_entorno_desconocido"... pass
+  run "rechaza_una_cuota_insuficiente"... pass
+pruebas/namespace.tftest.hcl... tearing down
+pruebas/namespace.tftest.hcl... pass
+
+Success! 4 passed, 0 failed.
+
+## Ansible (iac/ansible, rol oracle_endurecimiento)
+ansible [core 2.19.15]
+ansible-lint 26.11.1 using ansible-core:2.19.15 ansible-compat:26.11.1 ruamel-yaml:0.19.1
+colecciones instaladas: ansible.posix, ansible.utils
+ansible-playbook --syntax-check: SYNTAX_OK
+Passed: 0 failure(s), 0 warning(s) in 7 files processed of 9 encountered. Last profile that met the validation criteria was 'production'.
+--- convergencia 1
+localhost                  : ok=9    changed=4    unreachable=0    failed=0    skipped=2    rescued=0    ignored=0   
+--- convergencia 2 (idempotencia: changed=0)
+localhost                  : ok=9    changed=0    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0   

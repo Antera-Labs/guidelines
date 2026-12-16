@@ -1,0 +1,7 @@
+---
+- name: Recargar el listener
+  ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl reload"
+  become: true
+  become_user: "{{ oracle_endurecimiento_usuario }}"
+  changed_when: true
+  when: oracle_endurecimiento_recargar_listener | default(true) | bool

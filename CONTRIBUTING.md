@@ -1,6 +1,6 @@
 # Cómo contribuir
 
-Flujo de ramas, versiones, CI y releases del repositorio. GitHub lo aplica con rulesets y con los checks `pr-policy` y `ci-ok`. Este documento explica qué piden y cómo cumplirlos. Lo de cada producto (cómo levantarlo, dónde va cada cosa) está en su propia guía, p. ej. [`dev/credito-app/CONTRIBUTION.md`](dev/credito-app/CONTRIBUTION.md). El detalle técnico del pipeline está en [`devops/README.md`](devops/README.md).
+Flujo de ramas, versiones, CI y releases del repositorio. GitHub lo aplica con rulesets y con los checks `pr-policy` y `ci-ok`. Este documento explica qué piden y cómo cumplirlos. Lo de cada producto (cómo levantarlo, dónde va cada cosa) está en su propia guía, p. ej. [`dev/pjl-credito/CONTRIBUTION.md`](dev/pjl-credito/CONTRIBUTION.md). El detalle técnico del pipeline está en [`devops/README.md`](devops/README.md).
 
 ## Flujo en una imagen
 
@@ -54,12 +54,12 @@ Formato: `<tipo>/<descripcion-en-kebab>`, en minúsculas, con números y guiones
 
 ## 3. CI por proyecto (`ci-cd.yml`)
 
-Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado según su manual: `src/UIs`, `src/Services`, `tests/`). Las versiones de JDK y Node salen del `mise.toml` del producto, las mismas que usa `make prepare`.
+Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado según la Tabla 8.1b del SAD v2.1.0: `web-trx/`, `app-socio/`, `core-api/`, `scoring-ml/`, `database/`, `k8s/`, `nginx/`, `tests/`). Las versiones de JDK y Node salen del `mise.toml` del producto, las mismas que usa `make prepare`.
 
 | Qué | Qué corre |
 |---|---|
-| Apps (`src/UIs/<app>`) | `npm ci` y los scripts que existan: `format:check` (Prettier), `lint`, `typecheck`, `test` |
-| Servicios (`src/Services/<svc>`) | `./gradlew test codenarcMain codenarcTest`: pruebas y CodeNarc, que **bloquea la prioridad 1** |
+| Apps (`web-trx/`, `app-socio/`) | `npm ci` y los scripts que existan: `format:check` (Prettier), `lint`, `typecheck`, `test` |
+| Servicios (`core-api/`, `scoring-ml/`) | `./gradlew test codenarcMain codenarcTest`: pruebas y CodeNarc, que **bloquea la prioridad 1** |
 | Producto | `scripts/run-tests.sh contrato` (versiones de `mise.toml` = `.config/herramientas.json`), tokens idénticos a `assets/tokens.css`, Compose de desarrollo y del release válidos |
 | Seguridad / LOPDP | Ningún archivo versionado es un secreto, una llave o un volcado de base de datos; dependencias nuevas sin vulnerabilidades altas |
 | Pipeline (`.github/`, `devops/`) | Pruebas de `devops/scripts`, actionlint y shellcheck |

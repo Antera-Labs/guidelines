@@ -1,0 +1,76 @@
+# Motor ML Scoring & RAG (SAD v2.1.0 §2/§4.3): interno, ClusterIP:8000, HPA 2–6 al 70 % de CPU.
+apiVersion: v1
+kind: Service
+metadata:
+  name: scoring-ml
+  labels: { app.kubernetes.io/name: scoring-ml }
+spec:
+  type: ClusterIP
+  selector: { app.kubernetes.io/name: scoring-ml }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scoring-ml
+  labels: { app.kubernetes.io/name: scoring-ml, app.kubernetes.io/component: negocio }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app.kubernetes.io/name: scoring-ml }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: scoring-ml, app.kubernetes.io/component: negocio }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: scoring-ml
+          image: pjl-credito-scoring-ml
+          ports: [{ name: http, containerPort: 8000 }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          startupProbe:
+            httpGet: { path: /salud/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /salud/live, port: http }
+            periodSeconds: 15
+          readinessProbe:
+            httpGet: { path: /salud/ready, port: http }
+            periodSeconds: 10
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            # Modelo entrenado con la cartera real [Objetivo]: se monta aquí; sin él usa el modelo base de la imagen.
+            - { name: modelos, mountPath: /app/modelos, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        - { name: modelos, emptyDir: {} }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: scoring-ml
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: scoring-ml }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: 70 }

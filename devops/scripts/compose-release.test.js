@@ -23,7 +23,7 @@ test('validar: el Compose del release correcto no tiene errores', () => {
 test('validar: build:, secretos con valor por defecto e imágenes faltantes', () => {
   const malo = `services:
   core-api:
-    build: ../../src/Services/core-api
+    build: ../../core-api
     environment:
       PJL_DB_PASSWORD: \${PJL_DB_PASSWORD:-PjlCredito2026}
       PJL_JWT_SECRET: \${PJL_JWT_SECRET:-desarrollo}

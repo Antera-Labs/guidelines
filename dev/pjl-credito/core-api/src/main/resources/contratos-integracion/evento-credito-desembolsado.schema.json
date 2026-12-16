@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-credito-desembolsado.schema.json",
+  "title": "CreditoDesembolsado v1 (CU-5.3)",
+  "description": "Crédito desembolsado y acreditado en el core.",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "idSolicitud",
+    "idCredito",
+    "numeroOperacion",
+    "montoAcreditado",
+    "tipoOperacion"
+  ],
+  "properties": {
+    "idSolicitud": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "idCredito": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "numeroOperacion": {
+      "type": "string"
+    },
+    "montoAcreditado": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tipoOperacion": {
+      "type": "string",
+      "enum": [
+        "NUEVA",
+        "NOVACION",
+        "REFINANCIAMIENTO",
+        "REESTRUCTURACION"
+      ]
+    }
+  }
+}

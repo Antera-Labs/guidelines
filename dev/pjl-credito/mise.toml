@@ -11,38 +11,42 @@
 # =====================================================================
 
 [tools]
-java   = "temurin-21"   # = eclipse-temurin:21-jre y gradle:...-jdk21 de src/Services/core-api/Dockerfile
-node   = "22"           # = node:22-alpine de src/UIs/web y src/UIs/movil
+java   = "temurin-21"   # = eclipse-temurin:21-jre y gradle:...-jdk21 de core-api/Dockerfile
+node   = "22"           # = node:22-alpine de web-trx y app-socio
 python = "3"            # scripts/generar_datos_prueba.py y el resumen de pruebas
 
 # ---------------------------------------------------------------------
 #  Tareas (mise run <tarea>). Se ejecutan desde la raíz del repo.
 # ---------------------------------------------------------------------
 [tasks.env]
-description = "Crea deployments/docker-compose/.env desde .env.example (si no existe)"
-run = "test -f deployments/docker-compose/.env || cp deployments/docker-compose/.env.example deployments/docker-compose/.env"
+description = "Crea .env desde .env.example (si no existe)"
+run = "test -f .env || cp .env.example .env"
 
 [tasks.up]
 description = "Levanta todo (Oracle, correo, core-api, web y móvil)"
 depends = ["env"]
-run = "docker compose -f deployments/docker-compose/docker-compose.yaml up -d --build"
+run = "docker compose -f docker-compose.yml up -d --build"
 
 [tasks.down]
 description = "Detiene todo (conserva los datos)"
-run = "docker compose -f deployments/docker-compose/docker-compose.yaml down"
+run = "docker compose -f docker-compose.yml down"
 
 [tasks.infra]
 description = "Solo Oracle y el buzón de correo"
 depends = ["env"]
-run = "docker compose -f deployments/docker-compose/docker-compose.infrastructure.yaml up -d"
+run = "docker compose up -d oracle correo"
 
 [tasks.test]
-description = "Pruebas de core-api y compilación de las dos apps"
+description = "Pruebas de core-api y scoring-ml y compilación de las dos apps"
 run = "./scripts/run-tests.sh todo"
 
 [tasks."test:api"]
 description = "Solo las pruebas unitarias de core-api"
 run = "./scripts/run-tests.sh api"
+
+[tasks."test:ml"]
+description = "Solo las pruebas del Motor ML Scoring & RAG"
+run = "./scripts/run-tests.sh ml"
 
 [tasks.datos]
 description = "Regenera los datos de prueba (Oracle 05 y simuladores)"

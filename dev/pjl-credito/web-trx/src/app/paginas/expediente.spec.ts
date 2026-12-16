@@ -1,0 +1,317 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Rol } from '../nucleo/api';
+import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
+
+beforeEach(() => sessionStorage.clear());
+
+const DOCUMENTOS = [
+  { idDocumento: 1, tipo: 'CEDULA', nombreArchivo: 'cedula.pdf', tamanoBytes: 500 },
+  { idDocumento: 2, tipo: 'PLANILLA_SERVICIO', nombreArchivo: 'luz.pdf', tamanoBytes: 3_000_000 },
+  { idDocumento: 3, tipo: 'ROL_PAGOS', nombreArchivo: 'rol.pdf', tamanoBytes: 90_000 },
+];
+const expediente = (cambios: Record<string, unknown> = {}) => ({
+  ...solicitud(9),
+  idEtapa: 1,
+  idSubetapa: '1.1',
+  documentos: [],
+  decisiones: [],
+  lineaTiempo: [],
+  factores: [],
+  consultas: [],
+  tieneConsentimiento: true,
+  ...cambios,
+});
+const abrir = (rol: Rol, cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
+  Pantalla.abrir('/solicitudes/9', rol, { 'GET /solicitudes/9': expediente(cambios), ...mas });
+
+describe('expediente: etapas 1 a 3', () => {
+  it('el asesor valida la identidad; un 422 recarga la solicitud bloqueada', async () => {
+    const p = await abrir('ASESOR', {}, { 'POST /solicitudes/9/kyc': {} });
+    await p.pulsar('Validar identidad');
+    expect(p.texto).toContain('Identidad validada en el Registro Civil');
+
+    p.respuestas['POST /solicitudes/9/kyc'] = () => {
+      p.respuestas['GET /solicitudes/9'] = expediente({ estado: 'BLOQUEADA' });
+      return fallo(422, 'Coincidencia en listas de control.');
+    };
+    await p.pulsar('Validar identidad');
+    expect(p.texto).toContain('Solicitud bloqueada y derivada a Cumplimiento');
+    expect(p.texto).toContain('Coincidencia en listas de control.');
+  });
+
+  it('sin los documentos no se habilitan los datos internos; subirlos exige archivo y valor de garantía', async () => {
+    const p = await abrir(
+      'ANALISTA',
+      { idSubetapa: '1.3', tieneConsentimiento: false },
+      { 'POST /solicitudes/9/documentos': {}, 'POST /solicitudes/9/datos-internos': {} },
+    );
+    expect(p.texto).toContain('El socio aún no firma la autorización');
+    expect(p.boton('Validar datos internos').disabled).toBe(true);
+    await p.pulsar('Subir documentos');
+
+    const formulario = () =>
+      p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+    formulario();
+    await p.reposo();
+    expect(p.texto).toContain('Elige un archivo PDF o una imagen.');
+
+    const archivo = new File(['x'], 'hipoteca.pdf', { type: 'application/pdf' });
+    const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+    Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+    campo.dispatchEvent(new Event('change'));
+    await p.llenar('tipo', 'RESPALDO_GARANTIA');
+    await p.llenar('garantia', 'Hipoteca');
+    formulario();
+    await p.reposo();
+    expect(p.texto).toContain('Indica el valor o la cobertura de la garantía.');
+    expect(p.veces('POST /solicitudes/9/documentos')).toBe(0);
+
+    await p.llenar('valorGarantia', 25000);
+    p.respuestas['GET /solicitudes/9'] = expediente({ idSubetapa: '1.3', documentos: DOCUMENTOS });
+    formulario();
+    await p.reposo();
+    const datos = p.enviada('POST /solicitudes/9/documentos').cuerpo as FormData;
+    expect([datos.get('tipo'), datos.get('garantia'), datos.get('valorGarantia')]).toEqual([
+      'RESPALDO_GARANTIA',
+      'A13',
+      '25000',
+    ]);
+    expect(p.texto).toContain('2.9 MB');
+    expect(p.texto).toContain('1 KB');
+    await p.pulsar('Validar datos internos');
+    expect(p.veces('POST /solicitudes/9/datos-internos')).toBe(1);
+  });
+
+  it('descarga un documento y avisa con el detalle del servidor si no puede', async () => {
+    const guardar = vi.fn((_: Blob) => 'blob:prueba');
+    URL.createObjectURL = guardar;
+    const clic = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const p = await abrir(
+      'ASESOR',
+      { documentos: DOCUMENTOS },
+      { 'GET /solicitudes/9/documentos/1/archivo': new Blob(['%PDF']) },
+    );
+    await p.pulsar('Documentos');
+    await p.pulsar('cedula.pdf');
+    expect(guardar).toHaveBeenCalledOnce();
+    expect(clic).toHaveBeenCalledOnce();
+    await p.pulsar('luz.pdf');
+    expect(p.texto).toContain('No se pudo descargar luz.pdf: El servidor respondió 404.');
+    clic.mockRestore();
+  });
+
+  it.each([
+    [{ dictamen: 'APROBADO', score: 730 }, 'Aprobada por la matriz · score 730'],
+    [{ dictamen: 'RECHAZADO' }, 'La matriz rechazó la solicitud'],
+    [{ dictamen: 'SUJETO_VERIFICACION' }, 'Zona gris: deriva el caso al comité.'],
+    [null, 'La evaluación quedó pendiente'],
+  ])('los datos externos encadenan el motor: %o', async (resultado, aviso) => {
+    const p = await abrir(
+      'ANALISTA',
+      { idEtapa: 2, idSubetapa: '2.2' },
+      { 'POST /solicitudes/9/datos-externos': { resultado } },
+    );
+    await p.pulsar('Validar datos externos');
+    expect(p.texto).toContain(aviso);
+  });
+
+  it('si el buró no responde, la solicitud no cambia', async () => {
+    const p = await abrir(
+      'ANALISTA',
+      { idEtapa: 2, idSubetapa: '2.2' },
+      { 'POST /solicitudes/9/datos-externos': fallo(502, 'El buró no está disponible.') },
+    );
+    await p.pulsar('Validar datos externos');
+    expect(p.texto).toContain('El buró no está disponible.');
+    expect(p.veces('GET /solicitudes/9')).toBe(1);
+  });
+
+  it('muestra la evaluación, los datos y la línea de tiempo', async () => {
+    const p = await abrir('RIESGO', {
+      idEtapa: 4,
+      idSubetapa: '4.1',
+      dictamen: 'SUJETO_VERIFICACION',
+      score: 612,
+      categoriaRiesgo: 'C',
+      probabilidadDefault: 0.0812,
+      pdInterna: 0.07,
+      pdBuro: 0.098,
+      filtroEdad: true,
+      factores: [
+        { factor: 'Edad', aporte: 0.2 },
+        { factor: 'Plazo', aporte: -0.4 },
+      ],
+      detalleEvaluacion: {
+        metodologia: 'KISS GLM v15',
+        capacidad: { cuota: 90, cuotaMaxima: 120, ingresoLiquido: 300 },
+        riesgo: { pdInterna: 0.07, pdGlm: 0.09, fuentePdInterna: 'XGBOOST', pdMaestra: 0.0812 },
+        pricing: { lgd: 0.45, tnaOptima: 0.21, tarifaSuperaTecho: true },
+        explicacion: { explicacion: 'Pesó la cuota.', fuentes: [{ titulo: 'Capacidad' }] },
+      },
+      lineaTiempo: [
+        { idEtapa: 1, idSubetapa: '1.1', evento: 'CREADA' },
+        { idEtapa: 4, idSubetapa: '4.1', evento: 'DICTAMEN' },
+      ],
+      decisiones: [{ motivo: 'Cuota sobre el 40 %' }],
+    });
+    expect(p.uno('.score').textContent).toBe('612');
+    expect(p.texto).toContain('8,12 %');
+    expect(p.texto).toContain('PD del GLM v15');
+    expect(p.texto).toContain('La tarifa del producto supera el techo legal');
+    expect(p.raiz.querySelectorAll('.filtros li.no')).toHaveLength(4);
+    expect(p.texto).toContain('Cuota sobre el 40 %');
+    for (const t of ['solicitud', 'datos', 'linea']) {
+      await p.clic(`#tab-${t}`);
+      expect(p.uno(`#panel-${t}`).textContent?.length).toBeGreaterThan(50);
+    }
+    await p.pulsar('Siguiente paso');
+    expect(p.uno('.siguiente').classList).not.toContain('fuera-de-vista');
+  });
+});
+
+describe('expediente: decisión (etapa 4)', () => {
+  it('el analista deriva la zona gris al comité con su motivo', async () => {
+    const p = await abrir(
+      'ANALISTA',
+      { idEtapa: 4, idSubetapa: '4.1', dictamen: 'SUJETO_VERIFICACION' },
+      { 'POST /decisiones/9/comite': {} },
+    );
+    await p.llenar('mdc', ' Cuota alta ');
+    await p.pulsar('Derivar al comité');
+    expect(p.enviada('POST /decisiones/9/comite').cuerpo).toEqual({ motivo: 'Cuota alta' });
+  });
+
+  it('el fallo del comité exige motivo y acta', async () => {
+    const p = await abrir(
+      'COMITE',
+      { idEtapa: 4, idSubetapa: '4.2', estado: 'EN_COMITE' },
+      { 'PUT /decisiones/9/comite/fallo': {} },
+    );
+    await p.pulsar('Registrar aprobación');
+    expect(p.texto).toContain('mínimo 10 caracteres');
+    await p.llenar('motivo', 'Ingresos estables y garantía suficiente');
+    await p.pulsar('Registrar aprobación');
+    expect(p.texto).toContain('Registra el número del acta');
+    expect(p.veces('PUT /decisiones/9/comite/fallo')).toBe(0);
+
+    await p.llenar('acta', 'AC-1');
+    await p.clic('input[value=RECHAZADO]');
+    await p.pulsar('Registrar rechazo');
+    expect(p.enviada('PUT /decisiones/9/comite/fallo').cuerpo).toMatchObject({
+      dictamen: 'RECHAZADO',
+      acta: 'AC-1',
+      votosFavor: 3,
+    });
+  });
+
+  it('quien no es del comité solo lee el caso', async () => {
+    const p = await abrir('ANALISTA', { idEtapa: 4, idSubetapa: '4.2', estado: 'EN_COMITE' });
+    expect(p.texto).toContain('Solo el comité de crédito registra esta resolución.');
+  });
+
+  it('el analista define las condiciones y después puede ajustarlas', async () => {
+    const aprobada = { idEtapa: 4, idSubetapa: '4.3', estado: 'APROBADA' };
+    const p = await abrir('ANALISTA', aprobada, { 'PUT /decisiones/9/condiciones': {} });
+    await p.llenar('am', 5000);
+    p.respuestas['GET /solicitudes/9'] = expediente({
+      ...aprobada,
+      montoAprobado: 5000,
+      plazoAprobado: 12,
+    });
+    await p.pulsar('Definir condiciones');
+    expect(p.enviada('PUT /decisiones/9/condiciones').cuerpo).toEqual({
+      montoAprobado: 5000,
+      plazoMeses: 12,
+      tipoGarantia: null,
+      detalleGarantia: null,
+    });
+    await p.pulsar('Ajustar condiciones');
+    expect(p.texto).toContain('Definir condiciones crediticias');
+    await p.pulsar('Cancelar');
+    expect(p.texto).toContain('Validar expediente e instrumentar');
+  });
+
+  it('una solicitud rechazada muestra el motivo y la etapa en que cerró', async () => {
+    const p = await abrir('ASESOR', {
+      idEtapa: 4,
+      idSubetapa: '4.1',
+      estado: 'RECHAZADA',
+      decisiones: [{ motivo: 'Mora vigente' }],
+    });
+    expect(p.texto).toContain('Mora vigente');
+    expect(p.texto).toContain('Cerrada en');
+  });
+});
+
+describe('expediente: formalización y desembolso (etapa 5)', () => {
+  const aprobada = {
+    idEtapa: 5,
+    idSubetapa: '5.1',
+    estado: 'APROBADA',
+    montoAprobado: 5000,
+    plazoAprobado: 12,
+    detalleGarantia: 'Hipoteca',
+  };
+
+  it('Operaciones valida, formaliza una novación con pendientes y desembolsa', async () => {
+    const p = await abrir('OPERACIONES', aprobada, {
+      'POST /formalizaciones/validar': {},
+      'POST /formalizaciones': {},
+      'POST /desembolsos': fallo(409, 'El desembolso ya existe.'),
+    });
+    await p.pulsar('CU-5.1 Validar expediente');
+    expect(p.enviada('POST /formalizaciones/validar').cuerpo).toEqual({ idSolicitud: '9' });
+
+    await p.llenar('tipoOp', 'NOVACION');
+    await p.llenar('origen', 33);
+    await p.llenar('c', true);
+    await p.llenar('p', true);
+    await p.llenar('pend', ' Inscripción en el Registro ');
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toEqual({
+      idSolicitud: '9',
+      contratoFirmado: true,
+      pagareFirmado: true,
+      garantiasConstituidas: false,
+      tipoOperacion: 'NOVACION',
+      idCreditoOrigen: 33,
+      pendientesGarantia: 'Inscripción en el Registro',
+      montoEsperado: null,
+    });
+
+    p.respuestas['GET /solicitudes/9'] = expediente({
+      ...aprobada,
+      contratoFirmado: true,
+      pagareFirmado: true,
+      garantiasConstituidas: true,
+    });
+    await p.pulsar('Validar expediente y registrar firmas');
+    await p.pulsar('Desembolsar $5,000.00');
+    expect(p.texto).toContain('El desembolso ya existe.');
+    expect(p.veces('POST /desembolsos')).toBe(1); // un desembolso nunca se reintenta
+  });
+
+  it('el socio puede rechazar las condiciones', async () => {
+    const p = await abrir('ASESOR', aprobada, { 'PATCH /solicitudes/9': {} });
+    await p.pulsar('El socio rechaza las condiciones');
+    await p.llenar('md', 'Tasa alta');
+    p.respuestas['GET /solicitudes/9'] = expediente({ ...aprobada, estado: 'DESISTIDA' });
+    await p.pulsar('Registrar desistimiento');
+    expect(p.enviada('PATCH /solicitudes/9').cuerpo).toEqual({
+      estado: 'DESISTIDA',
+      motivo: 'Tasa alta',
+    });
+    expect(p.texto).toContain('Solicitud desistida');
+  });
+
+  it('el jefe de agencia legaliza el pagaré de un crédito desembolsado', async () => {
+    const p = await abrir(
+      'JEFE_AGENCIA',
+      { ...aprobada, idEtapa: 6, estado: 'DESEMBOLSADA', numeroOperacion: 'OP-1', idCredito: 1 },
+      { 'PUT /desembolsos/9/legalizacion': {} },
+    );
+    expect(p.raiz.querySelectorAll('a[href="/cartera/1"]').length).toBeGreaterThan(0);
+    await p.pulsar('Legalizar y cargar el pagaré');
+    expect(p.texto).toContain('Pagaré legalizado.');
+  });
+});

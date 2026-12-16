@@ -1,0 +1,136 @@
+@startuml dc-05
+' Generado por dev/pjl-credito/scripts/generar_diagramas_sad.py: no editar a mano.
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 11
+skinparam titleFontSize 15
+skinparam legendFontSize 11
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #B9C4BE
+skinparam class {
+  BorderColor #5B6B64
+  BackgroundColor #FFFFFF
+  BackgroundColor<<boundary>> #E6F0FA
+  BackgroundColor<<control>> #E7F4EA
+  BackgroundColor<<entity>> #FFF6DD
+  BackgroundColor<<adaptador>> #F1EAF8
+  BackgroundColor<<rol>> #F4F4F4
+  AttributeFontSize 11
+}
+hide circle
+hide empty members
+skinparam classAttributeIconSize 0
+skinparam nodesep 22
+skinparam ranksep 38
+
+title DC-05 · Formalización y desembolso (CU-05)
+
+class "OficialOperaciones\nrol OPERACIONES" as R_OPERACIONES <<rol>>
+class "JefeAgencia\nrol JEFE_AGENCIA" as R_JEFE_AGENCIA <<rol>>
+class "SocioSolicitante\nrol SOCIO" as R_SOCIO <<rol>>
+
+class FormalizacionController <<boundary>> {
+  + validar(f: Map): Map
+  + formalizar(f: Map): Map
+  + desembolsar(d: Map): Map
+  + legalizar(id: Long): Map
+}
+class MovilController <<boundary>> {
+  + aceptar(id: Long): Map
+  + desistir(id: Long, d: Map): Map
+}
+
+class SolicitudServicio <<control>> {
+  + validarExpediente(id: Long): Map
+  + aceptarOferta(id: Long, idSocio: Long): Map
+  + formalizar(id: Long, f: Map): Map
+  + desistir(id: Long, d: Map, idSocioPropietario: Long): Map
+  + desembolsar(id: Long): Map
+  + legalizar(id: Long): Map
+}
+class ContabilidadServicio <<control>> {
+  + desembolso(idCredito, operacion, aprobado, acreditado, saldoOrigen)
+  + {static} partidasDesembolso(aprobado, acreditado, desgravamen, saldoOrigen): List<Map>
+}
+
+class CoreBancarioCliente <<adaptador>> {
+  + acreditar(cuenta: String, monto: BigDecimal, referencia: String): Map
+}
+class BandejaSalida <<adaptador>> {
+  + registrar(tipo: String, claveAgregado: Object, datos: Map): String
+}
+
+class PKG_CREDITO <<entity>> {
+  desembolsar()
+  generar_tabla_amortizacion()
+  legalizar_pagare()
+}
+class tb_condicion_credito <<entity>> {
+  {field} id_solicitud: NUMBER «PK» «FK»
+  {field} aceptada_socio: CHAR(1)
+  {field} contrato_firmado: CHAR(1)
+  {field} pagare_firmado: CHAR(1)
+  {field} monto_esperado: NUMBER(12,2)
+  {field} legalizado_por: NUMBER «FK»
+}
+class tb_credito <<entity>> {
+  {field} id_credito: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} tipo_operacion: VARCHAR2(20)
+  {field} id_credito_origen: NUMBER «FK»
+  {field} monto: NUMBER(12,2)
+  {field} valor_desgravamen: NUMBER(12,2)
+  {field} estado: VARCHAR2(10)
+}
+class tb_cuota <<entity>> {
+  {field} id_cuota: NUMBER «PK»
+  {field} id_credito: NUMBER «FK»
+  {field} numero: NUMBER(3)
+  {field} capital: NUMBER(12,2)
+  {field} interes: NUMBER(12,2)
+  {field} estado: VARCHAR2(10)
+}
+
+R_OPERACIONES -[hidden]right- R_JEFE_AGENCIA
+R_JEFE_AGENCIA -[hidden]right- R_SOCIO
+FormalizacionController -[hidden]right- MovilController
+R_OPERACIONES -[hidden]down- FormalizacionController
+R_JEFE_AGENCIA -[hidden]down- MovilController
+SolicitudServicio -[hidden]right- ContabilidadServicio
+FormalizacionController -[hidden]down- SolicitudServicio
+MovilController -[hidden]down- ContabilidadServicio
+tb_condicion_credito -[hidden]right- CoreBancarioCliente
+CoreBancarioCliente -[hidden]right- BandejaSalida
+SolicitudServicio -[hidden]down- tb_condicion_credito
+ContabilidadServicio -[hidden]down- CoreBancarioCliente
+ContabilidadServicio -[hidden]down- BandejaSalida
+PKG_CREDITO -[hidden]right- tb_credito
+tb_credito -[hidden]right- tb_cuota
+tb_condicion_credito -[hidden]down- PKG_CREDITO
+CoreBancarioCliente -[hidden]down- tb_credito
+BandejaSalida -[hidden]down- tb_cuota
+R_OPERACIONES -[norank]-> FormalizacionController
+R_JEFE_AGENCIA -[norank]-> FormalizacionController : legaliza
+R_SOCIO -[norank]-> MovilController : acepta o desiste
+FormalizacionController -[norank]-> SolicitudServicio
+MovilController -[norank]-> SolicitudServicio
+SolicitudServicio -[norank]-> PKG_CREDITO : CU-5.3
+SolicitudServicio -[norank]-> CoreBancarioCliente : acredita el Monto Esperado
+SolicitudServicio -[norank]-> ContabilidadServicio
+ContabilidadServicio -[norank]-> BandejaSalida : MovimientoContable
+SolicitudServicio -[norank]-> tb_condicion_credito : CU-5.2
+PKG_CREDITO -[norank]-> tb_credito
+PKG_CREDITO -[norank]-> tb_cuota
+tb_credito "1" *-[norank]- "1..*" tb_cuota
+
+legend bottom
+|= Clase del diccionario (SAD §6.3) |= Realización en el código |
+| ValidacionExpediente | SolicitudServicio.validarExpediente |
+| InstrumentacionYFirma, SistemaContratosBDGarantias | SolicitudServicio.formalizar · tb_condicion_credito, tb_documento |
+| DesembolsoYLegalizacion, CoreCooperativa | SolicitudServicio.desembolsar/legalizar · PKG_CREDITO · CoreBancarioCliente · tb_credito |
+endlegend
+@enduml

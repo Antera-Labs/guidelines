@@ -1,0 +1,14 @@
+# Validación de las plantillas IaC [Objetivo] · 2026-12-14 · sin aprovisionar nada (sin credenciales ni costos)
+## Terraform (hashicorp/terraform:1.13 · iac/terraform)
+Terraform v1.13.5
+terraform fmt -check -diff        → FMT_OK (sin diferencias)
+terraform init -backend=false     → proveedor hashicorp/kubernetes ~> 2.35 descargado
+terraform validate                → Success! The configuration is valid.
+## Ansible (python:3.13-slim · ansible-core 2.19.15 · ansible-lint · iac/ansible)
+Primera ejecución: ansible-lint syntax-check[specific] oracle-institucional.yml:7:5 Invalid variable name 'red_clúster'
+  → corregido a red_cluster; además faltaba declarar la colección ansible.posix (iac/ansible/requirements.yml).
+ansible-galaxy collection install -r requirements.yml
+ansible-playbook --syntax-check oracle-institucional.yml → SYNTAX_OK
+ansible-lint --offline oracle-institucional.yml → Passed: 0 failure(s), 0 warning(s); perfil 'production'
+## Límite
+Validar no es aprovisionar: ningún recurso se creó; el estado remoto, el inventario y el kubeconfig institucionales no existen.

@@ -1,0 +1,47 @@
+{
+ "herramienta": "SonarQube Community en un contenedor local y desechable; no es el proyecto de SonarQube Cloud",
+ "fecha": "2026-12-15T23:15:18-05:00",
+ "codigo": "árbol de trabajo final, sin commit (571 archivos)",
+ "perfiles_y_quality_gate": "los predeterminados de SonarQube, sin cambios",
+ "medidas": {
+  "coverage": "92.5",
+  "reliability_rating": "1.0",
+  "code_smells": "0",
+  "duplicated_lines_density": "2.3",
+  "security_rating": "3.0",
+  "security_hotspots": "0",
+  "sqale_rating": "1.0",
+  "alert_status": "OK",
+  "bugs": "0",
+  "lines_to_cover": "6389",
+  "uncovered_lines": "406",
+  "ncloc": "21819",
+  "vulnerabilities": "2"
+ },
+ "antes": {
+  "issues": 24,
+  "cobertura": "0 %"
+ },
+ "issues": [
+  {
+   "regla": "java:S5693",
+   "severidad": "MAJOR",
+   "archivo": "dev/pjl-credito/core-api/src/main/resources/application.yml",
+   "linea": 25,
+   "mensaje": "The content length limit of 10485760 bytes is greater than the defined limit of 8388608; make sure it is safe here."
+  },
+  {
+   "regla": "java:S5693",
+   "severidad": "MAJOR",
+   "archivo": "dev/pjl-credito/core-api/src/main/resources/application.yml",
+   "linea": 26,
+   "mensaje": "The content length limit of 12582912 bytes is greater than the defined limit of 8388608; make sure it is safe here."
+  }
+ ],
+ "hotspots": 0,
+ "limites": [
+  "SonarQube no analiza Groovy: la cobertura no incluye core-api, que se comprueba con JUnit, CodeNarc y SpotBugs",
+  "La edición Community no analiza PL/SQL",
+  "main en SonarQube Cloud no cambia hasta que se haga push"
+ ]
+}

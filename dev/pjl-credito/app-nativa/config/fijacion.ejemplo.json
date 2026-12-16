@@ -1,0 +1,7 @@
+{
+  "nota": "PLANTILLA SIN VALORES: las huellas SPKI las entrega la cooperativa (certificado vigente y de respaldo del Ingress institucional). Con estos valores la app se bloquea al iniciar. Para UAT local: npm run huella -- --host socio.pjl-credito.coop --puerto 18443 --conectar 127.0.0.1 > config/fijacion.json",
+  "dominios": ["socio.pjl-credito.coop"],
+  "huellasSpkiSha256": ["PENDIENTE-HUELLA-VIGENTE", "PENDIENTE-HUELLA-RESPALDO"],
+  "tlsMinimo": "TLSv1.3",
+  "caduca": "PENDIENTE"
+}

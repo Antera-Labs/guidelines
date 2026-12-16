@@ -1,0 +1,82 @@
+# Mínimo privilegio de red (SAD §12): todo denegado salvo los flujos del diagrama de despliegue.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: denegar-todo
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# DNS del clúster para todos los pods
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: permitir-dns
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+---
+# Ingress controller → SPAs y core-api
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: desde-ingress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [web-trx, app-socio, core-api] }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+      ports:
+        - { protocol: TCP, port: 8080 }
+---
+# core-api → scoring-ml (8000) y Oracle (1521); salida HTTPS/SMTP hacia ESB, buró y correo [Objetivo: acotar por CIDR]
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-salida
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: scoring-ml } } }]
+      ports: [{ protocol: TCP, port: 8000 }]
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: oracle } } }]
+      ports: [{ protocol: TCP, port: 1521 }]
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
+      ports:
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 587 }
+---
+# scoring-ml solo acepta a core-api y no tiene salida (ningún dato del socio sale a terceros)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scoring-ml-entrada
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: scoring-ml } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: core-api } } }]
+      ports: [{ protocol: TCP, port: 8000 }]
+---
+# Oracle privado: solo core-api llega al 1521
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oracle-entrada
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: oracle } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: core-api } } }]
+      ports: [{ protocol: TCP, port: 1521 }]

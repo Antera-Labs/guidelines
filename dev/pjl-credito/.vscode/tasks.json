@@ -18,7 +18,7 @@
       "label": "pjl: core-api bootRun",
       "type": "shell",
       "command": "./gradlew bootRun",
-      "options": { "cwd": "${workspaceFolder}/src/Services/core-api" },
+      "options": { "cwd": "${workspaceFolder}/core-api" },
       "isBackground": true,
       "problemMatcher": []
     }

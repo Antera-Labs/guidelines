@@ -1,0 +1,52 @@
+@startuml componentes
+!include estilo-arquitectura.iuml
+title Componentes de desarrollo (arquitectura EAI)
+component "web-trx" <<local>> as WEB
+component "app-socio" <<local>> as APP
+component "Gateway / Ingress NGINX" <<local>> as GW
+rectangle "core-api" as API {
+  component "frontera\nControladores REST y JWT" <<local>> as F
+  component "control\nServicios, motores y programador" <<local>> as C
+  component "entidad\nBd y repositorios" <<local>> as E
+  component "integracion\nClientes, contratos y bandeja" <<local>> as I
+  component "simulador\n(solo perfil simulador)" <<local>> as S
+}
+component "shared/core-security\nRol, Cedula, ClavesRsa" <<local>> as SEG
+component "shared/contracts\nTipos desde OpenAPI" <<local>> as CON
+component "scoring-ml\n/v1/pd · /v1/explicacion" <<local>> as ML
+database "Oracle SCORE_PJL" as ORA
+component "Core bancario" <<externo>> as CORE
+component "Servicios externos" <<externo>> as EXT
+component "Nube privada\n(expediente)" <<externo>> as NUB
+component "ESB institucional" <<externo>> as ESB
+component "Redis [Opcional]\ndeshabilitado: nadie lo usa" as RED
+CON ..> WEB
+CON ..> APP
+WEB -down-> GW : HTTPS/JSON
+APP -down-> GW : HTTPS/JSON
+GW -[hidden]right- SEG
+GW -down-> F : /api/v1
+F .up.> SEG
+F -down-> C
+C -right-> I
+C -down-> E
+I .down.> S : UAT
+E -down-> ORA : JDBC
+S -[hidden]down- ML
+I -down--> ML : HTTP · 3 s
+ORA -[hidden]right- ML
+I -down--> CORE
+ML -[hidden]right- CORE
+ORA -[hidden]down- RED
+ML -[hidden]down- EXT
+EXT -[hidden]right- NUB
+NUB -[hidden]right- ESB
+I -down---> EXT
+I -down---> NUB
+I -down---> ESB : CloudEvents
+legend bottom
+<#E7F4EA>| Implementado y verificado en Docker Compose y kind |
+<#FFF6DD>| Preparado y probado en local; no desplegado en la cooperativa |
+<#F1EAF8>| Sistema externo o institucional; en UAT lo sustituye un simulador |
+endlegend
+@enduml

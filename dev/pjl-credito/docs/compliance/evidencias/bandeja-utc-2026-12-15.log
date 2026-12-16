@@ -1,0 +1,26 @@
+# Migración 2026-12-15_bandeja_utc sobre la base EXISTENTE de kind (Oracle en UTC, core-api en America/Guayaquil), donde se halló el defecto · 2026-12-15T07:12:02Z
+## validación antes (debe fallar)
+command terminated with exit code 164
+ORA-20900: Validación bandeja UTC: CREADO por defecto en UTC
+código 164
+## migración ×2 (idempotente)
+Migración 2026-12-15 aplicada: INT_MENSAJE_SALIDA en UTC. Ejecute la validación.
+código 0
+Migración 2026-12-15 aplicada: INT_MENSAJE_SALIDA en UTC. Ejecute la validación.
+código 0
+## validación
+OK CREADO por defecto en UTC
+OK PROXIMO_INTENTO por defecto en UTC
+OK una fila escrita en UTC+9 está vencida para un relevo en UTC-5
+Validación bandeja UTC: OK
+
+PL/SQL procedure successfully completed.
+
+código 0
+## reversión y nueva migración + validación
+Reversión 2026-12-15 (bandeja UTC) aplicada.
+código 0
+Migración 2026-12-15 aplicada: INT_MENSAJE_SALIDA en UTC. Ejecute la validación.
+código 0
+Validación bandeja UTC: OK
+código 0

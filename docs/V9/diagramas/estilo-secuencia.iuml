@@ -1,0 +1,30 @@
+skinparam dpi 170
+skinparam shadowing false
+skinparam defaultFontName Liberation Sans
+skinparam defaultFontSize 12
+skinparam titleFontSize 15
+skinparam ArrowColor #3D4B45
+skinparam ArrowFontSize 14
+skinparam ParticipantPadding 0
+skinparam maxMessageSize 150
+skinparam sequence {
+  LifeLineBorderColor #8A9A92
+  LifeLineBackgroundColor #FFFFFF
+  ParticipantBorderColor #5B6B64
+  ParticipantBackgroundColor #E7F4EA
+  ActorBorderColor #5B6B64
+  ActorBackgroundColor #F4F4F4
+  DatabaseBackgroundColor #FFF6DD
+  DatabaseBorderColor #5B6B64
+  ControlBackgroundColor #E7F4EA
+  ControlBorderColor #5B6B64
+  BoundaryBackgroundColor #E6F0FA
+  BoundaryBorderColor #5B6B64
+  DividerBackgroundColor #E6EEF2
+  DividerBorderColor #8A9A92
+  GroupBorderColor #8A9A92
+  GroupBackgroundColor #F1F5F3
+}
+skinparam NoteBackgroundColor #FFF9E5
+skinparam NoteBorderColor #C9B97A
+hide footbox

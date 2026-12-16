@@ -1,0 +1,4 @@
+rootProject.name = 'core-api'
+
+// shared-core-security.jar (SAD §8.2, capa «Compartidos»): se compila junto con core-api.
+includeBuild('../shared/core-security')

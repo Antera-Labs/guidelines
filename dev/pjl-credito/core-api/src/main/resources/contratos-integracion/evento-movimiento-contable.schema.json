@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://pjl-credito.coop/contratos-integracion/evento-movimiento-contable.schema.json",
+  "title": "MovimientoContable v1 (CU-5.3 desembolso y pagos de CU-06)",
+  "description": "Partida doble por concepto del proceso de crédito. La cuenta la asigna el consumidor: el plan de cuentas institucional está pendiente (INT-06). Contrato propuesto, sin homologar con el sistema contable.",
+  "x-version": "1.0.0",
+  "type": "object",
+  "required": [
+    "movimiento",
+    "referencia",
+    "idCredito",
+    "fecha",
+    "moneda",
+    "planCuentas",
+    "partidas"
+  ],
+  "properties": {
+    "movimiento": {
+      "type": "string",
+      "enum": [
+        "DESEMBOLSO",
+        "PAGO"
+      ]
+    },
+    "referencia": {
+      "type": "string"
+    },
+    "idCredito": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fecha": {
+      "type": "string"
+    },
+    "moneda": {
+      "type": "string",
+      "enum": [
+        "USD"
+      ]
+    },
+    "planCuentas": {
+      "type": "string",
+      "enum": [
+        "PENDIENTE_INSTITUCIONAL"
+      ]
+    },
+    "partidas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "concepto",
+          "naturaleza",
+          "valor"
+        ],
+        "properties": {
+          "concepto": {
+            "type": "string",
+            "enum": [
+              "CARTERA_DE_CREDITO",
+              "DEPOSITO_DEL_SOCIO",
+              "DESGRAVAMEN_POR_PAGAR",
+              "OPERACION_DE_ORIGEN",
+              "OTROS_DEBITOS",
+              "CAJA",
+              "INTERES",
+              "INTERES_DE_MORA"
+            ]
+          },
+          "naturaleza": {
+            "type": "string",
+            "enum": [
+              "DEBE",
+              "HABER"
+            ]
+          },
+          "valor": {
+            "type": "number",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

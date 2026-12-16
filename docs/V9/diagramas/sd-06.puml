@@ -1,0 +1,47 @@
+@startuml sd-06
+!include estilo-secuencia.iuml
+title SD-06 · Seguimiento y cobranza (CU-06)
+actor "AnalistaCarteraRiesgos" as A
+actor "GestorCobranza" as G
+boundary "CarteraController" as C
+control "Programador" as P
+control "CandadoProgramador" as L
+control "CarteraServicio" as S
+control "ReporteServicio" as R
+participant "PKG_CREDITO" as PK
+database "Oracle SCORE_PJL" as DB
+
+== CU-6.1 Monitorear cartera (automático, 02:00) ==
+P -> P : monitoreoDiario()
+P -> L : unaVezAlDia("6.1", tarea)
+L -> DB : tb_subetapa · FOR UPDATE SKIP LOCKED
+P -> S : monitorear()
+S -> PK : PKG_CREDITO.actualizar_cartera
+loop por cada crédito activo
+  PK -> DB : mora, categoría, score de comportamiento y tb_alerta_cartera
+end
+A -> C : GET /api/v1/cartera · GET /api/v1/alertas
+== CU-6.2 Gestionar cobranza y visitas ==
+opt existen alertas de deterioro
+  A -> C : POST /api/v1/cobranzas
+  C -> S : asignarCobranza(a)
+  S -> DB : tb_gestion_cobranza · PREVENTIVA o TEMPRANA
+  G -> C : PUT /api/v1/cobranzas/{id}
+  C -> S : ejecutarCobranza(idGestion, g)
+  opt «extend» la mora persiste y hay demanda
+    S -> DB : fase JUDICIAL y crédito JUDICIAL
+  end
+  G <-- C : 200 OK · resultado y alertas atendidas
+end
+== CU-6.3 Calcular previsiones y reporte diario (automático, 02:30) ==
+P -> P : provisionesDiarias()
+P -> L : unaVezAlDia("6.3", tarea)
+P -> S : calcularProvisiones(periodo)
+S -> PK : PKG_CREDITO.calcular_provisiones
+PK -> DB : tb_provision · PD × LGD × EAD
+S -> DB : int_mensaje_salida (ProvisionCalculada)
+P -> R : generarDiario(cierre, periodo)
+R -> PK : PKG_CREDITO.generar_reporte_diario
+PK -> DB : rep_diario
+A -> C : GET /api/v1/provisiones
+@enduml

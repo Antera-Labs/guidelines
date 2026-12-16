@@ -1,0 +1,23 @@
+# app-nativa (React Native 0.89, [Objetivo]) · 2026-12-15T05:42:51Z · node:24-alpine (Node 24.24.0), TypeScript 5.9
+# Alcance: tipos y lógica (contratos compartidos, almacén seguro, fijación SPKI) y prueba TLS 1.3 local. NO compila Android/iOS ni prueba la biblioteca nativa en un dispositivo.
+## npm run typecheck
+tsc --noEmit: 0 errores
+## npm test
+✔ la huella SPKI coincide con la receta de openssl (x509 -pubkey | pkey -outform der | sha256 | base64) (83.736424ms)
+✔ servidor con la clave fijada: TLS 1.3 y conexión aceptada (6.641165ms)
+✔ servidor con otra clave (aunque el nombre coincida): la fijación lo rechaza (6.086353ms)
+✔ un servidor que solo ofrece TLS 1.2 no llega a negociar (4.600453ms)
+✔ fijación: configuración válida produce opciones para la biblioteca nativa (1.275297ms)
+✔ fijación: rechaza una sola huella, huellas inválidas o repetidas, dominio ajeno, TLS 1.2 y caducidad (0.839718ms)
+✔ fijación: la plantilla del repositorio bloquea la app (no hay huellas inventadas) (8.788791ms)
+✔ almacén: guarda solo JWT, entrega el token vigente y borra el vencido o corrupto (0.64082ms)
+✔ cliente: HTTPS obligatorio, ruta con parámetros, JWT y X-Correlation-Id compatible con core-api (0.702267ms)
+✔ cliente: 401 borra la sesión; problem+json se traduce; el fallo de red (o de la fijación) no se reintenta (0.445665ms)
+✔ sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del personal (0.362557ms)
+✔ contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**) (0.095536ms)
+ℹ tests 12
+ℹ pass 12
+ℹ fail 0
+ℹ skipped 0
+## npm audit --omit=dev --audit-level=high
+found 0 vulnerabilities
