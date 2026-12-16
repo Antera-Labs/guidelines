@@ -119,6 +119,13 @@ class IntegracionContratosTest {
         assertEquals('HTTP 503', AuditoriaIntegracion.enmascarar('HTTP 503'))
     }
 
+    @Test
+    void elBuroPuedeResponderSinScoreCuandoNoTieneHistorial() {
+        Map r = [score: null, deudaVencida: 0, maxDiasMora24m: 0, demandaJudicial: false]
+        assertTrue(ContratosIntegracion.validar('buro', r).isEmpty())
+        assertFalse(ContratosIntegracion.validar('buro', r.findAll { it.key != 'score' }).isEmpty(), 'omitir el campo no equivale a «sin historial»')
+    }
+
     /** Contrato ↔ simulador: los 60 socios del core y todos los registros externos de UAT cumplen los contratos. */
     @Test
     void losDatosDelSimuladorUatCumplenLosContratos() {

@@ -86,9 +86,9 @@ caps = [int(num(t)[:-1]) for t in t_n if num(t).count('.') == 1]
 ok(caps == list(range(1, 14)), 'capítulos 1 a 13 sin huecos ni repetidos', caps)
 orden = [tuple(map(int, num(t).strip('.').split('.'))) for t in t_n]
 ok(orden == sorted(orden) and len(orden) == len(set(orden)), 'subsecciones en orden y sin repetir', len(orden))
-nuevas = ['4.5. Gobierno de Modelos Predictivos', '4.6. Fuentes y Trazabilidad Financiera', '5. DECISIONES ARQUITECTÓNICAS',
+nuevas = ['4.5. Gobierno de Modelos Predictivos', '4.6. Fuentes y Trazabilidad Financiera', '4.7. Variables Alternativas y Socios sin Historial en el Buró', '5. DECISIONES ARQUITECTÓNICAS',
           '9.5. Preparación Institucional y Puesta en Producción', '11.3. Estrategia de Verificación y Conformidad', '12.4. Protección de Datos Personales']
-ok(all(any(t.startswith(x) for t in t_n) for x in nuevas), 'están las seis secciones nuevas')
+ok(all(any(t.startswith(x) for t in t_n) for x in nuevas), 'están las siete secciones nuevas')
 
 # 4. Figuras: cada pie tiene una imagen contigua, numeración única, dentro de los márgenes, sin recorte y proporcionada
 ANCHO = int(6.5 * 914400) + 10
@@ -188,7 +188,7 @@ ok(k8s.count('kind: PodDisruptionBudget') == 4 and 'Cuatro PodDisruptionBudget' 
 hpa = sorted((int(x), int(y)) for x, y in re.findall(r'minReplicas: (\d+)\s+maxReplicas: (\d+)', k8s))
 ok(hpa == [(2, 4), (2, 6)] and '2–4 réplicas' in n.todo and '2–6 réplicas' in n.todo, 'HPA 2–4 y 2–6', hpa)
 adr = len(list((P / 'docs/adr').glob('0*.md')))
-ok(adr == 7 and all(f'{i:04d}' in n.todo for i in range(1, 8)), 'los 7 ADR están en la Sección 5', adr)
+ok(adr == 8 and all(f'{i:04d}' in n.todo for i in range(1, 9)), 'los 8 ADR están en la Sección 5', adr)
 
 print(f"\nWord: {'OK' if not fallas else f'{fallas} falla(s)'}")
 sys.exit(1 if fallas else 0)

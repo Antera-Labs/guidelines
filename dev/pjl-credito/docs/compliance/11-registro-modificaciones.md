@@ -56,3 +56,17 @@ Misma rama local, **sin commit, push, merge ni cambio de rama**.
 | Conformidad | Matriz con estado y evidencia de preparación y de operación; calculadora con 7 indicadores independientes; documentos 15, 16, 17 y 18 |
 
 En esta iteración tampoco hubo exclusiones de Trivy, pruebas deshabilitadas, datos borrados ni cambios al SAD.
+
+## Revisión del score alterno (2026-12-16)
+
+Rama `feat/scoring-sin-historial-buro`, con PR hacia `staging`.
+
+| Área | Cambios |
+|---|---|
+| Motores | El socio sin score en el buró pasa a verificación manual. Antes se asumía un score de 600 ([ADR 0008](../adr/0008-socio-sin-historial-buro.md)) |
+| Contrato del buró | `score` admite `null`. El simulador puede responder 404 para un socio (`PUT /sim/externos/{cedula}/buro/historial`) |
+| Pantallas | El expediente y la metodología muestran «Sin historial» |
+| Métricas | `iac/observabilidad/inclusion-y-cartera.sql` |
+| SAD v2.2.0 (propuesta) | Sección 4.7; tablas 4.3, 10.2 y 11.3; límites de los modelos y del 60/40; diagramas 4.7, 7.3 y 10.3 |
+
+No cambian los pesos, los umbrales, el esquema ni el estado de ningún requisito.

@@ -4,7 +4,8 @@ title Flujo del scoring híbrido (CU-03 y CU-4.1)
 start
 :Vector consolidado\n(tb_feature_vector_local);
 if (¿Producto 25?) then (sí)
-  :MotorNanocredito: filtros duros,\npuntaje, PD 60/40 del nivel\nOro / Plata / Bronce y oferta;
+  :MotorNanocredito: filtros duros,\npuntaje y nivel Oro / Plata / Bronce;
+  :PD interna = PD del nivel;
 else (no)
   :Filtros de política: edad, mora propia y externa,\ndemanda, sobreendeudamiento, listas;
   if (¿scoring-ml responde y el modelo\npuede usarse en este entorno?) then (sí)
@@ -12,13 +13,25 @@ else (no)
   else (no)
     :PD interna = KISS GLM v15;
   endif
+endif
+if (¿El buró tiene score del socio?) then (sí)
   :PD buró desde el score AVAL;
   :PD maestra = 60 % interna + 40 % buró;
+else (no)
+  :PD maestra = PD interna\n(no se supone un score);
+endif
+if (¿Producto 25?) then (sí)
+  :Cupo y tasa del nivel;
+else (no)
   :Capacidad de pago con piso INEC\ny cuota francesa;
-  :5 C's: carácter, capacidad, capital,\ncolateral (con garantía respaldada) y condiciones;
+  :5 C's: carácter, capacidad, capital,\ncolateral (con garantía respaldada) y condiciones.\nAprobar exige un índice de 65 o más;
   :Pricing: fondeo + operación + PD × LGD + margen;
 endif
-if (¿Filtro duro o riesgo\nfuera de política?) then (sí)
+if (¿Filtro duro?) then (sí)
+  :RECHAZADO;
+elseif (¿Sin historial en el buró?) then (sí)
+  :SUJETO_VERIFICACION → comité;
+elseif (¿Riesgo fuera de política?) then (sí)
   :RECHAZADO;
 elseif (¿Zona gris, monto alto o\nparámetro OFICIAL ausente?) then (sí)
   :SUJETO_VERIFICACION → comité;

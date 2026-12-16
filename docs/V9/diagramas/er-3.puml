@@ -43,6 +43,7 @@ class tb_evaluacion <<entity>> {
   {field} score_num: NUMBER(4)
   {field} categoria: VARCHAR2(2)
   {field} tasa_raroc: NUMBER(5,2)
+  {field} modelo: VARCHAR2(40)
   {field} factores_json: CLOB
 }
 class tb_solicitud_credito <<entity>> {

@@ -178,6 +178,49 @@ class MotorScoringTest {
         assertEquals(5, EvaluacionServicio.perfilLaboral([[condicion: 'OTROS'], [condicion: 'NEGOCIO_PROPIO']]))
     }
 
+    // ------------------------------------------------------------------ socio sin historial en el buró (ADR 0008)
+    @Test
+    void sinHistorialEnElBuroDecideUnaPersonaYNoSeInventaUnScore() {
+        [base(scoreBuro: null), consumo(scoreBuro: null), base(scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G),
+         base(scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G, ingresos: 700.0G)].each { e ->   // back-to-back sin capacidad
+            def r = motor.evaluar(e)
+            Map riesgo = (r.detalle as Map).riesgo as Map
+            assertEquals('SUJETO_VERIFICACION', r.dictamen, e.garantia)
+            assertEquals(MotorScoring.VEREDICTO_SIN_BURO, (r.detalle as Map).veredicto)
+            assertEquals('SIN_HISTORIAL', riesgo.fuentePdBuro)
+            assertEquals([interna: 1.0d, buro: 0.0d], riesgo.pesos)
+            assertEquals(r.pdInterna, r.pd)                       // la PD maestra es la interna: el buró no aporta
+        }
+        def conBuro = (motor.evaluar(base()).detalle as Map).riesgo as Map
+        assertEquals('BURO', conBuro.fuentePdBuro)
+        assertEquals([interna: 0.6d, buro: 0.4d], conBuro.pesos)
+    }
+
+    @Test
+    void sinHistorialLosFiltrosObjetivosSiguenRechazando() {
+        assertEquals('RECHAZADO', motor.evaluar(base(scoreBuro: null, edad: 17)).dictamen)
+        assertEquals('RECHAZADO', motor.evaluar(base(scoreBuro: null, moraVigenteInterna: true)).dictamen)
+        assertEquals('RECHAZADO', motor.evaluar(base(scoreBuro: null, ingresos: 700.0G)).dictamen)
+        assertEquals('RECHAZADO', motor.evaluar(base(scoreBuro: null, pasivos: 40000.0G)).dictamen)
+    }
+
+    @Test
+    void nanoSinHistorialNoSeApruebaSoloNiSeRechazaPorPuntaje() {
+        Map producto = producto25(antiguedadMinimaMeses: 3)
+        [nanoBase(scoreBuro: null), nanoBase(scoreBuro: null, perfil: 2, sexo: 'M', tiempoTrabajoMeses: 6)].each { e ->
+            def r = nano.evaluar(e, producto)
+            Map d = r.detalle as Map
+            assertEquals('SUJETO_VERIFICACION', r.dictamen)
+            assertNull(r.oferta)
+            assertEquals(0, d.puntaje.buro)
+            assertEquals('SIN_HISTORIAL', d.riesgo.fuentePdBuro)
+            assertEquals(r.pdInterna, r.pd)
+            assertFalse((r.factores as List<Map>).any { it.factor == 'Buró de crédito' })
+        }
+        assertEquals('RECHAZADO', nano.evaluar(nanoBase(scoreBuro: null, antiguedadMeses: 1), producto).dictamen)
+        assertEquals('RECHAZADO', nano.evaluar(nanoBase(scoreBuro: null, listasOk: false), producto).dictamen)
+    }
+
     // ------------------------------------------------------------------ nanocrédito digital v2
     /** Producto 25 con los parámetros tal como los carga 02_catalogos.sql en Oracle (no se fijan en el código). */
     static Map producto25(Map cambios = [:]) {

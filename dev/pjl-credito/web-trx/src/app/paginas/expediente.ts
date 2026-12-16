@@ -151,6 +151,10 @@ export class Expediente {
   });
   /** Metodología KISS GLM v15 o nanocrédito v2 (tb_evaluacion.detalle). */
   protected readonly det = computed<Exp | null>(() => this.exp()?.['detalleEvaluacion'] ?? null);
+  /** El buró no conoce al socio: la PD maestra usa solo la PD interna (ADR 0008). */
+  protected readonly sinBuro = computed(
+    () => this.det()?.['riesgo']?.['fuentePdBuro'] === 'SIN_HISTORIAL',
+  );
   protected readonly usoCuota = computed(() => {
     const c = this.det()?.['capacidad'];
     if (!c?.['cuotaMaxima']) return null;

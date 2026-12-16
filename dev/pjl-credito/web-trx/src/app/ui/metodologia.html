@@ -82,7 +82,13 @@
     }
     <div>
       <dt>PD del buró</dt>
-      <dd class="num">{{ detalle()['riesgo']['pdBuro'] | pct: 2 : true }}</dd>
+      <dd class="num">
+        @if (detalle()['riesgo']['fuentePdBuro'] === 'SIN_HISTORIAL') {
+          Sin historial
+        } @else {
+          {{ detalle()['riesgo']['pdBuro'] | pct: 2 : true }}
+        }
+      </dd>
     </div>
     <div>
       <dt>PD maestra</dt>

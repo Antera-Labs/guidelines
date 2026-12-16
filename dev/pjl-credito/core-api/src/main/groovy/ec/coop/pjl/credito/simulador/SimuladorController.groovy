@@ -32,6 +32,7 @@ class SimuladorController {
     private final Map<String, Map> externos
     private final Map<String, BigDecimal> saldos = new ConcurrentHashMap<>()
     private final Map<String, Map> coincidenciasUat = new ConcurrentHashMap<>()
+    private final Set<String> sinHistorialUat = ConcurrentHashMap.newKeySet()
     /** Idempotency-Key → respuesta: una operación repetida devuelve la misma respuesta sin volver a mover saldo. */
     private final Map<String, Object> operaciones = new ConcurrentHashMap<>()
     private final Path expediente
@@ -124,7 +125,16 @@ class SimuladorController {
     }
 
     @GetMapping('/externos/{cedula}/buro')
-    Map buro(@PathVariable String cedula) { externo(cedula).buro as Map }
+    ResponseEntity<Map> buro(@PathVariable String cedula) {
+        sinHistorialUat.contains(cedula) ? ResponseEntity.notFound().build() : ResponseEntity.ok(externo(cedula).buro as Map)
+    }
+
+    /** Solo UAT: simula un socio que el buró no conoce (404), para probar el caso sin historial (ADR 0008). */
+    @PutMapping('/externos/{cedula}/buro/historial')
+    Map marcarHistorial(@PathVariable String cedula, @RequestBody Map cuerpo) {
+        cuerpo.existe == false ? sinHistorialUat.add(cedula) : sinHistorialUat.remove(cedula)
+        [existe: !sinHistorialUat.contains(cedula)]
+    }
 
     @GetMapping('/externos/{cedula}/central-riesgos')
     Map central(@PathVariable String cedula) {

@@ -270,3 +270,19 @@ Todo se repitió sobre el código final, con las cinco imágenes reconstruidas y
 ## 24. Lo que no se repitió
 
 Migraciones, TDE, Ansible contra un host, `tb_dictamen_scoring` y la medición del dictamen automático conservan su evidencia anterior. Nada de lo que prueban cambió desde entonces.
+
+## 25. Socio sin historial en el buró (2026-12-16)
+
+Pruebas del cambio descrito en el [ADR 0008](../adr/0008-socio-sin-historial-buro.md), en una pila Docker propia con datos sintéticos.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| JUnit de core-api | 88/88 (4 nuevas) | [junit](evidencias/junit-core-api-2026-12-16-sin-historial.log) |
+| Vitest y compilación de web-trx | Correctos. Aviso: `expediente.css` pesa 12,11 kB y el límite de aviso es 12 kB | `run-tests.sh web` |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-sin-historial.log) |
+| E2E de riesgo A–L | 73/73 (1 nueva) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-sin-historial.log) |
+| `inclusion-y-cartera.sql` en Oracle | Las cuatro consultas se ejecutan. Sus cifras son sintéticas y no se informan | — |
+
+La primera corrida de riesgo dio 72/73: el caso de prueba nuevo declaraba pocos bienes y el filtro de endeudamiento del 70 % lo rechazó, como debía. Se corrigió el dato de prueba, no el motor.
+
+No se repitieron Kubernetes, WAF, DAST, Trivy ni la prueba en navegador: su evidencia es del código anterior a este cambio.

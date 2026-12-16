@@ -122,15 +122,17 @@ class EvaluacionServicio {
         Map ev = evaluarMotor(e, entradaYCalidad.producto as Map, true)
         Long idEvaluacion = guardarEvaluacion(id, ev, e, entradaYCalidad)
         Map det = ev.detalle as Map
+        boolean sinBuro = MotorScoring.sinHistorialBuro(e)
         bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, ACTOR)
         bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada', det.cincoC
                 ? String.format('Ingreso líquido $%,.2f; cuota $%,.2f de una máxima de $%,.2f; endeudamiento proyectado %.1f %%.',
                     det.capacidad.ingresoLiquido, ev.cuota, det.capacidad.cuotaMaxima, (ev.endeudamiento as BigDecimal) * 100)
                 : String.format('Cuota/ingreso %.1f %%; carga financiera total %.1f %%.', (ev.rci as BigDecimal) * 100, (ev.endeudamiento as BigDecimal) * 100), ACTOR)
         bd.avanzarEtapa(id, '3.4', 'Score calculado', det.cincoC
-                ? String.format('PD maestra %.2f %% (60 %% interna %s + 40 %% buró), score %d, 5 C\'s %.1f.',
-                    (ev.pd as BigDecimal) * 100, ev.modelo, ev.score, det.cincoC.indice)
-                : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (60/40).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100), ACTOR, false)
+                ? String.format('PD maestra %.2f %% (%s), score %d, 5 C\'s %.1f.',
+                    (ev.pd as BigDecimal) * 100, sinBuro ? "solo interna ${ev.modelo}: sin historial en el buró" : "60 % interna ${ev.modelo} + 40 % buró", ev.score, det.cincoC.indice)
+                : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (%s).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100,
+                    sinBuro ? 'sin historial en el buró' : '60/40'), ACTOR, false)
         bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). ${det.veredicto}.".toString(), ACTOR, false)
 
         // CU-4.1 Matriz de decisión: veredicto maestro trazable
@@ -230,7 +232,8 @@ class EvaluacionServicio {
             egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
-            scoreBuro: (buro.scoreBuro ?: 600) as Integer, deudaVencida: n(buro.deudaVencida),
+            scoreBuro: (buro.scoreBuro ?: null) as Integer,      // sin score no se imputa uno: verificación manual (ADR 0008)
+            deudaVencida: n(buro.deudaVencida),
             moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
             tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
@@ -238,7 +241,6 @@ class EvaluacionServicio {
             identidadValidada: kyc ? kyc.resultado == 'APROBADO' : false,
             socioActivo: socio.estado == 'ACTIVO', consentimientoVigente: consentimiento, moraVigenteInterna: (moraPropia ?: 0) > 0,
             capitalEconomico: par[ParametroServicio.CAPITAL_ECONOMICO] as BigDecimal, costoCapital: par[ParametroServicio.COSTO_CAPITAL] as BigDecimal)
-        if (!buro.scoreBuro) imputados++
         if (!socio.estadoCivil) imputados++
         [entrada: e, imputados: imputados, producto: producto]
     }

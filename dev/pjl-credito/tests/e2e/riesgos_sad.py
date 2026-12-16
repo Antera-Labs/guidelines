@@ -585,6 +585,23 @@ END;
                            WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
                            AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
 
+    # =========================================================== socio sin historial en el buró (ADR 0008)
+    cedula_sb = socio_libre()
+    api.llamar("PUT", f"{a.api}/sim/externos/{cedula_sb}/buro/historial", cuerpo={"existe": False})
+    try:
+        sid_sb, st, r = consolidar(api, t, cedula_sb, consumo, 2500, 18, activos={"bienesInmuebles": 40000})
+    finally:
+        api.llamar("PUT", f"{a.api}/sim/externos/{cedula_sb}/buro/historial", cuerpo={"existe": True})
+    res = r.get("resultado") or {}
+    fila = bd.filas(f"""SELECT NVL(TO_CHAR(x.score_buro), '-'), JSON_VALUE(v.variables, '$.scoreBuro' RETURNING VARCHAR2(10) NULL ON EMPTY),
+                              JSON_VALUE(e.detalle, '$.riesgo.fuentePdBuro' RETURNING VARCHAR2(20)), CASE WHEN e.pd_maestra = e.pd_interna THEN 'S' ELSE 'N' END
+                         FROM tb_evaluacion e JOIN tb_feature_vector_local v ON v.id_solicitud = e.id_solicitud
+                         JOIN tb_consulta_externa x ON x.id_solicitud = e.id_solicitud AND x.fuente = 'BURO_CREDITO'
+                        WHERE e.id_solicitud = {sid_sb}""")
+    comprobar("Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna",
+              st == 200 and res.get("dictamen") == "SUJETO_VERIFICACION" and bool(fila) and fila[0][0] == "-" and not (fila[0][1] or "").strip("- ")
+              and fila[0][2:] == ["SIN_HISTORIAL", "S"], f"{st} {res.get('dictamen')} {fila}")
+
     # Control de la plataforma para E y F: Docker (contenedores) o Kubernetes (réplicas y pods), mismas comprobaciones.
     plataforma = "docker" if a.ml_contenedor else ("k8s" if a.k8s_namespace else None)
 

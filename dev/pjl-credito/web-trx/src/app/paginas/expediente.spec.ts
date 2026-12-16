@@ -126,6 +126,33 @@ describe('expediente: etapas 1 a 3', () => {
     expect(p.veces('GET /solicitudes/9')).toBe(1);
   });
 
+  it('si el buró no tiene historial del socio no muestra una PD del buró', async () => {
+    const p = await abrir('RIESGO', {
+      idEtapa: 4,
+      idSubetapa: '4.1',
+      dictamen: 'SUJETO_VERIFICACION',
+      score: 612,
+      categoriaRiesgo: 'C',
+      probabilidadDefault: 0.0712,
+      pdInterna: 0.0712,
+      pdBuro: 0.0712,
+      detalleEvaluacion: {
+        metodologia: 'KISS GLM v15',
+        capacidad: { cuota: 90, cuotaMaxima: 120, ingresoLiquido: 300 },
+        riesgo: {
+          pdInterna: 0.0712,
+          pdBuro: 0.0712,
+          fuentePdBuro: 'SIN_HISTORIAL',
+          pdMaestra: 0.0712,
+        },
+        pricing: { lgd: 0.45, tnaOptima: 0.21 },
+      },
+    });
+    expect(p.texto).toContain('Sin historial');
+    expect(p.texto).not.toContain('PD del buró · 40 %');
+    expect(p.texto).not.toContain('PD maestra (60/40)');
+  });
+
   it('muestra la evaluación, los datos y la línea de tiempo', async () => {
     const p = await abrir('RIESGO', {
       idEtapa: 4,

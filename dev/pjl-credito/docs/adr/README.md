@@ -11,3 +11,4 @@ Formato: contexto, decisión y consecuencias. Fecha de todas: 2026-12-14, alinea
 | [0005](0005-redis-opcional.md) | Redis opcional y deshabilitado | Aceptada |
 | [0006](0006-kubernetes-y-programador-distribuido.md) | Kubernetes en el namespace pjl-credito y programador con candado en Oracle | Aceptada |
 | [0007](0007-spring-boot-4-por-seguridad.md) | Migrar core-api a Spring Boot 4.1 para cerrar CVE críticos | Aceptada técnicamente; requiere aprobación arquitectónica |
+| [0008](0008-socio-sin-historial-buro.md) | El socio sin historial en el buró pasa a verificación manual (2026-12-16) | Aceptada técnicamente; pendiente de ratificación de Riesgos |

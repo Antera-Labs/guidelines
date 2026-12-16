@@ -30,6 +30,8 @@ class MotorScoring {
     static final String VERSION_VARIABLES = 'vars-pjl-v3'
     static final String MODELO_GLM = 'glm-kiss-v15'
     static final List<List> CORTES = [['A', 720], ['B', 650], ['C', 580], ['D', 500], ['E', 0]]
+    static final String VEREDICTO_SIN_BURO = 'ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ'
+    static final String MOTIVO_SIN_BURO = 'El buró no tiene historial del socio: la PD maestra usa solo la PD interna y el caso requiere verificación manual.'
     static final double ENDEUDAMIENTO_MAXIMO = 0.70d
     static final double INDICE_5C_MINIMO = 65d
 
@@ -103,7 +105,7 @@ class MotorScoring {
         String garantia = 'NINGUNA'           // NINGUNA, A11, A12, A13, A16, A17
         BigDecimal valorGarantia = 0.0G
         int opsCanceladas
-        int scoreBuro
+        Integer scoreBuro                     // null = el buró no tiene historial del socio (no se imputa: ADR 0008)
         BigDecimal pdBuro                     // si el buró no la entrega, se deriva del score
         BigDecimal deudaVencida = 0.0G
         int moraBuro24m
@@ -174,6 +176,17 @@ class MotorScoring {
 
     /** PD del buró derivada del score con los puntos del módulo v15 (score 710 → 18 %, score 820 → 6,5 %). */
     static double pdDesdeScoreBuro(int score) { 1 / (1 + Math.exp(-(5.907d - 0.010455d * score))) }
+
+    /** El buró no tiene score ni PD del socio: ningún motor puede aprobarlo ni rechazarlo por riesgo (ADR 0008). */
+    static boolean sinHistorialBuro(Entrada e) { e.pdBuro == null && e.scoreBuro == null }
+
+    /**
+     * PD del buró: la entregada o la derivada del score. Sin historial es la propia PD interna, de modo que la mezcla
+     * 60/40 da la PD interna y el buró no aporta nada; no se inventa un score.
+     */
+    static double pdDelBuro(Entrada e, double pdInterna) {
+        e.pdBuro != null ? e.pdBuro.doubleValue() : e.scoreBuro != null ? pdDesdeScoreBuro(e.scoreBuro) : pdInterna
+    }
 
     static int scoreDesdePd(double pd) {
         double q = Math.min(Math.max(pd, 0.0005d), 0.9995d)
@@ -274,7 +287,8 @@ class MotorScoring {
         double pdGlm = (double) g.pd
         Double pdMl = ml?.pd != null ? (ml.pd as double) : null
         double pdInterna = pdMl != null ? pdMl : pdGlm
-        double pdBuro = e.pdBuro != null ? e.pdBuro.doubleValue() : pdDesdeScoreBuro(e.scoreBuro)
+        boolean sinBuro = sinHistorialBuro(e)
+        double pdBuro = pdDelBuro(e, pdInterna)
         double pdMaestra = 0.6d * pdInterna + 0.4d * pdBuro
         double corte = p.apetitoMora * (consumo ? 1.625d : 1.95d)
         String estadistico = backToBack ? 'BACK_TO_BACK' : pdMaestra <= corte ? 'DENTRO_DE_APETITO' :
@@ -306,7 +320,7 @@ class MotorScoring {
         double margenNeto = tasaAplicable - p.costoFondeo - p.gastoOperativo - perdidaEsperada
 
         // 4.1 Veredicto maestro
-        Map v = veredicto(filtros, backToBack, estadistico, indice, cubreTasa, tasaAplicable > tarifa + 0.000005d, e.monto)
+        Map v = veredicto(filtros, sinBuro, backToBack, estadistico, indice, cubreTasa, tasaAplicable > tarifa + 0.000005d, e.monto)
         int score = scoreDesdePd(pdMaestra)
         List corteCat = CORTES.find { List c -> score >= (int) c[1] }
 
@@ -358,7 +372,9 @@ class MotorScoring {
                               endeudamientoProyectado: dec(Math.min(endeud, 99d), 4), limite: ENDEUDAMIENTO_MAXIMO],
                 riesgo     : [fuentePdInterna: pdMl != null ? 'XGBOOST' : 'GLM', pdInterna: dec(pdInterna, 5),
                               pdModeloMl: pdMl != null ? dec(pdMl, 5) : null, modeloMl: ml?.modelo, pdGlm: dec(pdGlm, 5),
-                              pdBuro: dec(pdBuro, 5), pdMaestra: dec(pdMaestra, 5), corteApetito: dec(corte, 5),
+                              pdBuro: dec(pdBuro, 5), fuentePdBuro: sinBuro ? 'SIN_HISTORIAL' : 'BURO',
+                              pesos: [interna: sinBuro ? 1.0d : 0.6d, buro: sinBuro ? 0.0d : 0.4d],
+                              pdMaestra: dec(pdMaestra, 5), corteApetito: dec(corte, 5),
                               dictamenEstadistico: estadistico],
                 cincoC     : (c5.collectEntries { k, x -> [(k): [puntos: dec(x, 1), peso: pesos[k]]] }) +
                              [indice: dec(indice, 2), minimo: INDICE_5C_MINIMO,
@@ -375,12 +391,16 @@ class MotorScoring {
         ]
     }
 
-    private Map veredicto(Map<String, Boolean> f, boolean backToBack, String estadistico, double indice,
+    private Map veredicto(Map<String, Boolean> f, boolean sinBuro, boolean backToBack, String estadistico, double indice,
                           boolean cubreTasa, boolean tasaAjustada, BigDecimal monto) {
         List<String> politica = ['edad', 'mora', 'listas'].findAll { !f[it] }
         if (politica) {
             return [dictamen: 'RECHAZADO', veredicto: 'NEGADO POR POLÍTICA',
                     motivo  : "No supera los filtros de política: ${politica.join(', ')}.".toString()]
+        }
+        // Los filtros objetivos siguen rechazando; lo que dependa del riesgo lo decide una persona
+        if (sinBuro && (backToBack || (f.capacidad && f.sobreendeudamiento))) {
+            return [dictamen: 'SUJETO_VERIFICACION', veredicto: VEREDICTO_SIN_BURO, motivo: MOTIVO_SIN_BURO]
         }
         if (backToBack) {
             return aprobar('APROBACIÓN AUTÓNOMA / BACK-TO-BACK PÓLIZA',

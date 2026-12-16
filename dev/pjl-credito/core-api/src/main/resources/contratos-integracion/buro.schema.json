@@ -13,7 +13,11 @@
   ],
   "properties": {
     "score": {
-      "type": "integer",
+      "description": "null = el buró no tiene historial del titular (también vale responder 404)",
+      "type": [
+        "integer",
+        "null"
+      ],
       "minimum": 0,
       "maximum": 1000
     },

@@ -17,6 +17,7 @@ E -> P : paraEvaluacion(idProducto, nanocredito)
 P -> DB : par_valor vigente
 alt producto 25 · Nanocrédito Digital v2
   E -> NN : evaluar(e, producto)
+  NN -> NN : puntaje → nivel → PD interna del nivel\nPD maestra = 60 % interna + 40 % buró
   NN --> E : filtros, puntaje, nivel Oro/Plata/Bronce y oferta
 else productos KISS GLM v15
   E -> C : pd(solicitud)
@@ -30,7 +31,7 @@ else productos KISS GLM v15
   group Motor KISS GLM v15 (core-api)
     M -> M : CU-3.1 filtros: edad, mora, demanda, sobreendeudamiento y listas
     M -> M : CU-3.2 capacidad: piso INEC, cuota francesa, endeudamiento
-    M -> M : CU-3.3 PD maestra = 60 % interna + 40 % buró, 5 C's y pricing
+    M -> M : CU-3.3 PD maestra =\n60 % interna + 40 % buró, 5 C's y pricing
     M -> M : CU-3.4 score 0–1000, categoría A–E y veredicto
   end
   M --> E : resultado con factores de contribución
@@ -38,9 +39,10 @@ else productos KISS GLM v15
   C -> ML : POST /v1/explicacion
   ML --> E : texto con las políticas que lo respaldan
 end
+note over E, NN : Sin historial en el buró: PD maestra = PD interna y,\nsi supera los filtros, SUJETO_VERIFICACION (ADR 0008)
 E -> E : aplicarParametros(ev, producto)
 note right of E : En producción, sin parámetros OFICIAL,\nun APROBADO pasa a SUJETO_VERIFICACION
-E -> DB : tb_evaluacion
+E -> DB : tb_evaluacion (con el motor en la columna modelo)
 E -> E : CU-4.1 matriz de decisión → SD-04
 note over V, DB : Si core-api cae tras el commit, Programador.recuperarEvaluaciones retoma la solicitud pendiente (una sola vez)
 @enduml

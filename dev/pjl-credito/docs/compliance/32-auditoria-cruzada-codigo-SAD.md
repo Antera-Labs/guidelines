@@ -7,7 +7,7 @@ Fecha: 2026-12-15. Compara tres cosas: lo que pide el SAD oficial, lo que hace e
 | Indicador | Resultado | Qué significa |
 |---|---|---|
 | **Conformidad con el SAD v2.1.0** | **82 de 103 (79,6 %)** | Lo único que cuenta como cumplimiento. El SAD v2.1.0 es el vigente |
-| Coherencia de la propuesta v2.2.0 con el código | 37 de 37 cambios | El documento describe lo que existe. **No es cumplimiento**, y la v2.2.0 no está aprobada |
+| Coherencia de la propuesta v2.2.0 con el código | 41 de 41 cambios | El documento describe lo que existe. **No es cumplimiento**, y la v2.2.0 no está aprobada |
 
 Aprobar la v2.2.0 cerraría un requisito, MR-06. Los otros 20 seguirían pendientes, porque la propuesta conserva las metas y la clasificación [Objetivo].
 
@@ -26,7 +26,7 @@ Los dos primeros controles de diagramas y contratos corren también en la CI. El
 
 ## Qué cambia en la arquitectura
 
-De los 37 cambios, estos modifican la arquitectura o añaden una regla. El resto corrige el texto o documenta lo que ya existía.
+De los 41 cambios, estos modifican la arquitectura o añaden una regla. El resto corrige el texto o documenta lo que ya existía.
 
 | Cambio | Aprobación |
 |---|---|
@@ -35,6 +35,7 @@ De los 37 cambios, estos modifican la arquitectura o añaden una regla. El resto
 | Bloqueo en producción sin parámetros oficiales | Arquitectura y Riesgos |
 | Garantía con respaldo validado (dos columnas nuevas) | Riesgos y Crédito |
 | Gobierno de los modelos de PD | Arquitectura y Riesgos |
+| Socio sin historial en el buró: verificación manual (ADR 0008) | Riesgos |
 | Reporte diario y sus consultas | Arquitectura |
 | Bandeja de salida de eventos y asiento contable | Arquitectura y Contabilidad |
 | Cuatro tablas de apoyo | Arquitectura |
