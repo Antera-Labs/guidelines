@@ -1,3 +1,8 @@
+# ---- dependencias de Gradle ya descargadas: vacía por defecto
+# El CI la sustituye por su caché (--build-context cache-gradle=<carpeta>) para no depender de Maven Central.
+FROM scratch AS cache-gradle
+WORKDIR /modules-2
+
 # ---- compilación (Gradle + JDK 21)
 FROM gradle:8.14.3-jdk21 AS compilacion
 WORKDIR /app
@@ -6,7 +11,12 @@ WORKDIR /app
 # Compose (additional_contexts) y el CI (core-api/.build-contexts) lo pasan solos.
 COPY --from=shared-core-security . /shared/core-security
 COPY . .
-RUN ./gradlew bootJar --no-daemon -q
+RUN --mount=type=bind,from=cache-gradle,target=/cache-gradle \
+    GRADLE_RO_DEP_CACHE=/cache-gradle ./gradlew bootJar --no-daemon -q
+
+# ---- exporta las dependencias (solo el CI: --target dependencias --output <carpeta>)
+FROM scratch AS dependencias
+COPY --from=compilacion /home/gradle/.gradle/caches/modules-2 /modules-2
 
 # ---- ejecución (JRE 21, usuario sin privilegios)
 FROM eclipse-temurin:21-jre
