@@ -181,8 +181,7 @@ class MotorScoringTest {
     // ------------------------------------------------------------------ socio sin historial en el buró (ADR 0008)
     @Test
     void sinHistorialEnElBuroDecideUnaPersonaYNoSeInventaUnScore() {
-        [base(scoreBuro: null), consumo(scoreBuro: null), base(scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G),
-         base(scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G, ingresos: 700.0G)].each { e ->   // back-to-back sin capacidad
+        [base(scoreBuro: null), consumo(scoreBuro: null), base(scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G)].each { e ->
             def r = motor.evaluar(e)
             Map riesgo = (r.detalle as Map).riesgo as Map
             assertEquals('SUJETO_VERIFICACION', r.dictamen, e.garantia)
@@ -204,21 +203,109 @@ class MotorScoringTest {
         assertEquals('RECHAZADO', motor.evaluar(base(scoreBuro: null, pasivos: 40000.0G)).dictamen)
     }
 
+    /** Póliza sin historial en el buró: cada regla por separado (monto $5.000, póliza de $6.000 que lo cubre con el margen de 10 %). */
+    Map polizaSinBuro(Map cambios = [:]) { motor.evaluar(base([scoreBuro: null, garantia: 'A17', valorGarantia: 6000.0G] + cambios)) }
+
     @Test
-    void nanoSinHistorialNoSeApruebaSoloNiSeRechazaPorPuntaje() {
-        Map producto = producto25(antiguedadMinimaMeses: 3)
-        [nanoBase(scoreBuro: null), nanoBase(scoreBuro: null, perfil: 2, sexo: 'M', tiempoTrabajoMeses: 6)].each { e ->
-            def r = nano.evaluar(e, producto)
-            Map d = r.detalle as Map
+    void polizaSinHistorialYSinCapacidadSeRechaza() {
+        def r = polizaSinBuro(ingresos: 700.0G)          // ingreso líquido 0: la cuota no cabe
+        assertEquals([false, true], [r.filtros.capacidad, r.filtros.sobreendeudamiento])
+        assertEquals('RECHAZADO', r.dictamen)
+        assertEquals('NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD', (r.detalle as Map).veredicto)
+    }
+
+    @Test
+    void polizaSinHistorialYConEndeudamientoExcesivoSeRechaza() {
+        def r = polizaSinBuro(pasivos: 40000.0G)         // 45.000 / 45.000 = 100 % > 70 %
+        assertEquals([true, false], [r.filtros.capacidad, r.filtros.sobreendeudamiento])
+        assertEquals('RECHAZADO', r.dictamen)
+        assertTrue((r.motivo as String).contains('endeudamiento proyectado supera el 70 %'))
+    }
+
+    @Test
+    void polizaSinHistorialQueCumpleLosFiltrosVaAVerificacionCubraONoElMonto() {
+        [6000.0G, 5000.0G].each { poliza ->              // 5.000 ≤ 90 % de 6.000 (back-to-back) · 5.000 > 90 % de 5.000 (cobertura insuficiente)
+            def r = polizaSinBuro(valorGarantia: poliza)
             assertEquals('SUJETO_VERIFICACION', r.dictamen)
-            assertNull(r.oferta)
-            assertEquals(0, d.puntaje.buro)
-            assertEquals('SIN_HISTORIAL', d.riesgo.fuentePdBuro)
-            assertEquals(r.pdInterna, r.pd)
-            assertFalse((r.factores as List<Map>).any { it.factor == 'Buró de crédito' })
+            assertEquals(MotorScoring.VEREDICTO_SIN_BURO, (r.detalle as Map).veredicto)
+            assertEquals(poliza == 6000.0G, (r.detalle as Map).riesgo.dictamenEstadistico == 'BACK_TO_BACK')
         }
-        assertEquals('RECHAZADO', nano.evaluar(nanoBase(scoreBuro: null, antiguedadMeses: 1), producto).dictamen)
-        assertEquals('RECHAZADO', nano.evaluar(nanoBase(scoreBuro: null, listasOk: false), producto).dictamen)
+    }
+
+    @Test
+    void polizaConBuroConservaLaReglaBackToBack() {
+        // Regla del módulo v15: con buró, la póliza que cubre el monto se aprueba sola. No cambia con el ADR 0008.
+        assertEquals('APROBADO', motor.evaluar(base(garantia: 'A17', valorGarantia: 6000.0G)).dictamen)
+        assertEquals('APROBADO', motor.evaluar(base(garantia: 'A17', valorGarantia: 6000.0G, ingresos: 700.0G)).dictamen)
+        assertEquals('NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD',
+                (motor.evaluar(base(garantia: 'A17', valorGarantia: 5000.0G, ingresos: 700.0G)).detalle as Map).veredicto)
+    }
+
+    /** El caso de la revisión: 41 de 60 puntos sin buró, que no son «41 de 100» bajo el corte de 58. */
+    @Test
+    void nanoSinHistorialNoTieneIndicadoresDeRiesgoArtificiales() {
+        Map producto = producto25(antiguedadMinimaMeses: 3)
+        // capacidad 22 + formal con menos de un año 14 + identidad 5 = 41
+        def r = nano.evaluar(nanoBase(scoreBuro: null, sexo: 'M', tiempoTrabajoMeses: 6, ingresos: 500.0G), producto)
+        Map d = r.detalle as Map
+        assertEquals([0, 41, 60, 'SIN_NIVEL'], [d.puntaje.buro, d.puntaje.total, d.puntaje.maximo, d.puntaje.nivel])
+        assertEquals('SUJETO_VERIFICACION', r.dictamen)
+        assertEquals(MotorNanocredito.MOTIVO_SIN_PD, r.motivo)
+        ['pd', 'pdInterna', 'pdBuro', 'score', 'categoria', 'puntoCorte', 'oferta'].each { assertNull(r[it], it) }
+        ['perdidaEsperada', 'tnaOptima', 'cubreTnaOptima', 'margenNeto', 'raroc'].each { assertNull(d.pricing[it], it) }
+        ['pdNivel', 'pdInterna', 'pdBuro', 'pdMaestra', 'pesos'].each { assertNull(d.riesgo[it], it) }
+        assertEquals(['NO_DETERMINADA', 'SIN_HISTORIAL'], [d.riesgo.fuentePdInterna, d.riesgo.fuentePdBuro])
+        assertEquals(MotorNanocredito.MODELO_SIN_PD, r.modelo)
+        assertEquals(0.156G, (d.pricing.tasaAplicable as BigDecimal).stripTrailingZeros())   // la tasa por perfil no depende de la PD
+        assertFalse((r.factores as List<Map>).any { it.factor == 'Buró de crédito' })
+        // Con buró y los mismos 41 puntos propios, el corte sigue decidiendo como antes
+        def con = nano.evaluar(nanoBase(scoreBuro: 600, sexo: 'M', tiempoTrabajoMeses: 6, ingresos: 500.0G), producto)
+        assertEquals(['RECHAZADO', 0.22000G, MotorNanocredito.MODELO], [con.dictamen, con.pdInterna, con.modelo])
+        assertNull((con.detalle as Map).puntaje.maximo)
+    }
+
+    @Test
+    void nanoSinHistorialNoSeApruebaNiConElPuntajePropioMaximo() {
+        // 60 de 60: superaría el corte de 58, pero sin buró ningún puntaje asigna nivel
+        def r = nano.evaluar(nanoBase(scoreBuro: null), producto25())
+        assertEquals([60, 'SIN_NIVEL', 'SUJETO_VERIFICACION'], [r.detalle.puntaje.total, r.detalle.puntaje.nivel, r.dictamen])
+        assertNull(r.pd)
+        assertNull(r.oferta)
+    }
+
+    @Test
+    void nanoSinHistorialLosFiltrosObjetivosSiguenRechazando() {
+        Map producto = producto25(antiguedadMinimaMeses: 3)
+        [antiguedadMeses: 1, listasOk: false, edad: 18, moraVigenteInterna: true, identidadValidada: false].each { k, v ->
+            def r = nano.evaluar(nanoBase([scoreBuro: null, (k): v]), producto)
+            assertEquals('RECHAZADO', r.dictamen, k)
+            assertNull(r.pd, k)                                                  // tampoco el rechazo inventa una PD
+        }
+        assertEquals('FUERA DEL ALCANCE DEL NANOCRÉDITO', nano.evaluar(nanoBase(scoreBuro: null, monto: 600.0G), producto).detalle.veredicto)
+        // Antigüedad sin parametrizar: sigue siendo verificación manual
+        assertEquals('SUJETO_VERIFICACION', nano.evaluar(nanoBase(scoreBuro: null), producto25(antiguedadMinimaMeses: null)).dictamen)
+    }
+
+    /** $50 a 1 mes: el cupo por flujo es ingresos × factor × 1 / (1 + tasa/12), redondeado; el mínimo del producto es $50. */
+    @Test
+    void nanoSinHistorialValidaLaCapacidadEconomica() {
+        def eval = { BigDecimal ingresos -> nano.evaluar(nanoBase(scoreBuro: null, monto: 50.0G, plazo: 1, ingresos: ingresos), producto25()) }
+        // Bajo el mínimo: 220 × 0,20 / 1,013 = 43. Supera los filtros (cuota/ingreso 23 %), pero ni el mejor nivel le da $50
+        def bajo = eval(220.0G)
+        assertTrue(bajo.superaFiltros as boolean)
+        assertEquals(['RECHAZADO', 'RECHAZO POR CAPACIDAD', 43], [bajo.dictamen, bajo.detalle.veredicto, bajo.detalle.cupo.flujo as int])
+        assertEquals('RECHAZO POR CAPACIDAD', eval(250.0G).detalle.veredicto)            // 49,36 → 49
+        // Exactamente el mínimo: 253 × 0,20 / 1,013 = 49,95 → 50. No es menor que 50: pasa
+        def justo = eval(253.0G)
+        assertEquals(['SUJETO_VERIFICACION', 50], [justo.dictamen, justo.detalle.cupo.flujo as int])
+        // Con capacidad y sin nivel: el cupo del nivel no existe, pero no es incapacidad; el comité ve el del flujo
+        def sobra = eval(900.0G)
+        assertEquals(['SUJETO_VERIFICACION', 178], [sobra.dictamen, sobra.detalle.cupo.flujo as int])
+        assertNull(sobra.detalle.cupo.final)
+        assertNull(sobra.detalle.cupo.nivel)
+        // Cuota mayor al 25 % del ingreso: el filtro de capacidad rechaza antes
+        def filtro = eval(190.0G)
+        assertEquals(['RECHAZO POR ELEGIBILIDAD', false], [filtro.detalle.veredicto, filtro.filtros.capacidad])
     }
 
     // ------------------------------------------------------------------ nanocrédito digital v2

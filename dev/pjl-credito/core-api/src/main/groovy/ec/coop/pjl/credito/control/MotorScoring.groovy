@@ -336,7 +336,7 @@ class MotorScoring {
         BigDecimal montoMaxTope = cuotaMaxima > 0 ? truncarCentenas(valorPresente(cuotaMax, tasaPct, p.plazoTope)) : 0.0G
         Integer plazoMinimo = plazoNecesario(e.monto, cuotaMax, tasaPct)
         String motivo = v.motivo as String
-        if (!capacidadOk && cuotaMaxima > 0 && !backToBack) {
+        if (!capacidadOk && cuotaMaxima > 0 && (!backToBack || sinBuro)) {
             motivo += String.format(' Alternativa: hasta $%,.2f a %d meses', montoMaxPlazo, e.plazo) +
                     (plazoMinimo != null && plazoMinimo <= p.plazoTope ? ", o el monto pedido a ${plazoMinimo} meses." : '.')
         }
@@ -398,11 +398,11 @@ class MotorScoring {
             return [dictamen: 'RECHAZADO', veredicto: 'NEGADO POR POLÍTICA',
                     motivo  : "No supera los filtros de política: ${politica.join(', ')}.".toString()]
         }
-        // Los filtros objetivos siguen rechazando; lo que dependa del riesgo lo decide una persona
-        if (sinBuro && (backToBack || (f.capacidad && f.sobreendeudamiento))) {
+        // Sin buró los filtros objetivos siguen rechazando, también con póliza; lo que dependa del riesgo lo decide una persona
+        if (sinBuro && f.capacidad && f.sobreendeudamiento) {
             return [dictamen: 'SUJETO_VERIFICACION', veredicto: VEREDICTO_SIN_BURO, motivo: MOTIVO_SIN_BURO]
         }
-        if (backToBack) {
+        if (backToBack && !sinBuro) {
             return aprobar('APROBACIÓN AUTÓNOMA / BACK-TO-BACK PÓLIZA',
                     'Garantía autoliquidable: el monto no supera el 90 % de la póliza o depósito.', monto)
         }

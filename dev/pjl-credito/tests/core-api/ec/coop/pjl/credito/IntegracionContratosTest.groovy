@@ -126,6 +126,16 @@ class IntegracionContratosTest {
         assertFalse(ContratosIntegracion.validar('buro', r.findAll { it.key != 'score' }).isEmpty(), 'omitir el campo no equivale a «sin historial»')
     }
 
+    /** Un 404 es «el buró no conoce al socio»; un 503 es una falla y nunca se confunde con la falta de historial. */
+    @Test
+    void unErrorTecnicoDelBuroNoEsFaltaDeHistorial() {
+        servidor.createContext('/1100000001/buro') { ex -> responder(ex, 404, '{}') }
+        servidor.createContext('/1100000002/buro') { ex -> responder(ex, 503, '{}') }
+        def c = new ServiciosExternosCliente(base, new PoliticaIntegracion(1000, 2000, 0, 0))
+        assertNull(c.buro('1100000001'))
+        assertThrows(ErrorIntegracion) { c.buro('1100000002') }
+    }
+
     /** Contrato ↔ simulador: los 60 socios del core y todos los registros externos de UAT cumplen los contratos. */
     @Test
     void losDatosDelSimuladorUatCumplenLosContratos() {

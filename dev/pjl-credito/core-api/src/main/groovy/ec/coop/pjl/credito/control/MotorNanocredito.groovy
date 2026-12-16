@@ -23,7 +23,8 @@ import static ec.coop.pjl.credito.control.MotorScoring.valorPresente
  *
  * Parámetros institucionales pendientes (NULL en Oracle): si la antigüedad mínima no está definida el filtro no se
  * puede verificar y el caso va a verificación manual (zona gris) en lugar de aprobarse solo; nunca se inventa el valor.
- * Sin historial en el buró, esa dimensión del puntaje vale 0 y el caso va a verificación manual (ADR 0008).
+ * Sin historial en el buró faltan 40 de los 100 puntos: el puntaje no es comparable con el corte ni con los niveles, así que
+ * no hay nivel, PD, score, categoría ni TNA óptima (quedan sin valor) y el caso va a verificación manual (ADR 0008).
  * «Mujer cabeza de hogar» se aproxima con sexo F, sin cónyuge y al menos una carga familiar (módulo v2).
  */
 @Component
@@ -32,6 +33,9 @@ class MotorNanocredito {
     static final String SUBSEGMENTO = 'Nanocrédito digital'
     /** Modelo con la combinación 60/40 del SAD v2.1.0 (el módulo v2 original combinaba 50/50: «nano-digital-v2»). */
     static final String MODELO = 'nano-digital-v2-h6040'
+    /** Evaluación sin PD determinada: distingue en Oracle las filas cuyos indicadores de riesgo no existen. */
+    static final String MODELO_SIN_PD = 'nano-digital-v2-sin-pd'
+    static final String MOTIVO_SIN_PD = 'El buró no tiene historial del socio: la PD no se puede determinar y el caso requiere verificación manual.'
     static final double PESO_INTERNA = 0.60d, PESO_BURO = 0.40d
     /** Módulo v2, dimensión «Buró externo»: −5 puntos con más de 3 consultas en los últimos 30 días. */
     static final int MAX_CONSULTAS_30D = 3, PENALIZACION_CONSULTAS = 5
@@ -96,16 +100,21 @@ class MotorNanocredito {
         int puntaje = ptsBuro + ptsCapacidad + ptsEstabilidad + ptsInclusion
         // Como la hoja (E29), un knock-out no tiene nivel: su PD interna es la de «sin nivel»
         boolean elegible = rango && filtros.values().every()
-        Map nivel = elegible && puntaje >= (p.puntaje_corte as int) ? niveles.find { puntaje >= (it.puntaje_min as int) } : null
+        Map nivel = elegible && !sinBuro && puntaje >= (p.puntaje_corte as int) ? niveles.find { puntaje >= (it.puntaje_min as int) } : null
 
         // Cupo: el menor entre el del nivel, el que soporta el flujo y el pedido
-        BigDecimal cupo = 0.0G
+        def flujoCon = { Map n ->
+            valorPresente(e.ingresos * new BigDecimal(n.factor_flujo.toString()), tasa, Math.min(e.plazo, n.plazo_max as int)).setScale(0, java.math.RoundingMode.HALF_UP)
+        }
+        BigDecimal cupo = 0.0G, cupoFlujo = null
         int plazoOferta = e.plazo
         if (nivel) {
             plazoOferta = Math.min(e.plazo, nivel.plazo_max as int)
-            BigDecimal cuotaFlujo = e.ingresos * new BigDecimal(nivel.factor_flujo.toString())
-            BigDecimal cupoFlujo = valorPresente(cuotaFlujo, tasa, plazoOferta).setScale(0, java.math.RoundingMode.HALF_UP)
-            cupo = [new BigDecimal(nivel.monto_max.toString()).setScale(2), cupoFlujo, e.monto].min()
+            cupo = [new BigDecimal(nivel.monto_max.toString()).setScale(2), flujoCon(nivel), e.monto].min()
+        } else if (sinBuro && elegible) {
+            // Sin nivel, la capacidad se mide con el nivel más favorable: si ni ese alcanza el mínimo, ningún dato del buró lo cambiaría
+            cupoFlujo = niveles.collect(flujoCon).max()
+            cupo = [cupoFlujo, e.monto].min()
         }
 
         String dictamen, motivo, veredicto
@@ -116,26 +125,21 @@ class MotorNanocredito {
         } else if (fallidos) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
             motivo = "No cumple la elegibilidad del Nanocrédito: ${fallidos.join(', ')}.".toString()
-        } else if (sinBuro) {
-            if (antiguedadOk == false) {
-                dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
-                motivo = "No cumple la antigüedad mínima de ${antiguedadMinima} meses como socio.".toString()
-            } else {
-                dictamen = 'SUJETO_VERIFICACION'; veredicto = MotorScoring.VEREDICTO_SIN_BURO
-                motivo = MotorScoring.MOTIVO_SIN_BURO
-            }
-        } else if (!nivel) {
+        } else if (!nivel && !sinBuro) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR PUNTAJE'
             motivo = "Puntaje ${puntaje} bajo el corte mínimo de ${p.puntaje_corte}.".toString()
         } else if (cupo < montoMin) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR CAPACIDAD'
             motivo = String.format('El flujo solo soporta $%,.2f, menos que el mínimo de $%,.2f.', cupo, montoMin)
+        } else if (antiguedadOk == false) {
+            dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
+            motivo = "No cumple la antigüedad mínima de ${antiguedadMinima} meses como socio.".toString()
+        } else if (sinBuro) {
+            dictamen = 'SUJETO_VERIFICACION'; veredicto = MotorScoring.VEREDICTO_SIN_BURO
+            motivo = MOTIVO_SIN_PD
         } else if (antiguedadOk == null) {
             dictamen = 'SUJETO_VERIFICACION'; veredicto = 'ZONA GRIS: PARÁMETRO INSTITUCIONAL PENDIENTE'
             motivo = 'La antigüedad mínima del Producto 25 no está parametrizada en Oracle: el caso requiere verificación manual.'
-        } else if (!antiguedadOk) {
-            dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
-            motivo = "No cumple la antigüedad mínima de ${antiguedadMinima} meses como socio.".toString()
         } else if (cupo < e.monto || plazoOferta < e.plazo) {
             dictamen = 'APROBADO'; veredicto = 'CONTRAOFERTA AUTOMÁTICA'
             motivo = String.format('Nivel %s (%d puntos): contraoferta de $%,.2f a %d meses.', nivel.nivel, puntaje, cupo, plazoOferta)
@@ -144,24 +148,27 @@ class MotorNanocredito {
             motivo = String.format('Nivel %s (%d puntos): aprobado automáticamente.', nivel.nivel, puntaje)
         }
 
-        double pdInterna = nivel ? (nivel.pd_nivel as double) : (p.pd_sin_nivel as double)
-        double pdBuro = pdDelBuro(e, pdInterna)
-        double pd = PESO_INTERNA * pdInterna + PESO_BURO * pdBuro
+        // pd_sin_nivel es la PD de quien no alcanza el corte; sin buró no se sabe si lo alcanza, así que no hay PD
+        Double pdInterna = sinBuro ? null : nivel ? (nivel.pd_nivel as double) : (p.pd_sin_nivel as double)
+        Double pdBuro = sinBuro ? null : pdDelBuro(e, pdInterna)
+        Double pd = sinBuro ? null : PESO_INTERNA * pdInterna + PESO_BURO * pdBuro
         Map lgdP = p.lgd as Map
         double lgd = e.perfil == 1 ? (lgdP.dependiente_formal as double) : (lgdP.otros_perfiles as double)
         double fondeo = pricing.costo_fondeo as double, gasto = pricing.gasto_operativo_digital as double
         Map m = MotorScoring.margenRaroc(e, pricing.margen_raroc as double)
         double margen = m.margen as double
-        double tnaOptima = fondeo + gasto + pd * lgd + margen
-        double margenNeto = tasa.doubleValue() / 100 - fondeo - gasto - pd * lgd
-        int score = scoreDesdePd(pd)
-        List corte = MotorScoring.CORTES.find { List c -> score >= (int) c[1] }
-        List<Map> factores = [
-            ['Buró de crédito', String.format('PD %.1f %%', pdBuro * 100) + (muchasConsultas ? ", ${e.consultasBuro30d} consultas en 30 días" : ''), ptsBuro, 40],
+        Double tnaOptima = sinBuro ? null : fondeo + gasto + pd * lgd + margen
+        Double margenNeto = sinBuro ? null : tasa.doubleValue() / 100 - fondeo - gasto - pd * lgd
+        Integer score = sinBuro ? null : scoreDesdePd(pd)
+        List corte = sinBuro ? null : MotorScoring.CORTES.find { List c -> score >= (int) c[1] }
+        def red = { Double x -> x == null ? null : dec(x, 5) }
+        List<List> dimensiones = [
+            ['Buró de crédito', sinBuro ? '' : String.format('PD %.1f %%', pdBuro * 100) + (muchasConsultas ? ", ${e.consultasBuro30d} consultas en 30 días" : ''), ptsBuro, 40],
             ['Capacidad de pago', String.format('cuota/ingreso %.1f %%', rci * 100), ptsCapacidad, 30],
             ['Estabilidad laboral', String.format('%s, %.1f años', estabilidad.toLowerCase(), anios), ptsEstabilidad, 20],
             ['Arraigo e inclusión', cabezaHogar ? 'mujer cabeza de hogar' : 'identidad validada', ptsInclusion, 10],
-        ].findAll { List f -> !(sinBuro && f[0] == 'Buró de crédito') }.collect { List f ->   // sin dato no hay aporte
+        ].findAll { List f -> !(sinBuro && f[0] == 'Buró de crédito') }                       // sin dato no hay aporte
+        List<Map> factores = dimensiones.collect { List f ->
             double aporte = Math.round(((f[3] as int) / 2d - (f[2] as int)) / 10d * 1000) / 1000d  // menos puntos → más riesgo
             [factor: f[0], valor: "${f[1]} · ${f[2]}/${f[3]} pts".toString(), aporte: aporte, efecto: aporte > 0 ? 'eleva el riesgo' : 'reduce el riesgo']
         }.sort { Map f -> -Math.abs((double) f.aporte) }
@@ -175,14 +182,14 @@ class MotorNanocredito {
             gastoFamiliar: dec(e.egresos, 2),
             filtros      : filtros,
             superaFiltros: rango && !fallidos,
-            pd           : dec(pd, 5),
-            pdInterna    : dec(pdInterna, 5),
-            pdBuro       : dec(pdBuro, 5),
+            pd           : red(pd),
+            pdInterna    : red(pdInterna),
+            pdBuro       : red(pdBuro),
             tasaRaroc    : tasa,
             score        : score,
-            categoria    : corte[0],
-            puntoCorte   : corte[1],
-            modelo       : MODELO,
+            categoria    : corte?.get(0),
+            puntoCorte   : corte?.get(1),
+            modelo       : sinBuro ? MODELO_SIN_PD : MODELO,
             factores     : factores,
             dictamen     : dictamen,
             motivo       : motivo,
@@ -192,17 +199,18 @@ class MotorNanocredito {
                 veredicto  : veredicto,
                 elegibilidad: filtros + [antiguedadMinima: antiguedadOk == null ? 'NO_PARAMETRIZADA' : antiguedadOk],
                 puntaje    : [buro: ptsBuro, consultasBuro30d: e.consultasBuro30d == null ? 'NO_INFORMADO' : e.consultasBuro30d, capacidad: ptsCapacidad, estabilidad: ptsEstabilidad, inclusion: ptsInclusion,
-                              total: puntaje, nivel: nivel?.nivel ?: (dictamen == 'RECHAZADO' ? 'RECHAZO' : 'SIN_NIVEL'), mujerCabezaHogar: cabezaHogar],
-                cupo       : [nivel: nivel?.monto_max, plazoNivel: nivel?.plazo_max, final: cupo, plazo: plazoOferta],
+                              total: puntaje, nivel: nivel?.nivel ?: (dictamen == 'RECHAZADO' ? 'RECHAZO' : 'SIN_NIVEL'), mujerCabezaHogar: cabezaHogar] + (sinBuro ? [maximo: dimensiones.sum { it[3] as int }] : [:]),
+                cupo       : [nivel: nivel?.monto_max, plazoNivel: nivel?.plazo_max, final: sinBuro ? null : cupo, plazo: plazoOferta] +
+                              (sinBuro ? [flujo: cupoFlujo] : [:]),
                 capacidad  : [ingresos: dec(e.ingresos, 2), cuota: cuota, cuotaSobreIngreso: dec(Math.min(rci, 99d), 4),
                               cargaFinancieraTotal: dec(Math.min(carga, 99d), 4)],
-                riesgo     : [fuentePdInterna: 'NIVEL_NANOCREDITO', pdNivel: dec(pdInterna, 5), pdInterna: dec(pdInterna, 5),
-                              pdBuro: dec(pdBuro, 5), fuentePdBuro: sinBuro ? 'SIN_HISTORIAL' : 'BURO', pdMaestra: dec(pd, 5),
-                              pesos: [interna: sinBuro ? 1.0d : PESO_INTERNA, buro: sinBuro ? 0.0d : PESO_BURO]],
-                pricing    : [lgd: lgd, perdidaEsperada: dec(pd * lgd, 5), costoFondeo: fondeo, gastoOperativo: gasto,
-                              margenRaroc: dec(margen, 5), fuenteMargen: m.fuente, tnaOptima: dec(tnaOptima, 5), tasaAplicable: dec(tasa / 100G, 5),
-                              cubreTnaOptima: tasa / 100G >= tnaOptima, margenNeto: dec(margenNeto, 5),
-                              raroc: MotorScoring.raroc(e, margenNeto), nota: m.nota],
+                riesgo     : [fuentePdInterna: sinBuro ? 'NO_DETERMINADA' : 'NIVEL_NANOCREDITO', pdNivel: red(pdInterna), pdInterna: red(pdInterna),
+                              pdBuro: red(pdBuro), fuentePdBuro: sinBuro ? 'SIN_HISTORIAL' : 'BURO', pdMaestra: red(pd),
+                              pesos: sinBuro ? null : [interna: PESO_INTERNA, buro: PESO_BURO]],
+                pricing    : [lgd: lgd, perdidaEsperada: sinBuro ? null : dec(pd * lgd, 5), costoFondeo: fondeo, gastoOperativo: gasto,
+                              margenRaroc: dec(margen, 5), fuenteMargen: m.fuente, tnaOptima: red(tnaOptima), tasaAplicable: dec(tasa / 100G, 5),
+                              cubreTnaOptima: sinBuro ? null : tasa / 100G >= tnaOptima, margenNeto: red(margenNeto),
+                              raroc: sinBuro ? null : MotorScoring.raroc(e, margenNeto), nota: m.nota],
             ],
         ]
     }

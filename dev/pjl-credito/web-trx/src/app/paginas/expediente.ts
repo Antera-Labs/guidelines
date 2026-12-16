@@ -155,6 +155,10 @@ export class Expediente {
   protected readonly sinBuro = computed(
     () => this.det()?.['riesgo']?.['fuentePdBuro'] === 'SIN_HISTORIAL',
   );
+  /** Nanocrédito sin buró: la evaluación existe, pero no hay PD, score ni categoría que mostrar. */
+  protected readonly sinPd = computed(
+    () => this.det()?.['riesgo']?.['fuentePdInterna'] === 'NO_DETERMINADA',
+  );
   protected readonly usoCuota = computed(() => {
     const c = this.det()?.['capacidad'];
     if (!c?.['cuotaMaxima']) return null;
@@ -205,7 +209,8 @@ export class Expediente {
         tipoGarantia: e['tipoGarantia'] ?? '',
         detalleGarantia: e['detalleGarantia'] ?? '',
       };
-      if (!e['score'] && this.pestana() === 'evaluacion') this.pestana.set('solicitud');
+      if (!e['score'] && !this.sinPd() && this.pestana() === 'evaluacion')
+        this.pestana.set('solicitud');
     } catch (err) {
       this.error.set(mensajeError(err));
     }

@@ -29,7 +29,7 @@
     <dl class="datos">
       <div>
         <dt>Buró (máx. 40)</dt>
-        <dd class="num">{{ p['buro'] }}</dd>
+        <dd class="num">{{ p['maximo'] ? 'Sin dato' : p['buro'] }}</dd>
       </div>
       <div>
         <dt>Capacidad (máx. 30)</dt>
@@ -45,14 +45,25 @@
       </div>
       <div>
         <dt>Puntaje · nivel</dt>
-        <dd class="num">{{ p['total'] }} · {{ p['nivel'] }}</dd>
+        @if (p['maximo']) {
+          <dd class="num">{{ p['total'] }} de {{ p['maximo'] }} · sin nivel</dd>
+        } @else {
+          <dd class="num">{{ p['total'] }} · {{ p['nivel'] }}</dd>
+        }
       </div>
-      <div>
-        <dt>Cupo final</dt>
-        <dd class="num">
-          {{ detalle()['cupo']['final'] | dinero }} a {{ detalle()['cupo']['plazo'] }} meses
-        </dd>
-      </div>
+      @if (!p['maximo']) {
+        <div>
+          <dt>Cupo final</dt>
+          <dd class="num">
+            {{ detalle()['cupo']['final'] | dinero }} a {{ detalle()['cupo']['plazo'] }} meses
+          </dd>
+        </div>
+      } @else if (detalle()['cupo']['flujo'] != null) {
+        <div>
+          <dt>Monto que soporta el flujo (sin cupo asignado)</dt>
+          <dd class="num">{{ detalle()['cupo']['flujo'] | dinero }}</dd>
+        </div>
+      }
     </dl>
   }
   <dl class="datos">
@@ -60,7 +71,11 @@
       <div>
         <dt>
           PD interna ({{
-            detalle()['riesgo']['fuentePdInterna'] === 'XGBOOST' ? 'XGBoost' : 'GLM v15'
+            detalle()['riesgo']['fuentePdInterna'] === 'XGBOOST'
+              ? 'XGBoost'
+              : detalle()['riesgo']['fuentePdInterna'] === 'NIVEL_NANOCREDITO'
+                ? 'nivel'
+                : 'GLM v15'
           }})
         </dt>
         <dd class="num">{{ detalle()['riesgo']['pdInterna'] | pct: 2 : true }}</dd>
@@ -92,7 +107,11 @@
     </div>
     <div>
       <dt>PD maestra</dt>
-      <dd class="num">{{ detalle()['riesgo']['pdMaestra'] | pct: 2 : true }}</dd>
+      @if (sinPd()) {
+        <dd>No determinada</dd>
+      } @else {
+        <dd class="num">{{ detalle()['riesgo']['pdMaestra'] | pct: 2 : true }}</dd>
+      }
     </div>
     @if (detalle()['riesgo']['corteApetito'] != null) {
       <div>
@@ -107,12 +126,20 @@
       <dt>LGD · pérdida esperada</dt>
       <dd class="num">
         {{ detalle()['pricing']['lgd'] | pct: 0 : true }} ·
-        {{ detalle()['pricing']['perdidaEsperada'] | pct: 2 : true }}
+        @if (sinPd()) {
+          no determinada
+        } @else {
+          {{ detalle()['pricing']['perdidaEsperada'] | pct: 2 : true }}
+        }
       </dd>
     </div>
     <div>
       <dt>TNA óptima</dt>
-      <dd class="num">{{ detalle()['pricing']['tnaOptima'] | pct: 2 : true }}</dd>
+      @if (sinPd()) {
+        <dd>No determinada</dd>
+      } @else {
+        <dd class="num">{{ detalle()['pricing']['tnaOptima'] | pct: 2 : true }}</dd>
+      }
     </div>
     @if (detalle()['pricing']['techoLegal'] != null) {
       <div>
@@ -125,7 +152,7 @@
     }
     <div>
       <dt>Tasa aplicable</dt>
-      <dd class="num" [class.negativo]="!detalle()['pricing']['cubreTnaOptima']">
+      <dd class="num" [class.negativo]="!sinPd() && !detalle()['pricing']['cubreTnaOptima']">
         {{ detalle()['pricing']['tasaAplicable'] | pct: 2 : true }}
       </dd>
     </div>

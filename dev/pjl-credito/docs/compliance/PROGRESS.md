@@ -26,6 +26,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-16 · revisión del score alterno.** El socio sin historial en el buró ya no recibe un score supuesto ([ADR 0008](../adr/0008-socio-sin-historial-buro.md)); pruebas en [07 §25](07-informe-pruebas.md). La conformidad no cambia: 82 de 103. Quedan para Riesgos las decisiones de [17 §E](17-requisitos-institucionales-pendientes.md).
 
+**2026-12-16 · correcciones de la revisión técnica.** Cinco observaciones del PR #13 corregidas en la misma rama ([11](11-registro-modificaciones.md)); pruebas en [07 §26](07-informe-pruebas.md). La conformidad no cambia. Falta una metodología aprobada para la PD del Nanocrédito sin buró.
+
 ## Métrica
 
 Fuente: `python3 -I docs/compliance/calcular_conformidad.py` sobre [02](02-matriz-trazabilidad.csv).

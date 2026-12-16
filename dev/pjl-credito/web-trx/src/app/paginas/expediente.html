@@ -669,17 +669,29 @@
     >
       @switch (pestana()) {
         @case ('evaluacion') {
-          @if (e['score']) {
+          @if (e['score'] || sinPd()) {
             <div class="eval">
               <section class="score-bloque" aria-labelledby="t-score">
                 <h3 id="t-score">Score</h3>
+                @if (sinPd()) {
+                  <p>
+                    <strong>No determinado.</strong> El buró no tiene historial del socio y, sin él,
+                    el puntaje del Nanocrédito no permite estimar la PD, el score ni la categoría.
+                  </p>
+                }
                 <div class="score-fila">
-                  <strong class="score num">{{ e['score'] }}</strong>
-                  <pjl-riesgo [categoria]="e['categoriaRiesgo']" />
+                  @if (!sinPd()) {
+                    <strong class="score num">{{ e['score'] }}</strong>
+                    <pjl-riesgo [categoria]="e['categoriaRiesgo']" />
+                  }
                   <dl class="mini">
                     <div>
                       <dt>PD maestra{{ sinBuro() ? '' : ' (60/40)' }}</dt>
-                      <dd class="num">{{ e['probabilidadDefault'] | pct: 2 : true }}</dd>
+                      @if (sinPd()) {
+                        <dd>No determinada</dd>
+                      } @else {
+                        <dd class="num">{{ e['probabilidadDefault'] | pct: 2 : true }}</dd>
+                      }
                     </div>
                     @if (e['pdInterna'] != null) {
                       <div>
@@ -687,7 +699,7 @@
                         <dd class="num">{{ e['pdInterna'] | pct: 2 : true }}</dd>
                       </div>
                     }
-                    @if (e['pdBuro'] != null) {
+                    @if (e['pdBuro'] != null || sinBuro()) {
                       <div>
                         @if (sinBuro()) {
                           <dt>PD del buró</dt>
@@ -700,7 +712,7 @@
                     }
                     @if (e['tasaRaroc'] != null) {
                       <div>
-                        <dt>Tasa RAROC</dt>
+                        <dt>{{ sinPd() ? 'Tasa del producto' : 'Tasa RAROC' }}</dt>
                         <dd class="num">{{ e['tasaRaroc'] }} %</dd>
                       </div>
                     }
@@ -710,24 +722,26 @@
                     </div>
                   </dl>
                 </div>
-                <div
-                  class="escala"
-                  role="img"
-                  [attr.aria-label]="
-                    'Score ' + e['score'] + ' de 1000, categoría ' + e['categoriaRiesgo']
-                  "
-                >
-                  @for (c of cortes; track c.cat) {
-                    <span [class]="'tramo riesgo-' + c.cat" [style.flex]="c.hasta - c.desde">{{
-                      c.cat
-                    }}</span>
-                  }
-                  <i class="marcador" [style.left.%]="marcador()"></i>
-                </div>
-                <div class="escala-ejes num">
-                  <span>0</span><span>500</span><span>580</span><span>650</span><span>720</span
-                  ><span>1000</span>
-                </div>
+                @if (!sinPd()) {
+                  <div
+                    class="escala"
+                    role="img"
+                    [attr.aria-label]="
+                      'Score ' + e['score'] + ' de 1000, categoría ' + e['categoriaRiesgo']
+                    "
+                  >
+                    @for (c of cortes; track c.cat) {
+                      <span [class]="'tramo riesgo-' + c.cat" [style.flex]="c.hasta - c.desde">{{
+                        c.cat
+                      }}</span>
+                    }
+                    <i class="marcador" [style.left.%]="marcador()"></i>
+                  </div>
+                  <div class="escala-ejes num">
+                    <span>0</span><span>500</span><span>580</span><span>650</span><span>720</span
+                    ><span>1000</span>
+                  </div>
+                }
               </section>
 
               <section aria-labelledby="t-filtros">
@@ -821,11 +835,16 @@
               }
 
               <section aria-labelledby="t-fact">
-                <h3 id="t-fact">Por qué este score</h3>
+                <h3 id="t-fact">{{ sinPd() ? 'Puntaje disponible' : 'Por qué este score' }}</h3>
                 <p class="suave nota">
-                  Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
-                  cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
-                  derecha lo eleva.
+                  @if (sinPd()) {
+                    Puntos de las dimensiones que no dependen del buró. A la izquierda reduce el
+                    riesgo; a la derecha lo eleva.
+                  } @else {
+                    Aporte de cada variable al riesgo: XGBoost entrenado con la cartera de la
+                    cooperativa o, si no responde, el GLM v15. A la izquierda reduce el riesgo; a la
+                    derecha lo eleva.
+                  }
                 </p>
                 <ul class="factores">
                   @for (f of factores(); track f['factor']) {

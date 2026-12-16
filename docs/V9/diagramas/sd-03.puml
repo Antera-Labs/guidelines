@@ -39,7 +39,7 @@ else productos KISS GLM v15
   C -> ML : POST /v1/explicacion
   ML --> E : texto con las políticas que lo respaldan
 end
-note over E, NN : Sin historial en el buró: PD maestra = PD interna y,\nsi supera los filtros, SUJETO_VERIFICACION (ADR 0008)
+note over E, NN : Sin historial en el buró (ADR 0008): en el KISS, PD maestra = PD interna;\nen el Nanocrédito, PD, score y categoría no determinados.\nSi supera los filtros, incluida la capacidad: SUJETO_VERIFICACION
 E -> E : aplicarParametros(ev, producto)
 note right of E : En producción, sin parámetros OFICIAL,\nun APROBADO pasa a SUJETO_VERIFICACION
 E -> DB : tb_evaluacion (con el motor en la columna modelo)

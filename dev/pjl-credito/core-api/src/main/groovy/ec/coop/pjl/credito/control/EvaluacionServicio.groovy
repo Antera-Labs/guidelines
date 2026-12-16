@@ -45,6 +45,11 @@ class DatosConsolidados {
 class EvaluacionServicio {
 
     static final String ACTOR = 'Motor de decisión'
+    /**
+     * Relleno de las columnas obligatorias (SAD §10.3) cuando no hay PD. No es una estimación: estas filas llevan el modelo
+     * {@link MotorNanocredito#MODELO_SIN_PD} y ni {@link #resultado} ni las vistas V_* muestran estos valores.
+     */
+    static final Map SIN_PD = [pd_interna: 1.0G, pd_buro: 1.0G, pd_maestra: 1.0G, score_num: 0, categoria: 'E', punto_corte: 0].asImmutable()
 
     final Bd bd
     final SolicitudRepositorio repo
@@ -122,25 +127,26 @@ class EvaluacionServicio {
         Map ev = evaluarMotor(e, entradaYCalidad.producto as Map, true)
         Long idEvaluacion = guardarEvaluacion(id, ev, e, entradaYCalidad)
         Map det = ev.detalle as Map
-        boolean sinBuro = MotorScoring.sinHistorialBuro(e)
+        boolean sinBuro = MotorScoring.sinHistorialBuro(e), sinPd = ev.pd == null
         bd.avanzarEtapa(id, '3.2', 'Filtros de política', ev.superaFiltros ? 'Supera los filtros de política.' : ev.motivo as String, ACTOR)
         bd.avanzarEtapa(id, '3.3', 'Capacidad de pago analizada', det.cincoC
                 ? String.format('Ingreso líquido $%,.2f; cuota $%,.2f de una máxima de $%,.2f; endeudamiento proyectado %.1f %%.',
                     det.capacidad.ingresoLiquido, ev.cuota, det.capacidad.cuotaMaxima, (ev.endeudamiento as BigDecimal) * 100)
                 : String.format('Cuota/ingreso %.1f %%; carga financiera total %.1f %%.', (ev.rci as BigDecimal) * 100, (ev.endeudamiento as BigDecimal) * 100), ACTOR)
-        bd.avanzarEtapa(id, '3.4', 'Score calculado', det.cincoC
+        bd.avanzarEtapa(id, '3.4', sinPd ? 'Score no determinado' : 'Score calculado', det.cincoC
                 ? String.format('PD maestra %.2f %% (%s), score %d, 5 C\'s %.1f.',
                     (ev.pd as BigDecimal) * 100, sinBuro ? "solo interna ${ev.modelo}: sin historial en el buró" : "60 % interna ${ev.modelo} + 40 % buró", ev.score, det.cincoC.indice)
-                : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (%s).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100,
-                    sinBuro ? 'sin historial en el buró' : '60/40'), ACTOR, false)
-        bd.avanzarEtapa(id, '4.1', 'Categoría de riesgo asignada', "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). ${det.veredicto}.".toString(), ACTOR, false)
+                : sinPd ? String.format('Puntaje %d de %d, sin la dimensión del buró. PD, score y nivel no determinados.', det.puntaje.total, det.puntaje.maximo)
+                : String.format('Puntaje %d, nivel %s, PD maestra %.2f %% (60/40).', det.puntaje.total, det.puntaje.nivel, (ev.pd as BigDecimal) * 100), ACTOR, false)
+        bd.avanzarEtapa(id, '4.1', sinPd ? 'Categoría de riesgo no determinada' : 'Categoría de riesgo asignada',
+                "${sinPd ? '' : "Categoría ${ev.categoria} (corte ${ev.puntoCorte}). "}${det.veredicto}.".toString(), ACTOR, false)
 
         // CU-4.1 Matriz de decisión: veredicto maestro trazable
         bd.insertar('tb_decision', [
             id_evaluacion    : idEvaluacion, id_solicitud: id, instancia: 'MATRIZ_AUTOMATICA', veredicto_maestro: ev.dictamen,
             monto_aprobado   : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.monto ?: e.monto) : null,
             plazo            : ev.dictamen == 'APROBADO' ? ((ev.oferta as Map)?.plazo ?: e.plazo) : null,
-            cruce_score_monto: String.format('Score %d / $%,.2f', ev.score, e.monto), cumple_politica: ev.superaFiltros,
+            cruce_score_monto: String.format('Score %s / $%,.2f', sinPd ? 'no determinado' : ev.score, e.monto), cumple_politica: ev.superaFiltros,
             motivo           : (ev.motivo as String).take(600), usuario_dec: 'MOTOR_SCORING',
         ])
         switch (ev.dictamen) {
@@ -164,7 +170,7 @@ class EvaluacionServicio {
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'RECHAZADA', dictamen = 'RECHAZADO', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
                 bd.avanzarEtapa(id, '4.1', 'Dictamen automático: rechazado', ev.motivo as String, ACTOR)
         }
-        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${sinPd ? 'no determinado' : ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
         bandeja?.registrar('DictamenEmitido', id, [idSolicitud: id, dictamen: ev.dictamen, instancia: 'MATRIZ_AUTOMATICA',
                                                    categoria: ev.categoria, modelo: ev.modelo])
         indicadores?.dictamen(ev.dictamen as String, 'MATRIZ_AUTOMATICA', ev.superaFiltros as boolean)
@@ -178,6 +184,7 @@ class EvaluacionServicio {
         Map d = bd.uno('''SELECT veredicto_maestro, motivo FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'
                            ORDER BY id_decision DESC FETCH FIRST 1 ROWS ONLY''', [id: id])
         Map det = (ev.detalle ?: [:]) as Map
+        if (ev.modelo == MotorNanocredito.MODELO_SIN_PD) ev += [scoreNum: null, categoria: null, pdMaestra: null, pdInterna: null, pdBuro: null]
         [dictamen : d?.veredictoMaestro, motivo: d?.motivo, score: ev.scoreNum, categoria: ev.categoria,
          pd       : ev.pdMaestra, pdInterna: ev.pdInterna, pdBuro: ev.pdBuro, tasaRaroc: ev.tasaRaroc, rci: ev.ratioCuotaIngreso,
          filtros  : [edad: ev.filtroEdad, capacidad: ev.filtroCapacidadMinima, mora: ev.filtroMoraVigente,
@@ -329,7 +336,7 @@ class EvaluacionServicio {
             categoria: ev.categoria, punto_corte: ev.puntoCorte, tasa_raroc: ev.tasaRaroc,
             factores_json: JsonOutput.toJson(ev.factores),
             detalle: JsonOutput.toJson((ev.detalle as Map) + (ev.explicacion ? [explicacion: ev.explicacion] : [:])),
-        ]
+        ] + (ev.pd == null ? SIN_PD : [:])
         Long existente = bd.valor('SELECT id_evaluacion FROM tb_evaluacion WHERE id_solicitud = :id', [id: id]) as Long
         if (existente) {
             bd.ejecutar("UPDATE tb_evaluacion SET ${fila.keySet().collect { "${it} = :${it}" }.join(', ')}, fecha_evaluacion = LOCALTIMESTAMP WHERE id_evaluacion = :idEvaluacion",

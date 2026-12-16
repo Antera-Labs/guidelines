@@ -70,7 +70,9 @@ ASR-01 (p95 de inferencia < 300 ms) sí está medido: 8,0 ms en Docker y 12,4 ms
 | — | Aprobar o rechazar el SAD v2.2.0 | [Word](../../../../docs/V9/SAD_Padre_Julian_Lorente_v2.2.0.docx), [31](31-matriz-cambios-SAD-v2.2.0.csv) |
 | — | Qué rol define las condiciones del crédito en CU-4.3 | [28 §3](28-auditoria-independiente-final.md) |
 | — | Qué variables sensibles puede usar el modelo de PD y quién firma su aprobación. Alcanza también al GLM v15 (edad, estado civil) y al Nanocrédito (sexo, estado civil, cargas) | [24](24-entrenamiento-validacion-ml.md), SAD v2.2.0 §4.5 |
-| — | Regla para el socio sin historial en el buró, o con historial corto. Hoy va siempre a verificación manual | [ADR 0008](../adr/0008-socio-sin-historial-buro.md) |
+| — | Regla para el socio sin historial en el buró, o con historial corto. Hoy va a verificación manual si pasa los filtros. En el Nanocrédito falta además una metodología de PD sin buró: hoy queda «no determinada» | [ADR 0008](../adr/0008-socio-sin-historial-buro.md) |
 | — | Ratificar el 60/40 con datos, y decidir si en el Nanocrédito el buró debe contar dos veces (puntaje y PD) | SAD v2.2.0 §4.3 y §4.4 |
+| — | Si el SAD admite `NULL` en la PD, el score y la categoría de `tb_evaluacion` (§10.3) cuando no se pueden determinar. Hoy la tabla guarda un relleno marcado y las vistas lo ocultan | [ADR 0008](../adr/0008-socio-sin-historial-buro.md) |
+| — | Confirmar que una póliza que cubre el monto se aprueba sin capacidad de pago cuando hay buró (regla del módulo v15), y no cuando falta | [ADR 0008](../adr/0008-socio-sin-historial-buro.md) |
 | — | Línea base y metas de los indicadores de inclusión y de cartera | SAD v2.2.0 Tabla 11.3, `iac/observabilidad/inclusion-y-cartera.sql` |
 | DSO-01, DSO-05 | Ejecutar CodeQL y el job `integracion` en GitHub Actions. Requiere push, que no está autorizado en esta iteración | [16](16-validacion-ci-local.md) |

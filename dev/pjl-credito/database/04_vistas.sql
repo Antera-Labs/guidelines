@@ -2,6 +2,8 @@
 --  04_vistas.sql — 12 vistas analíticas V_* y 3 listas LST_* (SAD v2.1.0 §10.1, Tabla 9.2)
 --  Las consumen core-api (Web Trx y App del Socio nunca leen Oracle directamente) y, en
 --  solo lectura, el repositorio BI / Reporting (JDBC 1521/2484 sobre V_*).
+--  Las evaluaciones con modelo «nano-digital-v2-sin-pd» no tienen PD determinada (ADR 0008): sus columnas obligatorias de
+--  tb_evaluacion llevan un relleno técnico, y las vistas devuelven NULL en PD, score, categoría y punto de corte.
 -- =====================================================================
 
 -- Bandeja de solicitudes (todas las etapas) ---------------------------
@@ -29,11 +31,11 @@ SELECT s.id_solicitud,
        se.nombre               AS subetapa,
        s.estado,
        s.dictamen,
-       ev.score_num            AS score,
-       ev.categoria            AS categoria_riesgo,
-       ev.pd_maestra           AS probabilidad_default,
-       ev.pd_interna,
-       ev.pd_buro,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.score_num END AS score,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.categoria END AS categoria_riesgo,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_maestra END AS probabilidad_default,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_interna END AS pd_interna,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_buro END AS pd_buro,
        ev.tasa_raroc,
        s.tipo_operacion,
        ev.ratio_cuota_ingreso,
@@ -82,7 +84,7 @@ SELECT b.*,
        ev.calidad_datos_pct, ev.valores_imputados, ev.inconsistencias_depuradas,
        ev.filtro_edad, ev.filtro_capacidad_minima, ev.filtro_mora_vigente, ev.filtro_sobreendeudamiento, ev.filtro_listas, ev.supera_filtros,
        ev.ingreso_mensual, ev.gasto_mensual, ev.cuota_propuesta, ev.cuotas_sfn, ev.nivel_endeudamiento, ev.flujo_disponible,
-       ev.modelo, ev.punto_corte, ev.factores_json AS factores, ev.detalle AS detalle_evaluacion, ev.fecha_evaluacion,
+       ev.modelo, CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.punto_corte END AS punto_corte, ev.factores_json AS factores, ev.detalle AS detalle_evaluacion, ev.fecha_evaluacion,
        -- Condiciones y formalización
        cc.plazo_meses AS plazo_aprobado, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
        cc.aceptada_socio, cc.fecha_aceptacion, cc.contrato_firmado, cc.pagare_firmado, cc.garantias_constituidas,
@@ -257,7 +259,12 @@ SELECT c.id_credito, c.numero_operacion, c.cedula, c.socio, c.celular, c.agencia
 -- CU-03 · Score híbrido: PD interna, PD del buró, PD maestra 60/40, score, categoría y RAROC
 CREATE OR REPLACE VIEW v_evaluacion_scoring AS
 SELECT ev.id_evaluacion, ev.id_solicitud, s.id_producto, p.nombre AS producto, s.monto_solicitado, s.plazo_meses,
-       ev.pd_interna, ev.pd_buro, ev.pd_maestra, ev.score_num, ev.categoria, ev.punto_corte,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_interna END AS pd_interna,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_buro END AS pd_buro,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_maestra END AS pd_maestra,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.score_num END AS score_num,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.categoria END AS categoria,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.punto_corte END AS punto_corte,
        ev.tasa_raroc, ev.modelo, ev.supera_filtros, ev.ratio_cuota_ingreso, ev.nivel_endeudamiento,
        ev.calidad_datos_pct, ev.valores_imputados, ev.factores_json, ev.fecha_evaluacion
   FROM tb_evaluacion ev
@@ -269,7 +276,9 @@ CREATE OR REPLACE VIEW v_decision_credito AS
 SELECT d.id_decision, d.id_evaluacion, d.id_solicitud, d.instancia, d.veredicto_maestro, d.monto_aprobado, d.plazo,
        d.cruce_score_monto, d.cumple_politica, d.motivo, d.acta_comite, d.votos_favor, d.votos_contra,
        d.usuario_dec, u.nombre_completo AS responsable, u.rol AS rol_responsable, d.fecha,
-       ev.score_num, ev.categoria, ev.pd_maestra
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.score_num END AS score_num,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.categoria END AS categoria,
+       CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.pd_maestra END AS pd_maestra
   FROM tb_decision d
   JOIN tb_evaluacion ev  ON ev.id_evaluacion = d.id_evaluacion
   LEFT JOIN tb_usuario u ON u.id_usuario = d.id_usuario;

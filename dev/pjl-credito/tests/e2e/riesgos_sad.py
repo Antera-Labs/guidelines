@@ -602,6 +602,72 @@ END;
               st == 200 and res.get("dictamen") == "SUJETO_VERIFICACION" and bool(fila) and fila[0][0] == "-" and not (fila[0][1] or "").strip("- ")
               and fila[0][2:] == ["SIN_HISTORIAL", "S"], f"{st} {res.get('dictamen')} {fila}")
 
+    def sin_buro(cedula: str, producto: int, monto: float, plazo: int, **extra) -> tuple[int, dict]:
+        api.llamar("PUT", f"{a.api}/sim/externos/{cedula}/buro/historial", cuerpo={"existe": False})
+        try:
+            sid, _, r = consolidar(api, t, cedula, producto, monto, plazo, **extra)
+        finally:
+            api.llamar("PUT", f"{a.api}/sim/externos/{cedula}/buro/historial", cuerpo={"existe": True})
+        return sid, r.get("resultado") or {}
+
+    # Nanocrédito sin historial: no hay PD que mostrar, ni en la API ni en las vistas; la tabla guarda el relleno y su marca
+    sid_nb, res = sin_buro(socio_libre(), 25, 300, 4, sueldo=900)
+    det = res.get("detalle") or {}
+    comprobar("Nanocrédito sin buró: verificación manual y PD no determinada en la respuesta",
+              res.get("dictamen") == "SUJETO_VERIFICACION" and all(res.get(k) is None for k in ("pd", "pdInterna", "pdBuro", "score", "categoria"))
+              and (det.get("riesgo") or {}).get("fuentePdInterna") == "NO_DETERMINADA" and (det.get("pricing") or {}).get("tnaOptima") is None,
+              f"{res.get('dictamen')} score={res.get('score')} puntaje={(det.get('puntaje') or {}).get('total')}/{(det.get('puntaje') or {}).get('maximo')}")
+    fila = bd.filas(f"""SELECT e.modelo, e.pd_interna, e.pd_buro, e.pd_maestra, e.score_num, e.categoria, e.punto_corte,
+                              NVL(TO_CHAR(COALESCE(v.pd_interna, v.pd_buro, v.pd_maestra, v.score_num, v.punto_corte)), 'NULO'), NVL(v.categoria, 'NULO'),
+                              NVL(TO_CHAR(COALESCE(d.score_num, d.pd_maestra)), 'NULO'), NVL(d.categoria, 'NULO'), d.cruce_score_monto
+                         FROM tb_evaluacion e JOIN v_evaluacion_scoring v ON v.id_evaluacion = e.id_evaluacion
+                         JOIN v_decision_credito d ON d.id_evaluacion = e.id_evaluacion WHERE e.id_solicitud = {sid_nb}""")
+    comprobar("Nanocrédito sin buró: tb_evaluacion guarda el relleno marcado y las vistas V_* devuelven NULL",
+              bool(fila) and fila[0][:7] == ["nano-digital-v2-sin-pd", "1", "1", "1", "0", "E", "0"] and fila[0][7:11] == ["NULO"] * 4
+              and fila[0][11].startswith("Score no determinado"), str(fila))
+    exp = api.llamar("GET", f"/solicitudes/{sid_nb}", t["COMITE"])[1] or {}
+    cupo = (exp.get("detalleEvaluacion") or {}).get("cupo") or {}
+    textos = " ".join(str(x.get("evento")) + " " + str(x.get("detalle")) for x in exp.get("lineaTiempo", []) if x.get("idSubetapa") in ("3.4", "4.1"))
+    comprobar("Nanocrédito sin buró: el comité ve el cupo por flujo y ningún indicador artificial",
+              all(exp.get(k) is None for k in ("score", "categoriaRiesgo", "probabilidadDefault", "pdInterna", "pdBuro", "puntoCorte"))
+              and float(cupo.get("flujo") or 0) >= 300 and cupo.get("final") is None and "no determinad" in textos and "Categoría E" not in textos,
+              f"cupo={cupo} · {textos[:160]}")
+    api.llamar("POST", f"/decisiones/{sid_nb}/comite", t["ANALISTA"], {"motivo": "Sin historial en el buró."})
+    st1, _ = api.llamar("PUT", f"/decisiones/{sid_nb}/comite/fallo", t["COMITE"],
+                        {"dictamen": "APROBADO", "motivo": "Capacidad verificada por el comité.", "acta": "AC-SIN-PD", "votosFavor": 3,
+                         "votosContra": 0, "montoAprobado": 300, "plazo": 4})
+    st2, _ = api.llamar("PUT", f"/decisiones/{sid_nb}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
+    tasa = bd.valor(f"SELECT tasa_nominal FROM tb_condicion_credito WHERE id_solicitud = {sid_nb}")
+    comprobar("Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto", (st1, st2, tasa) == (200, 200, "15.6"), f"{st1} {st2} {tasa}")
+
+    sid_nc, res = sin_buro(socio_libre(), 25, 50, 1, sueldo=220)
+    det = res.get("detalle") or {}
+    comprobar("Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación",
+              res.get("dictamen") == "RECHAZADO" and det.get("veredicto") == "RECHAZO POR CAPACIDAD" and res.get("pd") is None, f"{res.get('motivo')}")
+
+    # Póliza (ahorro pignorado) que cubre el monto, sin historial y sin ingresos para la cuota: el filtro de capacidad prevalece
+    con_ahorro = int(bd.valor("SELECT MIN(id_producto) KEEP (DENSE_RANK FIRST ORDER BY monto_minimo) FROM tb_producto_credito WHERE requiere_ahorro = 'S' AND activo = 'S'"))
+    minimo = float(bd.valor(f"SELECT monto_minimo FROM tb_producto_credito WHERE id_producto = {con_ahorro}"))
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                  AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0) ORDER BY 1""")]
+
+    def ahorro(cedula: str) -> float:
+        cuentas = ((api.llamar("GET", f"/core/socios/{cedula}", t["ASESOR"])[1] or {}).get("core") or {}).get("cuentas") or []
+        return sum(float(c["saldo"]) for c in cuentas if c["tipo"] in ("AHORRO_VISTA", "CERTIFICADO_APORTACION"))
+
+    cedula_pz = next((c for c in libres if ahorro(c) * 0.9 >= minimo), None)
+    if not cedula_pz:
+        omitir("Póliza sin buró y sin capacidad", f"ningún socio libre con ahorro para ${minimo}")
+    else:
+        for sueldo, dictamen, veredicto in ((300, "RECHAZADO", "NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD"),
+                                            (2600, "SUJETO_VERIFICACION", "ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ")):
+            _, res = sin_buro(cedula_pz, con_ahorro, minimo, 12, sueldo=sueldo, activos={"bienesInmuebles": 40000})
+            det = res.get("detalle") or {}
+            comprobar(f"Póliza que cubre el monto, sin buró, sueldo ${sueldo}: {dictamen}",
+                      res.get("dictamen") == dictamen and det.get("veredicto") == veredicto
+                      and (det.get("riesgo") or {}).get("dictamenEstadistico") == "BACK_TO_BACK", f"{res.get('dictamen')} {res.get('motivo')}")
+
     # Control de la plataforma para E y F: Docker (contenedores) o Kubernetes (réplicas y pods), mismas comprobaciones.
     plataforma = "docker" if a.ml_contenedor else ("k8s" if a.k8s_namespace else None)
 

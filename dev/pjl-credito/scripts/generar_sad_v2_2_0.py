@@ -213,8 +213,10 @@ D.antes(leyenda(158, '6. VISTA LÓGICA'),
     ], [1960, 2700, 2300, 2400]),
     p('Los pesos de las variables nuevas no se inventan: se estiman con datos históricos de la cooperativa. El camino previsto es ampliar el GLM v15, que es explicable, y comparar AUC y calibración con y sin las variables '
       'alternativas, en general y en el segmento de negocio propio.'),
-    v('Socio sin historial en el buró', 'si AVAL no tiene score del socio, el sistema no supone uno. La PD maestra usa solo la PD interna y el dictamen es Sujeto a Verificación: nunca se aprueba de forma automática ni se rechaza por riesgo. '
-      'Los filtros objetivos (edad, mora, listas, capacidad, endeudamiento y elegibilidad) siguen rechazando. Decisión: ADR 0008.'),
+    v('Socio sin historial en el buró', 'si AVAL no tiene score del socio, el sistema no supone uno. Primero se aplican los filtros objetivos (edad, mora, listas, capacidad, endeudamiento y elegibilidad), que siguen rechazando aunque una póliza cubra el monto. '
+      'Si los pasa, el dictamen es Sujeto a Verificación: nunca se aprueba de forma automática ni se rechaza por riesgo. En el KISS la PD maestra usa solo la PD interna. Decisión: ADR 0008.'),
+    v('Nanocrédito sin historial', 'su PD sale de un puntaje en el que el buró vale 40 de 100, así que sin buró la PD, el score, la categoría y la TNA óptima quedan no determinados. La capacidad se valida con el flujo. '
+      'El comité ve el puntaje disponible, sobre 60, y el monto que soporta el flujo. Usar otra PD exige una calibración aprobada por Riesgos.'),
     v('Buró sin respuesta', 'no equivale a no tener historial. La consulta falla con un error, la solicitud conserva su etapa y el analista la repite.'),
     v('Decisión pendiente de Riesgos', 'reducir el peso del buró cuando el historial es corto, o dar al socio sin historial un cupo inicial automático, cambia la fórmula 60/40. Requiere una política y parámetros aprobados; el sistema no lo aplica.'))
 
@@ -233,7 +235,7 @@ D.antes(B[158],
         ['0006', 'Kubernetes y programador con candado en Oracle.', 'Con varias réplicas, cada tarea diaria la ejecuta una sola.', 'Aceptada'],
         ['0007', 'core-api en Spring Boot 4.1.3 y Groovy 5, en lugar de 3.5 y 4.', 'Cierra CVE-2026-47884 y CVE-2026-47890, que no tienen corrección pública en la línea 3.5.',
          'Aceptada técnicamente. Pendiente de aprobación arquitectónica'],
-        ['0008', 'El socio sin historial en el buró pasa a verificación manual.', 'No se imputa un score. La PD maestra es la PD interna. Sustituye un valor supuesto de 600 que permitía decidir sin una persona.',
+        ['0008', 'El socio sin historial en el buró pasa a verificación manual.', 'No se imputa un score. La PD maestra es la PD interna; en el Nanocrédito queda no determinada. Sustituye un valor supuesto de 600 que permitía decidir sin una persona.',
          'Aceptada técnicamente. Pendiente de ratificación de Riesgos'],
     ], [700, 3000, 3760, 1900]),
     p('Sobre el ADR 0007: si se rechaza, core-api vuelve a Spring Boot 3.5 y quedan abiertas las dos vulnerabilidades críticas, porque su corrección en esa línea solo existe con '
@@ -409,7 +411,7 @@ D.despues(B[323],
         ['App nativa', 'Código React Native con almacén seguro y Certificate Pinning', 'Cuentas de tienda, firma y huellas del certificado', 'Paquete publicado'],
         ['Base histórica', 'Inspección, respaldo, migración y conciliación de tb_dictamen_scoring', 'Estructura y extracto reales', 'Conciliación firmada por el DBA'],
         ['Variables alternativas', 'Campos del negocio y de la vivienda en el formulario, y métricas de aprobación y mora por segmento', 'Historial con ingresos, antigüedad y ventas del negocio, movimientos de cuenta y solicitudes rechazadas', 'Comparación del modelo con y sin estas variables'],
-        ['Política de riesgo', 'Verificación manual del socio sin historial (ADR 0008)', 'Regla para el socio sin historial o con historial corto; ratificación del 60/40, del buró en el Nanocrédito y de las variables sensibles', 'Acta de Riesgos y Legal'],
+        ['Política de riesgo', 'Verificación manual del socio sin historial (ADR 0008)', 'Regla para el socio sin historial o con historial corto, y PD del Nanocrédito sin buró; ratificación del 60/40, del buró en el Nanocrédito y de las variables sensibles', 'Acta de Riesgos y Legal'],
         ['Decisiones', 'ADR 0007 y 0008, y esta propuesta', 'Aprobación de arquitectura; alcance de CU-5.1 (a) y (b); rol de CU-4.3', 'Acta y versión oficial del SAD'],
     ], [1700, 2500, 2760, 2400]),
     v('Orden sugerido', 'aprobar la arquitectura y los parámetros; conectar las integraciones en UAT; migrar los datos históricos; hacer un piloto con personal autorizado; pasar a producción; y medir durante 30 días.'),
@@ -428,8 +430,8 @@ D.despues(B[329],
     *D.figura('10.3', 'Modelo de datos: evaluación, decisión, crédito, cartera y tablas de apoyo.', png('er-3')))
 rep('(vector de variables internas y externas para scoring-ml y KISS GLM v15)', '(vector de variables internas y externas; la Tabla 10.2 indica qué motor usa cada una)', ambito=B[329])
 T = B[335]
-rep('PD interna (scoring-ml XGBoost o GLM v15) y PD Buró AVAL.', 'PD interna (scoring-ml XGBoost, GLM v15 o nivel del Nanocrédito) y PD Buró AVAL. Sin historial en el buró, pd_buro repite pd_interna (Sección 4.7).', ambito=T)
-D.agregar_fila(T, ['modelo', 'VARCHAR2(40)', 'No', '-', 'Motor y versión que calculó la evaluación: glm-kiss-v15, el modelo de scoring-ml seguido de «+glm-v15», o nano-digital-v2-h6040.'])
+rep('PD interna (scoring-ml XGBoost o GLM v15) y PD Buró AVAL.', 'PD interna (scoring-ml XGBoost, GLM v15 o nivel del Nanocrédito) y PD Buró AVAL. Sin historial en el buró, pd_buro repite pd_interna; en el Nanocrédito las tres PD llevan un relleno que las vistas ocultan (Sección 4.7).', ambito=T)
+D.agregar_fila(T, ['modelo', 'VARCHAR2(40)', 'No', '-', 'Motor y versión que calculó la evaluación: glm-kiss-v15, el modelo de scoring-ml seguido de «+glm-v15», nano-digital-v2-h6040, o nano-digital-v2-sin-pd si la PD no se pudo determinar.'])
 D.agregar_fila(T, ['detalle', 'CLOB (JSON)', 'Sí', '-', '5 C\'s, capacidad, pricing, veredicto, origen de la PD interna y de la PD del buró, y pesos aplicados.'])
 D.despues(B[338],
     h3('Columnas y tablas de apoyo añadidas'),
@@ -490,8 +492,8 @@ D.antes(leyenda(347, '12. SEGURIDAD'),
       'iac/observabilidad/inclusion-y-cartera.sql. No fijan una meta: la línea base y los umbrales los aprueba Riesgos.'),
     D.pie_tabla('Tabla 11.3. Indicadores de inclusión y calidad de cartera, sin meta aprobada.'),
     D.tabla(['Indicador', 'Cómo se mide', 'Qué falta'], [
-        ['Aprobación por segmento', 'Aprobadas entre resueltas, para socios con negocio propio y el resto, con y sin historial en el buró.', 'Tasa de aprobación anterior al sistema.'],
-        ['Rechazos automáticos por causa', 'Por filtro de política o por riesgo, cada mes. Un rechazo automático cierra la solicitud, así que el comité no lo revierte: para detectar errores, Riesgos revisa una muestra.', 'Tamaño y frecuencia de la muestra.'],
+        ['Aprobación por segmento', 'Aprobadas entre resueltas, para socios con negocio propio y el resto, con historial en el buró, sin él, sin consulta o sin información suficiente.', 'Tasa de aprobación anterior al sistema.'],
+        ['Rechazos automáticos por causa', 'Por elegibilidad, política, capacidad o riesgo, cada mes. Un rechazo automático cierra la solicitud, así que el comité no lo revierte: para detectar errores, Riesgos revisa una muestra.', 'Tamaño y frecuencia de la muestra.'],
         ['Mora por cosecha', 'Créditos que superaron 30 y 90 días de atraso, por trimestre de desembolso.', 'Mora histórica por cosecha y segmento.'],
         ['Calibración en operación', 'PD estimada frente al impago observado, por modelo y categoría A–E.', 'Al menos un año de operación.'],
         ['Evaluación retrospectiva', 'Aplicar el motor a solicitudes históricas aprobadas y rechazadas. De las rechazadas se sabe cuántas cambiarían de dictamen, no cuántas habrían pagado.', 'Solicitudes históricas con sus datos, incluidas las rechazadas.'],

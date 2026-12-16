@@ -70,3 +70,16 @@ Rama `feat/scoring-sin-historial-buro`, con PR hacia `staging`.
 | SAD v2.2.0 (propuesta) | Sección 4.7; tablas 4.3, 10.2 y 11.3; límites de los modelos y del 60/40; diagramas 4.7, 7.3 y 10.3 |
 
 No cambian los pesos, los umbrales, el esquema ni el estado de ningún requisito.
+
+## Correcciones de la revisión técnica (2026-12-16)
+
+| Área | Cambios |
+|---|---|
+| Nanocrédito sin buró | PD, score, categoría y TNA óptima «no determinados» (modelo `nano-digital-v2-sin-pd`). Antes recibía la PD de rechazo de 22 %. La capacidad se valida con el flujo: antes, un cupo de 0 por falta de nivel no distinguía a quien no puede pagar |
+| Póliza sin buró | Los filtros de capacidad y endeudamiento prevalecen. Antes la póliza los saltaba. Se corrigió el caso de prueba que daba eso por bueno |
+| Vistas | `V_BANDEJA_SOLICITUDES`, `V_EXPEDIENTE_SOLICITUD`, `V_EVALUACION_SCORING` y `V_DECISION_CREDITO` ocultan el relleno. Migración `2026-12-16_pd_no_determinada`, con validación y reversión |
+| INC-01 | Cuatro clases: `BURO`, `SIN_HISTORIAL`, `SIN_CONSULTA` e `INFORMACION_INSUFICIENTE`. Una evaluación antigua sin score real ya no cuenta como «con buró». INC-01b cuenta las fallas del buró |
+| INC-02 | Categorías excluyentes que suman el total: aprobadas, verificación, elegibilidad, política, capacidad, riesgo y no clasificable. El rango y la antigüedad van en elegibilidad. Las columnas cambian; ningún programa las consumía |
+| Pantallas | El expediente muestra «No determinado» y el puntaje disponible |
+
+Con buró, los motores dan el mismo resultado que antes en 4.000 casos sintéticos. No cambian los pesos, los umbrales, los parámetros ni el estado de ningún requisito.

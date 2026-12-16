@@ -153,6 +153,50 @@ describe('expediente: etapas 1 a 3', () => {
     expect(p.texto).not.toContain('PD maestra (60/40)');
   });
 
+  it('el comité no ve indicadores artificiales en un Nanocrédito sin PD determinada', async () => {
+    const p = await abrir('COMITE', {
+      idEtapa: 4,
+      idSubetapa: '4.2',
+      estado: 'EN_COMITE',
+      dictamen: 'SUJETO_VERIFICACION',
+      score: null,
+      categoriaRiesgo: null,
+      probabilidadDefault: null,
+      pdInterna: null,
+      pdBuro: null,
+      tasaRaroc: 15.6,
+      modelo: 'nano-digital-v2-sin-pd',
+      detalleEvaluacion: {
+        metodologia: 'Nanocrédito Digital v2',
+        veredicto: 'ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ',
+        puntaje: { buro: 0, capacidad: 22, estabilidad: 14, inclusion: 5, total: 41, maximo: 60 },
+        cupo: { nivel: null, final: null, plazo: 4, flujo: 387 },
+        riesgo: {
+          fuentePdInterna: 'NO_DETERMINADA',
+          fuentePdBuro: 'SIN_HISTORIAL',
+          pdInterna: null,
+          pdMaestra: null,
+        },
+        pricing: { lgd: 0.65, perdidaEsperada: null, tnaOptima: null, tasaAplicable: 0.156 },
+      },
+    });
+    await p.clic('#tab-evaluacion');
+    const panel = p.uno('#panel-evaluacion');
+    const texto = panel.textContent!.replace(/\s+/g, ' ');
+    expect(texto).toContain('No determinado.');
+    expect(texto).toContain('41 de 60 · sin nivel');
+    expect(texto).toContain('Monto que soporta el flujo (sin cupo asignado)');
+    expect(texto).toContain('387');
+    expect(texto).toContain('65 % · no determinada');
+    expect(panel.querySelector('.score')).toBeNull();
+    expect(panel.querySelector('pjl-riesgo')).toBeNull();
+    expect(panel.querySelector('.escala')).toBeNull();
+    expect(panel.querySelector('dd.negativo')).toBeNull();
+    expect(texto).not.toContain('60/40');
+    expect(texto).not.toContain('PD interna');
+    expect(texto).not.toContain('Cupo final');
+  });
+
   it('muestra la evaluación, los datos y la línea de tiempo', async () => {
     const p = await abrir('RIESGO', {
       idEtapa: 4,

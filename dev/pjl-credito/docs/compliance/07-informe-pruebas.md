@@ -286,3 +286,24 @@ Pruebas del cambio descrito en el [ADR 0008](../adr/0008-socio-sin-historial-bur
 La primera corrida de riesgo dio 72/73: el caso de prueba nuevo declaraba pocos bienes y el filtro de endeudamiento del 70 % lo rechazó, como debía. Se corrigió el dato de prueba, no el motor.
 
 No se repitieron Kubernetes, WAF, DAST, Trivy ni la prueba en navegador: su evidencia es del código anterior a este cambio.
+
+## 26. Correcciones de la revisión técnica (2026-12-16)
+
+Cinco observaciones sobre el [ADR 0008](../adr/0008-socio-sin-historial-buro.md) y los indicadores INC-01 e INC-02. Pila Docker propia, creada desde cero con las imágenes reconstruidas, datos sintéticos e integraciones simuladas.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| JUnit de core-api | 96/96 | [junit](evidencias/junit-core-api-2026-12-16-revision.log) |
+| INC-01 e INC-02 en Oracle, con datos controlados | 34/34 | [sql](evidencias/inclusion-cartera-2026-12-16-revision.log) |
+| Migraciones: ida, vuelta, repetición y bloqueo | 15/15 pasos | [migraciones](evidencias/migraciones-2026-12-16-revision.log) |
+| Validaciones del esquema, con una evaluación sin PD guardada | 8/8 | [validación](evidencias/validacion-oracle-2026-12-16-revision.log) |
+| E2E CU-01 a CU-06 | 32/32 | [flujo](evidencias/e2e-flujo-docker-2026-12-16-revision.log) |
+| E2E de riesgo A–L | 80/80 (7 nuevas) | [riesgos](evidencias/e2e-riesgos-docker-2026-12-16-revision.log) |
+| Navegador real | 42/42 | [navegador](evidencias/navegador-docker-2026-12-16-revision.log) |
+| CI local: formato, tipos, Vitest (51 y 29), contratos, CodeNarc, SpotBugs, Semgrep, secretos, IaC y Trivy | Correcta | [ci](evidencias/ci-local-2026-12-16-revision.log) |
+
+Además, los motores dieron el mismo resultado antes y después en 4.000 casos sintéticos **con** buró (2.000 de cada uno). Es una comprobación de regresión, no una calibración.
+
+La prueba de migraciones encontró un error en la migración nueva: no hallaba `04_vistas.sql` al ejecutarla como indica el README. Se corrigió antes de la corrida final.
+
+Los montos e ingresos son datos de prueba: no validan ninguna política. No se repitieron Kubernetes, WAF ni DAST: su evidencia es del código anterior.
