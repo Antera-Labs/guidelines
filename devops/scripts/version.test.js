@@ -34,3 +34,10 @@ test('zonaEquipo: America/Guayaquil por defecto, configurable con TZ_EQUIPO', ()
   assert.equal(v.zonaEquipo({}), 'America/Guayaquil');
   assert.equal(v.zonaEquipo({ TZ_EQUIPO: 'UTC' }), 'UTC');
 });
+
+test('proximaVersion: minor siguiente a la última estable', () => {
+  const r = v.proximaVersion(['v1.0.0', 'v2.0.1', 'v2.1.0-rc.1']);
+  assert.equal(r.ultima.tag, 'v2.0.1');
+  assert.equal(r.proxima, '2.1.0');
+  assert.equal(v.proximaVersion(['otro']), null);
+});

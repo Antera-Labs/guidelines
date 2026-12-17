@@ -179,7 +179,7 @@ function seccionDocumentos({ documentos, truncado, blobUrl }) {
   return ['### Documentación', ...lineas, ''];
 }
 
-function renderizarNotas({ prs, documentos = [], truncado = false, blobUrl = null, titulo = null, subtitulo = '', compareUrl = null }) {
+function renderizarNotas({ prs, documentos = [], truncado = false, blobUrl = null, titulo = null, subtitulo = '', compareUrl = null, calidadUrl = null }) {
   const lineas = [];
   if (titulo) lineas.push(`## ${titulo}`, '');
 
@@ -195,6 +195,7 @@ function renderizarNotas({ prs, documentos = [], truncado = false, blobUrl = nul
 
   const pie = [subtitulo];
   if (compareUrl) pie.push(`[Ver cambios](${compareUrl})`);
+  if (calidadUrl) pie.push(`[Calidad en SonarQube Cloud](${calidadUrl})`);
   const meta = pie.filter(Boolean).join(' · ');
   if (meta) lineas.push(`<sub>${meta}</sub>`);
 

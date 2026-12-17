@@ -11,10 +11,10 @@ function contexto(sha, ref = 'refs/heads/main') {
   return { repo: { owner: 'org', repo: 'repo' }, sha, ref, serverUrl: 'https://github.com' };
 }
 
-async function correr(fn, estado, ctx) {
+async function correr(fn, estado, ctx, env = {}) {
   const github = crearGithub(estado);
   const { core, estado: salida } = crearCore();
-  await fn({ github, context: ctx, core, ahora: AHORA });
+  await fn({ github, context: ctx, core, ahora: AHORA, env });
   return { github, salida };
 }
 
@@ -45,6 +45,17 @@ test('promoción fusionada: publica v1.1.0 con las notas', async () => {
   assert.match(release.body, /### Documentación\n- Modificado: \[docs\/DAS\.md\]\(https:\/\/github\.com\/org\/repo\/blob\/v1\.1\.0\/docs\/DAS\.md\)/);
   assert.deepEqual(salida.outputs, { publicado: 'true', version: '1.1.0', tag: 'v1.1.0' });
   assert.doesNotMatch(salida.summary, /Falta sincronizar/);
+});
+
+test('con SONAR_PROJECT_KEY: las notas enlazan a las versiones en SonarQube Cloud', async () => {
+  const { github } = await correr(publicar, promocion(), contexto('m1'), { SONAR_PROJECT_KEY: 'Org_repo' });
+  const [release] = github.escrituras('createRelease');
+  assert.match(release.body, /\[Calidad en SonarQube Cloud\]\(https:\/\/sonarcloud\.io\/project\/activity\?id=Org_repo&category=VERSION\)/);
+});
+
+test('sin SONAR_PROJECT_KEY: las notas no enlazan a Sonar', async () => {
+  const { github } = await correr(publicar, promocion(), contexto('m1'));
+  assert.doesNotMatch(github.escrituras('createRelease')[0].body, /SonarQube/);
 });
 
 test('etiqueta version:mayor en la promoción: publica major', async () => {

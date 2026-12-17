@@ -1,4 +1,4 @@
-name: CI/CD
+name: CI/CD · Verificación, release y calidad
 
 # Pipeline del System-Monorepo (SAD § 8.2, capa 7 DevOps):
 #   PR y push   CI por proyecto afectado (devops/scripts/detect-projects.sh):
@@ -7,9 +7,15 @@ name: CI/CD
 #               Compose y seguridad/LOPDP.
 #   push main   además, el release: tag vX.Y.Z, notas y artefactos (release.yml
 #               → build.yml). El build solo se genera ahí: no hay deploy.
+#   push staging  además, el análisis de SonarQube Cloud con la próxima
+#               versión (sonarqube.yml): staging es la rama principal en Sonar.
 #
 # Check requerido: `ci-ok` (rulesets de staging y main). Resume a los demás
-# jobs: un proyecto sin cambios (job omitido) no bloquea. No renombrarlo.
+# jobs: un proyecto sin cambios (job omitido) no bloquea. No renombrarlo: su
+# nombre es el contexto del check (es el único job sin `name:` descriptivo).
+#
+# Los nombres llevan la etapa para leer el grafo de un vistazo:
+#   1 detectar · 2 verificar (en paralelo) · 3 ci-ok · 4 release y Sonar.
 
 on:
   pull_request:
@@ -41,6 +47,7 @@ env:
 
 jobs:
   detect:
+    name: "1 · Detectar proyectos afectados"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -71,7 +78,7 @@ jobs:
   ui:
     needs: detect
     if: needs.detect.outputs.ui != '[]'
-    name: ui (${{ matrix.app.nombre }})
+    name: "2 · App ${{ matrix.app.nombre }}: formato, lint, tipos y pruebas"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -128,7 +135,7 @@ jobs:
   servicio:
     needs: detect
     if: needs.detect.outputs.servicios != '[]'
-    name: servicio (${{ matrix.svc.nombre }})
+    name: "2 · Servicio ${{ matrix.svc.nombre }}: pruebas y CodeNarc"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -182,7 +189,7 @@ jobs:
   python:
     needs: detect
     if: needs.detect.outputs.python != '[]'
-    name: python (${{ matrix.svc.nombre }})
+    name: "2 · Servicio Python ${{ matrix.svc.nombre }}: pytest"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -210,7 +217,7 @@ jobs:
   producto:
     needs: detect
     if: needs.detect.outputs.productos != '[]'
-    name: producto (${{ matrix.prod.nombre }})
+    name: "2 · Producto ${{ matrix.prod.nombre }}: contrato de herramientas y Compose"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -330,7 +337,7 @@ jobs:
   integracion:
     needs: detect
     if: needs.detect.outputs.productos != '[]'
-    name: integración (${{ matrix.prod.nombre }})
+    name: "2 · Integración ${{ matrix.prod.nombre }}: Oracle, E2E y DAST"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -449,6 +456,7 @@ jobs:
         run: docker compose down -v
 
   pipeline:
+    name: "2 · Pipeline: pruebas de scripts, actionlint y shellcheck"
     needs: detect
     if: needs.detect.outputs.pipeline == 'true'
     runs-on: ubuntu-24.04
@@ -475,6 +483,7 @@ jobs:
 
   # Reglas de seguridad/LOPDP: corre siempre, no depende de qué cambió.
   seguridad:
+    name: "2 · Seguridad y LOPDP: archivos sensibles y dependencias"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -517,6 +526,7 @@ jobs:
   # en main publica la versión y sus artefactos; en staging solo resume lo
   # acumulado. Solo si el CI del mismo commit quedó en verde.
   release:
+    name: "4 · Release"
     needs: ci-ok
     if: github.event_name == 'push' && needs.ci-ok.result == 'success'
     uses: ./.github/workflows/release.yml
@@ -526,3 +536,15 @@ jobs:
       packages: write # imágenes en GHCR
       id-token: write # firma de procedencia (attestations)
       attestations: write
+
+  # SonarQube Cloud analiza staging (su rama principal en el plan Free) con
+  # la próxima versión. Encadenado con `uses:` por lo mismo que el release, y
+  # solo si el CI del commit quedó en verde. Los PRs los analiza sonarqube.yml.
+  sonar:
+    name: "4 · SonarQube Cloud (staging)"
+    needs: ci-ok
+    if: github.event_name == 'push' && github.ref == 'refs/heads/staging' && needs.ci-ok.result == 'success'
+    uses: ./.github/workflows/sonarqube.yml
+    secrets: inherit
+    permissions:
+      contents: read

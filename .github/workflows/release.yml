@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   publish:
+    name: "Publicar versión: tag y notas"
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -57,12 +58,15 @@ jobs:
         uses: actions/github-script@v9
         env:
           TZ_EQUIPO: ${{ vars.TZ_EQUIPO || 'America/Guayaquil' }}
+          # Con la clave, las notas enlazan a las versiones en SonarQube Cloud.
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
         with:
           script: |
             const { publicar } = require('./devops/scripts/release.js');
             await publicar({ github, context, core });
 
   artefactos:
+    name: "Construir artefactos"
     needs: publish
     # Versión nueva, o reintento manual de una ya publicada en este commit.
     if: needs.publish.outputs.tag != '' && (needs.publish.outputs.publicado == 'true' || github.event_name == 'workflow_dispatch')
@@ -76,6 +80,7 @@ jobs:
       attestations: write
 
   staging-summary:
+    name: "Resumir la próxima versión (staging)"
     if: github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
