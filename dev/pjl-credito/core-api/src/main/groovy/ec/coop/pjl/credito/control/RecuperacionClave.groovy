@@ -6,6 +6,8 @@ import ec.coop.pjl.credito.entidad.Bd
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
+import jakarta.mail.MessagingException
+import org.springframework.mail.MailException
 import org.springframework.mail.javamail.JavaMailSender
 import org.springframework.mail.javamail.MimeMessageHelper
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -166,13 +168,13 @@ class RecuperacionClaveServicio {
         try {
             def mensaje = correo.createMimeMessage()
             def h = new MimeMessageHelper(mensaje, true, 'UTF-8')
-            h.setFrom(remitente)
-            h.setTo(destino)
-            h.setSubject(asunto)
+            h.from = remitente
+            h.to = destino
+            h.subject = asunto
             h.setText(texto, html)
             correo.send(mensaje)
             log.info('Correo «{}» enviado a {}', asunto, enmascarar(destino))
-        } catch (Exception e) {
+        } catch (MailException | MessagingException e) {
             log.error('No se pudo enviar el correo «{}» a {}: {}', asunto, enmascarar(destino), e.message)
         }
     }

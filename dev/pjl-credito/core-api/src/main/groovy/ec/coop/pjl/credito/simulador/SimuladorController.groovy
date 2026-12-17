@@ -9,7 +9,15 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
-import org.springframework.web.bind.annotation.*
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestHeader
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -164,12 +172,12 @@ class SimuladorController {
                                       @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
         String id = evento.id as String
         if (!id || evento.specversion != '1.0' || !evento.type) {
-            return ResponseEntity.badRequest().body([error: 'No es un CloudEvent 1.0'] as Map)
+            return ResponseEntity.badRequest().body([error: 'No es un CloudEvent 1.0'])
         }
-        if (clave && clave != id) return ResponseEntity.badRequest().body([error: 'Idempotency-Key distinta del id del evento'] as Map)
+        if (clave && clave != id) return ResponseEntity.badRequest().body([error: 'Idempotency-Key distinta del id del evento'])
         boolean nuevo = eventosEsb.putIfAbsent(id, evento + [recibido: java.time.Instant.now().toString(), entregas: 1]) == null
         if (!nuevo) eventosEsb[id].entregas = (eventosEsb[id].entregas as int) + 1
-        ResponseEntity.status(nuevo ? HttpStatus.ACCEPTED : HttpStatus.OK).body([id: id, duplicado: !nuevo] as Map)
+        ResponseEntity.status(nuevo ? HttpStatus.ACCEPTED : HttpStatus.OK).body([id: id, duplicado: !nuevo])
     }
 
     @GetMapping('/esb/eventos')

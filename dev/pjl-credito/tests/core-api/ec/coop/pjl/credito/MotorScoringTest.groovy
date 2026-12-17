@@ -1,5 +1,11 @@
 package ec.coop.pjl.credito
 
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertNull
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
@@ -8,8 +14,6 @@ import ec.coop.pjl.credito.control.MotorScoring
 import ec.coop.pjl.credito.control.EvaluacionServicio
 import groovy.json.JsonSlurper
 import org.junit.jupiter.api.Test
-
-import static org.junit.jupiter.api.Assertions.*
 
 /** Metodología KISS GLM v15.0 y nanocrédito digital v2: las cifras esperadas salen de los módulos Excel de la cooperativa. */
 class MotorScoringTest {

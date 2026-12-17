@@ -1,6 +1,8 @@
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # X-Forwarded-For / -Proto solo de proxies internos (nginx, ingress): remoteAddr = IP real del cliente.
+  forward-headers-strategy: native
   error:
     include-message: always
 
