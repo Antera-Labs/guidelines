@@ -47,6 +47,15 @@ function siguiente(v, incremento) {
   }
 }
 
+// Versión que publicaría la próxima promoción staging → main: la minor
+// siguiente a la última estable. La usan el resumen de staging y el análisis
+// de SonarQube Cloud (sonar.projectVersion), así que no pueden diverger.
+// Devuelve { ultima, proxima } (proxima sin la v) o null sin tag base.
+function proximaVersion(tags) {
+  const ultima = ultimaEstable(tags);
+  return ultima ? { ultima, proxima: formatear(siguiente(ultima.version, 'minor')) } : null;
+}
+
 // ─── Fechas ───────────────────────────────────────────────────────────────
 // La fecha de un release se muestra en la zona del equipo (variable TZ_EQUIPO):
 // un merge a las 23:00 en Ecuador son las 04:00 UTC del día siguiente.
@@ -71,6 +80,7 @@ module.exports = {
   formatear,
   ultimaEstable,
   siguiente,
+  proximaVersion,
   zonaEquipo,
   formatoFecha,
 };

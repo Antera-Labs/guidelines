@@ -5,7 +5,7 @@
 // después build.yml. En staging no crea nada: solo resume en el job lo
 // acumulado desde el último release y la versión que saldría.
 
-const { ultimaEstable, siguiente, formatear, formatoFecha } = require('./version.js');
+const { ultimaEstable, siguiente, formatear, formatoFecha, proximaVersion } = require('./version.js');
 const { listarTags, prFusionadoEn, recolectarPRs, documentosEntre, renderizarNotas } = require('./release-notes.js');
 
 // Salidas del workflow (workflow_call): build.yml las usa para saber qué tag
@@ -22,7 +22,15 @@ async function notasDelRango({ github, owner, repo, base, head, blobUrl, ...rend
   return renderizarNotas({ prs, documentos, truncado, blobUrl, ...render });
 }
 
-async function publicar({ github, context, core, ahora = new Date() }) {
+// Análisis por versión en SonarQube Cloud. staging es la rama principal allá
+// (plan Free): la versión que se publica es la que llevó staging antes de la
+// promoción. Sin SONAR_PROJECT_KEY (Sonar sin configurar) no hay enlace.
+function calidadUrl(env) {
+  const clave = env.SONAR_PROJECT_KEY;
+  return clave ? `https://sonarcloud.io/project/activity?id=${encodeURIComponent(clave)}&category=VERSION` : null;
+}
+
+async function publicar({ github, context, core, ahora = new Date(), env = process.env }) {
   const { owner, repo } = context.repo;
   const sha = context.sha;
   const repoUrl = `${context.serverUrl}/${owner}/${repo}`;
@@ -73,6 +81,7 @@ async function publicar({ github, context, core, ahora = new Date() }) {
     blobUrl: `${repoUrl}/blob/${tag}`,
     subtitulo: `${origen} · ${formatoFecha(ahora)}`,
     compareUrl: `${repoUrl}/compare/${ultima.tag}...${tag}`,
+    calidadUrl: calidadUrl(env),
   });
 
   await github.rest.repos.createRelease({
@@ -102,12 +111,12 @@ async function publicar({ github, context, core, ahora = new Date() }) {
 async function resumenStaging({ github, context, core, ahora = new Date() }) {
   const { owner, repo } = context.repo;
   const repoUrl = `${context.serverUrl}/${owner}/${repo}`;
-  const ultima = ultimaEstable((await listarTags({ github, owner, repo })).map((t) => t.name));
-  if (!ultima) {
+  const proxima = proximaVersion((await listarTags({ github, owner, repo })).map((t) => t.name));
+  if (!proxima) {
     core.notice('No existe el tag base v1.0.0: corre devops/setup-repo.sh.');
     return;
   }
-  const proxima = formatear(siguiente(ultima.version, 'minor'));
+  const { ultima } = proxima;
   const notas = await notasDelRango({
     github,
     owner,
@@ -115,7 +124,7 @@ async function resumenStaging({ github, context, core, ahora = new Date() }) {
     base: ultima.tag,
     head: context.sha,
     blobUrl: `${repoUrl}/blob/${context.sha}`,
-    titulo: `Próxima versión: v${proxima} (sin publicar)`,
+    titulo: `Próxima versión: v${proxima.proxima} (sin publicar)`,
     subtitulo: `${formatoFecha(ahora)} · desde ${ultima.tag}`,
     compareUrl: `${repoUrl}/compare/${ultima.tag}...${context.sha}`,
   });

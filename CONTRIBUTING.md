@@ -74,11 +74,13 @@ Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado seg
 | Workflow | Cuándo | Qué revisa |
 |---|---|---|
 | `sast.yml` | Cada PR y push, y los lunes | **CodeQL** (Angular, React, Python, workflows) y, para Groovy, **CodeNarc** y **SpotBugs + FindSecBugs**. Todo queda en la pestaña *Security* |
-| `sonarqube.yml` | PRs hacia `main` y push a `main` | **SonarQube Cloud**: Quality Gate, seguridad y cobertura |
+| `sonarqube.yml` | PRs hacia `staging` y push a `staging` | **SonarQube Cloud**: Quality Gate (check `SonarQube Quality Gate`), seguridad y cobertura |
+| `sonar-reporte.yml` | Los lunes | Reporte de SonarQube Cloud: PDF en el run y resumen en un issue `reporte:sonar` |
 
 - Un PR no se puede fusionar si introduce alertas de CodeQL de severidad alta o crítica, o errores de CodeNarc (prioridad 1).
 - SpotBugs + FindSecBugs por ahora solo reporta: se vuelve bloqueante cuando se revise el ruido.
-- SonarQube Cloud gratuito solo analiza `main` y los PRs hacia `main`: la promoción y los hotfix pasan por él justo antes de publicarse.
+- Un PR hacia `staging` no se puede fusionar si no pasa el Quality Gate de SonarQube Cloud.
+- SonarQube Cloud gratuito analiza una sola rama: `staging`, donde se integra el trabajo. El «código nuevo» es lo que entró desde el último release. `main` no pasa por Sonar: la promoción ya lo pasó en `staging` y un hotfix entra con la sincronización `main → staging`.
 
 ## 5. Promoción (staging → main)
 
@@ -86,7 +88,7 @@ Cuando lo acumulado en staging esté listo para publicarse, quien lidere la prom
 
 1. Abre el PR con base `main` y compare `staging`.
 2. El check fija el título `chore(release): v1.X.0` y deja en su resumen la **vista previa de las notas**, con los documentos que cambiaron.
-3. Revisa, aprueba y espera los checks en verde (incluido SonarQube Cloud).
+3. Revisa, aprueba y espera los checks en verde. SonarQube Cloud no corre aquí: lo acumulado ya pasó su Quality Gate en `staging`.
 4. Fusiona con **Create a merge commit**. Es el único método permitido en main.
 5. `ci-cd.yml` publica `v1.X.0` y genera sus artefactos.
 

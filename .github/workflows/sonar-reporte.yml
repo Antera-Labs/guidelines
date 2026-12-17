@@ -1,0 +1,98 @@
+name: Reporte semanal de SonarQube Cloud
+
+# Cada lunes: issues nuevos de la semana en staging (la rama principal en
+# Sonar), Quality Gate, métricas y su variación. Lógica en
+# devops/scripts/sonar-reporte.js (Web API: api/issues/search con createdAfter).
+#   - PDF y HTML como artefacto del run (90 días).
+#   - Issue «Reporte Sonar · semana …» con la etiqueta reporte:sonar; cierra
+#     el de la semana anterior. Un reintento comenta en el mismo issue.
+# Sin el secreto SONAR_TOKEN el job se omite con un aviso.
+
+on:
+  schedule:
+    # Lunes 08:00 en Guayaquil (13:00 UTC).
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: "Días hacia atrás que cubre el reporte (1 a 90)"
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonar-reporte
+  cancel-in-progress: false
+
+jobs:
+  reporte:
+    name: "Reporte: consultar Sonar, PDF e issue"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write # crear el issue semanal y cerrar el anterior
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SALIDA: ${{ github.workspace }}/sonar-reporte
+    steps:
+      - name: Sin SONAR_TOKEN
+        if: env.SONAR_TOKEN == ''
+        run: |
+          echo "::notice::Falta el secreto SONAR_TOKEN: no hay reporte. Ver devops/README.md § SonarQube Cloud."
+          echo "Reporte de SonarQube Cloud omitido: falta el secreto \`SONAR_TOKEN\`." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/checkout@v7
+        if: env.SONAR_TOKEN != ''
+        with:
+          sparse-checkout: devops/scripts
+          persist-credentials: false
+
+      - name: Consultar SonarQube Cloud
+        id: datos
+        if: env.SONAR_TOKEN != ''
+        uses: actions/github-script@v9
+        env:
+          DIAS: ${{ inputs.dias || 7 }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          TZ_EQUIPO: ${{ vars.TZ_EQUIPO || 'America/Guayaquil' }}
+        with:
+          script: |
+            const { generar } = require('./devops/scripts/sonar-reporte.js');
+            await generar({ core, context });
+
+      # El Chrome que ya trae el runner: sin dependencias nuevas. Con su
+      # sandbox activo (sin --no-sandbox), aunque solo abre el HTML que genera
+      # este workflow, con todo el contenido escapado.
+      - name: Imprimir a PDF
+        if: env.SONAR_TOKEN != ''
+        env:
+          NOMBRE: ${{ steps.datos.outputs.nombre }}
+        run: |
+          google-chrome --headless=new --disable-gpu --no-pdf-header-footer \
+            --print-to-pdf="$SALIDA/$NOMBRE.pdf" "file://$SALIDA/$NOMBRE.html"
+          test -s "$SALIDA/$NOMBRE.pdf"
+
+      - name: Subir el reporte
+        if: env.SONAR_TOKEN != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.datos.outputs.nombre }}
+          path: |
+            ${{ env.SALIDA }}/*.pdf
+            ${{ env.SALIDA }}/*.html
+          retention-days: 90
+
+      - name: Publicar el issue
+        if: env.SONAR_TOKEN != ''
+        uses: actions/github-script@v9
+        env:
+          TITULO: ${{ steps.datos.outputs.titulo }}
+          ARCHIVO: ${{ env.SALIDA }}/${{ steps.datos.outputs.nombre }}.md
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { publicarIssue } = require('./devops/scripts/sonar-reporte.js');
+            await publicarIssue({ github, context, core, titulo: process.env.TITULO, cuerpo: fs.readFileSync(process.env.ARCHIVO, 'utf8') });

@@ -6,7 +6,7 @@ Pipelines CI/CD DevSecOps del repositorio (SAD § 8.2, capa 7: `/.github` y `/de
 
 | Ruta | Contenido |
 |---|---|
-| `.github/workflows/` | Los 7 workflows (abajo) |
+| `.github/workflows/` | Los 8 workflows (abajo) |
 | `.github/rulesets/` | Protección de `main`, `staging` y los tags `v*`, y nombres de rama permitidos |
 | `.github/labeler.yml` | Etiquetas por carpeta, incluida `docs` |
 | `.github/codeql/codeql-config.yml` | Consultas `security-extended` y rutas ignoradas |
@@ -20,9 +20,11 @@ flowchart LR
   PR[PR a staging o main] --> POL[pr-policy.yml<br/>check pr-policy]
   PR --> CI[ci-cd.yml<br/>check ci-ok]
   PR --> SAST[sast.yml<br/>CodeQL · CodeNarc · SpotBugs]
-  PRM[PR a main] --> SQ[sonarqube.yml<br/>Quality Gate]
-  PUSH[push a main] --> CI
+  PRS[PR a staging] --> SQ[sonarqube.yml<br/>check SonarQube Quality Gate]
+  PUSH[push a staging o main] --> CI
   CI -->|ci-ok verde| REL[release.yml<br/>tag vX.Y.Z + notas]
+  CI -->|ci-ok verde, staging| SQ
+  CRON[lunes] --> REP[sonar-reporte.yml<br/>PDF + issue semanal]
   REL --> BUILD[build.yml<br/>artefactos e imágenes]
   RB[rollback.yml<br/>manual] --> BUILD
 ```
@@ -30,14 +32,17 @@ flowchart LR
 | Workflow | Cuándo | Qué hace |
 |---|---|---|
 | `pr-policy.yml` | PR a `staging`/`main` | Rama, título, issue opcional y vista previa de la promoción. Sin comentarios en el PR |
-| `ci-cd.yml` | PR y push a `staging`/`main` | CI por proyecto afectado. En `main`, encadena el release |
+| `ci-cd.yml` | PR y push a `staging`/`main` | CI por proyecto afectado. En `main`, encadena el release; en `staging`, el análisis de Sonar |
 | `sast.yml` | PR, push y semanal | CodeQL; para Groovy, CodeNarc y SpotBugs + FindSecBugs (SARIF a *Security*) |
-| `sonarqube.yml` | PR a `main` y push a `main` | SonarQube Cloud con cobertura y Quality Gate |
+| `sonarqube.yml` | PR a `staging`, y push a `staging` desde `ci-cd.yml` | SonarQube Cloud con cobertura, Quality Gate y la próxima versión como `sonar.projectVersion` |
+| `sonar-reporte.yml` | Lunes 08:00 (Guayaquil) y manual | Reporte de SonarQube Cloud con la Web API: issues nuevos, Quality Gate y métricas. PDF como artefacto e issue `reporte:sonar` |
 | `release.yml` | Desde `ci-cd.yml` | Tag, GitHub Release con notas y sección Documentación |
 | `build.yml` | Desde `release.yml` o `rollback.yml` | El único build de producción: archivos, imágenes, SHA256SUMS, procedencia |
 | `rollback.yml` | Manual | Reactiva una versión anterior; revert de código opcional |
 
 `GITHUB_TOKEN` no dispara otros workflows, por eso release y build se encadenan con `uses:` y `needs:`, no con eventos.
+
+Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, **2** verificar en paralelo (apps, servicios, productos, pipeline, seguridad), **3** `ci-ok` y **4** release y SonarQube Cloud. `ci-ok`, `pr-policy` y `SonarQube Quality Gate` son contextos de checks obligatorios en los rulesets: renombrarlos exige actualizar `.github/rulesets/` y correr `setup-repo.sh`.
 
 ## Cumplimiento del SAD (§ 8.2, capa 7)
 
@@ -46,7 +51,7 @@ flowchart LR
 | Workflows YAML (`.github/workflows/ci-cd.yml`) | `ci-cd.yml` como pipeline principal, más los workflows especializados | Hecho |
 | Compilación | Solo en el release (`build.yml`), por decisión del equipo: los PRs no generan builds | Hecho |
 | Pruebas unitarias/integración | `npm test` (Vitest), `./gradlew test` y `pytest` (servicios Python) en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
-| Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) | Hecho, falta el token (§ Puesta en marcha) |
+| Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) sobre `staging`, la rama de integración; reporte semanal en `sonar-reporte.yml` | Hecho, falta el token (§ Puesta en marcha) |
 | Reportes de calidad/seguridad (SAST) | CodeQL, CodeNarc y SpotBugs + FindSecBugs en *Security*; Sonar | Hecho |
 | Reportes de cobertura | `test:coverage` (lcov) en SonarQube Cloud y como artefacto | Hecho (web). movil y core-api: pendiente |
 | Reportes DAST | Requiere un entorno desplegado | Pendiente: no hay QA desplegado |
@@ -68,7 +73,16 @@ flowchart LR
 
 ## Decisiones
 
-- **`main` es la rama por defecto** y el trabajo entra por `staging`. SonarQube Cloud gratuito solo analiza la rama principal y los PRs hacia ella, así que analiza justo lo que se publica.
+- **`main` es la rama por defecto** y el trabajo entra por `staging`.
+- **SonarQube Cloud analiza `staging`.** El plan Free analiza una sola rama y los PRs hacia ella. En Sonar, la rama principal se renombró a `staging`, donde se integra el trabajo. `main` no se analiza: la promoción ya pasó el Quality Gate en `staging`, y un hotfix entra a Sonar con la sincronización `main → staging`.
+- **«Código nuevo» por versión.** Definición *Previous version*. Cada análisis de `staging` envía la próxima versión (`version-sonar.js`, la misma del resumen de staging): el código nuevo es lo acumulado desde el último release y vuelve a cero con cada promoción. Las notas de cada release enlazan a las versiones en Sonar.
+- **Reporte semanal sin correo.** El PDF queda como artefacto (90 días) y el resumen en un issue `reporte:sonar`; cada issue nuevo cierra el anterior. No publica el autor de los issues (correo del commit): el repo es público.
+- **Advertencias de SonarQube Cloud que se aceptan:**
+  - *Gradle project without prior build output*: el scanner ve `build.gradle` y prepara el análisis de Java, pero el repo no tiene código Java (core-api es Groovy, que Sonar no analiza). No afecta los resultados.
+  - *Data Dictionary is not configured for the PLSQL analyzer*: cuatro reglas de PL/SQL (S3641, S3921, S3651, S3618) necesitan conectarse a un Oracle con el esquema durante el análisis (`sonar.plsql.jdbc.*`). El job de Sonar no levanta Oracle; el esquema lo valida el job de integración. El resto de las reglas de PL/SQL sí corre.
+  - *Cannot parse tsconfig*: los `tsconfig*.json` de Angular llevan comentarios; Sonar los lee como JSON estricto y los salta. TypeScript los usa igual.
+- **Alcance del análisis solo con `sonar.exclusions`.** SonarQube Cloud analiza todo el proyecto y ya no acepta `sonar.sources`, `sonar.tests` ni `sonar.test.inclusions`. La lista está en `SONAR_EXCLUSIONES` (`sonarqube.yml`) e incluye imágenes, binarios, Office y logs, que antes daban errores de codificación.
+- **Dependencias de Python con lock y hashes.** El CI instala con `pip install --require-hashes --only-binary :all:` desde archivos `.lock`: versiones resueltas fijas, incluidas las transitivas, y solo wheels, sin ejecutar `setup.py` de terceros (reglas de Sonar `githubactions:S8541` y `S8544`). Ver § Dependencias de Python.
 - **Sin bot que comente:** `pr-policy` deja el resultado en su check. Sí ajusta títulos, el `Closes #N` del issue opcional y las etiquetas.
 - **El build solo en el release.** Contrapartida: un error que solo aparece al compilar (p. ej. una plantilla de Angular) se detecta en `main` después de fusionar la promoción, no antes. Si pasa, el release sale sin artefactos. Si fue un fallo pasajero, basta con *Re-run failed jobs*; si es del código, se corrige con un hotfix, que publica la versión siguiente con sus artefactos.
 - **Las herramientas del producto mandan.** Las versiones de JDK y Node salen de `mise.toml` (`jdx/mise-action`), y el CI corre `scripts/run-tests.sh contrato`, el mismo chequeo con que arranca `make test`.
@@ -76,6 +90,24 @@ flowchart LR
 - **SpotBugs + FindSecBugs solo reporta** hasta revisar el ruido. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 1 hallazgo (`SERVLET_HEADER` en `UsuarioActual.groovy`).
 - **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección; el criterio es fijo (sin variable que lo rebaje, sin exclusiones ni `.trivyignore`).
 - **Jobs de release sin cachés:** un job que publica no restaura nada que un PR haya podido escribir.
+
+## Dependencias de Python
+
+Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). Al lado va su `.lock`, generado con [uv](https://docs.astral.sh/uv/) para Linux x86_64 y Python 3.12 (la versión del `Dockerfile` de scoring-ml), con hashes:
+
+| Lock (en `dev/pjl-credito/`) | Entrada | Lo usa |
+|---|---|---|
+| `scoring-ml/requirements-dev.lock` | `scoring-ml/requirements-dev.txt` | `ci-cd.yml`, job de servicios Python |
+| `tests/scripts/requirements.lock` | `tests/scripts/requirements.txt` | `ci-cd.yml`, pruebas de los generadores |
+| `tests/cobertura-python.lock` | las dos anteriores juntas | `sonarqube.yml`, cobertura de Python (un solo entorno) |
+
+**Al cambiar un `requirements*.txt`, regenera su lock** (y el combinado si es una de sus entradas). El comando exacto está en la cabecera de cada `.lock`; desde `dev/pjl-credito`:
+
+```bash
+uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: scoring-ml/requirements-dev.txt -o scoring-ml/requirements-dev.lock
+```
+
+Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paquete nuevo no tiene hash. La imagen Docker de scoring-ml y los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
 
 ## Hallazgos al montar el pipeline
 
@@ -93,7 +125,10 @@ flowchart LR
    1. Entra a sonarcloud.io con GitHub, importa la organización `Antera-Labs` y el repo `guidelines`. Queda la organización `antera-labs` y la clave `Antera-Labs_guidelines`, los valores por defecto del workflow; si son otros, ajusta las variables `SONAR_ORGANIZATION` y `SONAR_PROJECT_KEY`.
       - SonarQube Cloud propone configurar Gradle (plugin `org.sonarqube` y `./gradlew build sonar`) porque encuentra `build.gradle`. **No lo sigas:** ese plugin analiza solo core-api, que es Groovy y Sonar no lo analiza, y reemplazaría el análisis del monorepo que hace `sonarqube.yml`.
    2. En el proyecto: *Administration → Analysis Method* → **apagar Automatic Analysis**.
-   3. Genera un token (*My Account → Security*) y guárdalo: `gh secret set SONAR_TOKEN --repo Antera-Labs/guidelines`.
+   3. *Branches*: **renombrar la rama principal de `main` a `staging`** (plan Free: es la única rama que se analiza).
+   4. *Administration → New Code*: **Previous version**. El primer análisis con versión marca todo como código nuevo; para evitar un Quality Gate en rojo, fija una vez *Specific version* con `api/new_code_periods/set` o espera a la siguiente promoción.
+   5. Genera un token (*My Account → Security*) y guárdalo: `gh secret set SONAR_TOKEN --repo Antera-Labs/guidelines`. Lo usan el análisis y el reporte semanal.
+   6. Vuelve a correr `devops/setup-repo.sh`: aplica el check `SonarQube Quality Gate` en el ruleset de `staging` y crea la etiqueta `reporte:sonar`.
 4. **GHCR:** tras el primer release, revisa en *Packages* que las imágenes sean públicas. Deberían heredar la visibilidad del repo; si no, cámbiala en la configuración de cada paquete, o el Compose del release no podrá descargarlas sin credenciales.
 
 ## Pendientes

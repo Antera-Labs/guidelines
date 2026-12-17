@@ -65,7 +65,8 @@ paso "Etiquetas"
     hotfix d93f0b "Corrección urgente directa a main (sube patch)" \
     sincronizacion c5def5 "Sincronización main → staging tras un hotfix" \
     dependencias bfdadc "Actualizaciones de Dependabot" \
-    version:mayor b60205 "En una promoción: publica MAJOR en vez de minor"
+    version:mayor b60205 "En una promoción: publica MAJOR en vez de minor" \
+    reporte:sonar 5319e7 "Reporte semanal de SonarQube Cloud (sonar-reporte.yml)"
 } | while IFS=$'\t' read -r nombre color descripcion; do
   gh label create "$nombre" --repo "$REPO" --color "$color" --description "$descripcion" --force >/dev/null
   echo "  - $nombre"

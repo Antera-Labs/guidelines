@@ -4,9 +4,15 @@ name: SonarQube Cloud
 # con la cobertura de las pruebas de las apps (SAD § 12: escaneo estático
 # automatizado con SonarQube en GitHub Actions).
 #
-# El plan Free solo analiza la rama principal (main, la rama por defecto) y
-# los PRs que van hacia ella: la promoción y los hotfix, justo antes de cada
-# release. Los PRs hacia staging quedan cubiertos por sast.yml (CodeQL).
+# El plan Free analiza una sola rama y los PRs hacia ella. Esa rama es
+# staging, donde se integra el trabajo: en SonarQube Cloud la rama principal
+# se renombró de main a staging (devops/README.md § SonarQube Cloud).
+#   PR → staging     análisis del PR con Quality Gate (check obligatorio
+#                    `SonarQube Quality Gate`).
+#   push a staging   lo llama ci-cd.yml con `uses:`; análisis de la rama con
+#                    sonar.projectVersion = la próxima versión (version-sonar.js).
+# main no se analiza: lo que llega por promoción ya pasó el Quality Gate en
+# staging, y un hotfix entra a Sonar con la sincronización main → staging.
 #
 # Análisis desde el CI con el scanner de Sonar: en SonarQube Cloud hay que
 # APAGAR el «Automatic Analysis» del proyecto (no da cobertura y choca con
@@ -14,18 +20,17 @@ name: SonarQube Cloud
 # Sonar no tiene analizador de Groovy: core-api lo cubren CodeNarc y SpotBugs.
 
 on:
-  push:
-    branches: [main]
   pull_request:
-    branches: [main]
+    branches: [staging]
+  workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube Cloud; sin él el análisis se omite con un aviso"
+        required: false
   workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: sonar-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
@@ -33,10 +38,21 @@ env:
 
 jobs:
   analisis:
+    # Nombre = contexto del check obligatorio en el ruleset de staging.
+    name: SonarQube Quality Gate
+    # Fuera de un PR solo se analiza staging: un workflow_dispatch desde otra
+    # rama pisaría el análisis de la rama principal en Sonar.
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/staging'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # A nivel de job: el workflow también se llama con `uses:` desde ci-cd.yml.
+    concurrency:
+      group: sonar-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Sin espacios: el scanner separa los argumentos por espacio.
+      SONAR_EXCLUSIONES: "**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.webp,**/*.ico,**/*.jar,**/*.docx,**/*.xlsx,**/*.pptx,**/*.pdf,**/*.log,**/*.drawio,**/*.archimate"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
@@ -109,7 +125,9 @@ jobs:
         if: env.SONAR_TOKEN != ''
         working-directory: dev/pjl-credito
         run: |
-          python -m pip install -q --disable-pip-version-check -r scoring-ml/requirements-dev.txt -r tests/scripts/requirements.txt
+          # Lock combinado de scoring-ml y los generadores: un solo entorno
+          # con versiones resueltas fijas y hashes (devops/README.md).
+          python -m pip install -q --disable-pip-version-check --require-hashes --only-binary :all: -r tests/cobertura-python.lock
           bash scripts/cobertura_python.sh "$GITHUB_WORKSPACE/coverage/python.xml"
 
       - name: Proyecto en SonarQube Cloud
@@ -124,6 +142,35 @@ jobs:
           echo "organizacion=${ORGANIZACION:-${GITHUB_REPOSITORY_OWNER,,}}" >> "$GITHUB_OUTPUT"
           echo "clave=${CLAVE:-${GITHUB_REPOSITORY_OWNER}_${GITHUB_REPOSITORY#*/}}" >> "$GITHUB_OUTPUT"
 
+      # Previous version como definición de código nuevo: la versión decide
+      # desde cuándo cuenta. En un PR no va: Sonar compara contra staging.
+      - name: Versión
+        id: version
+        if: env.SONAR_TOKEN != '' && github.event_name != 'pull_request'
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { versionSonar } = require('./devops/scripts/version-sonar.js');
+            await versionSonar({ github, context, core });
+
+      - name: Argumentos del análisis
+        id: args
+        if: env.SONAR_TOKEN != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        # Una sola línea: se agrega a `args` del scanner.
+        run: |
+          extra=("-Dsonar.links.ci=$REPO_URL/actions" "-Dsonar.links.scm=$REPO_URL" "-Dsonar.links.issue=$REPO_URL/issues")
+          if [ -n "$VERSION" ]; then extra+=("-Dsonar.projectVersion=$VERSION"); fi
+          echo "extra=${extra[*]}" >> "$GITHUB_OUTPUT"
+
+      # Alcance: SonarQube Cloud analiza todo el proyecto («analysis scope»
+      # nuevo); sonar.sources, sonar.tests y sonar.test.inclusions ya no
+      # tienen efecto. Se restringe solo con sonar.exclusions: dependencias y
+      # salidas de build, pruebas, datos de prueba, y archivos que no son
+      # código (imágenes, binarios, Office, logs de evidencia), que el scanner
+      # leía como texto y daban «problems with file encoding».
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         if: env.SONAR_TOKEN != ''
         env:
@@ -133,15 +180,30 @@ jobs:
           args: >
             -Dsonar.organization=${{ steps.sonar.outputs.organizacion }}
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
-            -Dsonar.sources=.
-            -Dsonar.tests=.
-            -Dsonar.test.inclusions=**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**
-            -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json
+            -Dsonar.exclusions=${{ env.SONAR_EXCLUSIONES }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=coverage/python.xml
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
+            ${{ steps.args.outputs.extra }}
+
+      - name: Resumen
+        if: always() && env.SONAR_TOKEN != ''
+        env:
+          CLAVE: ${{ steps.sonar.outputs.clave }}
+          VERSION: ${{ steps.version.outputs.version }}
+          DESDE: ${{ steps.version.outputs.desde }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          {
+            echo "### SonarQube Cloud"
+            if [ -n "$PR" ]; then
+              echo "PR #$PR contra staging · [ver análisis](https://sonarcloud.io/summary/new_code?id=$CLAVE&pullRequest=$PR)"
+            else
+              echo "staging · versión \`${VERSION:-sin versión}\`${DESDE:+ (código nuevo desde $DESDE)} · [ver análisis](https://sonarcloud.io/summary/new_code?id=$CLAVE)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Reporte de cobertura
         if: env.SONAR_TOKEN != '' && steps.cobertura.outputs.lcov != ''
