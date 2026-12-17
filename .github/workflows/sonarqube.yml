@@ -47,6 +47,8 @@ jobs:
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Sin espacios: el scanner separa los argumentos por espacio.
+      SONAR_EXCLUSIONES: "**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.webp,**/*.ico,**/*.jar,**/*.docx,**/*.xlsx,**/*.pptx,**/*.pdf,**/*.log,**/*.drawio,**/*.archimate"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
@@ -119,7 +121,7 @@ jobs:
         if: env.SONAR_TOKEN != ''
         working-directory: dev/pjl-credito
         run: |
-          python -m pip install -q --disable-pip-version-check -r scoring-ml/requirements-dev.txt -r tests/scripts/requirements.txt
+          python -m pip install -q --disable-pip-version-check --only-binary :all: -r scoring-ml/requirements-dev.txt -r tests/scripts/requirements.txt
           bash scripts/cobertura_python.sh "$GITHUB_WORKSPACE/coverage/python.xml"
 
       - name: Proyecto en SonarQube Cloud
@@ -157,6 +159,12 @@ jobs:
           if [ -n "$VERSION" ]; then extra+=("-Dsonar.projectVersion=$VERSION"); fi
           echo "extra=${extra[*]}" >> "$GITHUB_OUTPUT"
 
+      # Alcance: SonarQube Cloud analiza todo el proyecto («analysis scope»
+      # nuevo); sonar.sources, sonar.tests y sonar.test.inclusions ya no
+      # tienen efecto. Se restringe solo con sonar.exclusions: dependencias y
+      # salidas de build, pruebas, datos de prueba, y archivos que no son
+      # código (imágenes, binarios, Office, logs de evidencia), que el scanner
+      # leía como texto y daban «problems with file encoding».
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         if: env.SONAR_TOKEN != ''
         env:
@@ -166,10 +174,7 @@ jobs:
           args: >
             -Dsonar.organization=${{ steps.sonar.outputs.organizacion }}
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
-            -Dsonar.sources=.
-            -Dsonar.tests=.
-            -Dsonar.test.inclusions=**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**
-            -Dsonar.exclusions=**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json
+            -Dsonar.exclusions=${{ env.SONAR_EXCLUSIONES }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=coverage/python.xml
