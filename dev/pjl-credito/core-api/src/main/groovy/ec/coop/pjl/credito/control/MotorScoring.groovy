@@ -281,7 +281,7 @@ class MotorScoring {
             mora              : e.deudaVencida.compareTo(0.0G) == 0 && !e.demandaJudicial && !e.moraVigenteInterna,
             sobreendeudamiento: endeud <= ENDEUDAMIENTO_MAXIMO,
             listas            : e.listasOk,
-        ] as Map<String, Boolean>
+        ]
 
         // 3.3 PD interna (ML o GLM), PD del buró y PD maestra
         Map g = glm(e)
@@ -305,8 +305,8 @@ class MotorScoring {
             capital    : endeud > ENDEUDAMIENTO_MAXIMO ? 0d : acotar((1 - (endeud / ENDEUDAMIENTO_MAXIMO) * 0.45d) * 100),
             colateral  : backToBack ? 100d : Math.min(100d, Math.min(cobertura / 1.25d, 1d) * 70 + PRELACION.indexOf(gar) * 6),
             condiciones: Math.min(100d, Math.min(antig / 5d, 1d) * 70 + (e.perfil in [1, 4] ? 30 : e.perfil == 3 ? 20 : 10)),
-        ] as Map<String, Double>
-        Map<String, Double> pesos = [caracter: 0.25d, capacidad: 0.30d, capital: 0.20d, colateral: 0.15d, condiciones: 0.10d] as Map<String, Double>
+        ]
+        Map<String, Double> pesos = [caracter: 0.25d, capacidad: 0.30d, capital: 0.20d, colateral: 0.15d, condiciones: 0.10d]
         double indice = (double) pesos.collect { k, w -> w * c5[k] }.sum()
 
         // Pricing RAROC en TNA

@@ -30,10 +30,15 @@ final class UsuarioActual {
         v == null ? null : ((Number) v).longValue()
     }
 
+    /**
+     * IP del cliente para la auditoría. No se lee X-Forwarded-For a mano: su primer valor lo
+     * escribe el cliente y se puede falsificar. Con server.forward-headers-strategy=native,
+     * Tomcat lo procesa solo si viene de un proxy interno (nginx, ingress) y deja en
+     * remoteAddr la IP real del cliente.
+     */
     static String ip() {
         def attrs = RequestContextHolder.requestAttributes
         if (!(attrs instanceof ServletRequestAttributes)) return null
-        def req = ((ServletRequestAttributes) attrs).request
-        req.getHeader('X-Forwarded-For')?.split(',')?.first()?.trim() ?: req.remoteAddr
+        ((ServletRequestAttributes) attrs).request.remoteAddr
     }
 }

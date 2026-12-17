@@ -1,6 +1,16 @@
 server:
   port: ${PORT:8080}
   shutdown: graceful
+  # IP del cliente (auditoría, consentimiento LOPDP, límite por IP de la recuperación de clave):
+  # Tomcat usa X-Forwarded-For / -Proto solo si la conexión viene de un proxy de confianza y deja
+  # en remoteAddr la IP real. PJL_PROXIES_CONFIABLES es una regex con las IP exactas de esos proxies
+  # (el gateway y los nginx de las SPA en Compose); nunca un rango privado entero: un usuario de la LAN
+  # podría falsificar su IP. En Kubernetes, el CIDR de pods: la NetworkPolicy «desde-ingress» ya deja
+  # llegar a core-api solo desde ingress-nginx. Por defecto, solo loopback.
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '${PJL_PROXIES_CONFIABLES:127\.0\.0\.1|0:0:0:0:0:0:0:1}'
   error:
     include-message: always
 

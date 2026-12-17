@@ -24,4 +24,10 @@
   <Match>
     <Method name="~(\$getStaticMetaClass|\$getCallSiteArray|\$createCallSiteArray|__\$swapInit|\$static_methodMissing|\$static_propertyMissing|getMetaClass|setMetaClass|invokeMethod|getProperty|setProperty)"/>
   </Match>
+  <!-- FiltroCorrelacion lee X-Correlation-Id, pero solo lo usa si cumple ^[A-Za-z0-9._-]{8,64}$
+       (FiltroCorrelacion.VALIDO); si no, genera uno. Falso positivo revisado. -->
+  <Match>
+    <Class name="ec.coop.pjl.credito.config.FiltroCorrelacion"/>
+    <Bug pattern="SERVLET_HEADER"/>
+  </Match>
 </FindBugsFilter>

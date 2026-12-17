@@ -45,7 +45,7 @@ class ConsentimientoServicio {
         Map socio = socios.porId(idSocio)
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
         String firma = MessageDigest.getInstance('SHA-256')
-                .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex().toString()
+                .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
@@ -92,6 +92,10 @@ class CarteraServicio {
      * Pago de cuota. Canal MOVIL: primero se debita la cuenta de ahorros en el core (API) y luego
      * se registra la transacción en Oracle; si Oracle falla se reversa el débito (compensación).
      */
+    // CatchException: la compensación (reversar el débito ya hecho en el core) debe
+    // correr ante cualquier falla al registrar el pago, incluidas las excepciones
+    // checked que Groovy deja pasar; la excepción se vuelve a lanzar intacta.
+    @SuppressWarnings('CatchException')
     @Transactional
     Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null) {
         Map cr = repo.credito(idCredito)

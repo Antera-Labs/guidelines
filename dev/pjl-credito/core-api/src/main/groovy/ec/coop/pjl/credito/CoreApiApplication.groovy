@@ -18,7 +18,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan
 @ConfigurationPropertiesScan
 class CoreApiApplication {
     static void main(String[] args) {
-        TimeZone.setDefault(TimeZone.getTimeZone('America/Guayaquil'))
+        TimeZone.default = TimeZone.getTimeZone('America/Guayaquil')
         // Un servicio que se reinicia vuelve a usarse al segundo: la JVM recuerda 10 s los nombres que no resolvieron
         // y scoring-ml seguía sustituido por el GLM v15 después de volver.
         Security.setProperty('networkaddress.cache.negative.ttl', '1')
