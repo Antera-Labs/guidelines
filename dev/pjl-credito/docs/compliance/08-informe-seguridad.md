@@ -45,7 +45,7 @@ No hay versión 6.2.x OSS con la corrección. **No se creó ninguna exclusión d
 
 ## 4. Análisis estático
 
-CodeNarc: 0 violaciones P1. SpotBugs/FindSecBugs: 1 nota `SERVLET_HEADER` (IP de `X-Forwarded-For` usada solo en la bitácora; detrás del Ingress la cabecera la fija el proxy). CodeQL: en `sast.yml`, no ejecutado localmente.
+CodeNarc: 0 violaciones P1. SpotBugs/FindSecBugs: 0 hallazgos. IP de auditoría (CWE-348): `UsuarioActual.ip()` usa `remoteAddr`; Tomcat acepta `X-Forwarded-For` solo de los proxies de confianza (`server.tomcat.remoteip.internal-proxies` = `PJL_PROXIES_CONFIABLES`: IP fijas del gateway y las SPA en Compose, CIDR de pods en Kubernetes), los nginx de borde sobrescriben el header con `$remote_addr` y el release no publica el 8080 de core-api. Verificado en `ProxiesConfiablesTest`; el despliegue institucional debe fijar su propia lista de proxies. CodeQL: en `sast.yml`, no ejecutado localmente.
 
 ## 5. Tercera iteración (2026-12-15)
 

@@ -36,7 +36,11 @@ services:
       PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
       # Redis [Opcional]: deshabilitado
       PJL_CACHE_REDIS_HABILITADO: "false"
-    ports: ["8080:8080"]
+      # Proxies de confianza para X-Forwarded-For: los nginx de web-trx y app-socio (IP fijas abajo)
+      PJL_PROXIES_CONFIABLES: '172\.29\.20\.1[23]|127\.0\.0\.1|0:0:0:0:0:0:0:1'
+    # Sin puerto publicado: solo se llega por los nginx de web-trx y app-socio (/api).
+    # Publicarlo dejaría que cualquiera en la red escriba su propio X-Forwarded-For.
+    expose: ["8080"]
     volumes:
       - expediente:/var/pjl/expediente
     depends_on: [scoring-ml]
@@ -55,14 +59,24 @@ services:
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     # nginx sin root escucha en 8080 dentro del contenedor
     ports: ["8081:8080"]
+    networks: { default: { ipv4_address: 172.29.20.12 } }
     depends_on: [core-api]
     restart: unless-stopped
 
   app-socio:
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     ports: ["8082:8080"]
+    networks: { default: { ipv4_address: 172.29.20.13 } }
     depends_on: [core-api]
     restart: unless-stopped
+
+# Subred fija: core-api confía en X-Forwarded-For solo desde las IP de web-trx y app-socio.
+# Si choca con otra red del servidor, cambia la subred, esas IP y PJL_PROXIES_CONFIABLES juntas.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.20.0/24
 
 volumes:
   expediente:

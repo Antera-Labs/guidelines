@@ -18,7 +18,7 @@ Todas ejecutadas el 2026-12-14 en Windows 11 + Docker Desktop. «Verificado» si
 | Contrato OpenAPI | `generar_contratos.py --verificar`: 54 operaciones · 17 esquemas · sin cambios |
 | Tipos compartidos | `tsc --strict` sobre `shared/contracts/src` (incluye `movil-nativa.ts`): 0 errores |
 | CodeNarc | main: 0 P1, 13 P2, 14 P3 · test: 0 P1, 1 P2, 7 P3 (umbral del build: 0 P1) |
-| SpotBugs + FindSecBugs | 1 nota `SERVLET_HEADER` (`X-Forwarded-For` usado solo para auditoría) |
+| SpotBugs + FindSecBugs | 0 hallazgos. La IP de auditoría ya no se lee de `X-Forwarded-For`: Tomcat la toma solo de los proxies de confianza (`PJL_PROXIES_CONFIABLES`, `ProxiesConfiablesTest`). `FiltroCorrelacion` excluido: el header pasa por lista blanca |
 
 ## 3. Oracle y migraciones (Oracle Free 23)
 

@@ -98,7 +98,10 @@ services:
       PJL_PROGRAMADOR_PROVISIONES:
       PJL_PROGRAMADOR_RECUPERACION_MS:
       PJL_PROGRAMADOR_RECUPERACION_INICIO_MS:
-    ports: ["8080:8080"]
+      # Proxies de confianza para X-Forwarded-For: gateway, gateway-tls, web-trx y app-socio (IP fijas abajo)
+      PJL_PROXIES_CONFIABLES: '172\.29\.10\.1[0-3]|127\.0\.0\.1|0:0:0:0:0:0:0:1'
+    # Solo desde el equipo (ng serve, Vite, _httpclients): desde la red se entra por el gateway o las SPA
+    ports: ["127.0.0.1:8080:8080"]
     volumes:
       - expediente:/var/pjl/expediente
       - registros:/var/pjl/registros
@@ -111,17 +114,20 @@ services:
   web-trx:
     build: ./web-trx
     ports: ["8081:8080"]
+    networks: { default: { ipv4_address: 172.29.10.12 } }
     depends_on: [core-api]
 
   app-socio:
     build: ./app-socio
     ports: ["8082:8080"]
+    networks: { default: { ipv4_address: 172.29.10.13 } }
     depends_on: [core-api]
 
   # Reverse Proxy (equivalente local del Ingress pjl-ingress): enrutamiento por host, sin colisiones.
   gateway:
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8088:8080"]
+    networks: { default: { ipv4_address: 172.29.10.10 } }
     volumes:
       - ./nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro,z
       - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
@@ -131,6 +137,7 @@ services:
     profiles: ["tls"]
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8443:8443"]
+    networks: { default: { ipv4_address: 172.29.10.11 } }
     volumes:
       - ./nginx/gateway-tls.conf:/etc/nginx/conf.d/default.conf:ro,z
       - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
@@ -153,6 +160,8 @@ services:
     volumes:
       - ./iac/waf/reglas-pjl.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro,z
     ports: ["127.0.0.1:8089:8080"]
+    # El gateway acepta X-Forwarded-For solo desde esta IP (set_real_ip_from en gateway.conf)
+    networks: { default: { ipv4_address: 172.29.10.14 } }
     depends_on: [gateway]
 
   # [Opcional] Cache Server Redis (SAD §8.4, borde punteado): deshabilitado por defecto.
@@ -206,6 +215,14 @@ services:
       - ./iac/observabilidad/grafana/dashboards:/var/lib/grafana/dashboards:ro,z
     ports: ["127.0.0.1:3000:3000"]
     depends_on: [prometheus, loki]
+
+# Subred fija: los proxies tienen IP fijas (172.29.10.10-14) y core-api confía solo en ellas
+# (PJL_PROXIES_CONFIABLES). Si choca con otra red del equipo, cambia la subred y esas IP juntas.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.10.0/24
 
 volumes:
   oracle-datos:
