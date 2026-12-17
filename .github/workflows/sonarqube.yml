@@ -121,7 +121,9 @@ jobs:
         if: env.SONAR_TOKEN != ''
         working-directory: dev/pjl-credito
         run: |
-          python -m pip install -q --disable-pip-version-check --only-binary :all: -r scoring-ml/requirements-dev.txt -r tests/scripts/requirements.txt
+          # Lock combinado de scoring-ml y los generadores: un solo entorno
+          # con versiones resueltas fijas y hashes (devops/README.md).
+          python -m pip install -q --disable-pip-version-check --require-hashes --only-binary :all: -r tests/cobertura-python.lock
           bash scripts/cobertura_python.sh "$GITHUB_WORKSPACE/coverage/python.xml"
 
       - name: Proyecto en SonarQube Cloud

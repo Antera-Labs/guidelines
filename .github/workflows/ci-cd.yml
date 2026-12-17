@@ -204,9 +204,13 @@ jobs:
         with:
           python-version: ${{ matrix.svc.python }}
           cache: pip
-          cache-dependency-path: ${{ matrix.svc.dir }}/requirements*.txt
+          cache-dependency-path: ${{ matrix.svc.dir }}/requirements-dev.lock
+      # Lock con hashes (requirements-dev.txt → requirements-dev.lock, ver
+      # devops/README.md § Dependencias de Python): versiones resueltas fijas y
+      # solo wheels, sin ejecutar setup.py de terceros.
       - name: Dependencias
-        run: python -m pip install --disable-pip-version-check --only-binary :all: -r "${{ matrix.svc.dir }}/requirements-dev.txt"
+        run: |
+          python -m pip install --disable-pip-version-check --require-hashes --only-binary :all: -r "${{ matrix.svc.dir }}/requirements-dev.lock"
       - name: Pruebas
         env:
           PYTHONPATH: ${{ github.workspace }}/${{ matrix.svc.dir }}
@@ -283,9 +287,9 @@ jobs:
 
       - name: Pruebas de los generadores (contratos, BPMN, diagramas, datos, conformidad y Word)
         run: |
-          [[ -f tests/scripts/requirements.txt ]] || exit 0
+          [[ -f tests/scripts/requirements.lock ]] || exit 0
           python3 -m venv "$RUNNER_TEMP/scripts"
-          "$RUNNER_TEMP/scripts/bin/pip" install -q --disable-pip-version-check -r tests/scripts/requirements.txt
+          "$RUNNER_TEMP/scripts/bin/pip" install -q --disable-pip-version-check --require-hashes --only-binary :all: -r tests/scripts/requirements.lock
           "$RUNNER_TEMP/scripts/bin/python" -m pytest tests/scripts -q -p no:cacheprovider
 
       - name: Reglas de Prometheus (ASR) con promtool

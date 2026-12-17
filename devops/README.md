@@ -82,7 +82,7 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
   - *Data Dictionary is not configured for the PLSQL analyzer*: cuatro reglas de PL/SQL (S3641, S3921, S3651, S3618) necesitan conectarse a un Oracle con el esquema durante el análisis (`sonar.plsql.jdbc.*`). El job de Sonar no levanta Oracle; el esquema lo valida el job de integración. El resto de las reglas de PL/SQL sí corre.
   - *Cannot parse tsconfig*: los `tsconfig*.json` de Angular llevan comentarios; Sonar los lee como JSON estricto y los salta. TypeScript los usa igual.
 - **Alcance del análisis solo con `sonar.exclusions`.** SonarQube Cloud analiza todo el proyecto y ya no acepta `sonar.sources`, `sonar.tests` ni `sonar.test.inclusions`. La lista está en `SONAR_EXCLUSIONES` (`sonarqube.yml`) e incluye imágenes, binarios, Office y logs, que antes daban errores de codificación.
-- **`pip install --only-binary :all:`** en el CI: solo instala wheels, sin ejecutar `setup.py` de terceros (regla de Sonar `githubactions:S8541`).
+- **Dependencias de Python con lock y hashes.** El CI instala con `pip install --require-hashes --only-binary :all:` desde archivos `.lock`: versiones resueltas fijas, incluidas las transitivas, y solo wheels, sin ejecutar `setup.py` de terceros (reglas de Sonar `githubactions:S8541` y `S8544`). Ver § Dependencias de Python.
 - **Sin bot que comente:** `pr-policy` deja el resultado en su check. Sí ajusta títulos, el `Closes #N` del issue opcional y las etiquetas.
 - **El build solo en el release.** Contrapartida: un error que solo aparece al compilar (p. ej. una plantilla de Angular) se detecta en `main` después de fusionar la promoción, no antes. Si pasa, el release sale sin artefactos. Si fue un fallo pasajero, basta con *Re-run failed jobs*; si es del código, se corrige con un hotfix, que publica la versión siguiente con sus artefactos.
 - **Las herramientas del producto mandan.** Las versiones de JDK y Node salen de `mise.toml` (`jdx/mise-action`), y el CI corre `scripts/run-tests.sh contrato`, el mismo chequeo con que arranca `make test`.
@@ -90,6 +90,24 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
 - **SpotBugs + FindSecBugs solo reporta** hasta revisar el ruido. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 1 hallazgo (`SERVLET_HEADER` en `UsuarioActual.groovy`).
 - **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección; el criterio es fijo (sin variable que lo rebaje, sin exclusiones ni `.trivyignore`).
 - **Jobs de release sin cachés:** un job que publica no restaura nada que un PR haya podido escribir.
+
+## Dependencias de Python
+
+Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). Al lado va su `.lock`, generado con [uv](https://docs.astral.sh/uv/) para Linux x86_64 y Python 3.12 (la versión del `Dockerfile` de scoring-ml), con hashes:
+
+| Lock (en `dev/pjl-credito/`) | Entrada | Lo usa |
+|---|---|---|
+| `scoring-ml/requirements-dev.lock` | `scoring-ml/requirements-dev.txt` | `ci-cd.yml`, job de servicios Python |
+| `tests/scripts/requirements.lock` | `tests/scripts/requirements.txt` | `ci-cd.yml`, pruebas de los generadores |
+| `tests/cobertura-python.lock` | las dos anteriores juntas | `sonarqube.yml`, cobertura de Python (un solo entorno) |
+
+**Al cambiar un `requirements*.txt`, regenera su lock** (y el combinado si es una de sus entradas). El comando exacto está en la cabecera de cada `.lock`; desde `dev/pjl-credito`:
+
+```bash
+uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: scoring-ml/requirements-dev.txt -o scoring-ml/requirements-dev.lock
+```
+
+Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paquete nuevo no tiene hash. La imagen Docker de scoring-ml y los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
 
 ## Hallazgos al montar el pipeline
 
