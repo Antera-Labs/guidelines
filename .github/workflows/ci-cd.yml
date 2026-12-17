@@ -549,6 +549,8 @@ jobs:
     needs: ci-ok
     if: github.event_name == 'push' && github.ref == 'refs/heads/staging' && needs.ci-ok.result == 'success'
     uses: ./.github/workflows/sonarqube.yml
-    secrets: inherit
+    # Solo el token: el workflow llamado no necesita otros secretos.
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     permissions:
       contents: read

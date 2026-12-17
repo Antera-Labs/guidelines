@@ -23,6 +23,10 @@ on:
   pull_request:
     branches: [staging]
   workflow_call:
+    secrets:
+      SONAR_TOKEN:
+        description: "Token de SonarQube Cloud; sin él el análisis se omite con un aviso"
+        required: false
   workflow_dispatch:
 
 permissions:

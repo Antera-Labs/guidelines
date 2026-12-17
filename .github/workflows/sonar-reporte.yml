@@ -63,13 +63,15 @@ jobs:
             const { generar } = require('./devops/scripts/sonar-reporte.js');
             await generar({ core, context });
 
-      # El Chrome que ya trae el runner: sin dependencias nuevas.
+      # El Chrome que ya trae el runner: sin dependencias nuevas. Con su
+      # sandbox activo (sin --no-sandbox), aunque solo abre el HTML que genera
+      # este workflow, con todo el contenido escapado.
       - name: Imprimir a PDF
         if: env.SONAR_TOKEN != ''
         env:
           NOMBRE: ${{ steps.datos.outputs.nombre }}
         run: |
-          google-chrome --headless=new --no-sandbox --disable-gpu --no-pdf-header-footer \
+          google-chrome --headless=new --disable-gpu --no-pdf-header-footer \
             --print-to-pdf="$SALIDA/$NOMBRE.pdf" "file://$SALIDA/$NOMBRE.html"
           test -s "$SALIDA/$NOMBRE.pdf"
 
