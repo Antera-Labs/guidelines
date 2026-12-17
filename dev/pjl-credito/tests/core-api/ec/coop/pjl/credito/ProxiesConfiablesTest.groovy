@@ -42,7 +42,7 @@ class ProxiesConfiablesTest {
         def req = new Request(new Connector(), new org.apache.coyote.Request())
         req.remoteAddr = origen
         req.remoteHost = origen
-        if (xff) req.coyoteRequest.mimeHeaders.addValue('X-Forwarded-For').setString(xff)
+        if (xff) req.coyoteRequest.mimeHeaders.addValue('X-Forwarded-For').string = xff
         valve.invoke(req, null)
         vista
     }
