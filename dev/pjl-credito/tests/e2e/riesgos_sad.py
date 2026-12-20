@@ -219,6 +219,12 @@ def main() -> int:
     st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": usuarios["ASESOR"], "clave": clave, "app": "movil"})
     comprobar("El personal no inicia sesión en la app del socio", st in (401, 403), str(st))
 
+    # El panel es de todo el personal, pero las filas con nombres de socios van solo a quien abre ese detalle
+    for rol, ve_rec, ve_ale in (("COBRANZA", False, True), ("ASESOR", True, False), ("CUMPLIMIENTO", True, False), ("RIESGO", True, True)):
+        st, p = api.llamar("GET", "/panel", t[rol])
+        n = (len(p["recientes"]), len(p["alertas"])) if st == 200 else None
+        comprobar(f"Panel de {rol}: recientes={'sí' if ve_rec else 'no'} alertas={'sí' if ve_ale else 'no'}",
+                  st == 200 and (n[0] > 0) == ve_rec and (n[1] > 0) == ve_ale, f"{st} {n}")
     # Tres claves malas seguidas bloquean la cuenta; ni la correcta entra hasta que vence el bloqueo (SEPS 2026-0157 Art. 8.8)
     victima = usuarios["JEFE_AGENCIA"]
     malos = [api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": f"mala-{i}", "app": "web"})[0] for i in range(3)]
@@ -236,6 +242,18 @@ def main() -> int:
     with cf.ThreadPoolExecutor(6) as ex:
         sts = list(ex.map(entrar, range(6)))
     comprobar("Seis ingresos a la vez con la clave correcta: ninguno se rechaza", sts == [200] * 6, str(sts))
+    with cf.ThreadPoolExecutor(6) as ex:
+        sts = list(ex.map(lambda i: api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": f"mala-{i}", "app": "web"})[0], range(6)))
+    marca = bd.valor(f"SELECT intentos_fallidos FROM tb_usuario WHERE usuario = '{victima}' AND bloqueado_hasta > LOCALTIMESTAMP")
+    comprobar("Seis claves malas a la vez: todas se rechazan, la cuenta se bloquea y el resto no suma", sts == [401] * 6 and marca == "4", f"{sts} {marca}")
+    # Personal bloqueado: restablecer la clave también desbloquea (después se repone la clave de demostración)
+    original = bd.valor(f"SELECT clave_hash FROM tb_usuario WHERE usuario = '{victima}'")
+    ficha = "e2e" + os.urandom(30).hex()[:40]
+    bd.ejecutar(f"INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira) SELECT id_usuario, '{hashlib.sha256(ficha.encode()).hexdigest()}', LOCALTIMESTAMP + NUMTODSINTERVAL(5, 'MINUTE') FROM tb_usuario WHERE usuario = '{victima}';")
+    st_res, _ = api.llamar("POST", "/auth/recuperar/restablecer", cuerpo={"token": ficha, "clave": "Otra-clave-2026"})
+    st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": "Otra-clave-2026", "app": "web"})
+    bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{victima}';")
+    comprobar("Restablecer la clave desbloquea la cuenta: entra con la nueva → 200", (st_res, st) == (200, 200), f"{st_res} {st}")
     # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
     cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
     for _ in range(2):

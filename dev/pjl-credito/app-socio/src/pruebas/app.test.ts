@@ -135,6 +135,7 @@ describe('ingreso', () => {
     respuesta = { desbloqueado: true };
     await app.pulsar('Desbloquear');
     await app.ver('Ya puedes ingresar con tu clave de siempre.');
+    expect(document.activeElement?.textContent).toBe('Acceso desbloqueado');
     expect(app.enviada('POST /auth/recuperar/desbloquear').cuerpo).toEqual({ token });
   });
 

@@ -3,7 +3,8 @@ package ec.coop.pjl.credito.frontera
 /**
  * Roles que pueden LEER datos personales en la Web Trx (mínimo privilegio: OWASP A01, LOPDP Art. 10 lit. e y g).
  * Cada lectura se abre solo a los roles que ya actúan sobre ese dato; las escrituras declaran los suyos en su método.
- * La matriz definitiva la aprueba la cooperativa. Si cambia aquí, cambia también en scripts/generar_contratos.py.
+ * La matriz definitiva la aprueba la cooperativa. Si cambia aquí, cambia también en scripts/generar_contratos.py
+ * y en LEE_EXPEDIENTE y LEE_CARTERA de web-trx/src/app/nucleo/api.ts.
  */
 final class Acceso {
 

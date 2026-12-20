@@ -114,7 +114,7 @@ export const OPERACIONES = {
   "GET /info/agencias": "Agencias",
   "GET /info/avisos": "Avisos",
   "POST /info/simulacion": "Simulador de cuota",
-  "GET /panel": "Indicadores, KPI por etapa y alertas",
+  "GET /panel": "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)",
   "GET /catalogos/etapas": "Etapas y subetapas del Value Stream",
   "GET /catalogos/productos": "Tarifario vigente",
   "GET /core/socios/{cedula}": "Prellenado: core bancario, ficha y LOPDP",

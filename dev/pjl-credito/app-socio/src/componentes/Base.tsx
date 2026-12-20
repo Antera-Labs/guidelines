@@ -188,3 +188,27 @@ export function salir(navegar: (a: string) => void) {
   cerrarSesion();
   navegar('/ingreso');
 }
+
+/** Cabecera con la marca de las pantallas sin sesión. */
+export function CampoMarca() {
+  return (
+    <section className="ingreso-campo" aria-hidden>
+      <img src="/logo-pjl-192.png" alt="" width={64} height={64} />
+      <p className="ingreso-marca">
+        Cooperativa de Ahorro y Crédito
+        <br />
+        <strong>Padre Julián Lorente</strong>
+      </p>
+      <svg viewBox="0 0 400 90" preserveAspectRatio="none">
+        <path
+          d="M0 90V40Q33 28 66 40V52Q100 42 133 52V60Q166 52 200 60V68Q233 62 266 68V74Q300 68 333 74V78Q366 74 400 78V90Z"
+          fill="#f5b500"
+        />
+        <path
+          d="M0 90V66Q33 58 66 66V72Q100 66 133 72V76Q166 72 200 76V80Q233 76 266 80V83Q300 80 333 83V85Q366 83 400 85V90Z"
+          fill="#e0a100"
+        />
+      </svg>
+    </section>
+  );
+}

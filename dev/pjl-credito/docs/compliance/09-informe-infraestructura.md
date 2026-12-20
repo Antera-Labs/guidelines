@@ -21,7 +21,7 @@
 | core-api | Deployment + HPA 2–4 (CPU 70 %), ClusterIP 8080, PVC RWX `expediente`, sondas actuator, `preStop` |
 | scoring-ml | Deployment + HPA 2–6 (CPU 70 %), ClusterIP 8000, `readOnlyRootFilesystem` |
 | oracle | StatefulSet + ClusterIP 1521 (privado), PVC 20 Gi |
-| pjl-ingress | TLS (`pjl-tls`), HSTS y CSP, `/api` → core-api; hosts `trx.` y `socio.pjl-credito.coop` |
+| pjl-ingress | TLS (`pjl-tls`), HSTS (la CSP la envía cada servicio), `/api` → core-api; hosts `trx.` y `socio.pjl-credito.coop` |
 | Red | 6 NetworkPolicies (denegación por defecto; solo core-api → oracle:1521 y → scoring-ml:8000) |
 | Disponibilidad | 4 PodDisruptionBudgets; RollingUpdate; rollback con `kubectl rollout undo` |
 | Configuración | ConfigMap `core-api-config` (perfil `produccion`, URLs de integración [Objetivo], Redis false); Secret `pjl-credito-secretos` (plantilla sin valores) |

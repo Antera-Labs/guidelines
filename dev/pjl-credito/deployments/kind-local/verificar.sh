@@ -224,7 +224,7 @@ host, puerto, clave = sys.argv[1], sys.argv[2], sys.argv[3]
 ctx = ssl._create_unverified_context()
 fin = time.time() + 240
 demo = json.load(urllib.request.urlopen(urllib.request.Request(f"https://127.0.0.1:{puerto}/api/v1/auth/demo", headers={"Host": host}), context=ctx, timeout=20))
-# Cuentas distintas: una sola admite tres ingresos en curso a la vez (bloqueo tras 3 intentos)
+# Cuentas distintas, como en la realidad
 cuentas = [p["usuario"] for p in demo["personal"]]
 def golpe(usuario):
     cuerpo = json.dumps({"usuario": usuario, "clave": clave, "app": "web"}).encode()

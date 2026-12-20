@@ -35,6 +35,18 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Credenciales incorrectas o cuenta bloqueada (misma respuesta)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados fallos desde la misma IP"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/auth/yo":
     get:
       tags:
@@ -170,6 +182,12 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+        "410":
+          description: "Enlace vencido, usado o inválido"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/auth/recuperar/desbloquear":
     post:
       tags:
@@ -192,6 +210,12 @@ paths:
                 "$ref": "#/components/schemas/Objeto"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "410":
+          description: "Enlace vencido, usado o inválido"
           content:
             "application/problem+json":
               schema:
@@ -286,7 +310,7 @@ paths:
     get:
       tags:
         - "Web Trx"
-      summary: "Indicadores, KPI por etapa y alertas"
+      summary: "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)"
       description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
       responses:
         "200":

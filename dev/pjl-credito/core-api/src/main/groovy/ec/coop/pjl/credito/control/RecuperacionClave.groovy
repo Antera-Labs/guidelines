@@ -121,24 +121,32 @@ class RecuperacionClaveServicio {
     }
 
     // ------------------------------------------------------------------ cuenta bloqueada por intentos fallidos
-    /** Aviso al titular (SEPS 2026-0157 Art. 8 num. 8). Se repite como mucho una vez por hora: nadie puede llenarle el buzón. */
-    void avisarBloqueo(Map u, String destino, int minutosBloqueo, String ip) {
-        if (!destino) return
+    /**
+     * Aviso al titular (SEPS 2026-0157 Art. 8 num. 8); false si no toca enviarlo. Se repite como mucho una vez por hora: nadie
+     * puede llenarle el buzón. Si el envío falla no cuenta como aviso, y el siguiente bloqueo lo intenta de nuevo.
+     */
+    boolean avisarBloqueo(Map u, String destino, int minutosBloqueo, String ip) {
+        if (!destino) return false
         Long id = u.idUsuario as Long
         boolean socio = u.rol == 'SOCIO'
-        if (socio ? enlacePendiente(id) : avisadoHacePoco(u.usuario as String)) return
-        String enlace = socio ? nuevoEnlaceDesbloqueo(id, ip) : null
-        String nombre = u.nombreCompleto as String
+        if (socio ? enlacePendiente(id) : avisadoHacePoco(u.usuario as String)) return false
+        String token = socio ? nuevoToken() : null
+        if (socio) guardarToken(id, DESBLOQUEO + token, MINUTOS_DESBLOQUEO, ip)
+        String enlace = socio ? "${appUrl}/desbloquear#token=${token}" : null
+        String nombre = u.nombreCompleto as String, usuario = u.usuario as String
         String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Tu clave sigue siendo la misma."
         String salida = socio ? "Si necesitas ingresar antes, desbloquea tu acceso con este enlace (vence en ${MINUTOS_DESBLOQUEO} minutos y sirve una sola vez):"
                 : 'Si necesitas ingresar antes, usa «¿Olvidaste tu clave?» en la pantalla de ingreso.'
         String consejo = 'Si no fuiste tú, avisa a la cooperativa. Nunca te pediremos tu clave.'
         String boton = enlace ? """<p style="margin:0 0 16px"><a href="${esc(enlace)}">Desbloquear mi acceso</a></p>""" : ''
         Thread.ofVirtual().name('correo-bloqueo').start {
-            enviar(destino, 'Bloqueamos tu acceso por intentos fallidos',
+            boolean enviado = enviar(destino, 'Bloqueamos tu acceso por intentos fallidos',
                     ["Hola, ${nombre}:", aviso, salida, enlace, consejo].findAll().join('\n\n'),
                     plantilla("Hola, ${esc(nombre)}:", "<p>${aviso}</p><p>${salida}</p>${boton}<p>${consejo}</p>"))
+            if (enviado) bd.auditar(usuario, 'AVISO_BLOQUEO', 'USUARIO', id, null, ip)
+            else if (socio) anularEnlace(DESBLOQUEO + token)
         }
+        true
     }
 
     /** Quita el bloqueo con el enlace del correo. No cambia la clave ni abre una sesión. */
@@ -156,16 +164,14 @@ class RecuperacionClaveServicio {
         ((bd.valor('SELECT COUNT(*) FROM tb_recuperacion_clave WHERE id_usuario = :id AND usado IS NULL AND expira > LOCALTIMESTAMP', [id: id]) ?: 0) as int) > 0
     }
 
-    /** El bloqueo que se está avisando ya figura en la bitácora: cuenta desde el segundo. */
     private boolean avisadoHacePoco(String usuario) {
         ((bd.valor('''SELECT COUNT(*) FROM tb_auditoria WHERE fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
-                       AND usuario = :u AND accion = 'LOGIN_BLOQUEADO' ''', [m: MINUTOS_DESBLOQUEO, u: usuario]) ?: 0) as int) > 1
+                       AND usuario = :u AND accion = 'AVISO_BLOQUEO' ''', [m: MINUTOS_DESBLOQUEO, u: usuario]) ?: 0) as int) > 0
     }
 
-    private String nuevoEnlaceDesbloqueo(Long id, String ip) {
-        String token = nuevoToken()
-        guardarToken(id, DESBLOQUEO + token, MINUTOS_DESBLOQUEO, ip)
-        "${appUrl}/desbloquear#token=${token}"
+    /** El correo no salió: el enlace no sirve a nadie y no debe frenar el próximo aviso. */
+    private void anularEnlace(String token) {
+        bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE hash_token = :h AND usado IS NULL', [h: sha256(token)])
     }
 
     /** Reglas de la clave nueva (las mismas que muestra la pantalla). */
@@ -226,7 +232,8 @@ class RecuperacionClaveServicio {
         a > 1 ? c[0] + '•••' + c.substring(a) : '•••' + c.substring(Math.max(a, 0))
     }
 
-    protected void enviar(String destino, String asunto, String texto, String html) {
+    /** false si el servidor de correo no lo aceptó. */
+    protected boolean enviar(String destino, String asunto, String texto, String html) {
         try {
             def mensaje = correo.createMimeMessage()
             def h = new MimeMessageHelper(mensaje, true, 'UTF-8')
@@ -236,8 +243,10 @@ class RecuperacionClaveServicio {
             h.setText(texto, html)
             correo.send(mensaje)
             log.info('Correo «{}» enviado a {}', asunto, enmascarar(destino))
+            return true
         } catch (MailException | MessagingException e) {
             log.error('No se pudo enviar el correo «{}» a {}: {}', asunto, enmascarar(destino), e.message)
+            return false
         }
     }
 

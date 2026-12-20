@@ -272,7 +272,7 @@ Detalle y estado de cada control: [docs/compliance/08-informe-seguridad.md](docs
 - Sin una autorización LOPDP vigente no se crea la solicitud (**403**) ni se consulta el buró; la base lo exige además con la FK `tb_consulta_externa.id_consentimiento`. El socio puede revocarla desde su perfil.
 - Coincidencia en listas PLA/FT: **422**, solicitud `BLOQUEADA` y derivada a Cumplimiento. Al socio no se le revela la lista.
 - Bitácora en `tb_auditoria`, cédulas enmascaradas en el expediente y la app del socio, y hash SHA-256 de cada documento.
-- Claves en BCrypt: las PBKDF2 heredadas se vuelven a cifrar con BCrypt al iniciar sesión (`DelegatingPasswordEncoder`). CSP, HSTS y cabeceras en nginx y en el Ingress; CORS restringido; contenedores sin root.
+- Claves en BCrypt: las PBKDF2 heredadas se vuelven a cifrar con BCrypt al iniciar sesión (`DelegatingPasswordEncoder`). CSP y cabeceras en el nginx de cada app y en core-api; HSTS en el Ingress; CORS restringido; contenedores sin root.
 - **[Objetivo]** SSO/LDAP/SAML2/MFA, WAF, TDE y logs inmutables: preparados como configuración y documentación, no operativos.
 
 ## Para pasar a producción

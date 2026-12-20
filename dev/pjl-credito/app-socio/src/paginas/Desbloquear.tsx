@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api, ErrorApi, mensaje } from '../api';
+import { CampoMarca } from '../componentes/Base';
 
 type Estado = 'pendiente' | 'listo' | 'invalido';
 
@@ -18,12 +19,19 @@ export function Desbloquear() {
   );
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  const resultado = useRef<HTMLHeadingElement>(null);
+  const inicial = useRef(estado);
 
   useEffect(() => {
     if (window.location.hash) {
       window.history.replaceState(window.history.state, '', window.location.pathname);
     }
   }, []);
+
+  // El botón pulsado desaparece: el foco pasa al resultado y el lector de pantalla lo anuncia
+  useEffect(() => {
+    if (estado !== inicial.current) resultado.current?.focus();
+  }, [estado]);
 
   async function desbloquear() {
     setCargando(true);
@@ -41,6 +49,7 @@ export function Desbloquear() {
 
   return (
     <div className="ingreso">
+      <CampoMarca />
       <main className="ingreso-forma">
         {estado === 'pendiente' && (
           <>
@@ -63,7 +72,9 @@ export function Desbloquear() {
         )}
         {estado === 'listo' && (
           <>
-            <h1 role="status">Acceso desbloqueado</h1>
+            <h1 ref={resultado} tabIndex={-1}>
+              Acceso desbloqueado
+            </h1>
             <p className="suave">Ya puedes ingresar con tu clave de siempre.</p>
             <Link to="/ingreso" className="btn btn-primario btn-bloque">
               Ingresar
@@ -72,8 +83,12 @@ export function Desbloquear() {
         )}
         {estado === 'invalido' && (
           <>
-            <h1>El enlace ya no sirve</h1>
-            <p className="suave">Venció o ya se usó. El bloqueo se quita solo en unos minutos.</p>
+            <h1 ref={resultado} tabIndex={-1}>
+              El enlace ya no sirve
+            </h1>
+            <p className="suave">
+              Venció o ya se usó. Intenta ingresar; si sigues sin poder, espera unos minutos.
+            </p>
             <Link to="/ingreso" className="btn btn-primario btn-bloque">
               Volver a ingresar
             </Link>

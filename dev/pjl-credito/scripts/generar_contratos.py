@@ -21,6 +21,9 @@ CARTERA = "CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCI
 E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 # Códigos adicionales exigidos por la Tabla 7.3 del SAD (además de 401/403/409/422 genéricos)
 EXTRA = {
+    ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
+    ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
+    ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT: solicitud BLOQUEADA y derivada a Cumplimiento"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -45,7 +48,7 @@ e("get", "/info/productos", "Información", "Productos publicados en la nube pri
 e("get", "/info/agencias", "Información", "Agencias", "público")
 e("get", "/info/avisos", "Información", "Avisos", "público")
 e("post", "/info/simulacion", "Información", "Simulador de cuota", "público", "Objeto")
-e("get", "/panel", "Web Trx", "Indicadores, KPI por etapa y alertas", PERSONAL)
+e("get", "/panel", "Web Trx", "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)", PERSONAL)
 e("get", "/catalogos/etapas", "Web Trx", "Etapas y subetapas del Value Stream", PERSONAL)
 e("get", "/catalogos/productos", "Web Trx", "Tarifario vigente", PERSONAL)
 e("get", "/core/socios/{cedula}", "Web Trx", "Prellenado: core bancario, ficha y LOPDP", CORE)

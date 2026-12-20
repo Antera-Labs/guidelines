@@ -16,6 +16,8 @@ import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import org.junit.jupiter.api.Test
+import org.springframework.mail.MailSendException
+import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 
@@ -35,16 +37,15 @@ class BloqueoAccesoTest {
     static class BdFalsa extends Bd {
         int intentos = 0
         boolean bloqueada = false
-        List<String> bitacora = []
+        final List<String> bitacora = Collections.synchronizedList([])
         List<Map> enlaces = []
 
         BdFalsa() { super(null) }
 
         @Override
         synchronized Object valor(String sql, Map p = [:]) {
-            if (sql.contains('intentos_fallidos > :maximo')) return bloqueada && intentos > (p.maximo as int) ? 1 : 0
             if (sql.contains('FROM tb_recuperacion_clave')) return enlaces.count { !it.usado }
-            if (sql.contains('FROM tb_auditoria')) return bitacora.count('LOGIN_BLOQUEADO')
+            if (sql.contains('FROM tb_auditoria')) return bitacora.count(sql.contains('AVISO_BLOQUEO') ? 'AVISO_BLOQUEO' : 'LOGIN_BLOQUEADO')
             null
         }
 
@@ -57,7 +58,7 @@ class BloqueoAccesoTest {
         @Override
         synchronized int ejecutar(String sql, Map p = [:]) {
             if (sql.contains('INSERT INTO tb_recuperacion_clave')) { enlaces << [h: p.h, usado: false]; return 1 }
-            if (sql.contains('SET usado')) { enlaces.find { it.h == p.id }.usado = true; return 1 }
+            if (sql.contains('SET usado')) { enlaces.find { it.h == (p.id ?: p.h) }.usado = true; return 1 }
             if (sql.contains('= :maximo + 1')) {
                 if (!bloqueada || intentos != (p.maximo as int)) return 0
                 intentos++
@@ -68,7 +69,11 @@ class BloqueoAccesoTest {
                 bloqueada = ++intentos >= (p.maximo as int)
                 return 1
             }
-            if (sql.contains('intentos_fallidos = 0')) { intentos = 0; bloqueada = false }
+            if (sql.contains('intentos_fallidos = 0')) {
+                // El acierto solo vale si la cuenta no está bloqueada; el enlace y la clave nueva la desbloquean siempre
+                if (bloqueada && sql.contains('bloqueado_hasta <= LOCALTIMESTAMP')) return 0
+                intentos = 0; bloqueada = false
+            }
             1
         }
 
@@ -96,7 +101,7 @@ class BloqueoAccesoTest {
         }
         def avisos = new RecuperacionClaveServicio(bd, encoder, null, 'http://web.test', 'http://app.test/', 'no-responder@pjl-credito.test', 30) {
             @Override
-            void avisarBloqueo(Map u, String destino, int m, String ip) { correos << destino }
+            boolean avisarBloqueo(Map u, String destino, int m, String ip) { correos << destino }
         }
         new AutenticacionServicio(socios, encoder, jwt, bd, new BloqueoAcceso(bd, 15, maxFallosIp), avisos, 480L)
     }
@@ -138,40 +143,97 @@ class BloqueoAccesoTest {
     }
 
     @Test
-    void dosIngresosSimultaneosConLaClaveCorrectaEntran() {
+    void sinClaveNoSeConsultaLaCuentaNiGastaUnIntento() {
+        def s = servicio()
+        def errores = ['', null].collect { falla(s, 'ana', it) } + falla(s, 'nadie', '')
+        assertEquals(1, errores*.message.toSet().size())
+        assertEquals(0, bd.intentos)
+        assertEquals([], comparados)
+        assertEquals(3, bd.bitacora.count('LOGIN_FALLIDO'))
+    }
+
+    /** Lanza los ingresos y no deja contar ninguno hasta que todos comparan su clave a la vez. */
+    private List<Boolean> aLaVez(AutenticacionServicio s, List<String> claves) {
+        def juntos = new CountDownLatch(claves.size())
+        alComparar = { juntos.countDown(); assertTrue(juntos.await(5, TimeUnit.SECONDS)) }
+        def r = claves.collect { c ->
+            CompletableFuture.supplyAsync({ try { s.login('ana', c, 'web').token != null } catch (ErrorNegocio ignored) { false } },
+                    { Runnable tarea -> Thread.ofVirtual().start(tarea) })
+        }*.get(10, TimeUnit.SECONDS)
+        alComparar = { }
+        r
+    }
+
+    @Test
+    void ingresosSimultaneosConLaClaveCorrectaEntranTodos() {
         def s = servicio()
         2.times { falla(s, 'ana', 'mala') }
-        def comparando = new CountDownLatch(1), seguir = new CountDownLatch(1)
-        alComparar = { comparando.countDown(); seguir.await(5, TimeUnit.SECONDS) }
-        def primero = CompletableFuture.supplyAsync { s.login('ana', 'correcta', 'web').token }
-        assertTrue(comparando.await(5, TimeUnit.SECONDS))
-        def segundo = CompletableFuture.supplyAsync { s.login('ana', 'correcta', 'web').token }
-        Thread.sleep(200)
-        assertFalse(segundo.done, 'espera a que termine el intento en curso')
-        seguir.countDown()
-        assertNotNull(primero.get(5, TimeUnit.SECONDS))
-        assertNotNull(segundo.get(5, TimeUnit.SECONDS))
+        assertEquals([true] * 10, aLaVez(s, ['correcta'] * 10))
         assertEquals(0, bd.intentos)
     }
 
-    /** Deja a la vista el correo que se enviaría (el envío va en otro hilo). */
-    private RecuperacionClaveServicio conCorreo(List<String> textos, CountDownLatch enviado) {
-        new RecuperacionClaveServicio(bd, null, null, 'http://web.test', 'http://app.test/', 'no-responder@pjl-credito.test', 30) {
-            @Override
-            protected void enviar(String destino, String asunto, String texto, String html) { textos << texto; enviado.countDown() }
+    @Test
+    void lasClavesMalasEnParaleloCuentanYAvisanUnaSolaVez() {
+        def s = servicio()
+        assertEquals([false] * 20, aLaVez(s, ['mala'] * 20))
+        assertEquals(BloqueoAcceso.MAX_INTENTOS + 1, bd.intentos, 'bloqueada y marcada; los demás fallos no suman')
+        assertEquals(1, bd.bitacora.count('LOGIN_BLOQUEADO'))
+        assertEquals(1, correos.size())
+        falla(s, 'ana', 'correcta')
+    }
+
+    @Test
+    void unAciertoQueLlegaTrasElBloqueoNoEntra() {
+        def s = servicio()
+        def comparando = new CountDownLatch(1), seguir = new CountDownLatch(1)
+        alComparar = { if (comparando.count) { comparando.countDown(); seguir.await(5, TimeUnit.SECONDS) } }
+        def acierto = CompletableFuture.supplyAsync { falla(s, 'ana', 'correcta') }
+        assertTrue(comparando.await(5, TimeUnit.SECONDS))
+        3.times { falla(s, 'ana', 'mala') }
+        seguir.countDown()
+        assertEquals(401, acierto.get(5, TimeUnit.SECONDS).estado.value())
+        assertTrue(bd.bloqueada)
+    }
+
+    static class CorreoFalso extends JavaMailSenderImpl {
+        boolean caido = false
+        final List<String> textos = Collections.synchronizedList([])
+
+        @Override
+        void send(jakarta.mail.internet.MimeMessage m) {
+            if (caido) { textos << 'FALLO'; throw new MailSendException('sin conexión') }
+            m.saveChanges()
+            def parte = m.content.getBodyPart(0).content
+            while (!(parte instanceof String)) parte = parte.getBodyPart(0).content
+            textos << (parte as String)
+        }
+    }
+
+    final CorreoFalso smtp = new CorreoFalso()
+
+    private RecuperacionClaveServicio conCorreo() {
+        new RecuperacionClaveServicio(bd, null, smtp, 'http://web.test', 'http://app.test/', 'no-responder@pjl-credito.test', 30)
+    }
+
+    /** El envío va en otro hilo: espera a que se cumpla, sin pausas fijas. */
+    private static void esperar(String que, Closure<Boolean> condicion) {
+        long limite = System.currentTimeMillis() + 5000
+        while (!condicion()) {
+            assertTrue(System.currentTimeMillis() < limite, "no ocurrió: ${que}")
+            Thread.sleep(10)
         }
     }
 
     @Test
     void elSocioBloqueadoRecibeUnSoloEnlaceQueQuitaElBloqueo() {
-        def textos = [], enviado = new CountDownLatch(1)
-        def r = conCorreo(textos, enviado)
+        def r = conCorreo()
         bd.intentos = 4; bd.bloqueada = true
         def socio = [idUsuario: 7L, usuario: 'ana', rol: 'SOCIO', nombreCompleto: 'Ana']
-        2.times { r.avisarBloqueo(socio, 'ana@pjl-credito.test', 15, '10.0.0.1') }
-        assertTrue(enviado.await(5, TimeUnit.SECONDS))
+        assertTrue(r.avisarBloqueo(socio, 'ana@pjl-credito.test', 15, '10.0.0.1'))
+        assertFalse(r.avisarBloqueo(socio, 'ana@pjl-credito.test', 15, '10.0.0.1'))
+        esperar('el correo') { smtp.textos.size() == 1 }
         assertEquals(1, bd.enlaces.size(), 'con un enlace vigente no se envía otro correo')
-        String token = (textos[0] =~ /http:\/\/app\.test\/desbloquear#token=([\w-]{43})/)[0][1]
+        String token = (smtp.textos[0] =~ /http:\/\/app\.test\/desbloquear#token=([\w-]{43})/)[0][1]
         assertEquals(410, assertThrows(ErrorNegocio) { r.restablecer(token, 'Otra-clave-2026') }.estado.value(), 'no sirve para cambiar la clave')
         assertEquals(true, r.desbloquear(token).desbloqueado)
         assertFalse(bd.bloqueada)
@@ -180,15 +242,33 @@ class BloqueoAccesoTest {
     }
 
     @Test
-    void alPersonalSeLeAvisaUnaVezPorHoraYSinEnlace() {
-        def textos = [], enviado = new CountDownLatch(1)
-        def r = conCorreo(textos, enviado)
+    void siElCorreoFallaElSiguienteBloqueoVuelveAAvisar() {
+        def r = conCorreo()
+        ['SOCIO', 'ASESOR'].each { rol ->
+            smtp.textos.clear(); smtp.caido = true
+            def u = [idUsuario: 7L, usuario: 'ana', rol: rol, nombreCompleto: 'Ana']
+            bd.bitacora << 'LOGIN_BLOQUEADO'
+            r.avisarBloqueo(u, 'ana@pjl-credito.test', 15, null)
+            esperar('el envío fallido') { smtp.textos == ['FALLO'] && bd.enlaces.every { it.usado } }
+            smtp.caido = false
+            bd.bitacora << 'LOGIN_BLOQUEADO'
+            r.avisarBloqueo(u, 'ana@pjl-credito.test', 15, null)
+            esperar("el segundo aviso a ${rol}") { smtp.textos.size() == 2 }
+            esperar("el registro del aviso a ${rol}") { bd.bitacora.contains('AVISO_BLOQUEO') }
+            bd.enlaces.clear(); bd.bitacora.clear()
+        }
+    }
+
+    @Test
+    void alPersonalSeLeCuentanLosAvisosEnviadosYNoLosBloqueos() {
+        def r = conCorreo()
         def u = [idUsuario: 7L, usuario: 'ana', rol: 'ASESOR', nombreCompleto: 'Ana']
-        2.times { bd.bitacora << 'LOGIN_BLOQUEADO'; r.avisarBloqueo(u, 'ana@pjl-credito.test', 15, null) }
-        assertTrue(enviado.await(5, TimeUnit.SECONDS))
-        Thread.sleep(100)
-        assertEquals(1, textos.size())
-        assertTrue(textos[0].contains('¿Olvidaste tu clave?'))
+        4.times { bd.bitacora << 'LOGIN_BLOQUEADO' }   // ataque continuo sin ningún aviso en la última hora
+        r.avisarBloqueo(u, 'ana@pjl-credito.test', 15, null)
+        esperar('el aviso') { bd.bitacora.contains('AVISO_BLOQUEO') }
+        assertFalse(r.avisarBloqueo(u, 'ana@pjl-credito.test', 15, null))
+        assertEquals(1, smtp.textos.size(), 'ya avisado en la última hora')
+        assertTrue(smtp.textos[0].contains('¿Olvidaste tu clave?'))
         assertEquals([], bd.enlaces)
     }
 
@@ -214,5 +294,21 @@ class BloqueoAccesoTest {
         (BloqueoAcceso.MAX_IPS + 500).times { b.falloDesde("ip${it}") }
         assertFalse(b.ipPermitida('ip0'))
         assertEquals(true, b.ipPermitida("ip${BloqueoAcceso.MAX_IPS + 10}"))
+    }
+
+    @Test
+    void elBloqueoPorCuentaNoSePuedeApagar() {
+        assertThrows(IllegalArgumentException) { new BloqueoAcceso(bd, 0, 0) }
+    }
+
+    @Test
+    void losFallosDeUnaIpCaducanALosQuinceMinutos() {
+        def b = new BloqueoAcceso(bd, 15, 1)
+        b.falloDesde('ip')
+        assertFalse(b.ipPermitida('ip'))
+        b.@fallosPorIp['ip'][0] = System.currentTimeMillis() - BloqueoAcceso.VENTANA_MS - 1000
+        assertTrue(b.ipPermitida('ip'))
+        b.falloDesde('ip')
+        assertEquals(1, b.@fallosPorIp['ip'].size(), 'el vencido se descarta')
     }
 }

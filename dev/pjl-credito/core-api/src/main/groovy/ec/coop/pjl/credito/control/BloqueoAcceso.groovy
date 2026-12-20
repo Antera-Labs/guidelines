@@ -21,8 +21,6 @@ class BloqueoAcceso {
     static final int MAX_IPS = 50_000
     static final long VENTANA_MS = 15 * 60 * 1000L
     static final long LIMPIEZA_MS = 60 * 1000L
-    static final long ESPERA_MS = 3000L
-    static final long PAUSA_MS = 50L
 
     final Bd bd
     final int minutos
@@ -32,54 +30,38 @@ class BloqueoAcceso {
 
     BloqueoAcceso(Bd bd, @Value('${pjl.acceso.bloqueo-minutos:15}') int minutos,
                   @Value('${pjl.acceso.max-fallos-ip:30}') int maxFallosIp) {
+        // Con 0 el bloqueo vencería al instante: la cuenta quedaría sin protección y sin aviso
+        if (minutos < 1) throw new IllegalArgumentException('PJL_ACCESO_BLOQUEO_MINUTOS debe ser 1 o más.')
         this.bd = bd
         this.minutos = minutos
         this.maxFallosIp = maxFallosIp
     }
 
+    /** Clave correcta: pone la cuenta en cero y deja entrar; false si está bloqueada. */
+    boolean aceptar(Long idUsuario) {
+        bd.ejecutar('''UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL
+                        WHERE id_usuario = :id AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= LOCALTIMESTAMP)''', [id: idUsuario]) == 1
+    }
+
     /**
-     * Reserva un intento ANTES de comparar la clave; false si la cuenta está bloqueada. Es una sola sentencia: con muchas
-     * peticiones a la vez, Oracle las pone en fila y solo tres llegan a comparar. El acierto devuelve lo reservado.
-     * Si las tres reservas siguen en curso, aún no hay bloqueo: se espera un momento a que una acierte o falle, para no
-     * rechazar la clave correcta enviada dos veces a la vez.
+     * Clave incorrecta: la cuenta; true si con este fallo quedó bloqueada (solo para una de las peticiones simultáneas).
+     * Se cuenta DESPUÉS de comparar, en una sola sentencia: con muchas peticiones a la vez, Oracle las pone en fila, y desde el
+     * tercer fallo ninguna entra, acierte o no. Así solo valen tres intentos, sin esperas ni bloqueos a medias si el proceso cae.
      */
-    boolean reservar(Long idUsuario) {
-        long limite = System.currentTimeMillis() + ESPERA_MS
-        while (!intentar(idUsuario)) {
-            if (System.currentTimeMillis() >= limite || bloqueoConfirmado(idUsuario)) return false
-            Thread.sleep(PAUSA_MS)
-        }
-        true
-    }
-
-    /** Bloqueada y con un fallo ya confirmado (la marca de confirmarBloqueo). */
-    private boolean bloqueoConfirmado(Long idUsuario) {
-        (bd.valor('''SELECT COUNT(*) FROM tb_usuario
-                     WHERE id_usuario = :id AND bloqueado_hasta > LOCALTIMESTAMP AND intentos_fallidos > :maximo''',
-                [id: idUsuario, maximo: MAX_INTENTOS]) as int) > 0
-    }
-
-    private boolean intentar(Long idUsuario) {
+    boolean registrarFallo(Long idUsuario) {
         bd.ejecutar('''UPDATE tb_usuario
                           SET intentos_fallidos = CASE WHEN bloqueado_hasta IS NULL THEN intentos_fallidos + 1 ELSE 1 END,
                               bloqueado_hasta = CASE WHEN bloqueado_hasta IS NULL AND intentos_fallidos + 1 >= :maximo
                                                      THEN LOCALTIMESTAMP + NUMTODSINTERVAL(:minutos, 'MINUTE') END
                         WHERE id_usuario = :id AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= LOCALTIMESTAMP)''',
-                [id: idUsuario, maximo: MAX_INTENTOS, minutos: minutos]) == 1
+                [id: idUsuario, maximo: MAX_INTENTOS, minutos: minutos]) == 1 && marcarBloqueo(idUsuario)
     }
 
-    /**
-     * Tras un fallo: true si la cuenta quedó bloqueada, y solo para una de las peticiones simultáneas. La marca (un valor
-     * sobre el máximo) evita repetir el aviso al titular; el siguiente intento admitido vuelve a contar desde 1.
-     */
-    boolean confirmarBloqueo(Long idUsuario) {
+    /** La marca (un valor sobre el máximo) evita repetir el aviso al titular; vencido el bloqueo, se cuenta desde 1. */
+    private boolean marcarBloqueo(Long idUsuario) {
         bd.ejecutar('''UPDATE tb_usuario SET intentos_fallidos = :maximo + 1
                         WHERE id_usuario = :id AND intentos_fallidos = :maximo AND bloqueado_hasta > LOCALTIMESTAMP''',
                 [id: idUsuario, maximo: MAX_INTENTOS]) == 1
-    }
-
-    void liberar(Long idUsuario) {
-        bd.ejecutar('UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [id: idUsuario])
     }
 
     boolean ipPermitida(String ip) {

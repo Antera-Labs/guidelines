@@ -296,6 +296,10 @@ interface DatosPanel {
       gap: var(--separacion);
       align-items: start;
     }
+    /* Hay roles que ven una sola sección: ocupa todo el ancho */
+    .cuerpo:has(> :only-child) {
+      grid-template-columns: minmax(0, 1fr);
+    }
     @container (max-width: 1180px) {
       .cuerpo {
         grid-template-columns: minmax(0, 1fr);

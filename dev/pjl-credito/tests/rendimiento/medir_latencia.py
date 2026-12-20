@@ -90,7 +90,7 @@ def main() -> int:
     id_exp = bandeja[0].get("idSolicitud", 1)
     m.append(medir("GET /api/v1/solicitudes/{id} (expediente)", lambda: api.llamar("GET", f"/solicitudes/{id_exp}", t["ANALISTA"])[0],
                    a.peticiones, a.concurrencia))
-    # Cuentas distintas, como en la realidad: una sola cuenta admite tres ingresos en curso a la vez (BloqueoAcceso)
+    # Cuentas distintas, como en la realidad
     cuentas = itertools.cycle([p["usuario"] for p in demo["personal"]])
     m.append(medir("POST /api/v1/auth/login (BCrypt)", lambda: api.llamar("POST", "/auth/login", cuerpo={
         "usuario": next(cuentas), "clave": clave, "app": "web"})[0], max(50, a.peticiones // 3), a.concurrencia))

@@ -9,7 +9,7 @@ Namespace `pjl-credito` (Pod Security «restricted»). Kustomize, sin Helm.
 | `core-api` (Groovy/Spring Boot) | Deployment + HPA | 2–4 (CPU 70 %) | ClusterIP :8080 | `/actuator/health/liveness`, `/readiness` |
 | `scoring-ml` (FastAPI/XGBoost) | Deployment + HPA | 2–6 (CPU 70 %) | ClusterIP :8000 | `/salud/live`, `/salud/ready` |
 | `oracle` (dev/UAT) | StatefulSet | 1 | ClusterIP :1521 (privado) | `healthcheck.sh` |
-| `pjl-ingress` | Ingress (nginx) | — | TLS `pjl-tls`, HSTS, CSP | `/api/*` → core-api |
+| `pjl-ingress` | Ingress (nginx) | — | TLS `pjl-tls`, HSTS (la CSP la envía cada servicio) | `/api/*` → core-api |
 
 Todos los pods: usuario no root, `readOnlyRootFilesystem` (salvo Oracle), `capabilities: drop ALL`, seccomp
 `RuntimeDefault`, requests/limits, `RollingUpdate` con `maxUnavailable: 0` y `revisionHistoryLimit: 5`.
@@ -26,6 +26,11 @@ kubectl -n pjl-credito create secret tls pjl-tls --cert=tls.crt --key=tls.key
 [Objetivo] En el clúster institucional: External Secrets / Vault y certificados de la CA de la cooperativa.
 
 ## Verificación y despliegue
+
+Sobre una base **existente**, antes de aplicar los manifiestos ejecuta las migraciones pendientes y su validación
+(`database/migraciones/README.md`): la imagen nueva de Oracle no actualiza un PVC con datos. Sin
+`2026-12-19_bloqueo_acceso.sql` nadie puede ingresar, y la sonda de disponibilidad no lo detecta. Actualiza `app-socio`
+antes que `core-api`: los correos de bloqueo enlazan a su pantalla `/desbloquear`.
 
 ```bash
 kubectl apply --dry-run=client -k dev/pjl-credito/k8s/     # validación del YAML (no es un despliegue)

@@ -83,6 +83,7 @@ describe('crédito en cartera', () => {
       'PUT /cobranzas/3': {},
     });
     expect(p.texto).toContain('App móvil');
+    expect(p.texto).not.toContain('Ver expediente'); // cobranza no lee expedientes
     await p.llenar('res', 'PROMESA_PAGO');
     await p.llenar('fc', '2026-12-31');
     await p.pulsar('Registrar gestión');

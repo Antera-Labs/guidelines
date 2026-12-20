@@ -40,6 +40,7 @@ services:
       # Tope de fallos de ingreso por IP. Apagado: detrás de un proxy TLS externo todos llegan con la misma IP y 30
       # fallos bloquearían a toda la cooperativa. Actívalo (30) cuando nginx reciba la IP real. El bloqueo por cuenta sigue.
       PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-0}
+      PJL_ACCESO_BLOQUEO_MINUTOS: ${PJL_ACCESO_BLOQUEO_MINUTOS:-15}
       # Proxies de confianza para X-Forwarded-For: los nginx de web-trx y app-socio (IP fijas abajo)
       PJL_PROXIES_CONFIABLES: '172\.29\.20\.1[23]|127\.0\.0\.1|0:0:0:0:0:0:0:1'
     # Sin puerto publicado: solo se llega por los nginx de web-trx y app-socio (/api).
