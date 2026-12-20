@@ -225,7 +225,7 @@ class AutenticacionServicio {
     final BloqueoAcceso bloqueo
     final RecuperacionClaveServicio avisos
     final long minutos
-    /** Se compara cuando no hay cuenta o está bloqueada: la respuesta tarda lo mismo y no delata cuál es el caso. */
+    /** Se compara cuando no hay cuenta, para que la respuesta no sea inmediata y la delate. */
     private final String hashFicticio
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
@@ -243,7 +243,8 @@ class AutenticacionServicio {
         }
         Map u = usuario ? socios.usuario(usuario.trim()) : null
         boolean admitido = u && bloqueo.reservar(u.idUsuario as Long)
-        boolean coincide = encoder.matches(clave ?: '', admitido ? u.claveHash as String : hashFicticio)
+        // También con la cuenta bloqueada se compara su propio hash: tarda lo mismo que cualquier fallo y se descarta
+        boolean coincide = encoder.matches(clave ?: '', u ? u.claveHash as String : hashFicticio)
         if (!admitido || !clave || !coincide) rechazar(u, admitido, usuario, app, ip)
         bloqueo.liberar(u.idUsuario as Long)
         boolean esSocio = u.rol == 'SOCIO'
@@ -273,7 +274,8 @@ class AutenticacionServicio {
         bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
         if (admitido && bloqueo.confirmarBloqueo(u.idUsuario as Long)) {
             bd.auditar(u.usuario as String, 'LOGIN_BLOQUEADO', 'USUARIO', u.idUsuario, "${bloqueo.minutos} minutos".toString(), ip)
-            avisos.avisarBloqueo(u.nombreCompleto as String, (u.correo ?: (u.idSocio ? socios.porId(u.idSocio as Long)?.correo : null)) as String, bloqueo.minutos)
+            String correo = u.correo ?: (u.idSocio ? socios.porId(u.idSocio as Long)?.correo : null)
+            avisos.avisarBloqueo(u, correo, bloqueo.minutos, ip)
         }
         throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES',
                 "Usuario o clave incorrectos. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString())

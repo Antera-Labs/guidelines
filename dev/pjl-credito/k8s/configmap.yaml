@@ -11,6 +11,7 @@ data:
   PJL_SCORING_ML_URL: http://scoring-ml:8000
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
   PJL_WEB_URL: https://trx.pjl-credito.coop
+  PJL_APP_URL: https://socio.pjl-credito.coop
   PJL_EXPEDIENTE_DIR: /var/pjl/expediente
   # Proxies de confianza para X-Forwarded-For (regex de IP): el CIDR de pods del clúster, donde viven
   # los pods de ingress-nginx (kind: 10.244.0.0/16; en el clúster institucional, su CIDR de pods).

@@ -93,6 +93,8 @@ pjl:
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
     web-url: ${PJL_WEB_URL:http://localhost:8081}
+    # Dirección pública de la app del socio: el aviso de bloqueo enlaza a <app-url>/desbloquear
+    app-url: ${PJL_APP_URL:http://localhost:8082}
     remitente: ${PJL_CORREO_REMITENTE:LorenteScore <no-responder@pjl-credito.test>}
     minutos: 30
     # Solo con el perfil simulador: buzón de Mailpit que se muestra en la pantalla

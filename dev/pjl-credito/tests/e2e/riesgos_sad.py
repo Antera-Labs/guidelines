@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures as cf
+import hashlib
 import json
 import os
 import subprocess
@@ -229,6 +230,33 @@ def main() -> int:
     bd.ejecutar(f"UPDATE tb_usuario SET bloqueado_hasta = LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE') WHERE usuario = '{victima}';")
     st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": clave, "app": "web"})
     comprobar("Fuerza bruta: vencido el bloqueo, la clave correcta entra → 200", st == 200, str(st))
+    def entrar(_: int) -> int:
+        return api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": clave, "app": "web"})[0]
+
+    with cf.ThreadPoolExecutor(6) as ex:
+        sts = list(ex.map(entrar, range(6)))
+    comprobar("Seis ingresos a la vez con la clave correcta: ninguno se rechaza", sts == [200] * 6, str(sts))
+    # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
+    cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
+    for _ in range(2):
+        for i in range(3):
+            api.llamar("POST", "/auth/login", cuerpo={"usuario": cedula_socia, "clave": f"mala-{i}", "app": "movil"})
+        n = int(bd.valor(f"SELECT COUNT(*) {cond}"))
+        bd.ejecutar(f"UPDATE tb_usuario SET bloqueado_hasta = LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE') WHERE usuario = '{cedula_socia}';")
+    con_correo = int(bd.valor(f"SELECT COUNT(correo) FROM tb_socio WHERE id_socio = {id_socia}"))
+    comprobar("Socia bloqueada dos veces: un solo enlace de desbloqueo vigente", n == con_correo, f"enlaces={n} con correo={con_correo}")
+    # El token real solo viaja en el correo: se siembra uno conocido para probar el canje
+    ficha = "e2e" + os.urandom(30).hex()[:40]
+    huella = hashlib.sha256(f"desbloqueo:{ficha}".encode()).hexdigest()
+    bd.ejecutar(f"INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira) SELECT id_usuario, '{huella}', LOCALTIMESTAMP + NUMTODSINTERVAL(5, 'MINUTE') FROM tb_usuario WHERE usuario = '{cedula_socia}';")
+    for i in range(3):
+        api.llamar("POST", "/auth/login", cuerpo={"usuario": cedula_socia, "clave": f"mala-{i}", "app": "movil"})
+    st_clave, _ = api.llamar("POST", "/auth/recuperar/restablecer", cuerpo={"token": ficha, "clave": "Otra-clave-2026"})
+    st_des, _ = api.llamar("POST", "/auth/recuperar/desbloquear", cuerpo={"token": ficha})
+    st_rep, _ = api.llamar("POST", "/auth/recuperar/desbloquear", cuerpo={"token": ficha})
+    st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": cedula_socia, "clave": clave, "app": "movil"})
+    comprobar("Enlace de desbloqueo: no cambia la clave (410), desbloquea (200), no se repite (410) y la socia entra",
+              (st_clave, st_des, st_rep, st) == (410, 200, 410, 200), f"{st_clave} {st_des} {st_rep} {st}")
 
     # =========================================================== B. autorización horizontal (IDOR)
     ajena_sol = bd.valor(f"SELECT MIN(id_solicitud) FROM tb_solicitud_credito WHERE id_socio <> {id_socia}")

@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Api, ETAPAS, Sesion, mensajeError } from '../nucleo/api';
+import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
@@ -69,6 +69,7 @@ export class Expediente {
   private readonly api = inject(Api);
   private readonly avisos = inject(Avisos);
   protected readonly sesion = inject(Sesion);
+  protected readonly veCartera = this.sesion.puede(...LEE_CARTERA);
   readonly id = input.required<string>();
 
   protected readonly exp = signal<Exp | null>(null);

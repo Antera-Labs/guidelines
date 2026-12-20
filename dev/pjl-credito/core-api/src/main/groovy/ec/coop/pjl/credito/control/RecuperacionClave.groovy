@@ -25,6 +25,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - El token (256 bits) viaja solo en el correo; la base guarda su SHA-256, vence y se usa una vez.
  * - El correo se envía en un hilo aparte, para que el tiempo de respuesta tampoco delate la cuenta.
  * - Cada paso queda en la bitácora.
+ * También avisa de una cuenta bloqueada por intentos fallidos. El socio, que no recupera su clave en línea, recibe ahí un
+ * enlace de un solo uso que quita el bloqueo sin cambiar la clave: así un tercero no lo deja esperando.
  */
 @Slf4j
 @Service
@@ -33,11 +35,15 @@ class RecuperacionClaveServicio {
     static final int MAX_POR_USUARIO = 3      // enlaces por usuario cada 15 minutos
     static final int MAX_POR_IP = 10          // pedidos por IP cada 15 minutos
     static final long VENTANA_MS = 15 * 60 * 1000L
+    static final int MINUTOS_DESBLOQUEO = 60  // vigencia del enlace; también, cada cuánto se repite el aviso de bloqueo
+    /** Separa los dos usos del token: el de desbloqueo no sirve para cambiar la clave, ni al revés. */
+    private static final String DESBLOQUEO = 'desbloqueo:'
 
     final Bd bd
     final PasswordEncoder encoder
     final JavaMailSender correo
     final String webUrl
+    final String appUrl
     final String remitente
     final int minutos
     private final SecureRandom azar = new SecureRandom()
@@ -45,10 +51,11 @@ class RecuperacionClaveServicio {
 
     RecuperacionClaveServicio(Bd bd, PasswordEncoder encoder, JavaMailSender correo,
                               @Value('${pjl.recuperacion.web-url}') String webUrl,
+                              @Value('${pjl.recuperacion.app-url}') String appUrl,
                               @Value('${pjl.recuperacion.remitente}') String remitente,
                               @Value('${pjl.recuperacion.minutos:30}') int minutos) {
         this.bd = bd; this.encoder = encoder; this.correo = correo
-        this.webUrl = webUrl.replaceAll('/+$', ''); this.remitente = remitente; this.minutos = minutos
+        this.webUrl = webUrl.replaceAll('/+$', ''); this.appUrl = appUrl.replaceAll('/+$', ''); this.remitente = remitente; this.minutos = minutos
     }
 
     // ------------------------------------------------------------------ 1. pedir el enlace
@@ -77,9 +84,7 @@ class RecuperacionClaveServicio {
         // Un enlace nuevo anula los anteriores que no se usaron.
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: id])
         String token = nuevoToken()
-        bd.ejecutar('''INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira, ip_origen)
-                       VALUES (:id, :h, LOCALTIMESTAMP + NUMTODSINTERVAL(:m, 'MINUTE'), :ip)''',
-                [id: id, h: sha256(token), m: minutos, ip: ip?.take(45)])
+        guardarToken(id, token, minutos, ip)
         bd.auditar(fila.usuario as String, 'RECUPERAR_CLAVE_SOLICITUD', 'USUARIO', id, "Enlace enviado a ${enmascarar(fila.correo as String)}".toString(), ip)
         String enlace = "${webUrl}/restablecer#token=${token}"
         String nombre = fila.nombreCompleto as String, destino = fila.correo as String
@@ -104,9 +109,7 @@ class RecuperacionClaveServicio {
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(clave, r.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la anterior.')
         // Se marca usado solo si nadie lo usó entre la lectura y ahora.
-        int marcados = bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_recuperacion = :id AND usado IS NULL',
-                [id: r.idRecuperacion])
-        if (marcados != 1) throw enlaceVencido()
+        if (!marcarUsado(r)) throw enlaceVencido()
         bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: encoder.encode(clave), id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
         bd.auditar(r.usuario as String, 'RESTABLECER_CLAVE', 'USUARIO', r.idUsuario, null, ip)
@@ -117,15 +120,52 @@ class RecuperacionClaveServicio {
         [usuario: r.usuario]
     }
 
-    /** Aviso de cuenta bloqueada por intentos fallidos (SEPS 2026-0157 Art. 8 num. 8). */
-    void avisarBloqueo(String nombre, String destino, int minutosBloqueo) {
+    // ------------------------------------------------------------------ cuenta bloqueada por intentos fallidos
+    /** Aviso al titular (SEPS 2026-0157 Art. 8 num. 8). Se repite como mucho una vez por hora: nadie puede llenarle el buzón. */
+    void avisarBloqueo(Map u, String destino, int minutosBloqueo, String ip) {
         if (!destino) return
-        String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Después podrás ingresar con tu clave de siempre."
+        Long id = u.idUsuario as Long
+        boolean socio = u.rol == 'SOCIO'
+        if (socio ? enlacePendiente(id) : avisadoHacePoco(u.usuario as String)) return
+        String enlace = socio ? nuevoEnlaceDesbloqueo(id, ip) : null
+        String nombre = u.nombreCompleto as String
+        String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Tu clave sigue siendo la misma."
+        String salida = socio ? "Si necesitas ingresar antes, desbloquea tu acceso con este enlace (vence en ${MINUTOS_DESBLOQUEO} minutos y sirve una sola vez):"
+                : 'Si necesitas ingresar antes, usa «¿Olvidaste tu clave?» en la pantalla de ingreso.'
         String consejo = 'Si no fuiste tú, avisa a la cooperativa. Nunca te pediremos tu clave.'
+        String boton = enlace ? """<p style="margin:0 0 16px"><a href="${esc(enlace)}">Desbloquear mi acceso</a></p>""" : ''
         Thread.ofVirtual().name('correo-bloqueo').start {
-            enviar(destino, 'Bloqueamos tu acceso por intentos fallidos', "Hola, ${nombre}:\n\n${aviso}\n\n${consejo}".toString(),
-                    plantilla("Hola, ${esc(nombre)}:".toString(), "<p>${aviso}</p><p>${consejo}</p>".toString()))
+            enviar(destino, 'Bloqueamos tu acceso por intentos fallidos',
+                    ["Hola, ${nombre}:", aviso, salida, enlace, consejo].findAll().join('\n\n'),
+                    plantilla("Hola, ${esc(nombre)}:", "<p>${aviso}</p><p>${salida}</p>${boton}<p>${consejo}</p>"))
         }
+    }
+
+    /** Quita el bloqueo con el enlace del correo. No cambia la clave ni abre una sesión. */
+    @Transactional
+    Map desbloquear(String token) {
+        String ip = UsuarioActual.ip()
+        Map r = vigente(token, DESBLOQUEO)
+        if (!r || !marcarUsado(r)) throw enlaceVencido()
+        bd.ejecutar('UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [id: r.idUsuario])
+        bd.auditar(r.usuario as String, 'DESBLOQUEAR_ACCESO', 'USUARIO', r.idUsuario, null, ip)
+        [desbloqueado: true]
+    }
+
+    private boolean enlacePendiente(Long id) {
+        ((bd.valor('SELECT COUNT(*) FROM tb_recuperacion_clave WHERE id_usuario = :id AND usado IS NULL AND expira > LOCALTIMESTAMP', [id: id]) ?: 0) as int) > 0
+    }
+
+    /** El bloqueo que se está avisando ya figura en la bitácora: cuenta desde el segundo. */
+    private boolean avisadoHacePoco(String usuario) {
+        ((bd.valor('''SELECT COUNT(*) FROM tb_auditoria WHERE fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
+                       AND usuario = :u AND accion = 'LOGIN_BLOQUEADO' ''', [m: MINUTOS_DESBLOQUEO, u: usuario]) ?: 0) as int) > 1
+    }
+
+    private String nuevoEnlaceDesbloqueo(Long id, String ip) {
+        String token = nuevoToken()
+        guardarToken(id, DESBLOQUEO + token, MINUTOS_DESBLOQUEO, ip)
+        "${appUrl}/desbloquear#token=${token}"
     }
 
     /** Reglas de la clave nueva (las mismas que muestra la pantalla). */
@@ -138,11 +178,22 @@ class RecuperacionClaveServicio {
     }
 
     // ------------------------------------------------------------------ apoyo
-    private Map vigente(String token) {
+    private void guardarToken(Long id, String token, int vigencia, String ip) {
+        bd.ejecutar('''INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira, ip_origen)
+                       VALUES (:id, :h, LOCALTIMESTAMP + NUMTODSINTERVAL(:m, 'MINUTE'), :ip)''',
+                [id: id, h: sha256(token), m: vigencia, ip: ip?.take(45)])
+    }
+
+    private boolean marcarUsado(Map r) {
+        bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_recuperacion = :id AND usado IS NULL',
+                [id: r.idRecuperacion]) == 1
+    }
+
+    private Map vigente(String token, String uso = '') {
         if (!(token ==~ /[A-Za-z0-9_\-]{43}/)) return null
         bd.uno('''SELECT r.id_recuperacion, u.id_usuario, u.usuario, u.nombre_completo, u.correo, u.clave_hash
                     FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario
-                   WHERE r.hash_token = :h AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP AND u.activo = 'S' ''', [h: sha256(token)])
+                   WHERE r.hash_token = :h AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP AND u.activo = 'S' ''', [h: sha256(uso + token)])
     }
 
     private static ErrorNegocio enlaceVencido() {
@@ -175,7 +226,7 @@ class RecuperacionClaveServicio {
         a > 1 ? c[0] + '•••' + c.substring(a) : '•••' + c.substring(Math.max(a, 0))
     }
 
-    private void enviar(String destino, String asunto, String texto, String html) {
+    protected void enviar(String destino, String asunto, String texto, String html) {
         try {
             def mensaje = correo.createMimeMessage()
             def h = new MimeMessageHelper(mensaje, true, 'UTF-8')

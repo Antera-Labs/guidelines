@@ -119,6 +119,37 @@ describe('ingreso', () => {
     expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer nuevo');
   });
 
+  it('el enlace del aviso de bloqueo quita el bloqueo una sola vez', async () => {
+    const token = 'a'.repeat(43);
+    let respuesta: unknown = fallo(0);
+    const app = await App.abrir(
+      `/desbloquear#token=${token}`,
+      { 'POST /auth/recuperar/desbloquear': () => respuesta },
+      false,
+    );
+    await app.ver('Desbloquea tu acceso');
+    expect(location.hash).toBe('');
+    expect(app.veces('POST /auth/recuperar/desbloquear')).toBe(0); // abrirlo no lo gasta
+    await app.pulsar('Desbloquear');
+    await app.ver('Sin conexión');
+    respuesta = { desbloqueado: true };
+    await app.pulsar('Desbloquear');
+    await app.ver('Ya puedes ingresar con tu clave de siempre.');
+    expect(app.enviada('POST /auth/recuperar/desbloquear').cuerpo).toEqual({ token });
+  });
+
+  it('un enlace de desbloqueo vencido o incompleto lo dice', async () => {
+    const app = await App.abrir(
+      `/desbloquear#token=${'b'.repeat(43)}`,
+      { 'POST /auth/recuperar/desbloquear': fallo(410) },
+      false,
+    );
+    await app.pulsar('Desbloquear');
+    await app.ver('El enlace ya no sirve');
+    const otra = await App.abrir('/desbloquear', {}, false);
+    await otra.ver('El enlace ya no sirve');
+  });
+
   it('un 401 borra la sesión del navegador', async () => {
     await App.abrir('/', { 'GET /movil/inicio': fallo(401) });
     await vi.waitFor(() => expect(sessionStorage.getItem(SESION)).toBeNull());

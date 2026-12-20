@@ -109,6 +109,7 @@ export const OPERACIONES = {
   "POST /auth/recuperar": "Pide el enlace para crear una clave nueva",
   "POST /auth/recuperar/verificar": "Comprueba el enlace",
   "POST /auth/recuperar/restablecer": "Guarda la clave nueva",
+  "POST /auth/recuperar/desbloquear": "Quita el bloqueo del ingreso con el enlace del aviso",
   "GET /info/productos": "Productos publicados en la nube privada",
   "GET /info/agencias": "Agencias",
   "GET /info/avisos": "Avisos",

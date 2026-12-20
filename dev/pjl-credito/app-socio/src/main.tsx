@@ -7,6 +7,7 @@ import './estilos/tokens.css';
 import './estilos/app.css';
 import { Marco, ProveedorAvisos, RequiereSesion } from './componentes/Base';
 import { Ingreso } from './paginas/Ingreso';
+import { Desbloquear } from './paginas/Desbloquear';
 import { Inicio } from './paginas/Inicio';
 import { Solicitar } from './paginas/Solicitar';
 import { Solicitud } from './paginas/Solicitud';
@@ -31,6 +32,7 @@ const rutas = createBrowserRouter([
     element: <Raiz />,
     children: [
       { path: '/ingreso', element: <Ingreso /> },
+      { path: '/desbloquear', element: <Desbloquear /> },
       {
         element: <Marco />,
         children: [

@@ -70,6 +70,16 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-auth-recuperar-desbloquear
+        methods: [POST]
+        paths: ["~/api/v1/auth/recuperar/desbloquear$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
       - name: get-info-productos
         methods: [GET]
         paths: ["~/api/v1/info/productos$"]

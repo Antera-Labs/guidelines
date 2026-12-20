@@ -32,6 +32,7 @@ services:
       PJL_SMTP_AUTH: ${PJL_SMTP_AUTH:-true}
       PJL_SMTP_TLS: ${PJL_SMTP_TLS:-true}
       PJL_WEB_URL: ${PJL_WEB_URL:?Falta PJL_WEB_URL (dirección pública de la web)}
+      PJL_APP_URL: ${PJL_APP_URL:?Falta PJL_APP_URL (dirección pública de la app del socio)}
       PJL_CORREO_REMITENTE: ${PJL_CORREO_REMITENTE:?Falta PJL_CORREO_REMITENTE}
       PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
       # Redis [Opcional]: deshabilitado

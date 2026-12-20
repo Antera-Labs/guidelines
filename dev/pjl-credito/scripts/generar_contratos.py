@@ -40,6 +40,7 @@ e("get", "/auth/demo", "Autenticación", "Cuentas de demostración (perfil simul
 e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una clave nueva", "público", "Objeto", "202")
 e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", "público", "Objeto")
 e("post", "/auth/recuperar/restablecer", "Autenticación", "Guarda la clave nueva", "público", "Objeto")
+e("post", "/auth/recuperar/desbloquear", "Autenticación", "Quita el bloqueo del ingreso con el enlace del aviso", "público", "Objeto")
 e("get", "/info/productos", "Información", "Productos publicados en la nube privada", "público")
 e("get", "/info/agencias", "Información", "Agencias", "público")
 e("get", "/info/avisos", "Información", "Avisos", "público")

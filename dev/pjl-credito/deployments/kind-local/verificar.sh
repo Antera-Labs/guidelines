@@ -223,8 +223,11 @@ import json, ssl, sys, threading, time, urllib.request
 host, puerto, clave = sys.argv[1], sys.argv[2], sys.argv[3]
 ctx = ssl._create_unverified_context()
 fin = time.time() + 240
-cuerpo = json.dumps({"usuario": "pespinosa", "clave": clave, "app": "web"}).encode()
-def golpe():
+demo = json.load(urllib.request.urlopen(urllib.request.Request(f"https://127.0.0.1:{puerto}/api/v1/auth/demo", headers={"Host": host}), context=ctx, timeout=20))
+# Cuentas distintas: una sola admite tres ingresos en curso a la vez (bloqueo tras 3 intentos)
+cuentas = [p["usuario"] for p in demo["personal"]]
+def golpe(usuario):
+    cuerpo = json.dumps({"usuario": usuario, "clave": clave, "app": "web"}).encode()
     while time.time() < fin:
         req = urllib.request.Request(f"https://127.0.0.1:{puerto}/api/v1/auth/login", data=cuerpo, method="POST",
                                      headers={"Host": host, "Content-Type": "application/json"})
@@ -232,7 +235,7 @@ def golpe():
             urllib.request.urlopen(req, context=ctx, timeout=20).read()
         except Exception:
             pass
-hilos = [threading.Thread(target=golpe) for _ in range(24)]
+hilos = [threading.Thread(target=golpe, args=(cuentas[i % len(cuentas)],)) for i in range(24)]
 [h.start() for h in hilos]; [h.join() for h in hilos]
 PY
 carga_api=$!

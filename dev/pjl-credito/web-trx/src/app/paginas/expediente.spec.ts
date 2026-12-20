@@ -388,4 +388,16 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     await p.pulsar('Legalizar y cargar el pagaré');
     expect(p.texto).toContain('Pagaré legalizado.');
   });
+
+  it('sin permiso para leer la cartera no se ofrece abrir el crédito', async () => {
+    const p = await abrir('ASESOR', {
+      ...aprobada,
+      idEtapa: 6,
+      estado: 'DESEMBOLSADA',
+      numeroOperacion: 'OP-1',
+      idCredito: 1,
+    });
+    expect(p.texto).not.toContain('Ver crédito');
+    expect(p.raiz.querySelectorAll('a[href="/cartera/1"]').length).toBe(0);
+  });
 });

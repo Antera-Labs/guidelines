@@ -170,6 +170,32 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/auth/recuperar/desbloquear":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Quita el bloqueo del ingreso con el enlace del aviso"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/info/productos":
     get:
       tags:

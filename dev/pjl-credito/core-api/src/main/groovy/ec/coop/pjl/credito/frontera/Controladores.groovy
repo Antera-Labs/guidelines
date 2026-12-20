@@ -72,6 +72,10 @@ class AuthController {
     @PostMapping('/recuperar/restablecer')
     Map restablecer(@RequestBody Map cuerpo) { recuperacion.restablecer(cuerpo.token as String, cuerpo.clave as String) }
 
+    /** Enlace del aviso de bloqueo: quita el bloqueo sin cambiar la clave. */
+    @PostMapping('/recuperar/desbloquear')
+    Map desbloquear(@RequestBody Map cuerpo) { recuperacion.desbloquear(cuerpo.token as String) }
+
     @PostMapping('/login')
     Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
 

@@ -21,6 +21,8 @@ class BloqueoAcceso {
     static final int MAX_IPS = 50_000
     static final long VENTANA_MS = 15 * 60 * 1000L
     static final long LIMPIEZA_MS = 60 * 1000L
+    static final long ESPERA_MS = 3000L
+    static final long PAUSA_MS = 50L
 
     final Bd bd
     final int minutos
@@ -38,8 +40,26 @@ class BloqueoAcceso {
     /**
      * Reserva un intento ANTES de comparar la clave; false si la cuenta está bloqueada. Es una sola sentencia: con muchas
      * peticiones a la vez, Oracle las pone en fila y solo tres llegan a comparar. El acierto devuelve lo reservado.
+     * Si las tres reservas siguen en curso, aún no hay bloqueo: se espera un momento a que una acierte o falle, para no
+     * rechazar la clave correcta enviada dos veces a la vez.
      */
     boolean reservar(Long idUsuario) {
+        long limite = System.currentTimeMillis() + ESPERA_MS
+        while (!intentar(idUsuario)) {
+            if (System.currentTimeMillis() >= limite || bloqueoConfirmado(idUsuario)) return false
+            Thread.sleep(PAUSA_MS)
+        }
+        true
+    }
+
+    /** Bloqueada y con un fallo ya confirmado (la marca de confirmarBloqueo). */
+    private boolean bloqueoConfirmado(Long idUsuario) {
+        (bd.valor('''SELECT COUNT(*) FROM tb_usuario
+                     WHERE id_usuario = :id AND bloqueado_hasta > LOCALTIMESTAMP AND intentos_fallidos > :maximo''',
+                [id: idUsuario, maximo: MAX_INTENTOS]) as int) > 0
+    }
+
+    private boolean intentar(Long idUsuario) {
         bd.ejecutar('''UPDATE tb_usuario
                           SET intentos_fallidos = CASE WHEN bloqueado_hasta IS NULL THEN intentos_fallidos + 1 ELSE 1 END,
                               bloqueado_hasta = CASE WHEN bloqueado_hasta IS NULL AND intentos_fallidos + 1 >= :maximo
