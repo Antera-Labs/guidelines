@@ -29,7 +29,14 @@ describe('acceso', () => {
   });
 
   it('cobranza ve la cartera y no abre expedientes ni la bandeja', async () => {
-    const p = await Pantalla.abrir('/panel', 'COBRANZA', { 'GET /panel': PANEL });
+    const etapas = [
+      { idEtapa: 1, nombre: 'Captación', enCurso: 4 },
+      { idEtapa: 6, nombre: 'Cobranza', enCurso: 7 },
+    ];
+    const p = await Pantalla.abrir('/panel', 'COBRANZA', { 'GET /panel': { ...PANEL, etapas } });
+    // Ve el total de cada etapa, pero solo la de cobranza enlaza al detalle
+    expect(p.raiz.querySelector('.et-fija')?.textContent).toContain('Captación');
+    expect(p.raiz.querySelectorAll('.etapas a').length).toBe(1);
     expect(p.texto).toContain('Sin alertas abiertas');
     expect(p.texto).not.toContain('Solicitudes en espera');
     const menu = [...p.raiz.querySelectorAll('nav a')].map((a) => a.textContent?.trim());

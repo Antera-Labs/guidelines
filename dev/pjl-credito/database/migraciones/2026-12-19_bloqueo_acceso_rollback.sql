@@ -3,11 +3,13 @@
 --  Antes despliegue el core-api anterior: el nuevo no permite ingresar sin ellas. Idempotente.
 -- =====================================================================
 WHENEVER SQLERROR EXIT SQL.SQLCODE
+DECLARE
+  n NUMBER;
 BEGIN
-  FOR c IN (SELECT column_name FROM user_tab_columns
-             WHERE table_name = 'TB_USUARIO' AND column_name IN ('INTENTOS_FALLIDOS', 'BLOQUEADO_HASTA')) LOOP
-    EXECUTE IMMEDIATE 'ALTER TABLE tb_usuario DROP COLUMN ' || c.column_name;
-  END LOOP;
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_USUARIO' AND column_name = 'INTENTOS_FALLIDOS';
+  IF n = 1 THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_usuario DROP (intentos_fallidos, bloqueado_hasta)';
+  END IF;
 END;
 /
 EXEC DBMS_UTILITY.COMPILE_SCHEMA(USER, compile_all => FALSE)

@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Freno a la fuerza bruta en el ingreso (OWASP A07, SEPS 2026-0157 Art. 8 num. 8: máximo tres intentos fallidos).
@@ -24,7 +25,7 @@ class BloqueoAcceso {
     final Bd bd
     final int minutos
     final int maxFallosIp
-    private volatile long ultimaLimpieza = 0L
+    private final AtomicLong ultimaLimpieza = new AtomicLong()
     private final Map<String, List<Long>> fallosPorIp = new ConcurrentHashMap<>()
 
     BloqueoAcceso(Bd bd, @Value('${pjl.acceso.bloqueo-minutos:15}') int minutos,
@@ -74,8 +75,8 @@ class BloqueoAcceso {
         String clave = ip ?: '-'
         if (fallosPorIp.size() >= MAX_IPS && !fallosPorIp.containsKey(clave)) {
             // Lleno: se limpia una vez por minuto como máximo y, si sigue lleno, la IP nueva no se anota
-            if (ahora - ultimaLimpieza > LIMPIEZA_MS) {
-                ultimaLimpieza = ahora
+            long anterior = ultimaLimpieza.get()
+            if (ahora - anterior > LIMPIEZA_MS && ultimaLimpieza.compareAndSet(anterior, ahora)) {
                 fallosPorIp.values().removeIf { List<Long> l -> synchronized (l) { !l || l.last() < ahora - VENTANA_MS } }
             }
             if (fallosPorIp.size() >= MAX_IPS) return

@@ -1,5 +1,9 @@
 package ec.coop.pjl.credito
 
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertTrue
+
 import ec.coop.pjl.credito.config.SeguridadConfig
 import ec.coop.pjl.credito.frontera.Acceso
 import org.junit.jupiter.api.Test
@@ -14,8 +18,6 @@ import org.yaml.snakeyaml.Yaml
 import java.nio.file.Files
 import java.nio.file.Path
 
-import static org.junit.jupiter.api.Assertions.*
-
 /** Cada endpoint del personal declara sus roles, y son los mismos que publica el contrato (OWASP A01). */
 class AccesoLecturasTest {
 
@@ -27,7 +29,7 @@ class AccesoLecturasTest {
         escaner.addIncludeFilter(new AnnotationTypeFilter(RestController))
         Map<String, Set<String>> r = [:]
         escaner.findCandidateComponents('ec.coop.pjl.credito.frontera').each { bd ->
-            Class<?> c = Class.forName(bd.beanClassName)
+            Class<?> c = AccesoLecturasTest.classLoader.loadClass(bd.beanClassName)
             String base = AnnotatedElementUtils.findMergedAnnotation(c, RequestMapping)?.path()?.toList()?.getAt(0) ?: ''
             if (!base.startsWith('/api/v1') || SIN_ROL.any { base.startsWith(it) }) return
             c.declaredMethods.each { m ->

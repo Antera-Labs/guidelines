@@ -1,5 +1,10 @@
 package ec.coop.pjl.credito
 
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertNotNull
+import static org.junit.jupiter.api.Assertions.assertThrows
+
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
@@ -16,8 +21,6 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
-
-import static org.junit.jupiter.api.Assertions.*
 
 /**
  * Ingreso con tope de intentos (OWASP A07, SEPS 2026-0157 Art. 8 num. 8). El doble de Oracle aplica la misma regla que

@@ -6,15 +6,12 @@
 -- =====================================================================
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE
-  PROCEDURE agregar(p_columna VARCHAR2, p_definicion VARCHAR2) IS
-    n NUMBER;
-  BEGIN
-    SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_USUARIO' AND column_name = p_columna;
-    IF n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE tb_usuario ADD (' || p_columna || ' ' || p_definicion || ')'; END IF;
-  END;
+  n NUMBER;
 BEGIN
-  agregar('INTENTOS_FALLIDOS', 'NUMBER(3) DEFAULT 0 NOT NULL');
-  agregar('BLOQUEADO_HASTA', 'TIMESTAMP');
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_USUARIO' AND column_name = 'INTENTOS_FALLIDOS';
+  IF n = 0 THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_usuario ADD (intentos_fallidos NUMBER(3) DEFAULT 0 NOT NULL, bloqueado_hasta TIMESTAMP)';
+  END IF;
 END;
 /
 EXEC DBMS_UTILITY.COMPILE_SCHEMA(USER, compile_all => FALSE)

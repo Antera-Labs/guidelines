@@ -44,7 +44,7 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -59,6 +59,11 @@ ACTIVOS_SOLVENTES = {"bienesInmuebles": 95000, "vehiculos": 18000}
 def omitir(nombre: str, motivo: str) -> None:
     OMITIDAS.append(nombre)
     print(f"[OMITIDA] {nombre} — {motivo}", flush=True)
+
+
+def hoy_ecuador() -> date:
+    """Fecha de Oracle y core-api (America/Guayaquil, UTC-5 sin horario de verano); el runner del CI corre en UTC."""
+    return datetime.now(timezone(timedelta(hours=-5))).date()
 
 
 class Oracle:
@@ -274,7 +279,7 @@ def main() -> int:
     comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 403", st == 403, str(st))
     st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "PROMESA_PAGO"})
     comprobar("CU-6.2 promesa de pago sin fecha → 422", st == 422, str(st))
-    compromiso = (date.today() + timedelta(days=7)).isoformat()
+    compromiso = (hoy_ecuador() + timedelta(days=7)).isoformat()
     st, r = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "PROMESA_PAGO",
                                                                      "fechaCompromiso": compromiso, "montoCompromiso": 50})
     fila = bd.filas(f"SELECT estado, accion, resultado, TO_CHAR(fecha_compromiso,'YYYY-MM-DD') FROM tb_gestion_cobranza WHERE id_gestion = {id_g}")
@@ -409,7 +414,7 @@ def main() -> int:
     comprobar("Parámetros: catálogo con las 4 definiciones y el entorno no productivo",
               st == 200 and {"ANTIGUEDAD_MINIMA_MESES", "TASA_DESGRAVAMEN", "RAROC_CAPITAL_ECONOMICO", "RAROC_COSTO_CAPITAL"} <= set(defs)
               and par.get("produccion") is False, f"{st} {sorted(defs)} produccion={(par or {}).get('produccion')}")
-    hoy = date.today().isoformat()
+    hoy = hoy_ecuador().isoformat()
     sint = {"origen": "SINTETICO_UAT", "vigenteDesde": hoy, "motivo": "E2E riesgos_sad (sintético)"}
     st_a, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["ASESOR"], {**sint, "valor": 0.01, "idProducto": consumo})
     st_b, _ = api.llamar("POST", "/parametros/TASA_DESGRAVAMEN/versiones", t["RIESGO"], {**sint, "valor": 2, "idProducto": consumo})
@@ -931,7 +936,7 @@ END;
         criticos = bd.valor("SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")
         comprobar("CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica",
                   sin_alerta == "0" and int(criticos) > 0, f"créditos críticos={criticos} sin alerta={sin_alerta}")
-        periodo = date.today().strftime("%Y-%m")
+        periodo = hoy_ecuador().strftime("%Y-%m")
         prov = bd.filas(f"""SELECT COUNT(*), SUM(perdida_esperada),
                                    SUM(CASE WHEN pd <> DECODE(categoria,'A',0.02,'B',0.08,'C',0.25,'D',0.60,1) THEN 1 ELSE 0 END)
                               FROM tb_provision WHERE periodo = '{periodo}'""")[0]
@@ -942,7 +947,7 @@ END;
         comprobar("CU-6.3 provisiones: una fila por crédito activo, PD por categoría y total de la API = Σ PD×LGD×EAD en Oracle",
                   prov[0] == prov[3] and prov[2] == "0" and abs(total_api - float(prov[1])) < 0.01,
                   f"filas={prov[0]} activos={prov[3]} pd incoherentes={prov[2]} Σ={prov[1]} API={total_api}")
-        cierre = (date.today() - timedelta(days=1)).isoformat()
+        cierre = (hoy_ecuador() - timedelta(days=1)).isoformat()
         st, rep = api.llamar("GET", f"/reportes/diarios/{cierre}", api.login(usuarios["CARTERA"], clave))
         c = ((rep or {}).get("contenido") or {})
         pe = c.get("perdidaEsperada") or {}

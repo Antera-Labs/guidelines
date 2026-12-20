@@ -120,7 +120,7 @@ class RecuperacionClaveServicio {
     /** Aviso de cuenta bloqueada por intentos fallidos (SEPS 2026-0157 Art. 8 num. 8). */
     void avisarBloqueo(String nombre, String destino, int minutosBloqueo) {
         if (!destino) return
-        String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Después podrás ingresar con tu clave de siempre.".toString()
+        String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Después podrás ingresar con tu clave de siempre."
         String consejo = 'Si no fuiste tú, avisa a la cooperativa. Nunca te pediremos tu clave.'
         Thread.ofVirtual().name('correo-bloqueo').start {
             enviar(destino, 'Bloqueamos tu acceso por intentos fallidos', "Hola, ${nombre}:\n\n${aviso}\n\n${consejo}".toString(),
