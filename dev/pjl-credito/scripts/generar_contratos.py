@@ -14,6 +14,10 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 VERIFICAR = "--verificar" in sys.argv
 PERSONAL = "ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN"
+# Lecturas con datos personales: mismos roles que frontera/Acceso.groovy (mínimo privilegio)
+CORE = "ASESOR, ANALISTA, ADMIN"
+EXPEDIENTE = "ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CUMPLIMIENTO, ADMIN"
+CARTERA = "CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 # Códigos adicionales exigidos por la Tabla 7.3 del SAD (además de 401/403/409/422 genéricos)
 EXTRA = {
@@ -43,15 +47,15 @@ e("post", "/info/simulacion", "Información", "Simulador de cuota", "público", 
 e("get", "/panel", "Web Trx", "Indicadores, KPI por etapa y alertas", PERSONAL)
 e("get", "/catalogos/etapas", "Web Trx", "Etapas y subetapas del Value Stream", PERSONAL)
 e("get", "/catalogos/productos", "Web Trx", "Tarifario vigente", PERSONAL)
-e("get", "/core/socios/{cedula}", "Web Trx", "Prellenado: core bancario, ficha y LOPDP", PERSONAL)
+e("get", "/core/socios/{cedula}", "Web Trx", "Prellenado: core bancario, ficha y LOPDP", CORE)
 # SD-01
-e("get", "/solicitudes", "CU-01 Solicitud y captación", "Bandeja de solicitudes", PERSONAL)
+e("get", "/solicitudes", "CU-01 Solicitud y captación", "Bandeja de solicitudes", EXPEDIENTE)
 e("post", "/solicitudes", "CU-01 Solicitud y captación", "CU-1.1 Recepción de solicitud", "ASESOR, ANALISTA, ADMIN", "Solicitud", "201", "SD-01")
-e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente completo", PERSONAL)
+e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente completo", EXPEDIENTE)
 e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
 e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y datos contra el Registro Civil (sin biometría) y listas PLA/FT; 422 si queda bloqueada", "ASESOR, ANALISTA, ADMIN", None, "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
-e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", PERSONAL)
+e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 # SD-02
 e("post", "/solicitudes/{id}/datos-internos", "CU-02 Recolección y consolidación", "CU-2.1 Validar datos internos (core)", "ANALISTA, ADMIN", None, "200", "SD-02")
 e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)", "ANALISTA, ADMIN", None, "200", "SD-02")
@@ -65,16 +69,16 @@ e("post", "/formalizaciones", "CU-05 Formalización y desembolso", "CU-5.2 [clie
 e("post", "/desembolsos", "CU-05 Formalización y desembolso", "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización", "OPERACIONES, ADMIN", "Desembolso", "201", "SD-05")
 e("put", "/desembolsos/{id}/legalizacion", "CU-05 Formalización y desembolso", "CU-5.3 El Jefe de Agencia legaliza y carga el pagaré (complementario a la Tabla 7.3)", "JEFE_AGENCIA, ADMIN", None, "200", "SD-05")
 # SD-06
-e("get", "/cartera", "CU-06 Seguimiento y cobranza", "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)", PERSONAL)
-e("get", "/cartera/{id}", "CU-06 Seguimiento y cobranza", "Detalle del crédito", PERSONAL)
+e("get", "/cartera", "CU-06 Seguimiento y cobranza", "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)", CARTERA)
+e("get", "/cartera/{id}", "CU-06 Seguimiento y cobranza", "Detalle del crédito", CARTERA)
 e("post", "/cartera/{id}/pagos", "CU-06 Seguimiento y cobranza", "Pago en ventanilla", "OPERACIONES, CARTERA, COBRANZA, ADMIN", "Pago")
 e("post", "/cobranzas", "CU-06 Seguimiento y cobranza", "CU-6.2 Asigna el caso a un gestor", "CARTERA, ADMIN", "Asignacion", "201", "SD-06")
 e("put", "/cobranzas/{id}", "CU-06 Seguimiento y cobranza", "CU-6.2 El gestor ejecuta la gestión", "COBRANZA, CARTERA, ADMIN", "Gestion", "200", "SD-06")
-e("get", "/cobranzas/gestores", "CU-06 Seguimiento y cobranza", "Gestores de cobranza activos", PERSONAL)
-e("get", "/cobranzas/visitas", "CU-06 Seguimiento y cobranza", "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)", PERSONAL)
-e("get", "/alertas", "CU-06 Seguimiento y cobranza", "Alertas tempranas abiertas", PERSONAL)
+e("get", "/cobranzas/gestores", "CU-06 Seguimiento y cobranza", "Gestores de cobranza activos", "CARTERA, ADMIN")
+e("get", "/cobranzas/visitas", "CU-06 Seguimiento y cobranza", "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)", "COBRANZA, CARTERA, ADMIN")
+e("get", "/alertas", "CU-06 Seguimiento y cobranza", "Alertas tempranas abiertas", "COBRANZA, CARTERA, RIESGO, ADMIN")
 e("post", "/alertas/{id}/atencion", "CU-06 Seguimiento y cobranza", "Marca una alerta como atendida", "COBRANZA, CARTERA, RIESGO, ADMIN", None, "204")
-e("get", "/provisiones", "CU-06 Seguimiento y cobranza", "CU-6.3 Provisiones del período", PERSONAL)
+e("get", "/provisiones", "CU-06 Seguimiento y cobranza", "CU-6.3 Provisiones del período", "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN")
 LECTORES = "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 e("get", "/reportes/diarios", "CU-06 Seguimiento y cobranza", "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)", LECTORES)
 e("get", "/reportes/diarios/{fecha}", "CU-06 Seguimiento y cobranza", "CU-6.3 Reporte del día de cierre (AAAA-MM-DD)", LECTORES)

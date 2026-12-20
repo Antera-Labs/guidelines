@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { Api, LEE_CARTERA, LEE_EXPEDIENTE, Sesion, mensajeError } from '../nucleo/api';
 import { KpiEtapa } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { FilaSolicitud, TablaSolicitudes } from '../ui/tabla-solicitudes';
@@ -82,7 +82,7 @@ interface DatosPanel {
       }
 
       @if (datos(); as d) {
-        <pjl-vistas [opciones]="vistas" [(vista)]="vista" etiqueta="Elegir sección del panel" />
+        <pjl-vistas [opciones]="vistas()" [(vista)]="vista" etiqueta="Elegir sección del panel" />
 
         <section
           class="panel estadisticas"
@@ -93,23 +93,31 @@ interface DatosPanel {
           <ul class="etapas" aria-label="Solicitudes por etapa del Value Stream">
             @for (e of d.etapas; track e.idEtapa) {
               <li>
-                <a
-                  [routerLink]="e.idEtapa === 6 ? '/cartera' : '/solicitudes'"
-                  [queryParams]="e.idEtapa === 6 ? null : { etapa: e.idEtapa }"
-                  [attr.aria-label]="
-                    'Etapa ' +
-                    e.idEtapa +
-                    ', ' +
-                    e.nombre +
-                    ': ' +
-                    e.enCurso +
-                    (e.idEtapa === 6 ? ' créditos activos' : ' solicitudes en curso')
-                  "
-                >
-                  <span class="et-num">Etapa {{ e.idEtapa }}</span>
-                  <span class="et-nombre">{{ e.nombre }}</span>
-                  <strong class="et-conteo">{{ e.enCurso }}</strong>
-                </a>
+                @if (e.idEtapa === 6 ? veCartera : veExpediente) {
+                  <a
+                    [routerLink]="e.idEtapa === 6 ? '/cartera' : '/solicitudes'"
+                    [queryParams]="e.idEtapa === 6 ? null : { etapa: e.idEtapa }"
+                    [attr.aria-label]="
+                      'Etapa ' +
+                      e.idEtapa +
+                      ', ' +
+                      e.nombre +
+                      ': ' +
+                      e.enCurso +
+                      (e.idEtapa === 6 ? ' créditos activos' : ' solicitudes en curso')
+                    "
+                  >
+                    <span class="et-num">Etapa {{ e.idEtapa }}</span>
+                    <span class="et-nombre">{{ e.nombre }}</span>
+                    <strong class="et-conteo">{{ e.enCurso }}</strong>
+                  </a>
+                } @else {
+                  <div class="et-fija">
+                    <span class="et-num">Etapa {{ e.idEtapa }}</span>
+                    <span class="et-nombre">{{ e.nombre }}</span>
+                    <strong class="et-conteo">{{ e.enCurso }}</strong>
+                  </div>
+                }
               </li>
             }
           </ul>
@@ -117,53 +125,57 @@ interface DatosPanel {
 
         <div class="cuerpo-marco">
           <div class="cuerpo">
-            <section class="panel" [class.fuera-de-vista]="vista() !== 'espera'">
-              <div class="panel-cab">
-                <h2>Solicitudes en espera</h2>
-                <a class="btn btn-fantasma btn-chico" routerLink="/solicitudes"
-                  >Ver bandeja <pjl-icono nombre="chevron-right" [tam]="16"
-                /></a>
-              </div>
-              <pjl-tabla-solicitudes
-                [filas]="espera()"
-                titulo="Solicitudes en espera"
-                vacio="No hay solicitudes en espera"
-                pista="Las nuevas aparecerán aquí."
-              />
-            </section>
-            <section class="panel" [class.fuera-de-vista]="vista() !== 'alertas'">
-              <div class="panel-cab">
-                <h2>Alertas de cartera</h2>
-                <span
-                  class="insignia"
-                  [class]="d.indicadores.alertasAbiertas ? 'insignia aviso' : 'insignia ok'"
-                  >{{ d.indicadores.alertasAbiertas }} abiertas</span
-                >
-              </div>
-              <ul class="alertas">
-                @for (a of d.alertas; track a.idAlerta) {
-                  <li>
-                    <a [routerLink]="['/cartera', a.idCredito]">
-                      <span
-                        class="sev"
-                        [class]="'sev ' + a.severidad"
-                        [attr.aria-label]="'Severidad ' + a.severidad.toLowerCase()"
-                      ></span>
-                      <span class="texto"
-                        ><strong>{{ a.socio }}</strong
-                        ><span>{{ a.descripcion }}</span></span
-                      >
-                      <span class="op num">{{ a.numeroOperacion }}</span>
-                    </a>
-                  </li>
-                } @empty {
-                  <li class="vacio">
-                    <strong>Sin alertas abiertas</strong
-                    ><span>El monitoreo de cartera no encontró deterioro.</span>
-                  </li>
-                }
-              </ul>
-            </section>
+            @if (veExpediente) {
+              <section class="panel" [class.fuera-de-vista]="vista() !== 'espera'">
+                <div class="panel-cab">
+                  <h2>Solicitudes en espera</h2>
+                  <a class="btn btn-fantasma btn-chico" routerLink="/solicitudes"
+                    >Ver bandeja <pjl-icono nombre="chevron-right" [tam]="16"
+                  /></a>
+                </div>
+                <pjl-tabla-solicitudes
+                  [filas]="espera()"
+                  titulo="Solicitudes en espera"
+                  vacio="No hay solicitudes en espera"
+                  pista="Las nuevas aparecerán aquí."
+                />
+              </section>
+            }
+            @if (veCartera) {
+              <section class="panel" [class.fuera-de-vista]="vista() !== 'alertas'">
+                <div class="panel-cab">
+                  <h2>Alertas de cartera</h2>
+                  <span
+                    class="insignia"
+                    [class]="d.indicadores.alertasAbiertas ? 'insignia aviso' : 'insignia ok'"
+                    >{{ d.indicadores.alertasAbiertas }} abiertas</span
+                  >
+                </div>
+                <ul class="alertas">
+                  @for (a of d.alertas; track a.idAlerta) {
+                    <li>
+                      <a [routerLink]="['/cartera', a.idCredito]">
+                        <span
+                          class="sev"
+                          [class]="'sev ' + a.severidad"
+                          [attr.aria-label]="'Severidad ' + a.severidad.toLowerCase()"
+                        ></span>
+                        <span class="texto"
+                          ><strong>{{ a.socio }}</strong
+                          ><span>{{ a.descripcion }}</span></span
+                        >
+                        <span class="op num">{{ a.numeroOperacion }}</span>
+                      </a>
+                    </li>
+                  } @empty {
+                    <li class="vacio">
+                      <strong>Sin alertas abiertas</strong
+                      ><span>El monitoreo de cartera no encontró deterioro.</span>
+                    </li>
+                  }
+                </ul>
+              </section>
+            }
           </div>
         </div>
       } @else if (!error()) {
@@ -192,7 +204,8 @@ interface DatosPanel {
     .etapas li:first-child {
       border-left: 0;
     }
-    .etapas a {
+    .etapas a,
+    .etapas .et-fija {
       height: 100%;
       display: flex;
       flex-direction: column;
@@ -203,10 +216,12 @@ interface DatosPanel {
       text-decoration: none;
       transition: background-color var(--dur-ui) ease;
     }
-    .etapas li:first-child a {
+    .etapas li:first-child a,
+    .etapas li:first-child .et-fija {
       border-bottom-left-radius: var(--r-16);
     }
-    .etapas li:last-child a {
+    .etapas li:last-child a,
+    .etapas li:last-child .et-fija {
       border-bottom-right-radius: var(--r-16);
     }
     .etapas a:focus-visible {
@@ -250,7 +265,8 @@ interface DatosPanel {
       .etapas li:nth-child(n + 4) {
         border-top: 1px solid var(--linea);
       }
-      .etapas li a {
+      .etapas li a,
+      .etapas li .et-fija {
         border-radius: 0 !important;
       }
     }
@@ -352,7 +368,13 @@ export class Panel implements OnInit {
   protected readonly datos = signal<DatosPanel | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly cargando = signal(false);
-  protected readonly vistas = VISTAS;
+  protected readonly veExpediente = this.sesion.puede(...LEE_EXPEDIENTE);
+  protected readonly veCartera = this.sesion.puede(...LEE_CARTERA);
+  protected readonly vistas = computed(() =>
+    VISTAS.filter((v) =>
+      v.id === 'espera' ? this.veExpediente : v.id === 'alertas' ? this.veCartera : true,
+    ),
+  );
   protected readonly vista = signal('etapas');
   protected readonly espera = computed(() => (this.datos()?.recientes ?? []).slice(0, MAX_ESPERA));
   protected readonly hoy = new Intl.DateTimeFormat('es-EC', {

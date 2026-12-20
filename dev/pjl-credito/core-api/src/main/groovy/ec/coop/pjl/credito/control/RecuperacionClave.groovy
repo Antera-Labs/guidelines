@@ -107,7 +107,7 @@ class RecuperacionClaveServicio {
         int marcados = bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_recuperacion = :id AND usado IS NULL',
                 [id: r.idRecuperacion])
         if (marcados != 1) throw enlaceVencido()
-        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h WHERE id_usuario = :id', [h: encoder.encode(clave), id: r.idUsuario])
+        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: encoder.encode(clave), id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
         bd.auditar(r.usuario as String, 'RESTABLECER_CLAVE', 'USUARIO', r.idUsuario, null, ip)
         String nombre = r.nombreCompleto as String, destino = r.correo as String
@@ -115,6 +115,17 @@ class RecuperacionClaveServicio {
             enviar(destino, 'Tu clave de LorenteScore se cambió', textoAviso(nombre), htmlAviso(nombre))
         }
         [usuario: r.usuario]
+    }
+
+    /** Aviso de cuenta bloqueada por intentos fallidos (SEPS 2026-0157 Art. 8 num. 8). */
+    void avisarBloqueo(String nombre, String destino, int minutosBloqueo) {
+        if (!destino) return
+        String aviso = "Bloqueamos tu acceso durante ${minutosBloqueo} minutos porque alguien falló la clave ${BloqueoAcceso.MAX_INTENTOS} veces seguidas. Después podrás ingresar con tu clave de siempre.".toString()
+        String consejo = 'Si no fuiste tú, avisa a la cooperativa. Nunca te pediremos tu clave.'
+        Thread.ofVirtual().name('correo-bloqueo').start {
+            enviar(destino, 'Bloqueamos tu acceso por intentos fallidos', "Hola, ${nombre}:\n\n${aviso}\n\n${consejo}".toString(),
+                    plantilla("Hola, ${esc(nombre)}:".toString(), "<p>${aviso}</p><p>${consejo}</p>".toString()))
+        }
     }
 
     /** Reglas de la clave nueva (las mismas que muestra la pantalla). */

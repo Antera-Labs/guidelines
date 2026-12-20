@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
-import { Sesion, requiereRol, requiereSesion } from './nucleo/api';
+import { LEE_CARTERA, LEE_EXPEDIENTE, Sesion, requiereRol, requiereSesion } from './nucleo/api';
 import { Shell } from './shell';
 
 export const routes: Routes = [
@@ -46,6 +46,7 @@ export const routes: Routes = [
       {
         path: 'solicitudes',
         title: 'Bandeja · LorenteScore',
+        canActivate: [requiereRol(...LEE_EXPEDIENTE)],
         loadComponent: () => import('./paginas/bandeja').then((m) => m.Bandeja),
       },
       {
@@ -64,16 +65,19 @@ export const routes: Routes = [
       {
         path: 'solicitudes/:id',
         title: 'Expediente · LorenteScore',
+        canActivate: [requiereRol(...LEE_EXPEDIENTE)],
         loadComponent: () => import('./paginas/expediente').then((m) => m.Expediente),
       },
       {
         path: 'cartera',
         title: 'Cartera · LorenteScore',
+        canActivate: [requiereRol(...LEE_CARTERA)],
         loadComponent: () => import('./paginas/cartera').then((m) => m.Cartera),
       },
       {
         path: 'cartera/:id',
         title: 'Crédito · LorenteScore',
+        canActivate: [requiereRol(...LEE_CARTERA)],
         loadComponent: () => import('./paginas/credito').then((m) => m.Credito),
       },
       {

@@ -146,7 +146,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -156,7 +156,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CUMPLIMIENTO, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -176,7 +176,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CUMPLIMIENTO, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -216,7 +216,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CUMPLIMIENTO, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -316,7 +316,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA, rol-COBRANZA, rol-OPERACIONES, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -326,7 +326,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA, rol-COBRANZA, rol-OPERACIONES, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -366,7 +366,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -376,7 +376,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -386,7 +386,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-RIESGO, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -406,7 +406,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-RIESGO, rol-COMITE, rol-OPERACIONES, rol-JEFE_AGENCIA, rol-CARTERA, rol-COBRANZA, rol-CUMPLIMIENTO, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA, rol-RIESGO, rol-ANALISTA, rol-COMITE, rol-JEFE_AGENCIA, rol-ADMIN]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }

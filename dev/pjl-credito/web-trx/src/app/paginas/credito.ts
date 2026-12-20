@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { Api, LEE_EXPEDIENTE, Sesion, mensajeError } from '../nucleo/api';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
@@ -53,8 +53,10 @@ type Mapa = Record<string, any>;
                 >{{ c['monto'] | dinero }} a {{ c['plazoMeses'] }} meses ·
                 {{ c['tasaNominal'] | pct: 2 }}</span
               >
-              <span>Desembolso {{ c['fechaDesembolso'] | fecha }}</span
-              ><a [routerLink]="['/solicitudes', c['idSolicitud']]">Ver expediente</a>
+              <span>Desembolso {{ c['fechaDesembolso'] | fecha }}</span>
+              @if (veExpediente) {
+                <a [routerLink]="['/solicitudes', c['idSolicitud']]">Ver expediente</a>
+              }
             </p>
           </div>
           <dl class="saldos">
@@ -423,6 +425,7 @@ export class Credito {
   private readonly api = inject(Api);
   private readonly avisos = inject(Avisos);
   protected readonly sesion = inject(Sesion);
+  protected readonly veExpediente = this.sesion.puede(...LEE_EXPEDIENTE);
   readonly id = input.required<string>();
   protected readonly c = signal<Mapa | null>(null);
   protected readonly error = signal<string | null>(null);

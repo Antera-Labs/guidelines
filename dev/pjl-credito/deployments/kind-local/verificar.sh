@@ -95,6 +95,12 @@ cab=$(curl -skI "${RES[@]}" "https://$H:$P/")
 for c in strict-transport-security content-security-policy x-frame-options x-content-type-options referrer-policy; do
   comprobar "Cabecera $c presente" "" grep -qi "^$c:" <<<"$cab"
 done
+cab_api=$(curl -sk "${RES[@]}" -D - -o /dev/null "https://$H:$P/api/v1/auth/demo")
+for c in strict-transport-security content-security-policy x-frame-options x-content-type-options referrer-policy; do
+  comprobar "Cabecera $c presente en /api" "" grep -qi "^$c:" <<<"$cab_api"
+done
+comprobar "Controlador sin snippets (directivas libres de nginx)" "" \
+  test "$(kubectl -n ingress-nginx get cm ingress-nginx-controller -o jsonpath='{.data.allow-snippet-annotations}')" = false
 t13=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_3 2>/dev/null | grep -m1 -oE 'TLSv1\.3')
 comprobar "TLS 1.3 aceptado" "${t13:-no}" test "$t13" = TLSv1.3
 t12=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_2 2>&1 | grep -cE 'Cipher is (ECDHE|AES|DHE)')

@@ -24,7 +24,19 @@ describe('acceso', () => {
   it('con la sesión abierta, la portada lleva al panel', async () => {
     const p = await Pantalla.abrir('/', 'ASESOR', { 'GET /panel': PANEL });
     expect(p.url).toBe('/panel');
+    expect(p.texto).toContain('No hay solicitudes en espera');
+    expect(p.texto).not.toContain('Alertas de cartera'); // la asesora no lee la cartera
+  });
+
+  it('cobranza ve la cartera y no abre expedientes ni la bandeja', async () => {
+    const p = await Pantalla.abrir('/panel', 'COBRANZA', { 'GET /panel': PANEL });
     expect(p.texto).toContain('Sin alertas abiertas');
+    expect(p.texto).not.toContain('Solicitudes en espera');
+    const menu = [...p.raiz.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
+    expect(menu).toContain('Cartera y cobranza');
+    expect(menu).not.toContain('Bandeja');
+    await p.ir('/solicitudes/9');
+    expect(p.url).toBe('/panel');
   });
 
   it('sin sesión (o con una vencida), las rutas internas llevan al ingreso', async () => {

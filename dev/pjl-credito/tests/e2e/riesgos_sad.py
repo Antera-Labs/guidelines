@@ -187,6 +187,16 @@ def main() -> int:
         ("ASESOR registra pagos", t["ASESOR"], "POST", "/cartera/1/pagos", {"monto": 1}, 403),
         ("COMITE desembolsa", t["COMITE"], "POST", "/desembolsos", {"idSolicitud": 1}, 403),
         ("ANALISTA atiende alertas de cartera", t["ANALISTA"], "POST", "/alertas/1/atencion", None, 403),
+        # Lecturas con datos de socios: mínimo privilegio (frontera/Acceso.groovy)
+        ("COBRANZA lee la bandeja", t["COBRANZA"], "GET", "/solicitudes", None, 403),
+        ("COBRANZA lee un expediente", t["COBRANZA"], "GET", "/solicitudes/1", None, 403),
+        ("COBRANZA descarga un documento", t["COBRANZA"], "GET", "/solicitudes/1/documentos/1/archivo", None, 403),
+        ("CARTERA lee un expediente", t["CARTERA"], "GET", "/solicitudes/1", None, 403),
+        ("OPERACIONES consulta saldos en el core", t["OPERACIONES"], "GET", f"/core/socios/{cedula_socia}", None, 403),
+        ("ASESOR lee la cartera", t["ASESOR"], "GET", "/cartera", None, 403),
+        ("CUMPLIMIENTO lee la lista de visitas", t["CUMPLIMIENTO"], "GET", "/cobranzas/visitas", None, 403),
+        ("COBRANZA sí lee la cartera", t["COBRANZA"], "GET", "/cartera", None, 200),
+        ("CUMPLIMIENTO sí lee la bandeja", t["CUMPLIMIENTO"], "GET", "/solicitudes", None, 200),
         ("CUMPLIMIENTO emite fallos del comité", t["CUMPLIMIENTO"], "PUT", "/decisiones/1/comite/fallo", {"veredicto": "APROBADO"}, 403),
     ]
     for nombre, tok, metodo, ruta, cuerpo, esperado in matriz:
@@ -202,6 +212,18 @@ def main() -> int:
     comprobar("JWT sin firma (alg=none) → 401", st == 401, str(st))
     st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": usuarios["ASESOR"], "clave": clave, "app": "movil"})
     comprobar("El personal no inicia sesión en la app del socio", st in (401, 403), str(st))
+
+    # Tres claves malas seguidas bloquean la cuenta; ni la correcta entra hasta que vence el bloqueo (SEPS 2026-0157 Art. 8.8)
+    victima = usuarios["JEFE_AGENCIA"]
+    malos = [api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": f"mala-{i}", "app": "web"})[0] for i in range(3)]
+    st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": clave, "app": "web"})
+    comprobar("Fuerza bruta: tras 3 fallos, la clave correcta también se rechaza → 401", malos == [401] * 3 and st == 401, f"{malos} {st}")
+    n = int(bd.valor(f"""SELECT COUNT(*) FROM tb_auditoria WHERE usuario = '{victima}' AND accion = 'LOGIN_BLOQUEADO'
+                          AND fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(5, 'MINUTE')"""))
+    comprobar("Fuerza bruta: el bloqueo queda en la bitácora", n >= 1, str(n))
+    bd.ejecutar(f"UPDATE tb_usuario SET bloqueado_hasta = LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE') WHERE usuario = '{victima}';")
+    st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": clave, "app": "web"})
+    comprobar("Fuerza bruta: vencido el bloqueo, la clave correcta entra → 200", st == 200, str(st))
 
     # =========================================================== B. autorización horizontal (IDOR)
     ajena_sol = bd.valor(f"SELECT MIN(id_solicitud) FROM tb_solicitud_credito WHERE id_socio <> {id_socia}")

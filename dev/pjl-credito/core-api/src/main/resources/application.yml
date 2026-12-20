@@ -86,6 +86,10 @@ pjl:
     reintentos: ${PJL_INTEGRACIONES_REINTENTOS:2}
     espera-ms: ${PJL_INTEGRACIONES_ESPERA_MS:200}
     expediente-dir: ${PJL_EXPEDIENTE_DIR:${java.io.tmpdir}/pjl-expediente}
+  acceso:
+    bloqueo-minutos: ${PJL_ACCESO_BLOQUEO_MINUTOS:15}
+    # Fallos de ingreso por IP en 15 minutos; 0 = apagado (si el proxy no deja ver la IP real del cliente)
+    max-fallos-ip: ${PJL_ACCESO_MAX_FALLOS_IP:30}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
     web-url: ${PJL_WEB_URL:http://localhost:8081}

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
-import { ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
+import { LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
 import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
 import { Icono } from './ui/icono';
@@ -17,7 +17,13 @@ interface ItemNav {
 
 const NAV: ItemNav[] = [
   { ruta: '/panel', texto: 'Panel', icono: 'panel' },
-  { ruta: '/solicitudes', texto: 'Bandeja', icono: 'bandeja', exacto: true },
+  {
+    ruta: '/solicitudes',
+    texto: 'Bandeja',
+    icono: 'bandeja',
+    exacto: true,
+    roles: LEE_EXPEDIENTE,
+  },
   {
     ruta: '/solicitudes/nueva',
     texto: 'Nueva solicitud',
@@ -30,7 +36,7 @@ const NAV: ItemNav[] = [
     icono: 'comite',
     roles: ['COMITE', 'ANALISTA', 'RIESGO'],
   },
-  { ruta: '/cartera', texto: 'Cartera y cobranza', icono: 'cartera' },
+  { ruta: '/cartera', texto: 'Cartera y cobranza', icono: 'cartera', roles: LEE_CARTERA },
   {
     ruta: '/provisiones',
     texto: 'Provisiones',

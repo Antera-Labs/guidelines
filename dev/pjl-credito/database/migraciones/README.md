@@ -17,6 +17,7 @@ Estos scripts llevan una base **existente** de una versión a la siguiente sin p
 | 2026-12-15 | `2026-12-15_garantia_respaldada.sql` | la garantía respaldada del expediente (`tb_documento.garantia` y `valor_garantia`, CU-1.3) y el control del Monto Esperado en `PKG_CREDITO` | `03_pkg_credito.sql`, `2026-12-15_garantia_respaldada_validacion.sql` · reversión: `…_rollback.sql` (respalda en `BK_DOC_GARANTIA`) |
 | 2026-12-15 | `2026-12-15_campos_obligatorios.sql` | los campos que el SAD §10 declara obligatorios (`tb_socio.actividad_economica`; `tb_evaluacion.pd_interna`, `pd_buro`, `tasa_raroc`, `factores_json`) | `2026-12-15_campos_obligatorios_validacion.sql` · reversión: `…_rollback.sql` |
 | 2026-12-16 | `2026-12-16_pd_no_determinada.sql` (ejecuta `04_vistas.sql`) | las evaluaciones del Nanocrédito sin PD determinada (ADR 0008): las vistas `V_*` devuelven NULL en lugar del relleno de las columnas obligatorias. Antes del `core-api` nuevo | `2026-12-16_pd_no_determinada_validacion.sql` · reversión: `…_rollback.sql` (se detiene si ya hay evaluaciones sin PD) y el `04_vistas.sql` anterior |
+| 2026-12-19 | `2026-12-19_bloqueo_acceso.sql` | el bloqueo del ingreso tras 3 intentos fallidos (`tb_usuario.intentos_fallidos` y `bloqueado_hasta`). Antes del `core-api` nuevo | `2026-12-19_bloqueo_acceso_validacion.sql` · reversión: `…_rollback.sql` (con el `core-api` anterior ya desplegado) |
 
 ## Procedimiento para el SAD v2.1.0 (con respaldo y reversión)
 

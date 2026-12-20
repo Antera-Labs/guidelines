@@ -46,8 +46,9 @@ La versión de las imágenes se fija con `kustomize edit set image pjl-credito-c
 - `oracle-0` lleva el initContainer `base-inicial`: en un PVC vacío copia la base precreada de la imagen
   (`/opt/oracle/oradata`) una sola vez, con una marca. Sin él, el arranque sobre un PVC nuevo fallaba con ORA-01081
   (detectado en kind). Nunca sobrescribe un volumen con datos.
-- `ingress-nginx-tls13.yaml`: TLS 1.3 y snippets se fijan en el controlador (namespace de plataforma); probado en kind
-  con ingress-nginx controller-v1.15.1.
+- `ingress-nginx-tls13.yaml`: TLS 1.3 y HSTS se fijan en el controlador (namespace de plataforma), con los snippets
+  deshabilitados; las cabeceras de seguridad las envía cada servicio. TLS 1.3 se probó en kind con ingress-nginx
+  controller-v1.15.1; el cambio de snippets y cabeceras está pendiente de repetir allí.
 - `oracle` es para dev/UAT con datos sintéticos. [Objetivo] Producción: base institucional con TDE y RMAN;
   el Service `oracle` se reemplaza por uno sin selector con su EndpointSlice (overlay de producción).
 - El expediente usa un PVC `ReadWriteMany`; [Objetivo] nube privada / almacenamiento de objetos.

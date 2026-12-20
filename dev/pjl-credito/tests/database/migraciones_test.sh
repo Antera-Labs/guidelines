@@ -57,4 +57,9 @@ COMMIT;
 @migraciones/2026-12-16_pd_no_determinada_validacion.sql
 $CONTEO
 @migraciones/2026-12-16_pd_no_determinada_rollback.sql" $((20904 % 256))
+paso "15. Bloqueo del ingreso: reversión y la validación falla" "@migraciones/2026-12-19_bloqueo_acceso_rollback.sql
+@migraciones/2026-12-19_bloqueo_acceso_validacion.sql" $((20906 % 256))
+paso "16. Bloqueo del ingreso: migración, repetición y validación" "@migraciones/2026-12-19_bloqueo_acceso.sql
+@migraciones/2026-12-19_bloqueo_acceso.sql
+@migraciones/2026-12-19_bloqueo_acceso_validacion.sql" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]
