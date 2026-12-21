@@ -39,6 +39,9 @@ def endpoints_core():
     Las anotaciones de un método se leen como bloque (el @PreAuthorize puede ir antes o después del @XMapping).
     Un @PreAuthorize en la clase vale para sus métodos sin anotación propia, como en Spring Security."""
     res = {}
+    # Roles de las lecturas: constantes de Acceso.groovy
+    constantes = {n: set(re.findall(r"'([A-Z_]+)'", v)) for n, v in re.findall(
+        r'static final String ([A-Z_]+) = "(.*?)"', (FRONTERA / "Acceso.groovy").read_text(encoding="utf-8"))}
     for f in sorted(FRONTERA.glob("*.groovy")):
         prefijo, roles, mapeo, de_clase = "", None, None, None
 
@@ -64,6 +67,9 @@ def endpoints_core():
             m = re.search(r"@PreAuthorize\(\"(.*?)\"\)", s)
             if m:
                 roles = set(re.findall(r"'([A-Z_]+)'", m.group(1)))
+            m = re.search(r"@PreAuthorize\(Acceso\.([A-Z_]+)\)", s)
+            if m:
+                roles = constantes[m.group(1)]
             m = re.search(r"@(Get|Post|Put|Patch|Delete)Mapping(?:\((?:(?:value|path)\s*=\s*)?['\"]([^'\"]*)['\"])?", s)
             if m:
                 mapeo = (m.group(1).upper(), prefijo + (m.group(2) or ""))

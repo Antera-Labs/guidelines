@@ -72,6 +72,10 @@ class AuthController {
     @PostMapping('/recuperar/restablecer')
     Map restablecer(@RequestBody Map cuerpo) { recuperacion.restablecer(cuerpo.token as String, cuerpo.clave as String) }
 
+    /** Enlace del aviso de bloqueo: quita el bloqueo sin cambiar la clave. */
+    @PostMapping('/recuperar/desbloquear')
+    Map desbloquear(@RequestBody Map cuerpo) { recuperacion.desbloquear(cuerpo.token as String) }
+
     @PostMapping('/login')
     Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
 
@@ -131,18 +135,25 @@ class PanelController {
         this.catalogo = catalogo; this.cartera = cartera; this.solicitudes = solicitudes; this.core = core; this.socios = socios
     }
 
+    /** Totales para todo el personal; las filas con nombres de socios, solo para los roles que abren ese detalle. */
     @GetMapping('/panel')
+    @PreAuthorize(Acceso.PERSONAL)
     Map panel() {
-        [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(), alertas: cartera.alertas().take(6),
-         recientes: solicitudes.bandeja([activas: true, limite: 6])]
+        String rol = UsuarioActual.rol()
+        [indicadores: catalogo.indicadores(), etapas: catalogo.kpiEtapas(),
+         alertas: Acceso.permite(Acceso.CARTERA, rol) ? cartera.alertas().take(6) : [],
+         recientes: Acceso.permite(Acceso.EXPEDIENTE, rol) ? solicitudes.bandeja([activas: true, limite: 6]) : []]
     }
 
+    @PreAuthorize(Acceso.PERSONAL)
     @GetMapping('/catalogos/etapas') List<Map> etapas() { catalogo.etapas() }
 
+    @PreAuthorize(Acceso.PERSONAL)
     @GetMapping('/catalogos/productos') List<Map> productos() { catalogo.tarifario() }
 
     /** Prellenado del formulario: datos del core (API) + ficha local + estado LOPDP. */
     @GetMapping('/core/socios/{cedula}')
+    @PreAuthorize(Acceso.CORE)
     Map socio(@PathVariable String cedula) {
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
         Map c = core.socio(cedula)
@@ -162,10 +173,12 @@ class SolicitudController {
     SolicitudController(SolicitudServicio servicio, SolicitudRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping
+    @PreAuthorize(Acceso.EXPEDIENTE)
     List<Map> bandeja(@RequestParam Map<String, String> f) {
         repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
     }
 
+    @PreAuthorize(Acceso.EXPEDIENTE)
     @GetMapping('/{id}') Map expediente(@PathVariable Long id) { servicio.expedienteCompleto(id) }
 
     @PostMapping
@@ -202,6 +215,7 @@ class SolicitudController {
     }
 
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
+    @PreAuthorize(Acceso.EXPEDIENTE)
     ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
         Map a = servicio.descargarDocumento(id, idDocumento)
         ResponseEntity.ok()
@@ -307,10 +321,12 @@ class CarteraController {
     CarteraController(CarteraServicio servicio, CarteraRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
     @GetMapping('/cartera')
+    @PreAuthorize(Acceso.CARTERA)
     List<Map> cartera(@RequestParam Map<String, String> f) {
         repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
+    @PreAuthorize(Acceso.CARTERA)
     @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
 
     @PostMapping('/cartera/{id}/pagos')
@@ -330,13 +346,16 @@ class CarteraController {
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
     Map ejecutar(@PathVariable Long id, @RequestBody Map g) { servicio.ejecutarCobranza(id, g) }
 
+    @PreAuthorize(Acceso.ASIGNACION)
     @GetMapping('/cobranzas/gestores') List<Map> gestores() { repo.gestores() }
 
     /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
+    @PreAuthorize(Acceso.COBRANZA)
     @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
 
     // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
 
+    @PreAuthorize(Acceso.ALERTAS)
     @GetMapping('/alertas') List<Map> alertas() { repo.alertas() }
 
     @PostMapping('/alertas/{id}/atencion')
@@ -344,6 +363,7 @@ class CarteraController {
     @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO','ADMIN')")
     void atender(@PathVariable Long id) { servicio.atenderAlerta(id) }
 
+    @PreAuthorize(Acceso.PROVISIONES)
     @GetMapping('/provisiones') Map provisiones(@RequestParam(required = false) String periodo) { servicio.provisiones(periodo) }
 }
 

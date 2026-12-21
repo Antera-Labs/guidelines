@@ -111,6 +111,8 @@ CREATE TABLE tb_usuario (
   clave_hash            VARCHAR2(200) NOT NULL,
   activo                CHAR(1)       DEFAULT 'S' NOT NULL CONSTRAINT ck_usuario_activo CHECK (activo IN ('S','N')),
   ultimo_acceso         TIMESTAMP,
+  intentos_fallidos     NUMBER(3)     DEFAULT 0 NOT NULL,   -- seguidos, el ingreso correcto los pone en 0
+  bloqueado_hasta       TIMESTAMP,                          -- bloqueo temporal tras 3 fallos (SEPS 2026-0157 Art. 8.8)
   CONSTRAINT ck_usuario_socio CHECK ((rol = 'SOCIO' AND id_socio IS NOT NULL) OR (rol <> 'SOCIO')),
   CONSTRAINT ck_usuario_correo CHECK (correo IS NULL OR correo LIKE '%_@_%._%')
 );

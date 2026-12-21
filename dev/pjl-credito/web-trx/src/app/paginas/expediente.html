@@ -102,9 +102,11 @@
               Operación {{ e['numeroOperacion'] }}: el seguimiento continúa en cartera (etapa 6).
             </p>
           </div>
-          <a class="btn btn-primario" [routerLink]="['/cartera', e['idCredito']]"
-            >Ver crédito {{ e['numeroOperacion'] }}</a
-          >
+          @if (veCartera) {
+            <a class="btn btn-primario" [routerLink]="['/cartera', e['idCredito']]"
+              >Ver crédito {{ e['numeroOperacion'] }}</a
+            >
+          }
           @if (e['legalizadoPor']) {
             <p class="suave">Pagaré legalizado el {{ e['fechaLegalizacion'] | fecha: true }}.</p>
           } @else if (sesion.puede('JEFE_AGENCIA')) {

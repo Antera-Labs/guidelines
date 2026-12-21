@@ -32,10 +32,15 @@ services:
       PJL_SMTP_AUTH: ${PJL_SMTP_AUTH:-true}
       PJL_SMTP_TLS: ${PJL_SMTP_TLS:-true}
       PJL_WEB_URL: ${PJL_WEB_URL:?Falta PJL_WEB_URL (dirección pública de la web)}
+      PJL_APP_URL: ${PJL_APP_URL:?Falta PJL_APP_URL (dirección pública de la app del socio)}
       PJL_CORREO_REMITENTE: ${PJL_CORREO_REMITENTE:?Falta PJL_CORREO_REMITENTE}
       PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
       # Redis [Opcional]: deshabilitado
       PJL_CACHE_REDIS_HABILITADO: "false"
+      # Tope de fallos de ingreso por IP. Apagado: detrás de un proxy TLS externo todos llegan con la misma IP y 30
+      # fallos bloquearían a toda la cooperativa. Actívalo (30) cuando nginx reciba la IP real. El bloqueo por cuenta sigue.
+      PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-0}
+      PJL_ACCESO_BLOQUEO_MINUTOS: ${PJL_ACCESO_BLOQUEO_MINUTOS:-15}
       # Proxies de confianza para X-Forwarded-For: los nginx de web-trx y app-socio (IP fijas abajo)
       PJL_PROXIES_CONFIABLES: '172\.29\.20\.1[23]|127\.0\.0\.1|0:0:0:0:0:0:0:1'
     # Sin puerto publicado: solo se llega por los nginx de web-trx y app-socio (/api).

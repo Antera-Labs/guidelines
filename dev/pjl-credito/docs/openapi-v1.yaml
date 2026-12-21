@@ -35,6 +35,18 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Credenciales incorrectas o cuenta bloqueada (misma respuesta)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados fallos desde la misma IP"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/auth/yo":
     get:
       tags:
@@ -170,6 +182,44 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+        "410":
+          description: "Enlace vencido, usado o inválido"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/recuperar/desbloquear":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Quita el bloqueo del ingreso con el enlace del aviso"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "410":
+          description: "Enlace vencido, usado o inválido"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/info/productos":
     get:
       tags:
@@ -260,7 +310,7 @@ paths:
     get:
       tags:
         - "Web Trx"
-      summary: "Indicadores, KPI por etapa y alertas"
+      summary: "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)"
       description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
       responses:
         "200":
@@ -372,7 +422,7 @@ paths:
       tags:
         - "Web Trx"
       summary: "Prellenado: core bancario, ficha y LOPDP"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: ASESOR, ANALISTA, ADMIN."
       parameters:
         - name: "cedula"
           in: "path"
@@ -415,7 +465,7 @@ paths:
       tags:
         - "CU-01 Solicitud y captación"
       summary: "Bandeja de solicitudes"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CUMPLIMIENTO, ADMIN."
       responses:
         "200":
           description: "Correcto"
@@ -494,7 +544,7 @@ paths:
       tags:
         - "CU-01 Solicitud y captación"
       summary: "Expediente completo"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CUMPLIMIENTO, ADMIN."
       parameters:
         - name: "id"
           in: "path"
@@ -677,7 +727,7 @@ paths:
       tags:
         - "CU-01 Solicitud y captación"
       summary: "Descarga un documento del expediente digital"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CUMPLIMIENTO, ADMIN."
       parameters:
         - name: "id"
           in: "path"
@@ -1136,7 +1186,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN."
       responses:
         "200":
           description: "Correcto"
@@ -1173,7 +1223,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "Detalle del crédito"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN."
       parameters:
         - name: "id"
           in: "path"
@@ -1357,7 +1407,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "Gestores de cobranza activos"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: CARTERA, ADMIN."
       responses:
         "200":
           description: "Correcto"
@@ -1394,7 +1444,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: COBRANZA, CARTERA, ADMIN."
       responses:
         "200":
           description: "Correcto"
@@ -1431,7 +1481,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "Alertas tempranas abiertas"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: COBRANZA, CARTERA, RIESGO, ADMIN."
       responses:
         "200":
           description: "Correcto"
@@ -1507,7 +1557,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "CU-6.3 Provisiones del período"
-      description: "Roles: ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN."
+      description: "Roles: CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN."
       responses:
         "200":
           description: "Correcto"

@@ -95,6 +95,12 @@ cab=$(curl -skI "${RES[@]}" "https://$H:$P/")
 for c in strict-transport-security content-security-policy x-frame-options x-content-type-options referrer-policy; do
   comprobar "Cabecera $c presente" "" grep -qi "^$c:" <<<"$cab"
 done
+cab_api=$(curl -sk "${RES[@]}" -D - -o /dev/null "https://$H:$P/api/v1/auth/demo")
+for c in strict-transport-security content-security-policy x-frame-options x-content-type-options referrer-policy; do
+  comprobar "Cabecera $c presente en /api" "" grep -qi "^$c:" <<<"$cab_api"
+done
+comprobar "Controlador sin snippets (directivas libres de nginx)" "" \
+  test "$(kubectl -n ingress-nginx get cm ingress-nginx-controller -o jsonpath='{.data.allow-snippet-annotations}')" = false
 t13=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_3 2>/dev/null | grep -m1 -oE 'TLSv1\.3')
 comprobar "TLS 1.3 aceptado" "${t13:-no}" test "$t13" = TLSv1.3
 t12=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_2 2>&1 | grep -cE 'Cipher is (ECDHE|AES|DHE)')
@@ -217,8 +223,11 @@ import json, ssl, sys, threading, time, urllib.request
 host, puerto, clave = sys.argv[1], sys.argv[2], sys.argv[3]
 ctx = ssl._create_unverified_context()
 fin = time.time() + 240
-cuerpo = json.dumps({"usuario": "pespinosa", "clave": clave, "app": "web"}).encode()
-def golpe():
+demo = json.load(urllib.request.urlopen(urllib.request.Request(f"https://127.0.0.1:{puerto}/api/v1/auth/demo", headers={"Host": host}), context=ctx, timeout=20))
+# Cuentas distintas, como en la realidad
+cuentas = [p["usuario"] for p in demo["personal"]]
+def golpe(usuario):
+    cuerpo = json.dumps({"usuario": usuario, "clave": clave, "app": "web"}).encode()
     while time.time() < fin:
         req = urllib.request.Request(f"https://127.0.0.1:{puerto}/api/v1/auth/login", data=cuerpo, method="POST",
                                      headers={"Host": host, "Content-Type": "application/json"})
@@ -226,7 +235,7 @@ def golpe():
             urllib.request.urlopen(req, context=ctx, timeout=20).read()
         except Exception:
             pass
-hilos = [threading.Thread(target=golpe) for _ in range(24)]
+hilos = [threading.Thread(target=golpe, args=(cuentas[i % len(cuentas)],)) for i in range(24)]
 [h.start() for h in hilos]; [h.join() for h in hilos]
 PY
 carga_api=$!

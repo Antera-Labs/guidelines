@@ -81,6 +81,10 @@ services:
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:-correo}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:-1025}
       PJL_WEB_URL: ${PJL_WEB_URL:-http://localhost:8081}
+      PJL_APP_URL: ${PJL_APP_URL:-http://localhost:8082}
+      # Bloqueo del ingreso: minutos por cuenta (mínimo 1) y tope de fallos por IP (0 = sin tope)
+      PJL_ACCESO_BLOQUEO_MINUTOS: ${PJL_ACCESO_BLOQUEO_MINUTOS:-15}
+      PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-30}
       # Redis [Opcional]: deshabilitado. core-api no lo usa en el prototipo.
       PJL_CACHE_REDIS_HABILITADO: "false"
       # [Objetivo] ESB / MQ: bandeja de salida CloudEvents hacia el ESB simulado (UAT). Sin ESB institucional.

@@ -35,9 +35,16 @@ Authorization: Bearer {{personal.response.body.token}}
 GET {{api}}/cartera
 Authorization: Bearer {{personal.response.body.token}}
 
+### Ingreso (cartera: las alertas no se abren al analista)
+# @name cartera
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{"usuario": "rceli", "clave": "{{clave}}"}
+
 ### Alertas de cartera
 GET {{api}}/alertas
-Authorization: Bearer {{personal.response.body.token}}
+Authorization: Bearer {{cartera.response.body.token}}
 
 ### Socio en el core bancario (simulador en desarrollo)
 GET {{api}}/core/socios/{{cedula}}

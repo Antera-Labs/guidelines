@@ -272,7 +272,7 @@ Detalle y estado de cada control: [docs/compliance/08-informe-seguridad.md](docs
 - Sin una autorización LOPDP vigente no se crea la solicitud (**403**) ni se consulta el buró; la base lo exige además con la FK `tb_consulta_externa.id_consentimiento`. El socio puede revocarla desde su perfil.
 - Coincidencia en listas PLA/FT: **422**, solicitud `BLOQUEADA` y derivada a Cumplimiento. Al socio no se le revela la lista.
 - Bitácora en `tb_auditoria`, cédulas enmascaradas en el expediente y la app del socio, y hash SHA-256 de cada documento.
-- Claves en BCrypt: las PBKDF2 heredadas se vuelven a cifrar con BCrypt al iniciar sesión (`DelegatingPasswordEncoder`). CSP, HSTS y cabeceras en nginx y en el Ingress; CORS restringido; contenedores sin root.
+- Claves en BCrypt: las PBKDF2 heredadas se vuelven a cifrar con BCrypt al iniciar sesión (`DelegatingPasswordEncoder`). CSP y cabeceras en el nginx de cada app y en core-api; HSTS en el Ingress; CORS restringido; contenedores sin root.
 - **[Objetivo]** SSO/LDAP/SAML2/MFA, WAF, TDE y logs inmutables: preparados como configuración y documentación, no operativos.
 
 ## Para pasar a producción
@@ -282,7 +282,7 @@ Las variables siguientes van en el gestor de secretos del entorno (en Kubernetes
 - `SPRING_PROFILES_ACTIVE=produccion`, `PJL_ENTORNO=produccion` y `PJL_CORE_URL`, `PJL_EXTERNOS_URL` y `PJL_NUBE_URL` apuntando a los sistemas reales (o al ESB). Sin el perfil `simulador` desaparecen `/sim/**` y `/auth/demo`; si alguien activa ese perfil en producción, core-api no arranca.
 - `PJL_JWT_CLAVE_PRIVADA` (PKCS#8) y `PJL_JWT_CLAVE_PUBLICA` (X.509) de 2048 bits o más (en `deployments/release/release.env.example` está cómo generarlas), TLS 1.3 en el Ingress y credenciales de Oracle desde un gestor de secretos.
 - Base nueva: ejecutar `database/01…04` con el DBA (el `05` es solo de prueba). Base existente: seguir [database/migraciones/README.md](database/migraciones/README.md) (respaldo, `2026-12-14_sad_v2_1_0.sql`, `03`, `04`, validación; rollback disponible).
-- Correo saliente con el SMTP de la cooperativa: `PJL_SMTP_HOST`, `PJL_SMTP_PORT`, `PJL_SMTP_USUARIO`, `PJL_SMTP_CLAVE`, `PJL_SMTP_AUTH=true`, `PJL_SMTP_TLS=true`, `PJL_CORREO_REMITENTE` y `PJL_WEB_URL`.
+- Correo saliente con el SMTP de la cooperativa: `PJL_SMTP_HOST`, `PJL_SMTP_PORT`, `PJL_SMTP_USUARIO`, `PJL_SMTP_CLAVE`, `PJL_SMTP_AUTH=true`, `PJL_SMTP_TLS=true`, `PJL_CORREO_REMITENTE`, `PJL_WEB_URL` (web del personal) y `PJL_APP_URL` (app del socio, para el enlace que quita un bloqueo).
 - El `Programador` ejecuta el monitoreo a las 02:00 y las provisiones a las 02:30 (hora de Guayaquil). Con varias réplicas (HPA 2–4) solo una lo ejecuta cada día: candado `SELECT … FOR UPDATE SKIP LOCKED` sobre `tb_subetapa` (`ultima_ejecucion`, `ejecutado_por`).
 - Parámetros institucionales pendientes antes de producción: antigüedad mínima del Nanocrédito, tasa del seguro de desgravamen y componentes completos del RAROC ([docs/compliance/10-dependencias-y-bloqueos.md](docs/compliance/10-dependencias-y-bloqueos.md)).
 - Pendiente de integrar con proveedores reales: Registro Civil, firma electrónica del contrato y el pagaré, y notificaciones al socio.

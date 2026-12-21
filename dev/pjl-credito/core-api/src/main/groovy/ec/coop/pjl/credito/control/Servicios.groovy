@@ -222,18 +222,32 @@ class AutenticacionServicio {
     final PasswordEncoder encoder
     final JwtEncoder jwt
     final Bd bd
+    final BloqueoAcceso bloqueo
+    final RecuperacionClaveServicio avisos
     final long minutos
+    /** Se compara cuando no hay cuenta, para que la respuesta no sea inmediata y la delate. */
+    private final String hashFicticio
 
-    AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, @Value('${pjl.jwt.minutos:480}') long minutos) {
-        this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.minutos = minutos
+    AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
+                          RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:480}') long minutos) {
+        this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.bloqueo = bloqueo
+        this.avisos = avisos; this.minutos = minutos
+        this.hashFicticio = encoder.encode(UUID.randomUUID().toString())
     }
 
     Map login(String usuario, String clave, String app) {
-        Map u = usuario ? socios.usuario(usuario.trim()) : null
-        if (!u || !clave || !encoder.matches(clave, u.claveHash as String)) {
-            bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', null, app, UsuarioActual.ip())
-            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES', 'Usuario o clave incorrectos.')
+        String ip = UsuarioActual.ip()
+        if (!bloqueo.ipPermitida(ip)) {
+            bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_LIMITE_IP', 'USUARIO', null, app, ip)
+            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
         }
+        // Sin clave no se busca la cuenta (la respuesta no puede delatarla) ni se gasta un intento
+        if (!clave) rechazar(null, false, usuario, app, ip)
+        Map u = usuario ? socios.usuario(usuario.trim()) : null
+        // También con la cuenta bloqueada se compara su propio hash: tarda lo mismo que cualquier fallo y se descarta
+        boolean coincide = encoder.matches(clave, u ? u.claveHash as String : hashFicticio)
+        if (!u || !coincide) rechazar(u, u && bloqueo.registrarFallo(u.idUsuario as Long), usuario, app, ip)
+        if (!bloqueo.aceptar(u.idUsuario as Long)) rechazar(u, false, usuario, app, ip)
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
@@ -247,12 +261,27 @@ class AutenticacionServicio {
         // SAD §12: las claves se guardan con BCrypt; un hash heredado (p. ej. PBKDF2 de los datos de prueba) se
         // reemplaza por uno BCrypt en el primer ingreso correcto.
         if (encoder.upgradeEncoding(u.claveHash as String)) {
-            bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h WHERE id_usuario = :id', [h: encoder.encode(clave), id: u.idUsuario])
+            // Solo si nadie la cambió mientras tanto: no se repone una clave vieja sobre una recién restablecida
+            bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h WHERE id_usuario = :id AND clave_hash = :anterior',
+                    [h: encoder.encode(clave), id: u.idUsuario, anterior: u.claveHash])
         }
         bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
         [token: token, expiraEn: minutos * 60,
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
+    }
+
+    /** El mensaje es siempre el mismo: no dice si la cuenta existe ni si está bloqueada. Al titular se le avisa por correo. */
+    private void rechazar(Map u, boolean recienBloqueada, String usuario, String app, String ip) {
+        bloqueo.falloDesde(ip)
+        bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
+        if (recienBloqueada) {
+            bd.auditar(u.usuario as String, 'LOGIN_BLOQUEADO', 'USUARIO', u.idUsuario, "${bloqueo.minutos} minutos".toString(), ip)
+            String correo = u.correo ?: (u.idSocio ? socios.porId(u.idSocio as Long)?.correo : null)
+            avisos.avisarBloqueo(u, correo, bloqueo.minutos, ip)
+        }
+        throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES',
+                "Usuario o clave incorrectos. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString())
     }
 }
 

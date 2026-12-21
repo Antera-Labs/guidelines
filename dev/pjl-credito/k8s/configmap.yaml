@@ -11,12 +11,16 @@ data:
   PJL_SCORING_ML_URL: http://scoring-ml:8000
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
   PJL_WEB_URL: https://trx.pjl-credito.coop
+  PJL_APP_URL: https://socio.pjl-credito.coop
   PJL_EXPEDIENTE_DIR: /var/pjl/expediente
   # Proxies de confianza para X-Forwarded-For (regex de IP): el CIDR de pods del clúster, donde viven
   # los pods de ingress-nginx (kind: 10.244.0.0/16; en el clúster institucional, su CIDR de pods).
   # Solo ingress-nginx llega a core-api (NetworkPolicy desde-ingress), e ingress-nginx con
   # use-forwarded-headers=false (por defecto) sobrescribe el header con la IP real del cliente.
   PJL_PROXIES_CONFIABLES: '10\.244\.\d{1,3}\.\d{1,3}'
+  # Tope de fallos de ingreso por IP, apagado: activarlo (30) solo si ingress-nginx ve la IP real del cliente
+  # (externalTrafficPolicy: Local o PROXY protocol). El bloqueo por cuenta no depende de esto.
+  PJL_ACCESO_MAX_FALLOS_IP: "0"
   # [Objetivo] Adaptadores reales tras el ESB / API Manager de la cooperativa (contratos institucionales pendientes).
   PJL_CORE_URL: https://esb.pjl-credito.coop/core
   PJL_EXTERNOS_URL: https://esb.pjl-credito.coop/externos

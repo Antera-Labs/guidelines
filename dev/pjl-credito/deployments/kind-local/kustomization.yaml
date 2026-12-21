@@ -22,6 +22,7 @@ patches:
       - { op: replace, path: /data/PJL_ENTORNO, value: uat-local }
       - { op: replace, path: /data/PJL_CORS, value: "https://trx.pjl-credito.coop:18443,https://socio.pjl-credito.coop:18443" }
       - { op: replace, path: /data/PJL_WEB_URL, value: "https://trx.pjl-credito.coop:18443" }
+      - { op: replace, path: /data/PJL_APP_URL, value: "https://socio.pjl-credito.coop:18443" }
       # Simuladores dentro del mismo pod (perfil «simulador»): no hay ESB ni sistemas institucionales en kind
       - { op: remove, path: /data/PJL_CORE_URL }
       - { op: remove, path: /data/PJL_EXTERNOS_URL }

@@ -161,6 +161,26 @@ export const requiereSesion: CanActivateFn = () => {
   return sesion.token() ? true : inject(Router).createUrlTree(['/ingreso']);
 };
 
+/** Roles que leen expedientes y cartera: los mismos de `frontera/Acceso.groovy` en core-api. */
+export const LEE_EXPEDIENTE: Rol[] = [
+  'ASESOR',
+  'ANALISTA',
+  'RIESGO',
+  'COMITE',
+  'OPERACIONES',
+  'JEFE_AGENCIA',
+  'CUMPLIMIENTO',
+];
+export const LEE_CARTERA: Rol[] = [
+  'CARTERA',
+  'COBRANZA',
+  'OPERACIONES',
+  'RIESGO',
+  'ANALISTA',
+  'COMITE',
+  'JEFE_AGENCIA',
+];
+
 /**
  * Guarda RBAC de la Web Trx: la ruta solo se abre con uno de los roles (ADMIN siempre).
  * Es solo experiencia de uso: core-api vuelve a autorizar cada petición (@PreAuthorize, SAD §12).
