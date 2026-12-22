@@ -30,6 +30,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-16 · contraofertas del Nanocrédito.** Una contraoferta con menos plazo podía pasar el límite de carga y dejar la solicitud en 3.1. Corregido en la misma rama ([35](35-tercera-revision-contraofertas.md)); pruebas en [07 §27](07-informe-pruebas.md). La conformidad no cambia.
 
+**2026-12-22 · WAF (US-68).** Reglas corregidas y probadas en local ([07 §28](07-informe-pruebas.md)) y guía de traslado ([operacion-waf](../operacion-waf.md)). La conformidad no cambia: SEC-11 sigue bloqueado hasta que TI decida la posición (D-24) y active el WAF institucional.
+
 ## Métrica
 
 Fuente: `python3 -I docs/compliance/calcular_conformidad.py` sobre [02](02-matriz-trazabilidad.csv).

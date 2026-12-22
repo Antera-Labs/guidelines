@@ -330,3 +330,16 @@ La primera corrida de riesgo dio 86/87: el fallo provocado por la prueba nueva a
 Las pruebas se repitieron después de integrar `staging` y de revisar la captura de excepciones de la recuperación. Salvo el registro de la solicitud bloqueada y la validación del esquema, la evidencia es de esa última corrida.
 
 No se repitieron Kubernetes, WAF, DAST ni migraciones. No hay cambios de esquema.
+
+## 28. WAF con las reglas corregidas (2026-12-22)
+
+Pila Docker propia con base nueva, código de `staging` (PR #18 incluido), datos sintéticos e integraciones simuladas. Es el WAF local, no el institucional.
+
+| Prueba | Resultado | Evidencia |
+|---|---|---|
+| Ataques, peticiones legítimas y log (`ataques_waf.py`) | 33/33 (12 nuevas) | [waf](evidencias/waf-2026-12-22.log) |
+| Las mismas pruebas con la configuración anterior | 7 fallas de 33: detectan los defectos corregidos | [waf](evidencias/waf-2026-12-22.log) |
+| E2E CU-01 a CU-06 a través del WAF | 32/32, sin falsos positivos | [waf](evidencias/waf-2026-12-22.log) |
+| E2E de riesgo A–M, directo a core-api | 108/108 | [waf](evidencias/waf-2026-12-22.log) |
+
+La prueba anterior (21/21) no veía tres defectos, ya corregidos: el WAF rechazaba claves legítimas con `;`, `$(` o `../`; su log guardaba el JWT de las peticiones registradas y fragmentos de esas claves; y `//actuator` o `/actuator;x=1` esquivaban la regla de rutas internas, aunque el gateway respondía 404. El job de integración del CI repite ahora estas pruebas.

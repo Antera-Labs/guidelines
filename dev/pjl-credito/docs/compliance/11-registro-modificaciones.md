@@ -95,3 +95,14 @@ Con buró, los motores dan el mismo resultado que antes en 4.000 casos sintétic
 | SAD v2.2.0 (propuesta) | §4.4, §7 (recuperación, CU-4.3 y tabla de alternativas) y figuras 4.7 y 7.3 |
 
 Detalle en [35](35-tercera-revision-contraofertas.md). No cambian los umbrales, los parámetros, el esquema ni el estado de ningún requisito.
+
+## WAF (2026-12-22, US-68)
+
+| Área | Cambios |
+|---|---|
+| Reglas | 10010: el CRS no inspecciona la clave de acceso (antes solo se excluían SQLi y XSS). 10001: la ruta se decodifica y normaliza antes de comparar |
+| Log | `SecAuditLogParts AHZ`: sin cabeceras ni cuerpos |
+| Pruebas y CI | 12 controles nuevos en `ataques_waf.py`. El job de integración ejecuta los ataques y el E2E a través del WAF |
+| Traslado | [operacion-waf](../operacion-waf.md): posición (D-24), ajustes, pruebas institucionales y reversión |
+
+SEC-11 sigue bloqueado: falta el WAF institucional.
