@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito.entidad
 
 import ec.coop.pjl.credito.comun.Filas
+import groovy.transform.CompileStatic
 import org.springframework.jdbc.core.CallableStatementCallback
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
@@ -15,6 +16,7 @@ import java.time.LocalDateTime
 
 /** Acceso mínimo a Oracle: lecturas como mapas, inserciones con clave generada y llamadas PL/SQL. */
 @Component
+@CompileStatic
 class Bd {
 
     final NamedParameterJdbcTemplate jdbc
