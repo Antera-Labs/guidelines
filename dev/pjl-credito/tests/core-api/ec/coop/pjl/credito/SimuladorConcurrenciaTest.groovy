@@ -39,6 +39,6 @@ class SimuladorConcurrenciaTest {
         } finally {
             hilos.shutdownNow()
         }
-        assert errores.isEmpty(): "${errores.size()} errores de contrato: ${errores.toUnique()}"
+        assert !errores: "${errores.size()} errores de contrato: ${errores.toUnique()}"
     }
 }
