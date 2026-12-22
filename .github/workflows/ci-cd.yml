@@ -126,9 +126,9 @@ jobs:
         id: scripts
         run: |
           existe() { node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)"; }
-          pruebas=test
+          pruebas="test"
           if existe test:coverage; then
-            pruebas=test:coverage
+            pruebas="test:coverage"
             echo "cobertura=true" >> "$GITHUB_OUTPUT"
           fi
           for script in format:check lint typecheck "$pruebas"; do
