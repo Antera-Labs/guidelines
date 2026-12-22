@@ -72,6 +72,12 @@ services:
       # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
+      # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
+      PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
+      PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}
+      PJL_IDP_CLAIM_ROL: ${PJL_IDP_CLAIM_ROL:-rol}
+      PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
+      PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
       PJL_CORS: http://localhost:8081,http://localhost:8082,http://trx.localhost:8088,http://socio.localhost:8088
       # Integraciones: simuladores de desarrollo/UAT. En producción, las URL reales (adaptadores ESB).
       PJL_CORE_URL: http://localhost:8080/sim/core

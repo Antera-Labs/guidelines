@@ -127,4 +127,55 @@ class IdpFederadoTest {
         }
         assertTrue(ex.message.contains('HTTPS'), ex.message)
     }
+
+    @Test
+    void grupoAsignadoAAsesorConMfaEntraConAutoridadRoleAsesor() {
+        def externo = NimbusJwtDecoder.withJwkSetUri("http://127.0.0.1:${servidor.address.port}/realms/pjl/protocol/openid-connect/certs").build()
+        externo.jwtValidator = JwtValidators.createDefaultWithIssuer(EMISOR)
+        def local = NimbusJwtDecoder.withPublicKey((RSAPublicKey) CORE.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
+        def mapa = DecodificadorJwt.mapaDe('CN=PJL-Asesores,OU=Credito,DC=pjl,DC=test=ASESOR')
+        def dec = new DecodificadorJwt(local, externo, 'groups', true, mapa)
+
+        String t = firmar(IDP_1, 'idp-2026-1', [groups: ['CN=PJL-Asesores,OU=Credito,DC=pjl,DC=test'], amr: ['mfa']])
+        def jwt = dec.decode(t)
+        assertEquals('ASESOR', jwt.getClaimAsString('rol'))
+        assertEquals('IDP', jwt.getClaimAsString('origen'))
+        assertEquals(['ROLE_ASESOR'], SeguridadConfig.convertir(jwt).authorities*.authority)
+    }
+
+    @Test
+    void tokenSinClaimAmrSeRechaza() {
+        String t = firmar(IDP_1, 'idp-2026-1', [groups: ['CN=PJL-Analistas,OU=Credito,DC=pjl,DC=test']])
+        def e = assertThrows(JwtException) { decodificador.decode(t) }
+        assertTrue(e.message.contains('segundo factor'), e.message)
+    }
+
+    @Test
+    void mapaDeAceptaVacioSegmentosEnBlancoYDuplicadoConMismoRol() {
+        assertEquals([:], DecodificadorJwt.mapaDe(null))
+        assertEquals([:], DecodificadorJwt.mapaDe(''))
+        assertEquals([:], DecodificadorJwt.mapaDe('   '))
+        assertEquals([:], DecodificadorJwt.mapaDe(';;;'))
+
+        def conSemicolon = DecodificadorJwt.mapaDe('CN=PJL-Analistas,OU=Credito,DC=pjl,DC=test=ANALISTA; ; ')
+        assertEquals(['cn=pjl-analistas,ou=credito,dc=pjl,dc=test': 'ANALISTA'], conSemicolon)
+
+        def duplicadoIgual = DecodificadorJwt.mapaDe('pjl-analistas=ANALISTA;PJL-ANALISTAS=analista;')
+        assertEquals(['pjl-analistas': 'ANALISTA'], duplicadoIgual)
+    }
+
+    @Test
+    void mapaDeRechazaEntradasMalFormadasYGruposConRolesDistintos() {
+        def invalidas = [
+                'grupo-sin-igual',
+                '=ANALISTA',
+                'CN=PJL-Analistas,DC=pjl,DC=test=',
+                'pjl-analistas=ANALISTA;entrada-rota',
+                'pjl-analistas=ANALISTA;PJL-ANALISTAS=RIESGO'
+        ]
+        invalidas.each { String entrada ->
+            def ex = assertThrows(IllegalArgumentException) { DecodificadorJwt.mapaDe(entrada) }
+            assertTrue(ex.message.contains('pjl.seguridad.idp.mapa-grupos'), ex.message)
+        }
+    }
 }

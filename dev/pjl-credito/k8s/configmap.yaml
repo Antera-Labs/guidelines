@@ -36,6 +36,13 @@ data:
   PJL_OBSERVABILIDAD_PROMETHEUS: "true"
   PJL_ACTUATOR_EXPOSICION: health,info,prometheus
   PJL_TRAZAS_HABILITADAS: "false"
+  # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto hasta recibir los datos del IdP.
+  # No son secretos. Con PJL_IDP_JWK_SET_URI vacía solo se aceptan los tokens propios de core-api.
+  PJL_IDP_JWK_SET_URI: ""
+  PJL_IDP_EMISOR: ""
+  PJL_IDP_CLAIM_ROL: "rol"
+  PJL_IDP_EXIGIR_MFA: "true"
+  PJL_IDP_MAPA_GRUPOS: ""
   # Redis [Opcional]: deshabilitado; core-api no lo necesita.
   PJL_CACHE_REDIS_HABILITADO: "false"
   # El programador corre en todas las réplicas; el candado en Oracle (FOR UPDATE SKIP LOCKED) evita duplicados.
