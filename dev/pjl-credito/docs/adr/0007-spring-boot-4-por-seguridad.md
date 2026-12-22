@@ -4,7 +4,7 @@
 - **Fecha:** 2026-12-14
 - **Rama de trabajo:** `feat/sad-v2.1.0-spring-boot-4` (local)
 - **Actualización 2026-12-15:** la propuesta formal para la arquitectura está en [18-propuesta-actualizacion-tecnologica-sad](../compliance/18-propuesta-actualizacion-tecnologica-sad.md). Trivy sigue en 0 CRITICAL / 0 HIGH con corrección en las 5 imágenes, sin exclusiones ([evidencia](../compliance/evidencias/trivy-imagenes-2026-12-15.txt)). La severidad del release queda fija en `build.yml`. MR-06 sigue **bloqueado** hasta la aprobación.
-- **Actualización 2026-12-21:** core-api pasa a Spring Boot **4.1.4** (Spring Framework 7.0.12, Security 7.1.4, Tomcat 11.0.30, Jackson 3.1.9; Groovy sigue en 5.0.8) para corregir CVE-2026-118028 (Tomcat, CRITICAL). La imagen ya no incluye `pebble`, un binario de la imagen base que no se usa y tenía 5 CVE HIGH. Pruebas: 128 unitarias, E2E 32/32, riesgo 108/108 y Trivy en 0 CRITICAL / 0 HIGH ([evidencia](../compliance/evidencias/trivy-core-api-2026-12-21.txt)). El resto del documento describe la migración original a 4.1.3.
+- **Actualización 2026-12-21:** core-api pasa a Spring Boot **4.1.4** (Spring Framework 7.0.12, Security 7.1.4, Tomcat 11.0.30, Jackson 3.1.9; Groovy sigue en 5.0.8) para corregir CVE-2026-118028 (Tomcat, CRITICAL). La imagen ya no incluye `pebble`, un binario de la imagen base que no se usa y tenía 5 CVE HIGH. Pruebas: 128 unitarias, [E2E 32/32](../compliance/evidencias/e2e-core-api-2026-12-21.log), [riesgo 108/108](../compliance/evidencias/riesgos-core-api-2026-12-21.log) y [Trivy en 0 CRITICAL / 0 HIGH](../compliance/evidencias/trivy-core-api-2026-12-21.txt). El resto del documento describe la migración original a 4.1.3.
 
 ## Contexto
 
