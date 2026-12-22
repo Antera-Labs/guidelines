@@ -22,6 +22,8 @@ COPY --from=compilacion /home/gradle/.gradle/caches/modules-2 /modules-2
 FROM eclipse-temurin:21-jre
 # Parches de seguridad de Ubuntu publicados después de la imagen base (el release la escanea con Trivy).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# pebble (gestor de servicios de la imagen base de Ubuntu) no se usa y no es un paquete: apt no puede corregir sus CVE.
+RUN rm -f /usr/bin/pebble
 RUN useradd --system --uid 10001 pjl && mkdir -p /var/pjl/expediente /var/pjl/registros && chown pjl /var/pjl/expediente /var/pjl/registros
 WORKDIR /app
 COPY --from=compilacion /app/build/libs/core-api.jar app.jar
