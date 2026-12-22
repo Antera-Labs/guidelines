@@ -158,6 +158,8 @@ def main() -> int:
     ap.add_argument("--api-caida", help="Kubernetes: URL que llega a --k8s-caida-pod (port-forward pod/<nombre>)")
     ap.add_argument("--exigir-completo", action="store_true",
                     help="falla si alguna sección queda OMITIDA (CI y evidencias: ninguna prueba se salta por accidente)")
+    ap.add_argument("--sin-correo", action="store_true",
+                    help="el entorno no tiene SMTP (kind): el aviso de bloqueo no sale y su enlace debe quedar anulado")
     ap.add_argument("--programador-rapido", action="store_true",
                     help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
     a = ap.parse_args()
@@ -260,9 +262,17 @@ def main() -> int:
         for i in range(3):
             api.llamar("POST", "/auth/login", cuerpo={"usuario": cedula_socia, "clave": f"mala-{i}", "app": "movil"})
         n = int(bd.valor(f"SELECT COUNT(*) {cond}"))
+        for _ in range(10 if a.sin_correo else 0):   # el envío es asíncrono: se espera a que falle y anule el enlace
+            if n == 0:
+                break
+            time.sleep(1)
+            n = int(bd.valor(f"SELECT COUNT(*) {cond}"))
         bd.ejecutar(f"UPDATE tb_usuario SET bloqueado_hasta = LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE') WHERE usuario = '{cedula_socia}';")
     con_correo = int(bd.valor(f"SELECT COUNT(correo) FROM tb_socio WHERE id_socio = {id_socia}"))
-    comprobar("Socia bloqueada dos veces: un solo enlace de desbloqueo vigente", n == con_correo, f"enlaces={n} con correo={con_correo}")
+    if a.sin_correo:
+        comprobar("Socia bloqueada dos veces sin SMTP: el enlace que no se pudo enviar queda anulado", n == 0, f"enlaces={n} con correo={con_correo}")
+    else:
+        comprobar("Socia bloqueada dos veces: un solo enlace de desbloqueo vigente", n == con_correo, f"enlaces={n} con correo={con_correo}")
     # El token real solo viaja en el correo: se siembra uno conocido para probar el canje
     ficha = "e2e" + os.urandom(30).hex()[:40]
     huella = hashlib.sha256(f"desbloqueo:{ficha}".encode()).hexdigest()

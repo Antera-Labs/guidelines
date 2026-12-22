@@ -8,10 +8,17 @@
 # Uso (desde dev/pjl-credito):
 #   KUBECONFIG=<kubeconfig del clúster de prueba> PJL_E2E_ORACLE_CONEXION='SCORE_PJL/<clave>@//localhost:1521/FREEPDB1' \
 #     bash deployments/kind-local/verificar.sh 2>&1 | tee docs/compliance/evidencias/k8s-kind-<fecha>.log
+# Con --solo-red termina tras el punto 3 (topología, Ingress/TLS y NetworkPolicies; no necesita PJL_E2E_ORACLE_CONEXION).
 # Sale con 1 si alguna comprobación falla. Los valores de los secretos nunca se imprimen.
 set -uo pipefail
 export MSYS_NO_PATHCONV=1   # Git Bash (Windows): no reescribir /nolog ni otros argumentos de kubectl
 cd "$(dirname "$0")/../.." || exit 2
+SOLO_RED=no
+case "${1:-}" in
+  '') ;;
+  --solo-red) SOLO_RED=si ;;
+  *) echo "Uso: verificar.sh [--solo-red]" >&2; exit 2 ;;
+esac
 # Elimina pods y provoca fallos a propósito: solo en un clúster kind, nunca en otro contexto
 case "$(kubectl config current-context 2>/dev/null)" in
   kind-*) ;;
@@ -48,8 +55,20 @@ pod_prueba() {
           \"securityContext\": {\"allowPrivilegeEscalation\": false, \"capabilities\": {\"drop\": [\"ALL\"]}}}]}}" >/dev/null
   k wait --for=jsonpath='{.status.phase}'=Running "pod/$nombre" --timeout=120s >/dev/null
 }
-conecta() { k exec "$1" -- python -c "import socket,sys; socket.create_connection(('$2', $3), 3)" >/dev/null 2>&1; }
-bloqueado() { ! conecta "$@"; }
+# Resultado del intento desde el pod: conecta, bloqueado o dns. Vacío = el pod no pudo ejecutar la prueba.
+# Así, un pod caído o un nombre que no resuelve no pasan por «bloqueado».
+intento() {
+  k exec "$1" -- python -c "
+import socket
+try: destino = socket.getaddrinfo('$2', $3, socket.AF_INET, socket.SOCK_STREAM)[0][4]
+except OSError: print('dns')
+else:
+    try: socket.create_connection(destino, 3).close(); print('conecta')
+    except OSError: print('bloqueado')" 2>/dev/null | tr -d '\r'
+}
+conecta() { [ "$(intento "$@")" = conecta ]; }
+bloqueado() { [ "$(intento "$@")" = bloqueado ]; }
+resumen() { echo; echo "Resultado: $N_OK correctas, $N_FALLA fallidas · $(date -u +%FT%TZ)"; [ "$N_FALLA" = 0 ]; }
 
 # Clave de las cuentas de demostración (datos sintéticos), publicada por /auth/demo solo en el perfil simulador
 DEMO_CLAVE=$(curl -sk "${RES[@]}" "https://$H:$P/api/v1/auth/demo" | python3 -c "import json,sys;print(json.load(sys.stdin)['clave'])")
@@ -90,6 +109,7 @@ seccion "2. Ingress NGINX, TLS 1.3 y cabeceras"
 comprobar "https://$H → web-trx 200" "" test "$(codigo "https://$H:$P/")" = 200
 comprobar "https://$HS → app-socio 200" "" test "$(codigo "https://$HS:$P/")" = 200
 comprobar "https://$H/api/* → core-api 200" "" test "$(codigo "https://$H:$P/api/v1/auth/demo")" = 200
+comprobar "https://$HS/api/* → core-api 200" "" test "$(codigo "https://$HS:$P/api/v1/auth/demo")" = 200
 comprobar "HTTP redirige a HTTPS (308)" "" test "$(codigo "http://$H:18480/")" = 308
 cab=$(curl -skI "${RES[@]}" "https://$H:$P/")
 for c in strict-transport-security content-security-policy x-frame-options x-content-type-options referrer-policy; do
@@ -103,24 +123,29 @@ comprobar "Controlador sin snippets (directivas libres de nginx)" "" \
   test "$(kubectl -n ingress-nginx get cm ingress-nginx-controller -o jsonpath='{.data.allow-snippet-annotations}')" = false
 t13=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_3 2>/dev/null | grep -m1 -oE 'TLSv1\.3')
 comprobar "TLS 1.3 aceptado" "${t13:-no}" test "$t13" = TLSv1.3
-t12=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_2 2>&1 | grep -cE 'Cipher is (ECDHE|AES|DHE)')
-comprobar "TLS 1.2 rechazado (solo TLS 1.3)" "negociaciones TLS 1.2=$t12" test "$t12" = 0
+sal12=$(echo | openssl s_client -connect 127.0.0.1:$P -servername $H -tls1_2 2>&1)
+t12=$(grep -cE 'Cipher is (ECDHE|AES|DHE)' <<<"$sal12")
+alerta=$(grep -m1 -oiE 'alert protocol version' <<<"$sal12")   # rechazo del servidor, no un fallo de conexión
+comprobar "TLS 1.2 rechazado por el servidor (solo TLS 1.3)" "negociaciones TLS 1.2=$t12 · ${alerta:-sin alerta}" test "$t12" = 0 -a -n "$alerta"
 comprobar "scoring-ml y Oracle no tienen ruta en el Ingress" "" test -z "$(k get ingress -o yaml | grep -E 'name: (scoring-ml|oracle)')"
 
 # ------------------------------------------------------------------ 3. NetworkPolicies aplicadas por el CNI
 seccion "3. NetworkPolicies (se prueban con tráfico real, no solo el YAML)"
 pod_prueba np-core core-api
 pod_prueba np-intruso intruso
+pod_prueba np-web web-trx
 comprobar "Pod con etiqueta core-api → oracle:1521 permitido" "" conecta np-core oracle 1521
 comprobar "Pod con etiqueta core-api → scoring-ml:8000 permitido" "" conecta np-core scoring-ml 8000
 comprobar "Pod sin rol → oracle:1521 bloqueado" "" bloqueado np-intruso oracle 1521
+comprobar "Pod con etiqueta web-trx → oracle:1521 bloqueado" "" bloqueado np-web oracle 1521
 comprobar "Pod sin rol → scoring-ml:8000 bloqueado" "" bloqueado np-intruso scoring-ml 8000
 comprobar "Pod sin rol → core-api:8080 bloqueado (solo entra el ingress)" "" bloqueado np-intruso core-api 8080
 comprobar "Pod sin rol → web-trx:80 bloqueado" "" bloqueado np-intruso web-trx 80
 ml_pod=$(k get pod -l app.kubernetes.io/name=scoring-ml -o jsonpath='{.items[0].metadata.name}')
 comprobar "scoring-ml sin salida: no alcanza Oracle" "$ml_pod" bloqueado "$ml_pod" oracle 1521
 comprobar "scoring-ml sin salida a Internet" "" bloqueado "$ml_pod" 1.1.1.1 443
-k delete pod np-core np-intruso --wait=false >/dev/null
+k delete pod np-core np-intruso np-web --wait=false >/dev/null
+if [ "$SOLO_RED" = si ]; then resumen; exit; fi
 
 # ------------------------------------------------------------------ 4. autorrecuperación
 seccion "4. Autorrecuperación de pods"
@@ -218,6 +243,8 @@ k exec "$nuevo" -- rm -f "$exp_dir/verificacion-k8s.txt"
 
 # ------------------------------------------------------------------ 7. HPA bajo carga
 seccion "7. Escalamiento horizontal bajo carga"
+# El punto 6 eliminó todas las réplicas: el Ingress puede responder 503 unos segundos y dejaría la carga sin arrancar
+for _ in $(seq 1 60); do [ "$(codigo "https://$H:$P/api/v1/auth/demo")" = 200 ] && break; sleep 1; done
 python3 -I - "$H" "$P" "$DEMO_CLAVE" <<'PY' &
 import json, ssl, sys, threading, time, urllib.request
 host, puerto, clave = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -282,16 +309,21 @@ abrir_pf() {   # $1 = destino (svc/core-api o pod/<nombre>); deja el puerto en P
   done
   return 1
 }
-# Tras la carga del punto 7 el HPA puede tener pods Pending (límite del nodo): se espera a que vuelva a su mínimo
-for _ in $(seq 1 60); do
-  [ "$(k get deploy core-api -o jsonpath='{.spec.replicas}')" = "$(k get deploy core-api -o jsonpath='{.status.readyReplicas}')" ] && break
-  sleep 10
-done
+# Tras la carga del punto 7 el HPA reduce réplicas a los 5 minutos: se espera a que vuelva a su mínimo y a que no quede
+# ningún pod apagándose. Si no, el port-forward puede atarse a una réplica que va a desaparecer.
+espera_minimo() {
+  for _ in $(seq 1 120); do
+    [ "$(k get deploy core-api -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" = 2/2 ] && [ "$(api_pods | wc -w)" = 2 ] && return 0
+    sleep 5
+  done
+  return 1
+}
+espera_minimo
 # Toda la batería corre con crons rápidos de SD-06 y recuperación SD-03 corta (se revierten al final con rollout undo)
 k set env deploy/core-api 'PJL_PROGRAMADOR_MONITOREO=*/15 * * * * *' 'PJL_PROGRAMADOR_PROVISIONES=5/15 * * * * *' \
   PJL_PROGRAMADOR_RECUPERACION_MS=20000 PJL_PROGRAMADOR_RECUPERACION_INICIO_MS=20000 >/dev/null
 k rollout status deploy/core-api --timeout=600s >/dev/null
-sleep 10
+comprobar "core-api vuelve a su mínimo de 2 réplicas tras la carga, sin pods apagándose" "" espera_minimo
 # shellcheck disable=SC2207  # nombres de pods sin espacios
 listos=($(k get pod -l app.kubernetes.io/name=core-api -o jsonpath='{range .items[?(@.status.containerStatuses[0].ready==true)]}{.metadata.name}{" "}{end}'))
 comprobar "Al menos 2 réplicas de core-api listas para la batería (una se matará en la prueba F)" "${listos[*]}" test "${#listos[@]}" -ge 2
@@ -300,7 +332,7 @@ abrir_pf "pod/${listos[1]}"; pf_caida=$pf; API_CAIDA="http://localhost:$PF_PUERT
 python3 -I tests/e2e/flujo_sad.py --api "$API" | sed 's/^/   /'
 comprobar "E2E CU-01…CU-06 (flujo_sad.py) en Kubernetes" "" test "${PIPESTATUS[0]}" = 0
 python3 -I tests/e2e/riesgos_sad.py --api "$API" --oracle-exec "kubectl -n $NS exec -i oracle-0 -c oracle --" \
-  --k8s-namespace "$NS" --k8s-caida-pod "${listos[1]}" --api-caida "$API_CAIDA" --programador-rapido 2>&1 | tee /tmp/pjl-riesgos-k8s.$$ | sed 's/^/   /'
+  --k8s-namespace "$NS" --k8s-caida-pod "${listos[1]}" --api-caida "$API_CAIDA" --programador-rapido --sin-correo 2>&1 | tee /tmp/pjl-riesgos-k8s.$$ | sed 's/^/   /'
 rc_riesgos=${PIPESTATUS[0]}
 omitidas=$(grep -c '^\[OMITIDA\]' /tmp/pjl-riesgos-k8s.$$)
 comprobar "E2E de riesgo A–M en Kubernetes (autorización, IDOR, cobranza, SD-06 con réplicas, respaldo GLM, caída y recuperación SD-03, concurrencia, novación, parámetros, ESB, asientos, auditoría, mora propia, garantía y contraoferta)" \
@@ -312,6 +344,4 @@ k rollout status deploy/core-api --timeout=600s >/dev/null
 comprobar "rollout undo de core-api restaura la configuración sin crons rápidos" "" \
   test -z "$(k get deploy core-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="PJL_PROGRAMADOR_MONITOREO")].value}')"
 
-echo
-echo "Resultado: $N_OK correctas, $N_FALLA fallidas · $(date -u +%FT%TZ)"
-[ "$N_FALLA" = 0 ]
+resumen
