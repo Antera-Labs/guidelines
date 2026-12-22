@@ -66,9 +66,9 @@ else:
     try: socket.create_connection(destino, 3).close(); print('conecta')
     except OSError: print('bloqueado')" 2>/dev/null | tr -d '\r'
 }
-conecta() { [ "$(intento "$@")" = conecta ]; }
-bloqueado() { [ "$(intento "$@")" = bloqueado ]; }
-resumen() { echo; echo "Resultado: $N_OK correctas, $N_FALLA fallidas · $(date -u +%FT%TZ)"; [ "$N_FALLA" = 0 ]; }
+conecta() { [[ "$(intento "$@")" = conecta ]]; }
+bloqueado() { [[ "$(intento "$@")" = bloqueado ]]; }
+resumen() { echo; echo "Resultado: $N_OK correctas, $N_FALLA fallidas · $(date -u +%FT%TZ)"; [[ "$N_FALLA" = 0 ]]; }
 
 # Clave de las cuentas de demostración (datos sintéticos), publicada por /auth/demo solo en el perfil simulador
 DEMO_CLAVE=$(curl -sk "${RES[@]}" "https://$H:$P/api/v1/auth/demo" | python3 -c "import json,sys;print(json.load(sys.stdin)['clave'])")
@@ -145,7 +145,7 @@ ml_pod=$(k get pod -l app.kubernetes.io/name=scoring-ml -o jsonpath='{.items[0].
 comprobar "scoring-ml sin salida: no alcanza Oracle" "$ml_pod" bloqueado "$ml_pod" oracle 1521
 comprobar "scoring-ml sin salida a Internet" "" bloqueado "$ml_pod" 1.1.1.1 443
 k delete pod np-core np-intruso np-web --wait=false >/dev/null
-if [ "$SOLO_RED" = si ]; then resumen; exit; fi
+if [[ "$SOLO_RED" = si ]]; then resumen; exit; fi
 
 # ------------------------------------------------------------------ 4. autorrecuperación
 seccion "4. Autorrecuperación de pods"
@@ -244,7 +244,7 @@ k exec "$nuevo" -- rm -f "$exp_dir/verificacion-k8s.txt"
 # ------------------------------------------------------------------ 7. HPA bajo carga
 seccion "7. Escalamiento horizontal bajo carga"
 # El punto 6 eliminó todas las réplicas: el Ingress puede responder 503 unos segundos y dejaría la carga sin arrancar
-for _ in $(seq 1 60); do [ "$(codigo "https://$H:$P/api/v1/auth/demo")" = 200 ] && break; sleep 1; done
+for _ in $(seq 1 60); do [[ "$(codigo "https://$H:$P/api/v1/auth/demo")" = 200 ]] && break; sleep 1; done
 python3 -I - "$H" "$P" "$DEMO_CLAVE" <<'PY' &
 import json, ssl, sys, threading, time, urllib.request
 host, puerto, clave = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -313,7 +313,7 @@ abrir_pf() {   # $1 = destino (svc/core-api o pod/<nombre>); deja el puerto en P
 # ningún pod apagándose. Si no, el port-forward puede atarse a una réplica que va a desaparecer.
 espera_minimo() {
   for _ in $(seq 1 120); do
-    [ "$(k get deploy core-api -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" = 2/2 ] && [ "$(api_pods | wc -w)" = 2 ] && return 0
+    [[ "$(k get deploy core-api -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" = 2/2 ]] && [[ "$(api_pods | wc -w)" = 2 ]] && return 0
     sleep 5
   done
   return 1
