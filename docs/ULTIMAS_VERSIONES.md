@@ -23,7 +23,7 @@ _Última actualización: 23/12/2026_
 ## Notas
 
 - El **SAD en Word** (`V11`) es el archivo más reciente del documento de arquitectura. Declara la versión **2.2.0 (Propuesta)**, pendiente de aprobación: según el propio documento, la versión oficial vigente es la 2.1.0. Sus 31 figuras están en [`V11/img/`](<V11/img/>), nombradas con su número de figura (`fig-2.1-…` a `fig-12.1-…`).
-- La [wiki del repositorio](https://github.com/Antera-Labs/guidelines/wiki) se genera desde el V11. El procedimiento está en [V11/README.md](<V11/README.md>).
+- La [wiki del repositorio](https://github.com/Antera-Labs/guidelines/wiki) tiene el contenido del V11.
 - La `V9` contiene la primera propuesta de la 2.2.0, con las fuentes de sus diagramas. La V11 la reemplaza como texto del SAD.
 - [DAS.md](<DAS.md>) es la versión en Markdown y declara la **1.6.0**: el contenido del Word V7 (1.5.0) más las adecuaciones al prototipo `dev/pjl-credito`, marcadas como *Implementado* u *Objetivo*. Cada adecuación está en su [Anexo A](<DAS.md#anexo-a-adecuaciones-respecto-al-sad-word>), para llevarla al Word v8.
 - La `V6` y la `V7` declaran la misma versión (1.5.0) en el Resumen de Cambios. La V7 reemplaza la validación biométrica del KYC (CU-1.2, `ServicioBiometricoRegCivil`) por la validación de datos contra el Registro Civil (`ServicioRegistroCivil`); el resto del texto es igual.
@@ -42,4 +42,4 @@ _Última actualización: 23/12/2026_
 | V6 | SAD v6 (1.5.0: vista de despliegue en Nube Privada IaaS) |
 | V7 | SAD v7 (1.5.0: KYC con validación de datos en el Registro Civil, sin biometría) y sus 24 figuras en `img/` |
 | V9 | SAD 2.2.0 (primera propuesta) y las fuentes de sus diagramas |
-| V11 | SAD v11 (2.2.0, propuesta: rol de CU-04 unificado en el Analista de Crédito y Vista de Despliegue revisada), sus 31 figuras y los scripts que generan la wiki |
+| V11 | SAD v11 (2.2.0, propuesta: rol de CU-04 unificado en el Analista de Crédito y Vista de Despliegue revisada) y sus 31 figuras |
