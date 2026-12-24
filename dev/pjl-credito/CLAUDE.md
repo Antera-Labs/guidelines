@@ -24,7 +24,7 @@ El estado de conformidad está en `docs/compliance/` (empieza por `PROGRESS.md` 
 | Sensibilidad del dictamen (motores reales, parámetros experimentales) | `python3 -I tests/rendimiento/sensibilidad_dictamen.py --oracle-contenedor … --medicion <json de medir_asr> --salida …` |
 | DAST (OWASP ZAP, solo contra una pila desechable) | `bash tests/dast/ejecutar_zap.sh <red> <url-interna> <url-externa> <informe.json>` |
 | Observabilidad (Prometheus, Grafana, OTel, Loki) | `make up-observabilidad` y `python3 -I tests/observabilidad/verificar_observabilidad.py [--prometheus … --grafana … --api …]` (sin argumentos: solo promtool) |
-| WAF (ModSecurity CRS) | `python3 -I tests/waf/ataques_waf.py --waf http://localhost:8089` |
+| WAF (ModSecurity CRS) | `python3 -I tests/waf/ataques_waf.py --waf http://localhost:8089 --waf-contenedor pjl-credito-waf-1` (traslado al WAF institucional: `docs/operacion-waf.md`) |
 | BPMN y API Manager | `python3 scripts/generar_bpmn.py --verificar` · `python3 -I tests/iac/validar_bpmn.py` · `python3 -I tests/iac/validar_api_manager.py [--kong]` |
 | JDBC sobre TLS (crea y elimina su propio Oracle) | `bash tests/database/jdbc_tls_test.sh pjl-credito-oracle:2.1.0-local pjl-credito-core-api:2.1.0-local` |
 | Contraste con los Excel (los libros nunca van a Git) | instrucciones al inicio de `tests/excel/contraste_excel.py`; el motor corre con `./gradlew contrasteExcel` |

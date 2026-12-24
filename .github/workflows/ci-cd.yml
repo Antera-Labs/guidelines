@@ -341,7 +341,7 @@ jobs:
   integracion:
     needs: detect
     if: needs.detect.outputs.productos != '[]'
-    name: "2 · Integración ${{ matrix.prod.nombre }}: Oracle, E2E y DAST"
+    name: "2 · Integración ${{ matrix.prod.nombre }}: Oracle, E2E, WAF y DAST"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -432,6 +432,21 @@ jobs:
             --ml-contenedor "$(docker compose ps -q scoring-ml)" --api-contenedor "$(docker compose ps -q core-api)" \
             --programador-rapido --exigir-completo
 
+      # SAD §12.2 (A03): ataques bloqueados y E2E sin falsos positivos con ModSecurity + OWASP CRS delante del gateway.
+      # Es el WAF local (perfil «waf»): no acredita el WAF institucional. El gateway no arranca sin las dos SPA.
+      - name: WAF, ataques bloqueados y E2E a través de él
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/waf/ataques_waf.py', matrix.prod.dir)) != ''
+        run: |
+          docker compose up -d --build --no-deps web-trx app-socio
+          docker compose --profile waf up -d --no-deps gateway waf
+          for _ in $(seq 1 30); do
+            curl -fs http://localhost:8089/api/v1/info/agencias >/dev/null && break
+            sleep 2
+          done
+          python3 tests/waf/ataques_waf.py --waf http://localhost:8089 \
+            --waf-contenedor "$(docker compose --profile waf ps -q waf)"
+          python3 tests/e2e/flujo_sad.py --api http://localhost:8089 --sim http://localhost:8080
+
       - name: Migración e inspección de tb_dictamen_scoring (base desechable del job)
         if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/database/dictamen_scoring_test.py', matrix.prod.dir)) != ''
         run: |
@@ -453,11 +468,11 @@ jobs:
 
       - name: Registros de core-api
         if: failure() && matrix.prod.compose != ''
-        run: docker compose logs --no-color core-api scoring-ml | tail -n 300
+        run: docker compose --profile waf logs --no-color core-api scoring-ml waf | tail -n 300
 
       - name: Detener
         if: always() && matrix.prod.compose != ''
-        run: docker compose down -v
+        run: docker compose --profile waf down -v
 
   pipeline:
     name: "2 · Pipeline: pruebas de scripts, actionlint y shellcheck"

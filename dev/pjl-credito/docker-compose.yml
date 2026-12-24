@@ -161,6 +161,8 @@ services:
       ALLOWED_METHODS: GET HEAD POST PUT PATCH OPTIONS
       MODSEC_REQ_BODY_LIMIT: "12582912"
       MODSEC_AUDIT_LOG_FORMAT: JSON
+      # Sin cabeceras (B, F) ni cuerpos (I, E): llevarían el JWT, claves y datos del socio al log
+      MODSEC_AUDIT_LOG_PARTS: AHZ
     volumes:
       - ./iac/waf/reglas-pjl.conf:/etc/modsecurity.d/owasp-crs/rules/REQUEST-900-EXCLUSION-RULES-BEFORE-CRS.conf:ro,z
     ports: ["127.0.0.1:8089:8080"]

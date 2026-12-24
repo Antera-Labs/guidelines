@@ -32,6 +32,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-21 · TLS y red interna repetidos en kind.** Tras el cambio del Ingress (PR #18): **60/60**, E2E 32/32 y riesgos 108/108 ([09](09-informe-infraestructura.md), [k8s-kind](evidencias/k8s-kind-2026-12-21.log)). Se corrigieron un corte de scoring-ml al apagar pods y una lectura simultánea del simulador. La conformidad no cambia.
 
+**2026-12-22 · WAF (US-68).** Reglas corregidas y probadas en local ([07 §28](07-informe-pruebas.md)) y guía de traslado ([operacion-waf](../operacion-waf.md)). La conformidad no cambia: SEC-11 sigue bloqueado hasta que TI decida la posición (D-24) y active el WAF institucional.
+
 ## Métrica
 
 Fuente: `python3 -I docs/compliance/calcular_conformidad.py` sobre [02](02-matriz-trazabilidad.csv).
