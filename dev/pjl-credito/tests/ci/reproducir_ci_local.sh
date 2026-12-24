@@ -44,7 +44,8 @@ ui() {
     docker run --rm -v "$W:/repo:ro" -v pjl-npm-cache:/root/.npm -e APP="$app" -e P="$P" node:22-alpine sh -c '
       mkdir -p /tmp/w && tar -C "/repo/$P" --exclude=node_modules -cf - "$APP" shared | tar -C /tmp/w -xf - && cd "/tmp/w/$APP" || exit 1
       apk add -q openssl >/dev/null 2>&1; npm ci --no-audit --no-fund --loglevel=error || exit 1
-      for s in format:check lint typecheck test; do
+      t=test; if node -e "process.exit(require(\"./package.json\").scripts?.[\"test:coverage\"] ? 0 : 1)"; then t=test:coverage; fi
+      for s in format:check lint typecheck $t; do
         if node -e "process.exit(require(\"./package.json\").scripts?.[\"$s\"] ? 0 : 1)"; then
           echo "npm run $s"; npm run -s "$s" || exit 1
         else echo "(sin script $s)"; fi
@@ -55,7 +56,7 @@ ui() {
 }
 servicio() {
   DIR=$P/core-api dk -v pjl-gradle-cache:/home/gradle/.gradle gradle:8.14.3-jdk21 \
-    ./gradlew test codenarcMain codenarcTest --no-daemon --console=plain -q 2>&1 | tail -15
+    ./gradlew test jacocoTestReport codenarcMain codenarcTest spotbugsMain --continue --no-daemon --console=plain -q 2>&1 | tail -15
   return "${PIPESTATUS[0]}"
 }
 python_ml() {

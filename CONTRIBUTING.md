@@ -58,12 +58,14 @@ Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado seg
 
 | Qué | Qué corre |
 |---|---|
-| Apps (`web-trx/`, `app-socio/`) | `npm ci` y los scripts que existan: `format:check` (Prettier), `lint`, `typecheck`, `test` |
-| Servicios (`core-api/`, `scoring-ml/`) | `./gradlew test codenarcMain codenarcTest`: pruebas y CodeNarc, que **bloquea la prioridad 1** |
+| Apps (`web-trx/`, `app-socio/`) | `npm ci` y los scripts que existan: `format:check` (Prettier), `lint`, `typecheck` y `test:coverage` (o `test`) |
+| Servicio Groovy (`core-api/`) | `./gradlew test jacocoTestReport codenarcMain codenarcTest spotbugsMain`: pruebas, CodeNarc (**bloquea la prioridad 1**) y FindSecBugs (**bloquea cualquier hallazgo**) |
+| Servicio Python (`scoring-ml/`) | `pytest` |
 | Producto | `scripts/run-tests.sh contrato` (versiones de `mise.toml` = `.config/herramientas.json`), tokens idénticos a `assets/tokens.css`, Compose de desarrollo y del release válidos |
 | Seguridad / LOPDP | Ningún archivo versionado es un secreto, una llave o un volcado de base de datos; dependencias nuevas sin vulnerabilidades altas |
 | Pipeline (`.github/`, `devops/`) | Pruebas de `devops/scripts`, actionlint y shellcheck |
 
+- **Cobertura:** cada app y core-api publican la suya en el resumen del run y como artefacto `cobertura-<proyecto>`. Informa, no exige un mínimo.
 - **No se compila para producción en los PRs:** el build se genera solo en `main`, como parte del release (§ 6).
 - Antes del PR, en el producto: `make test` y, en cada app, `npm run format:check`. Con `make hooks`, el pre-commit revisa el formato de lo que commiteas.
 - Commitea el `package-lock.json`: sin él el job falla, porque la instalación no sería reproducible.
@@ -78,7 +80,7 @@ Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado seg
 | `sonar-reporte.yml` | Los lunes | Reporte de SonarQube Cloud: PDF en el run y resumen en un issue `reporte:sonar` |
 
 - Un PR no se puede fusionar si introduce alertas de CodeQL de severidad alta o crítica, o errores de CodeNarc (prioridad 1).
-- SpotBugs + FindSecBugs por ahora solo reporta: se vuelve bloqueante cuando se revise el ruido.
+- Un hallazgo de FindSecBugs en core-api bloquea el PR (check `ci-ok`). Corrígelo; si es un falso positivo, exclúyelo en `core-api/config/spotbugs/spotbugs-exclude.xml`, acotado a su método y patrón y con el motivo.
 - Un PR hacia `staging` no se puede fusionar si no pasa el Quality Gate de SonarQube Cloud.
 - SonarQube Cloud gratuito analiza una sola rama: `staging`, donde se integra el trabajo. El «código nuevo» es lo que entró desde el último release. `main` no pasa por Sonar: la promoción ya lo pasó en `staging` y un hotfix entra con la sincronización `main → staging`.
 

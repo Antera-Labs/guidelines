@@ -1,0 +1,55 @@
+- Sumideros de SQL que FindSecBugs 1.14 no trae. Lo carga build.gradle; formato: clase.metodo(firma)retorno:N,
+- donde N es la posición del SQL contando desde el último parámetro (0 = el último). Una línea con «-» es comentario.
+-
+- Spring: NamedParameterJdbcTemplate (FindSecBugs solo conoce JdbcTemplate)
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.execute(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/PreparedStatementCallback;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.execute(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/PreparedStatementCallback;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.execute(Ljava/lang/String;Lorg/springframework/jdbc/core/PreparedStatementCallback;)Ljava/lang/Object;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/ResultSetExtractor;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/ResultSetExtractor;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/ResultSetExtractor;)Ljava/lang/Object;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/RowCallbackHandler;)V:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/RowCallbackHandler;)V:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/RowCallbackHandler;)V:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/RowMapper;)Ljava/util/List;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/RowMapper;)Ljava/util/List;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.query(Ljava/lang/String;Lorg/springframework/jdbc/core/RowMapper;)Ljava/util/List;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForStream(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/RowMapper;)Ljava/util/stream/Stream;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForStream(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/RowMapper;)Ljava/util/stream/Stream;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForObject(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/core/RowMapper;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForObject(Ljava/lang/String;Ljava/util/Map;Lorg/springframework/jdbc/core/RowMapper;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForObject(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Ljava/lang/Class;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForObject(Ljava/lang/String;Ljava/util/Map;Ljava/lang/Class;)Ljava/lang/Object;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForMap(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;)Ljava/util/Map;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForMap(Ljava/lang/String;Ljava/util/Map;)Ljava/util/Map;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForList(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Ljava/lang/Class;)Ljava/util/List;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForList(Ljava/lang/String;Ljava/util/Map;Ljava/lang/Class;)Ljava/util/List;:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForList(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;)Ljava/util/List;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForList(Ljava/lang/String;Ljava/util/Map;)Ljava/util/List;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForRowSet(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;)Lorg/springframework/jdbc/support/rowset/SqlRowSet;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.queryForRowSet(Ljava/lang/String;Ljava/util/Map;)Lorg/springframework/jdbc/support/rowset/SqlRowSet;:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.update(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;)I:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.update(Ljava/lang/String;Ljava/util/Map;)I:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.update(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/support/KeyHolder;)I:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.update(Ljava/lang/String;Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/support/KeyHolder;[Ljava/lang/String;)I:3
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.batchUpdate(Ljava/lang/String;[Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;)[I:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.batchUpdate(Ljava/lang/String;[Ljava/util/Map;)[I:1
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.batchUpdate(Ljava/lang/String;[Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/support/KeyHolder;)[I:2
+org/springframework/jdbc/core/namedparam/NamedParameterJdbcOperations.batchUpdate(Ljava/lang/String;[Lorg/springframework/jdbc/core/namedparam/SqlParameterSource;Lorg/springframework/jdbc/support/KeyHolder;[Ljava/lang/String;)[I:3
+-
+- Bd, la única puerta a Oracle: así el hallazgo sale en quien arma el SQL y no dentro de Bd.
+- Si cambia la firma de un método de Bd, hay que cambiarla aquí (lo comprueba SumiderosSqlTest).
+ec/coop/pjl/credito/entidad/Bd.lista(Ljava/lang/String;Ljava/util/Map;)Ljava/util/List;:1
+ec/coop/pjl/credito/entidad/Bd.uno(Ljava/lang/String;Ljava/util/Map;)Ljava/util/Map;:1
+ec/coop/pjl/credito/entidad/Bd.valor(Ljava/lang/String;Ljava/util/Map;)Ljava/lang/Object;:1
+ec/coop/pjl/credito/entidad/Bd.ejecutar(Ljava/lang/String;Ljava/util/Map;)I:1
+ec/coop/pjl/credito/entidad/Bd.insertar(Ljava/lang/String;Ljava/util/Map;Ljava/lang/String;)Ljava/lang/Long;:2
+ec/coop/pjl/credito/entidad/Bd.llamar(Ljava/lang/String;Ljava/util/List;Ljava/util/List;)Ljava/util/Map;:2
+ec/coop/pjl/credito/entidad/Bd.llamarNombrado(Ljava/lang/String;Ljava/util/Map;Ljava/util/Map;)Ljava/util/Map;:2
+ec/coop/pjl/credito/entidad/Bd.lista(Ljava/lang/String;)Ljava/util/List;:0
+ec/coop/pjl/credito/entidad/Bd.uno(Ljava/lang/String;)Ljava/util/Map;:0
+ec/coop/pjl/credito/entidad/Bd.valor(Ljava/lang/String;)Ljava/lang/Object;:0
+ec/coop/pjl/credito/entidad/Bd.ejecutar(Ljava/lang/String;)I:0
+ec/coop/pjl/credito/entidad/Bd.insertar(Ljava/lang/String;Ljava/util/Map;)Ljava/lang/Long;:1
+ec/coop/pjl/credito/entidad/Bd.llamar(Ljava/lang/String;Ljava/util/List;)Ljava/util/Map;:1
+ec/coop/pjl/credito/entidad/Bd.llamarNombrado(Ljava/lang/String;Ljava/util/Map;)Ljava/util/Map;:1

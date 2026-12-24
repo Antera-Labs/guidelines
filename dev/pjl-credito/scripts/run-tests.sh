@@ -13,7 +13,8 @@
 #                                versiones de Gradle/npm
 #  Antes de probar verifica que el manifiesto coincide con donde cada
 #  versión está fijada (Dockerfile, wrapper de Gradle, package.json).
-#  Usa JDK / Node locales solo si su versión mayor coincide; si no, Docker.
+#  Usa JDK / Node locales solo si su versión mayor coincide (y Node alcanza la
+#  mínima que piden las dependencias de las apps); si no, Docker.
 #  Uso: ./scripts/run-tests.sh [api|web|movil|ml|todo|contrato]
 # =====================================================================
 set -euo pipefail
@@ -54,12 +55,21 @@ exige(n["version"] == mayor(rt["node"]) and n["image"].startswith(f"node:{n['ver
       f"Node {n['version']} / {n['image']} no coincide con node = {rt['node']} de mise.toml")
 exige(json.loads(lee("web-trx/package.json")).get("packageManager") == f"npm@{npm['version']}",
       f"packageManager de web-trx/package.json no es npm@{npm['version']}")
+# Versión mínima de Node que piden las dependencias de las apps (engines de package-lock.json).
+minimos = [(int(n["version"]), 0, 0)]
+for app in ("web-trx", "app-socio"):
+    for paquete in json.loads(lee(f"{app}/package-lock.json"))["packages"].values():
+        motores = paquete.get("engines")
+        rango = motores.get("node", "") if isinstance(motores, dict) else ""
+        minimos += [(int(n["version"]), int(b), int(c or 0))
+                    for b, c in re.findall(rf"(?:\^|>=)\s*{n['version']}\.(\d+)(?:\.(\d+))?", rango)]
 if errores:
     print("echo 'Desfase en el contrato de herramientas:' >&2")
     for e in errores: print(f"echo {shlex.quote('  - ' + e)} >&2")
     print("exit 1")
 else:
     for k, val in {"JAVA_MAYOR": mayor(rt["java"]), "NODE_MAYOR": mayor(rt["node"]),
+                   "NODE_MINIMO": ".".join(map(str, max(minimos))),
                    "GRADLE_IMAGE": g["image"], "NODE_IMAGE": n["image"],
                    "GRADLE_CACHE": g["cache"], "NPM_CACHE": n["cache"],
                    "PYTHON_IMAGE": re.search(r"^FROM (\S+)", lee("scoring-ml/Dockerfile"), re.M).group(1),
@@ -74,7 +84,8 @@ java_local_ok() {
 }
 node_local_ok() {
   command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || return 1
-  [ "$(node -v | sed -E 's/^v([0-9]+).*/\1/')" = "$NODE_MAYOR" ]
+  local v; v="$(node -v)"; v="${v#v}"
+  [ "${v%%.*}" = "$NODE_MAYOR" ] && [ "$(printf '%s\n' "$NODE_MINIMO" "$v" | sort -V | head -n 1)" = "$NODE_MINIMO" ]
 }
 
 pruebas_api() {
@@ -136,7 +147,7 @@ compilar_ui() {
     echo "    Node $NODE_MAYOR local"
     (cd "$RAIZ/$app" && npm ci --ignore-scripts --no-audit --no-fund && sh -c "$cmd")
   else
-    echo "    Sin Node $NODE_MAYOR local: Docker $NODE_IMAGE"
+    echo "    Sin Node $NODE_MAYOR local (mínimo $NODE_MINIMO): Docker $NODE_IMAGE"
     # Se compila una copia dentro del contenedor: no deja node_modules ni dist en el repo.
     docker run --rm \
       -v "$NPM_CACHE":/root/.npm \

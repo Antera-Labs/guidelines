@@ -1,6 +1,7 @@
 plugins {
     id 'groovy'
     id 'codenarc'
+    id 'jacoco'
     id 'org.springframework.boot' version '4.1.4'
     id 'io.spring.dependency-management' version '1.1.7'
     id 'com.github.spotbugs' version '6.5.13'
@@ -60,6 +61,16 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+// Cobertura de las pruebas: ./gradlew jacocoTestReport → build/reports/jacoco/test/ (HTML y XML).
+// La CI la publica como artefacto y en el resumen del run (Sonar no analiza Groovy).
+tasks.named('jacocoTestReport') {
+    dependsOn tasks.named('test')
+    reports {
+        xml.required = true
+        html.required = true
+    }
+}
+
 // Análisis de sensibilidad del dictamen automático (ASR-04, docs/compliance/30): ver tests/rendimiento/sensibilidad_dictamen.py
 tasks.register('sensibilidad', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
@@ -102,21 +113,25 @@ tasks.withType(CodeNarc).configureEach {
     }
 }
 
-// SpotBugs + FindSecBugs (seguridad sobre el bytecode): por ahora solo reporta.
-// Se vuelve bloqueante (ignoreFailures = false) cuando se haya revisado el ruido.
-// Límite conocido: en Groovy dinámico las llamadas pasan por CallSite, así que
-// FindSecBugs no ve jdbc.query(sql) como sumidero y no reporta el SQL que Bd y
-// los repositorios arman con GString. Con @CompileStatic en esas clases sí lo ve.
-// Filtro en config/spotbugs/spotbugs-exclude.xml.
+// SpotBugs + FindSecBugs (seguridad sobre el bytecode): cualquier hallazgo bloquea.
+// Un falso positivo revisado se excluye, con su motivo, en config/spotbugs/spotbugs-exclude.xml.
+//
+// FindSecBugs solo ve las llamadas de clases con @CompileStatic: en Groovy dinámico pasan por
+// CallSite. entidad/ (la capa SQL) lo lleva por eso; control/ sigue siendo dinámico casi entero.
+// Tampoco conoce NamedParameterJdbcTemplate ni Bd: los declara sumideros-sql.txt.
+def sumiderosSql = file('config/spotbugs/sumideros-sql.txt')
 spotbugs {
-    ignoreFailures = true
+    ignoreFailures = false
     effort = com.github.spotbugs.snom.Effort.MAX
     // Confianza baja: en seguridad conviene más sensibilidad (el ruido de calidad
     // ya lo quita el filtro). valueOf porque Groovy resuelve Confidence.LOW como clase.
     reportLevel = com.github.spotbugs.snom.Confidence.valueOf('LOW')
     excludeFilter = file('config/spotbugs/spotbugs-exclude.xml')
+    jvmArgs = ["-Dfindsecbugs.injection.customconfigfile.SqlInjectionDetector=${sumiderosSql}|SQL_INJECTION_SPRING_JDBC".toString()]
 }
 tasks.named('spotbugsMain') {
+    // Sin esto, cambiar los sumideros dejaría la tarea UP-TO-DATE con el reporte anterior.
+    inputs.file(sumiderosSql)
     reports {
         sarif { required = true }
         html { required = true }

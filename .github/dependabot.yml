@@ -1,5 +1,8 @@
-# Mantiene al día las GitHub Actions. Las de terceros van fijadas por SHA en
-# los workflows: Dependabot actualiza el SHA y el comentario de versión.
+# Mantiene al día las GitHub Actions y las dependencias npm y Gradle.
+# Las Actions de terceros van fijadas por SHA en los workflows: Dependabot
+# actualiza el SHA y el comentario de versión.
+# GitHub lee este archivo solo de la rama por defecto (main): un cambio aquí
+# empieza a regir con la siguiente promoción.
 # Los PRs van a staging (target-branch: main es la rama por defecto, pero el
 # trabajo entra por staging) con título Conventional Commits (ci(deps): …) y
 # la política los acepta como «dependencias» (sin issue).
@@ -20,3 +23,62 @@ updates:
     groups:
       acciones:
         patterns: ["*"]
+
+  # Minor y patch en un PR. Las major van aparte porque suelen exigir cambios de
+  # código; las familias que se publican juntas, en un mismo PR.
+  - package-ecosystem: npm
+    directories:
+      - /dev/pjl-credito/web-trx
+      - /dev/pjl-credito/app-socio
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+    groups:
+      npm-menores:
+        update-types: [minor, patch]
+      angular:
+        patterns: ["@angular/*"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+
+  # Aparte de las PWA: React y sus tipos dependen de la versión de React Native.
+  - package-ecosystem: npm
+    directory: /dev/pjl-credito/app-nativa
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+    groups:
+      npm-nativa:
+        patterns: ["*"]
+
+  # core-api incluye shared/core-security (build compuesta): misma versión de Groovy.
+  - package-ecosystem: gradle
+    directories:
+      - /dev/pjl-credito/core-api
+      - /dev/pjl-credito/shared/core-security
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+    groups:
+      gradle-menores:
+        update-types: [minor, patch]

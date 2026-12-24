@@ -2,9 +2,10 @@ name: CI/CD · Verificación, release y calidad
 
 # Pipeline del System-Monorepo (SAD § 8.2, capa 7 DevOps):
 #   PR y push   CI por proyecto afectado (devops/scripts/detect-projects.sh):
-#               apps (Prettier, typecheck, pruebas), servicios (pruebas y
-#               CodeNarc), servicios Python (pytest), contrato de herramientas,
-#               Compose y seguridad/LOPDP.
+#               apps (Prettier, typecheck, pruebas), servicios (pruebas,
+#               CodeNarc y FindSecBugs), servicios Python (pytest), contrato de
+#               herramientas, Compose y seguridad/LOPDP. Publica la cobertura de
+#               apps y servicios (artefacto y resumen del run).
 #   push main   además, el release: tag vX.Y.Z, notas y artefactos (release.yml
 #               → build.yml). El build solo se genera ahí: no hay deploy.
 #   push staging  además, el análisis de SonarQube Cloud con la próxima
@@ -119,11 +120,19 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
 
       # Se corren los scripts que existan, en este orden. Sin build: los
-      # artefactos solo se generan en el release (build.yml).
-      - name: format:check, lint, typecheck y test
+      # artefactos solo se generan en el release (build.yml). test:coverage
+      # corre las mismas pruebas que test: si existe, lo reemplaza.
+      - name: format:check, lint, typecheck y pruebas
+        id: scripts
         run: |
-          for script in format:check lint typecheck test; do
-            if node -e "process.exit(require('./package.json').scripts?.['$script'] ? 0 : 1)"; then
+          existe() { node -e "process.exit(require('./package.json').scripts?.['$1'] ? 0 : 1)"; }
+          pruebas="test"
+          if existe test:coverage; then
+            pruebas="test:coverage"
+            echo "cobertura=true" >> "$GITHUB_OUTPUT"
+          fi
+          for script in format:check lint typecheck "$pruebas"; do
+            if existe "$script"; then
               echo "::group::npm run $script"
               npm run "$script"
               echo "::endgroup::"
@@ -132,10 +141,23 @@ jobs:
             fi
           done
 
+      - name: Resumen de cobertura
+        if: steps.scripts.outputs.cobertura == 'true'
+        run: |
+          mapfile -t lcov < <(find coverage -name lcov.info)
+          node "$GITHUB_WORKSPACE/devops/scripts/cobertura.js" "${{ matrix.app.nombre }}" "${lcov[@]}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar cobertura
+        if: steps.scripts.outputs.cobertura == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-${{ matrix.app.nombre }}
+          path: ${{ matrix.app.dir }}/coverage/
+          if-no-files-found: error
+
   servicio:
     needs: detect
     if: needs.detect.outputs.servicios != '[]'
-    name: "2 · Servicio ${{ matrix.svc.nombre }}: pruebas y CodeNarc"
+    name: "2 · Servicio ${{ matrix.svc.nombre }}: pruebas, CodeNarc y FindSecBugs"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -169,12 +191,23 @@ jobs:
           cache-read-only: ${{ github.event_name != 'push' }}
 
       # Pruebas y CodeNarc: la prioridad 1 de CodeNarc bloquea desde el inicio
-      # (maxPriority1Violations = 0 en build.gradle). El reporte completo y
-      # SpotBugs + FindSecBugs van a la pestaña Security desde sast.yml.
-      - name: Pruebas y CodeNarc
-        run: ./gradlew test codenarcMain codenarcTest --no-daemon --console=plain
+      # (maxPriority1Violations = 0 en build.gradle). SpotBugs + FindSecBugs
+      # bloquea con cualquier hallazgo: va aquí porque el check requerido es
+      # ci-ok, no sast.yml, que lleva el detalle a la pestaña Security.
+      # --continue: un PR ve todos sus fallos en una sola corrida.
+      - name: Pruebas, CodeNarc y FindSecBugs
+        run: ./gradlew test jacocoTestReport codenarcMain codenarcTest spotbugsMain --continue --no-daemon --console=plain
 
-      - name: Reportes de pruebas y CodeNarc
+      - name: Resumen de cobertura
+        run: node "$GITHUB_WORKSPACE/devops/scripts/cobertura.js" "${{ matrix.svc.nombre }}" build/reports/jacoco/test/jacocoTestReport.xml >> "$GITHUB_STEP_SUMMARY"
+      - name: Publicar cobertura
+        uses: actions/upload-artifact@v7
+        with:
+          name: cobertura-${{ matrix.svc.nombre }}
+          path: ${{ matrix.svc.dir }}/build/reports/jacoco/test/
+          if-no-files-found: error
+
+      - name: Reportes de pruebas, CodeNarc y FindSecBugs
         if: failure()
         uses: actions/upload-artifact@v7
         with:

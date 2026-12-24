@@ -32,7 +32,7 @@ flowchart LR
 | Workflow | Cuándo | Qué hace |
 |---|---|---|
 | `pr-policy.yml` | PR a `staging`/`main` | Rama, título, issue opcional y vista previa de la promoción. Sin comentarios en el PR |
-| `ci-cd.yml` | PR y push a `staging`/`main` | CI por proyecto afectado. En `main`, encadena el release; en `staging`, el análisis de Sonar |
+| `ci-cd.yml` | PR y push a `staging`/`main` | CI por proyecto afectado, con cobertura y FindSecBugs bloqueante. En `main`, encadena el release; en `staging`, el análisis de Sonar |
 | `sast.yml` | PR, push y semanal | CodeQL; para Groovy, CodeNarc y SpotBugs + FindSecBugs (SARIF a *Security*) |
 | `sonarqube.yml` | PR a `staging`, y push a `staging` desde `ci-cd.yml` | SonarQube Cloud con cobertura, Quality Gate y la próxima versión como `sonar.projectVersion` |
 | `sonar-reporte.yml` | Lunes 08:00 (Guayaquil) y manual | Reporte de SonarQube Cloud con la Web API: issues nuevos, Quality Gate y métricas. PDF como artefacto e issue `reporte:sonar` |
@@ -53,7 +53,7 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
 | Pruebas unitarias/integración | `npm test` (Vitest), `./gradlew test` y `pytest` (servicios Python) en cada PR | Hecho (unitarias). Integración: pendiente del equipo |
 | Análisis estático (SonarQube) | `sonarqube.yml` (SonarQube Cloud gratuito) sobre `staging`, la rama de integración; reporte semanal en `sonar-reporte.yml` | Hecho, falta el token (§ Puesta en marcha) |
 | Reportes de calidad/seguridad (SAST) | CodeQL, CodeNarc y SpotBugs + FindSecBugs en *Security*; Sonar | Hecho |
-| Reportes de cobertura | `test:coverage` (lcov) en SonarQube Cloud y como artefacto | Hecho (web). movil y core-api: pendiente |
+| Reportes de cobertura | Apps: `test:coverage` (lcov), también en SonarQube Cloud. core-api: JaCoCo. `ci-cd.yml` los publica en el resumen del run y como artefacto `cobertura-<proyecto>` | Hecho |
 | Reportes DAST | Requiere un entorno desplegado | Pendiente: no hay QA desplegado |
 | Verificación de reglas de seguridad/LOPDP | Archivos sensibles (secretos, llaves, volcados), dependency review, secret scanning con push protection, Compose del release sin secretos por defecto | Hecho |
 | Registro de artefactos | GitHub Releases (archivos) y GHCR (imágenes), con firma de procedencia | Hecho |
@@ -64,8 +64,8 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
 
 | Código | SAST | Calidad | Cobertura |
 |---|---|---|---|
-| Angular / React (`web-trx/`, `app-socio/`) | CodeQL | SonarQube Cloud | Vitest → lcov (web) |
-| Groovy (`core-api`) | SpotBugs + FindSecBugs (reporta) | CodeNarc (bloquea prioridad 1) | — (Sonar no analiza Groovy) |
+| Angular / React (`web-trx/`, `app-socio/`) | CodeQL | SonarQube Cloud | Vitest → lcov |
+| Groovy (`core-api`) | SpotBugs + FindSecBugs (bloquea) | CodeNarc (bloquea prioridad 1) | JaCoCo (fuera de Sonar, que no analiza Groovy) |
 | Python (`scripts/`, `scoring-ml`) | CodeQL | SonarQube Cloud; `pytest` en el job `python` | — |
 | Workflows de Actions | CodeQL | actionlint | — |
 | Dockerfiles / Compose | Trivy (imágenes, en el release) | SonarQube Cloud | — |
@@ -87,7 +87,10 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
 - **El build solo en el release.** Contrapartida: un error que solo aparece al compilar (p. ej. una plantilla de Angular) se detecta en `main` después de fusionar la promoción, no antes. Si pasa, el release sale sin artefactos. Si fue un fallo pasajero, basta con *Re-run failed jobs*; si es del código, se corrige con un hotfix, que publica la versión siguiente con sus artefactos.
 - **Las herramientas del producto mandan.** Las versiones de JDK y Node salen de `mise.toml` (`jdx/mise-action`), y el CI corre `scripts/run-tests.sh contrato`, el mismo chequeo con que arranca `make test`.
 - **CodeNarc bloquea desde el inicio solo la prioridad 1**, con un conjunto de reglas elegido a mano (basic, exceptions, imports, unnecessary). Línea base de core-api: 0 / 4 / 9 (prioridad 1 / 2 / 3).
-- **SpotBugs + FindSecBugs solo reporta** hasta revisar el ruido. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 1 hallazgo (`SERVLET_HEADER` en `UsuarioActual.groovy`).
+- **SpotBugs + FindSecBugs bloquea con cualquier hallazgo**, dentro de `ci-cd.yml` porque el check obligatorio es `ci-ok`; `sast.yml` lleva el detalle a *Security*. Analiza solo la categoría `SECURITY`, con confianza baja, y excluye la plomería que genera Groovy. Línea base: 0 hallazgos, con los falsos positivos revisados en `spotbugs-exclude.xml`. El aviso `MISSING CLASS` del log y de `main.sarif` no bloquea: Groovy 5 deja en el bytecode referencias a closures anidadas con otro número (p. ej. `_closure18` por `_closure17`); las clases reales están en `build/classes`, que es lo que se analiza.
+- **Sumideros de SQL propios** (`core-api/config/spotbugs/sumideros-sql.txt`): FindSecBugs no conoce `NamedParameterJdbcTemplate`, así que se declaran sus métodos y los de `Bd`. El hallazgo sale en quien arma el SQL. `SumiderosSqlTest` falla si una firma cambia y la lista no; `FiltrosSqlTest` sostiene las exclusiones de las consultas con filtros.
+- **La cobertura informa, no bloquea:** no hay un mínimo acordado. Sí falla el job si el reporte no se genera.
+- **Dependabot agrupa minor y patch** de npm y Gradle en un PR semanal; las major van aparte. GitHub lee `dependabot.yml` de `main`: rige desde la promoción.
 - **Imágenes inmutables:** `vX.Y.Z` y el SHA del commit, nunca `latest`. Si la etiqueta ya existe en GHCR, se reutiliza en vez de subir otra. Trivy bloquea la publicación con vulnerabilidades críticas o altas que tengan corrección; el criterio es fijo (sin variable que lo rebaje, sin exclusiones ni `.trivyignore`).
 - **Jobs de release sin cachés:** un job que publica no restaura nada que un PR haya podido escribir.
 
@@ -112,7 +115,7 @@ Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paque
 ## Hallazgos al montar el pipeline
 
 1. **SpotBugs se caía en silencio.** El plugin `io.spring.dependency-management` aplica el BOM de Spring Boot también a las configuraciones de las herramientas, y bajaba `commons-lang3` de 3.21.0 a 3.17.0 (`NoClassDefFoundError`). Como el build usa `ignoreFailures`, salía en verde y sin hallazgos. Corregido en `build.gradle`: las herramientas resuelven las versiones que piden.
-2. **FindSecBugs no ve el SQL armado con GString.** En Groovy dinámico, `jdbc.query(sql)` pasa por `CallSite`, y FindSecBugs no lo reconoce como sumidero. Por eso no reporta `Bd` ni los repositorios. Recomendación al backend: `@CompileStatic` en `entidad/` (la capa SQL). Con eso FindSecBugs ve las llamadas y reportará el SQL dinámico para revisarlo.
+2. **FindSecBugs no ve las llamadas de Groovy dinámico**, porque pasan por `CallSite`. Resuelto en `entidad/` (la capa SQL) con `@CompileStatic` y los sumideros propios. **Límite vigente:** los servicios de `control/` siguen siendo dinámicos, así que un SQL mal armado ahí no se detecta. Incluye la clase `EvaluacionServicio`: el `@CompileStatic` de `EvaluacionServicio.groovy` es solo del evento `DatosConsolidados`, declarado en el mismo archivo. Hoy hay dos `UPDATE` con columnas dinámicas (en `EvaluacionServicio` y en `SolicitudServicio.actualizarSocio`): revisados, sus columnas son constantes del código.
 3. **`application.yml` trae secretos de desarrollo por defecto** (`PJL_JWT_SECRET`, `PJL_DB_PASSWORD`). Si el jar arranca sin esas variables, usa los valores de desarrollo. El Compose del release las exige (`${VAR:?}`). Recomendación: un perfil de producción sin valores por defecto.
 4. **`dev/pjl-credito/.github/workflows/build-test.yml` no corre en este repo:** GitHub solo lee `.github/` de la raíz. Sirve si `pjl-credito` pasa a su propio repo. Aquí lo reemplaza `ci-cd.yml`.
 5. **Prettier y las plantillas embebidas de Angular:** a veces hace falta correr `npm run format` dos veces para que quede estable.
@@ -137,7 +140,5 @@ Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paque
 |---|---|
 | Deploy a la Nube Privada IaaS | Job `desplegar` en `release.yml` y `rollback.yml` (ya hay un lugar marcado), con environment `produccion` y aprobación |
 | DAST | Un entorno de QA desplegado contra el que escanear |
-| Pruebas | Reales en web y movil (web tiene un smoke test), cobertura de movil y JaCoCo de core-api |
 | React Native | Hoy `app-socio` es React + Vite (PWA). Con el proyecto Android nativo, el release genera el `.apk` firmado; el `.ipa` requiere macOS y certificados de Apple |
-| FindSecBugs bloqueante | `@CompileStatic` en la capa SQL, revisar hallazgos y pasar `ignoreFailures` a `false` |
-| Dependabot de npm y Gradle | Hoy solo actualiza las GitHub Actions |
+| FindSecBugs en `control/` | `@CompileStatic` en los servicios que arman SQL, para que también los analice |

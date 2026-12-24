@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   SpotBugs + FindSecBugs en core-api: solo hallazgos de seguridad. La calidad la
-  revisa CodeNarc. Por ahora solo reporta (ignoreFailures en build.gradle).
+  revisa CodeNarc. Cualquier hallazgo bloquea (ignoreFailures = false en
+  build.gradle): aquí van solo falsos positivos revisados, cada uno con su
+  motivo y acotado a su método y patrón.
 
   Se excluye la plomería que genera el compilador de Groovy en cada clase
   (metaclase, call sites, despacho dinámico): no es código del equipo. Las
@@ -29,5 +31,25 @@
   <Match>
     <Class name="ec.coop.pjl.credito.config.FiltroCorrelacion"/>
     <Bug pattern="SERVLET_HEADER"/>
+  </Match>
+  <!-- Bd ejecuta el SQL que recibe: aquí no se decide si es seguro. Sus métodos están declarados como
+       sumideros (sumideros-sql.txt), así que el hallazgo sale en quien arma el texto. En insertar y llamar,
+       los nombres de tabla, columna y procedimiento son constantes del código; los valores van con bind. -->
+  <Match>
+    <Class name="ec.coop.pjl.credito.entidad.Bd"/>
+    <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
+  </Match>
+  <!-- Consultas con filtros opcionales: lo que se concatena son condiciones constantes (y en bandeja un int
+       acotado a 500); los valores del usuario van con bind. Lo comprueba FiltrosSqlTest, que hay que ampliar
+       si se agrega un filtro. Falso positivo revisado. -->
+  <Match>
+    <Class name="ec.coop.pjl.credito.entidad.SolicitudRepositorio"/>
+    <Method name="~(bandeja|lineaTiempo)"/>
+    <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
+  </Match>
+  <Match>
+    <Class name="ec.coop.pjl.credito.entidad.CarteraRepositorio"/>
+    <Method name="~(cartera|alertas)"/>
+    <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
   </Match>
 </FindBugsFilter>

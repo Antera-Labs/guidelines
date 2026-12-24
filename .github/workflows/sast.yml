@@ -6,7 +6,7 @@ name: SAST
 #           Actions. Sin compilar (build-mode none).
 #   groovy  CodeQL no analiza Groovy: CodeNarc (calidad; la prioridad 1 llega
 #           como error y bloquea) y SpotBugs + FindSecBugs (seguridad sobre el
-#           bytecode; por ahora solo reporta).
+#           bytecode; cualquier hallazgo bloquea en ci-cd.yml, check ci-ok).
 # Los rulesets bloquean el merge con alertas nuevas: CodeQL de severidad alta o
 # crítica, y errores de CodeNarc.
 #
@@ -119,7 +119,7 @@ jobs:
           java-version: ${{ matrix.svc.java }}
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
-      # --continue y continue-on-error: aunque CodeNarc falle por prioridad 1,
+      # --continue y continue-on-error: aunque CodeNarc o FindSecBugs fallen,
       # los reportes se suben para ver el detalle en la pestaña Security.
       - name: CodeNarc y SpotBugs + FindSecBugs
         id: gradle
@@ -150,5 +150,5 @@ jobs:
       - name: Resultado
         if: steps.gradle.outcome == 'failure'
         run: |
-          echo "::error::CodeNarc encontró violaciones de prioridad 1 (o Gradle falló). El detalle está en la pestaña Security y en el log de «CodeNarc y SpotBugs»."
+          echo "::error::Hay hallazgos de SpotBugs + FindSecBugs o violaciones de CodeNarc de prioridad 1 (o Gradle falló). El detalle está en la pestaña Security y en el log de «CodeNarc y SpotBugs + FindSecBugs»."
           exit 1

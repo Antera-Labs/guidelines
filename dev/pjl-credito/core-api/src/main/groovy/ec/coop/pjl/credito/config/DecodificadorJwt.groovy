@@ -44,14 +44,27 @@ class DecodificadorJwt implements JwtDecoder {
     /** «CN=PJL-Analistas,OU=Credito=ANALISTA;pjl-riesgo=RIESGO» → mapa; el último «=» separa el rol (los DN llevan «=»). */
     static Map<String, String> mapaDe(String texto) {
         Map<String, String> m = [:]
-        (texto ?: '').split(';').each { String par ->
-            int i = par.lastIndexOf('=')
-            if (i > 0) {
-                String rol = par.substring(i + 1).trim().toUpperCase()
-                Rol r = Rol.values().find { it.name() == rol }
-                if (r == null || r == Rol.SOCIO) throw new IllegalArgumentException("pjl.seguridad.idp.mapa-grupos: rol inválido «${rol}»")
-                m[par.substring(0, i).trim().toLowerCase()] = rol
+        for (String par : (texto ?: '').split(';')) {
+            String entrada = par.trim()
+            if (!entrada) continue
+            int i = entrada.lastIndexOf('=')
+            if (i <= 0) {
+                throw new IllegalArgumentException("pjl.seguridad.idp.mapa-grupos: entrada inválida «${entrada}», se esperaba grupo=ROL")
             }
+            String grupo = entrada.substring(0, i).trim().toLowerCase()
+            String rol = entrada.substring(i + 1).trim().toUpperCase()
+            if (!grupo || !rol) {
+                throw new IllegalArgumentException("pjl.seguridad.idp.mapa-grupos: entrada inválida «${entrada}», se esperaba grupo=ROL")
+            }
+            Rol r = Rol.values().find { it.name() == rol }
+            if (r == null || r == Rol.SOCIO) {
+                throw new IllegalArgumentException("pjl.seguridad.idp.mapa-grupos: rol inválido «${rol}»")
+            }
+            String existente = m[grupo]
+            if (existente != null && existente != rol) {
+                throw new IllegalArgumentException("pjl.seguridad.idp.mapa-grupos: grupo duplicado con roles distintos «${grupo}» (${existente} vs ${rol})")
+            }
+            m[grupo] = rol
         }
         m
     }

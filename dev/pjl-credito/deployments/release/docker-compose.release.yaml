@@ -19,6 +19,12 @@ services:
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:?Falta PJL_JWT_CLAVE_PRIVADA (RSA PKCS#8, 2048 bits o más)}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:?Falta PJL_JWT_CLAVE_PUBLICA (RSA X.509)}
+      # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
+      PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
+      PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}
+      PJL_IDP_CLAIM_ROL: ${PJL_IDP_CLAIM_ROL:-rol}
+      PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
+      PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
       PJL_CORS: ${PJL_CORS:?Falta PJL_CORS (orígenes de la web y la app)}
       PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
       PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
