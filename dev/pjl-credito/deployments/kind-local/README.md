@@ -38,6 +38,7 @@ kubectl -n pjl-credito create secret tls pjl-tls --cert=tls.crt --key=tls.key   
 
 kubectl apply -k deployments/kind-local
 PJL_E2E_ORACLE_CONEXION='SCORE_PJL/<PJL_DB_PASSWORD>@//localhost:1521/FREEPDB1' bash deployments/kind-local/verificar.sh
+bash deployments/kind-local/verificar.sh --solo-red                              # solo topología, TLS y red (≈ 1 min)
 kind delete cluster --name pjl-v210-verif                                        # al terminar
 ```
 

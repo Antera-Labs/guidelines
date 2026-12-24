@@ -30,6 +30,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-16 · contraofertas del Nanocrédito.** Una contraoferta con menos plazo podía pasar el límite de carga y dejar la solicitud en 3.1. Corregido en la misma rama ([35](35-tercera-revision-contraofertas.md)); pruebas en [07 §27](07-informe-pruebas.md). La conformidad no cambia.
 
+**2026-12-21 · TLS y red interna repetidos en kind.** Tras el cambio del Ingress (PR #18): **60/60**, E2E 32/32 y riesgos 108/108 ([09](09-informe-infraestructura.md), [k8s-kind](evidencias/k8s-kind-2026-12-21.log)). Se corrigieron un corte de scoring-ml al apagar pods y una lectura simultánea del simulador. La conformidad no cambia.
+
 ## Métrica
 
 Fuente: `python3 -I docs/compliance/calcular_conformidad.py` sobre [02](02-matriz-trazabilidad.csv).
