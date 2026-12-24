@@ -30,6 +30,8 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-16 · contraofertas del Nanocrédito.** Una contraoferta con menos plazo podía pasar el límite de carga y dejar la solicitud en 3.1. Corregido en la misma rama ([35](35-tercera-revision-contraofertas.md)); pruebas en [07 §27](07-informe-pruebas.md). La conformidad no cambia.
 
+**2026-12-21 · TLS y red interna repetidos en kind.** Tras el cambio del Ingress (PR #18): **60/60**, E2E 32/32 y riesgos 108/108 ([09](09-informe-infraestructura.md), [k8s-kind](evidencias/k8s-kind-2026-12-21.log)). Se corrigieron un corte de scoring-ml al apagar pods y una lectura simultánea del simulador. La conformidad no cambia.
+
 **2026-12-22 · WAF (US-68).** Reglas corregidas y probadas en local ([07 §28](07-informe-pruebas.md)) y guía de traslado ([operacion-waf](../operacion-waf.md)). La conformidad no cambia: SEC-11 sigue bloqueado hasta que TI decida la posición (D-24) y active el WAF institucional.
 
 ## Métrica
@@ -54,7 +56,7 @@ Evolución hasta la segunda iteración:
 
 | Frente | Resultado | Evidencia |
 |---|---|---|
-| CVE-2026-47884 y CVE-2026-47890 | **Resueltos** con la migración a Spring Boot 4.1.3, Framework 7.0.11 y Groovy 5.0.8. Las 4 imágenes quedan con 0 CRITICAL y 0 HIGH corregibles, sin `.trivyignore`. La migración es una desviación del SAD («Spring Boot 3.5 / Groovy 4») pendiente de aprobación: ADR-0007, **MR-06 bloqueado** | [trivy-imagenes](evidencias/trivy-imagenes-2026-12-14.txt), [trivy-core-api-boot4](evidencias/trivy-core-api-boot4-2026-12-14.txt), [ADR-0007](../adr/0007-spring-boot-4-por-seguridad.md) |
+| CVE-2026-47884 y CVE-2026-47890 | **Resueltos** con la migración a Spring Boot 4.1.3, Framework 7.0.11 y Groovy 5.0.8. Las 4 imágenes quedan con 0 CRITICAL y 0 HIGH corregibles, sin `.trivyignore`. La migración es una desviación del SAD («Spring Boot 3.5 / Groovy 4») pendiente de aprobación: ADR-0007, **MR-06 bloqueado**. Desde el 2026-12-21 usa 4.1.4 por CVE-2026-118028 (Tomcat) | [trivy-core-api](evidencias/trivy-core-api-2026-12-21.txt), [trivy-imagenes](evidencias/trivy-imagenes-2026-12-14.txt), [trivy-core-api-boot4](evidencias/trivy-core-api-boot4-2026-12-14.txt), [ADR-0007](../adr/0007-spring-boot-4-por-seguridad.md) |
 | Los 20 requisitos «implementado no verificado» | Quedan 2 sin verificar, los dos de CI remoto (DSO-01 y DSO-05). El resto se verificó con pruebas que leen Oracle, auditoría y estados (no solo códigos HTTP), o se reclasificó en la matriz con su motivo. Se corrigieron 2 IDOR (`desistir` y `pagar`) | [07 §10–13](07-informe-pruebas.md) |
 | E2E de riesgo (`riesgos_sad.py`) | Autorización horizontal y vertical, IDOR, cobranza, novación, concurrencia, idempotencia, caída y recuperación, respaldo GLM v15 y SD-06: Docker 42/42 (antes de añadir la sección de novación) y kind 40/40 (con ella) | [riesgos](evidencias/riesgos-2026-12-14.log), [riesgos-k8s](evidencias/riesgos-k8s-2026-12-14.log) |
 | Navegador real (Playwright, Chromium) | 42/42 contra el Ingress de kind, en web-trx (Angular) y app-socio (React) | [navegador-kind](evidencias/navegador-kind-2026-12-14.log) |

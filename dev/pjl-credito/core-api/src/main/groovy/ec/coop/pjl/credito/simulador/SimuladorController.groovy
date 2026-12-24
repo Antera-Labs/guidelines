@@ -1,6 +1,6 @@
 package ec.coop.pjl.credito.simulador
 
-import groovy.json.JsonSlurper
+import groovy.json.JsonSlurperClassic
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Profile
@@ -54,8 +54,9 @@ class SimuladorController {
         log.info('Simuladores activos: {} socios en el core, expediente en {}', core.size(), expediente)
     }
 
+    // JsonSlurperClassic: los mapas perezosos de JsonSlurper no admiten lecturas simultáneas (buró y central van en paralelo)
     private static Object leer(String ruta) {
-        new ClassPathResource(ruta).inputStream.withCloseable { new JsonSlurper().parse(it, 'UTF-8') }
+        new ClassPathResource(ruta).inputStream.withCloseable { new JsonSlurperClassic().parse(new InputStreamReader(it, 'UTF-8')) }
     }
 
     // ------------------------------------------------------------ core bancario

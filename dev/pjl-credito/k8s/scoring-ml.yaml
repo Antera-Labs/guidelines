@@ -53,6 +53,9 @@ spec:
           readinessProbe:
             httpGet: { path: /salud/ready, port: http }
             periodSeconds: 10
+          # Sigue atendiendo mientras el Service lo retira: sin la pausa, core-api recibe conexiones rechazadas (medido en kind)
+          lifecycle:
+            preStop: { sleep: { seconds: 10 } }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
             # Modelo entrenado con la cartera real [Objetivo]: se monta aquí; sin él usa el modelo base de la imagen.

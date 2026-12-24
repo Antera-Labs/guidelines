@@ -115,6 +115,30 @@ def consolidar(api: Api, t: dict, cedula: str, producto: int, monto: float, plaz
     return sid, st, (r or {})
 
 
+def foto_ajena(bd: Oracle, sid: str, cred: str, cons: str) -> dict[str, list[list[str]]]:
+    """Lo que un intento IDOR podría cambiar en Oracle, para compararlo antes y después."""
+    fecha = "'YYYY-MM-DD HH24:MI:SS'"
+    hijas = ",".join(f"(SELECT COUNT(*) || ':' || MAX({pk}) FROM {tabla} WHERE id_solicitud = {sid})" for tabla, pk in (
+        ("tb_historial_solicitud", "id_historial"), ("tb_documento", "id_documento"), ("tb_validacion_kyc", "id_kyc"),
+        ("tb_evaluacion", "id_evaluacion"), ("tb_decision", "id_decision")))
+    consultas = {
+        "solicitud": f"""SELECT estado, id_etapa, id_subetapa, dictamen, TO_CHAR(fecha_cierre, {fecha}), {hijas}
+                           FROM tb_solicitud_credito WHERE id_solicitud = {sid}""",
+        "documentos": f"SELECT id_documento, estado FROM tb_documento WHERE id_solicitud = {sid} ORDER BY 1",
+        "kyc": f"SELECT resultado, TO_CHAR(fecha, {fecha}) FROM tb_validacion_kyc WHERE id_solicitud = {sid}",
+        "condicion": f"""SELECT monto_aprobado, plazo_meses, tasa_nominal, aceptada_socio, TO_CHAR(fecha_aceptacion, {fecha}),
+                                contrato_firmado FROM tb_condicion_credito WHERE id_solicitud = {sid}""",
+        "credito": f"""SELECT estado, saldo_capital,
+                              (SELECT COUNT(*) FROM tb_cuota WHERE id_credito = {cred} AND estado = 'PAGADA'),
+                              (SELECT SUM(capital_pagado + interes_pagado + mora_pagada) FROM tb_cuota WHERE id_credito = {cred}),
+                              (SELECT COUNT(*) FROM tb_pago WHERE id_credito = {cred})
+                         FROM tb_credito WHERE id_credito = {cred}""",
+        "consentimiento": f"""SELECT revocado, TO_CHAR(fecha_revocacion, {fecha}) FROM tb_consentimiento_lopdp
+                               WHERE id_consentimiento = {cons}""",
+    }
+    return {k: bd.filas(q) for k, q in consultas.items()}
+
+
 def esperar(condicion, segundos: float, paso: float = 2.0) -> bool:
     fin = time.time() + segundos
     while time.time() < fin:
@@ -158,6 +182,8 @@ def main() -> int:
     ap.add_argument("--api-caida", help="Kubernetes: URL que llega a --k8s-caida-pod (port-forward pod/<nombre>)")
     ap.add_argument("--exigir-completo", action="store_true",
                     help="falla si alguna sección queda OMITIDA (CI y evidencias: ninguna prueba se salta por accidente)")
+    ap.add_argument("--sin-correo", action="store_true",
+                    help="el entorno no tiene SMTP (kind): el aviso de bloqueo no sale y su enlace debe quedar anulado")
     ap.add_argument("--programador-rapido", action="store_true",
                     help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
     a = ap.parse_args()
@@ -260,9 +286,17 @@ def main() -> int:
         for i in range(3):
             api.llamar("POST", "/auth/login", cuerpo={"usuario": cedula_socia, "clave": f"mala-{i}", "app": "movil"})
         n = int(bd.valor(f"SELECT COUNT(*) {cond}"))
+        for _ in range(10 if a.sin_correo else 0):   # el envío es asíncrono: se espera a que falle y anule el enlace
+            if n == 0:
+                break
+            time.sleep(1)
+            n = int(bd.valor(f"SELECT COUNT(*) {cond}"))
         bd.ejecutar(f"UPDATE tb_usuario SET bloqueado_hasta = LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE') WHERE usuario = '{cedula_socia}';")
     con_correo = int(bd.valor(f"SELECT COUNT(correo) FROM tb_socio WHERE id_socio = {id_socia}"))
-    comprobar("Socia bloqueada dos veces: un solo enlace de desbloqueo vigente", n == con_correo, f"enlaces={n} con correo={con_correo}")
+    if a.sin_correo:
+        comprobar("Socia bloqueada dos veces sin SMTP: el enlace que no se pudo enviar queda anulado", n == 0, f"enlaces={n} con correo={con_correo}")
+    else:
+        comprobar("Socia bloqueada dos veces: un solo enlace de desbloqueo vigente", n == con_correo, f"enlaces={n} con correo={con_correo}")
     # El token real solo viaja en el correo: se siembra uno conocido para probar el canje
     ficha = "e2e" + os.urandom(30).hex()[:40]
     huella = hashlib.sha256(f"desbloqueo:{ficha}".encode()).hexdigest()
@@ -277,22 +311,54 @@ def main() -> int:
               (st_clave, st_des, st_rep, st) == (410, 200, 410, 200), f"{st_clave} {st_des} {st_rep} {st}")
 
     # =========================================================== B. autorización horizontal (IDOR)
-    ajena_sol = bd.valor(f"SELECT MIN(id_solicitud) FROM tb_solicitud_credito WHERE id_socio <> {id_socia}")
+    # Solicitud ajena que el dueño sí podría desistir: así el 404 se debe a la propiedad y no al estado
+    ajena_sol = bd.valor(f"""SELECT MIN(s.id_solicitud) FROM tb_solicitud_credito s LEFT JOIN tb_condicion_credito c
+                              ON c.id_solicitud = s.id_solicitud WHERE s.id_socio <> {id_socia}
+                              AND s.estado IN ('EN_PROCESO','EN_COMITE','APROBADA') AND NVL(c.contrato_firmado, 'N') = 'N'""")
+    sol_creada = None
+    if not ajena_sol:
+        cedula_ajena = bd.valor(f"""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.id_socio <> {id_socia} AND s.estado = 'ACTIVO'
+                                     AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                                     AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
+                                     AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+        sol_creada, _, _ = consolidar(api, t, cedula_ajena, consumo, 2500, 18, sueldo=5200, activos=ACTIVOS_SOLVENTES)
+        ajena_sol = str(sol_creada)
     ajeno_cred = bd.valor(f"SELECT MIN(id_credito) FROM tb_credito WHERE id_socio <> {id_socia} AND estado <> 'CANCELADO'")
-    pagos_antes = bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {ajeno_cred}")
-    for nombre, metodo, ruta, cuerpo in [
-        ("lee la solicitud de otro socio", "GET", f"/movil/solicitudes/{ajena_sol}", None),
-        ("desiste la solicitud de otro socio", "PATCH", f"/movil/solicitudes/{ajena_sol}", {"estado": "DESISTIDA", "motivo": "IDOR"}),
-        ("envía la solicitud de otro socio", "POST", f"/movil/solicitudes/{ajena_sol}/envio", None),
-        ("lee el crédito de otro socio", "GET", f"/movil/creditos/{ajeno_cred}", None),
-        ("paga el crédito de otro socio", "POST", f"/movil/creditos/{ajeno_cred}/pagos", {"monto": 5}),
-    ]:
-        st, _ = api.llamar(metodo, ruta, t_socia, cuerpo)
-        comprobar(f"Autorización horizontal: la socia {nombre} → 404", st == 404, str(st))
-    comprobar("IDOR sin efectos: no se registró ningún pago en el crédito ajeno",
-              bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {ajeno_cred}") == pagos_antes, f"pagos {pagos_antes}")
+    ajeno_cons = bd.valor(f"""SELECT MIN(id_consentimiento) FROM tb_consentimiento_lopdp WHERE id_socio <> {id_socia}
+                               AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)""")
     estado_ajena = bd.valor(f"SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = {ajena_sol}")
-    comprobar("IDOR sin efectos: la solicitud ajena no quedó desistida", estado_ajena != "DESISTIDA", estado_ajena)
+    comprobar("IDOR: hay una solicitud ajena desistible, un crédito ajeno y un consentimiento ajeno vigente",
+              estado_ajena in ("EN_PROCESO", "EN_COMITE", "APROBADA") and bool(ajeno_cred) and bool(ajeno_cons),
+              f"solicitud {ajena_sol} ({estado_ajena}) crédito {ajeno_cred} consentimiento {ajeno_cons}")
+    antes = foto_ajena(bd, ajena_sol, ajeno_cred, ajeno_cons)
+    inexistente = 999999999
+    pdf = {"tipo": "CEDULA", "archivo": ("cedula.pdf", PDF, "application/pdf")}
+    desistir = {"estado": "DESISTIDA", "motivo": "IDOR"}
+    # (nombre, método, ruta, id ajeno, cuerpo, multipart, comparar el cuerpo del 404 con el de un id inexistente)
+    for nombre, metodo, ruta, ident, cuerpo, multipart, comparar in [
+        ("lee la solicitud de otro socio", "GET", "/movil/solicitudes/{}", ajena_sol, None, None, True),
+        ("desiste la solicitud de otro socio", "PATCH", "/movil/solicitudes/{}", ajena_sol, desistir, None, True),
+        ("envía la solicitud de otro socio", "POST", "/movil/solicitudes/{}/envio", ajena_sol, None, None, True),
+        ("lee el crédito de otro socio", "GET", "/movil/creditos/{}", ajeno_cred, None, None, True),
+        ("paga el crédito de otro socio", "POST", "/movil/creditos/{}/pagos", ajeno_cred, {"monto": 5}, None, True),
+        ("valida la identidad en la solicitud de otro socio", "POST", "/movil/solicitudes/{}/kyc", ajena_sol, None, None, False),
+        ("sube un documento a la solicitud de otro socio", "POST", "/movil/solicitudes/{}/documentos", ajena_sol, None, pdf, False),
+        ("acepta la oferta de otro socio", "POST", "/movil/solicitudes/{}/aceptacion", ajena_sol, None, None, False),
+        ("revoca el consentimiento de otro socio", "POST", "/movil/consentimientos/{}/revocacion", ajeno_cons, None, None, False),
+    ]:
+        st, r = api.llamar(metodo, ruta.format(ident), t_socia, cuerpo, multipart=multipart)
+        comprobar(f"Autorización horizontal: la socia {nombre} → 404", st == 404, str(st))
+        if comparar:
+            st_n, r_n = api.llamar(metodo, ruta.format(inexistente), t_socia, cuerpo)
+            # `instance` lleva la ruta (con el id): se comparan estado, código y mensaje
+            ajeno_r, nulo_r = [(x, (y or {}).get("codigo"), (y or {}).get("detail")) for x, y in ((st, r), (st_n, r_n))]
+            comprobar(f"Autorización horizontal: {nombre} responde igual que un id inexistente", ajeno_r == nulo_r, f"{ajeno_r} vs {nulo_r}")
+    despues = foto_ajena(bd, ajena_sol, ajeno_cred, ajeno_cons)
+    cambios = [k for k in antes if antes[k] != despues[k]]
+    comprobar("IDOR sin efectos: solicitud, crédito y consentimiento ajenos quedan idénticos en Oracle", not cambios,
+              " ".join(f"{k}: {antes[k]} → {despues[k]}" for k in cambios))
+    if sol_creada:
+        api.llamar("PATCH", f"/solicitudes/{sol_creada}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})
 
     # =========================================================== C. CU-6.2 cobranza
     # El caso temprano termina en DEMANDA (crédito JUDICIAL): se toma el crédito en mora no judicial con más días
