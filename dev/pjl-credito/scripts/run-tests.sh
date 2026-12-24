@@ -85,7 +85,7 @@ java_local_ok() {
 node_local_ok() {
   command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || return 1
   local v; v="$(node -v)"; v="${v#v}"
-  [ "${v%%.*}" = "$NODE_MAYOR" ] && [ "$(printf '%s\n' "$NODE_MINIMO" "$v" | sort -V | head -n 1)" = "$NODE_MINIMO" ]
+  [[ "${v%%.*}" = "$NODE_MAYOR" && "$(printf '%s\n' "$NODE_MINIMO" "$v" | sort -V | head -n 1)" = "$NODE_MINIMO" ]]
 }
 
 pruebas_api() {
