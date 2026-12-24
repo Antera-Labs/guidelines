@@ -1,14 +1,14 @@
 package ec.coop.pjl.credito
 
-import ec.coop.pjl.credito.entidad.Bd
-import ec.coop.pjl.credito.entidad.CarteraRepositorio
-import ec.coop.pjl.credito.entidad.SolicitudRepositorio
-import org.junit.jupiter.api.Test
-
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
+
+import ec.coop.pjl.credito.entidad.Bd
+import ec.coop.pjl.credito.entidad.CarteraRepositorio
+import ec.coop.pjl.credito.entidad.SolicitudRepositorio
+import org.junit.jupiter.api.Test
 
 /**
  * Las consultas con filtros opcionales están excluidas de FindSecBugs (config/spotbugs/spotbugs-exclude.xml) porque

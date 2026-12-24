@@ -176,7 +176,10 @@ class CatalogoRepositorio {
 
     List<Map> etapas() {
         def subs = bd.lista('SELECT * FROM tb_subetapa ORDER BY orden')
-        bd.lista('SELECT * FROM tb_etapa ORDER BY id_etapa').collect { e -> e + ([subetapas: subs.findAll { it.idEtapa == e.idEtapa }] as Map<String, Object>) }
+        bd.lista('SELECT * FROM tb_etapa ORDER BY id_etapa').collect { e ->
+            Map<String, Object> detalle = [subetapas: subs.findAll { it.idEtapa == e.idEtapa }]
+            e + detalle
+        }
     }
 
     List<Map> tarifario() { bd.lista('SELECT * FROM v_tarifario ORDER BY segmento DESC, subsegmento, id_producto') }

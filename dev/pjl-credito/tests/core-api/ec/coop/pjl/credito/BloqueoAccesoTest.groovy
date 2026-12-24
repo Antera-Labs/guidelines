@@ -199,6 +199,9 @@ class BloqueoAccesoTest {
         boolean caido = false
         final List<String> textos = Collections.synchronizedList([])
 
+        /** Sin remitente, JavaMail busca el nombre del equipo en la red para el Message-ID y puede tardar segundos. */
+        CorreoFalso() { javaMailProperties = ['mail.from': 'no-responder@pjl-credito.test'] as Properties }
+
         @Override
         void send(jakarta.mail.internet.MimeMessage m) {
             if (caido) { textos << 'FALLO'; throw new MailSendException('sin conexión') }

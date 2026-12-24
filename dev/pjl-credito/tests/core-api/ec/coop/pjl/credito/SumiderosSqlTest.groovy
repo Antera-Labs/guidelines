@@ -1,5 +1,7 @@
 package ec.coop.pjl.credito
 
+import static org.junit.jupiter.api.Assertions.assertEquals
+
 import ec.coop.pjl.credito.entidad.Bd
 import org.junit.jupiter.api.Test
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations
@@ -7,8 +9,6 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcOperations
 import java.lang.invoke.MethodType
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
-
-import static org.junit.jupiter.api.Assertions.assertEquals
 
 /**
  * FindSecBugs ignora en silencio un sumidero cuya firma ya no existe. Si cambia Bd o Spring y no se actualiza
