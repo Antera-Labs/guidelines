@@ -2,6 +2,7 @@
 
 - **Estado:** propuesta, **pendiente de aprobación arquitectónica**. Este documento no modifica el SAD oficial.
 - **Fecha:** 2026-12-15
+- **Actualización 2026-12-21:** la versión que se pide aprobar es ahora Spring Boot **4.1.4** (Framework 7.0.12, Security 7.1.4, Tomcat 11.0.30, Jackson 3.1.9). La 4.1.3 de la tabla trae Tomcat 11.0.27, afectado por CVE-2026-118028 (CRITICAL). Detalle en ADR-0007.
 - **Requisito afectado:** MR-06 («Versiones tecnológicas del SAD: core-api Groovy 4 / Spring Boot 3.5»). Sigue **bloqueado** hasta la aprobación.
 - **Decisión técnica de respaldo:** [ADR-0007](../adr/0007-spring-boot-4-por-seguridad.md)
 
