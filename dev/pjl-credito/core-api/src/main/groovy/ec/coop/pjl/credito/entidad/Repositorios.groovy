@@ -33,13 +33,13 @@ class SolicitudRepositorio {
 
     Map expediente(Long id) {
         def e = bd.uno('SELECT * FROM v_expediente_solicitud WHERE id_solicitud = :id', [id: id])
-        if (!e) throw ErrorNegocio.noEncontrado("La solicitud ${id}")
+        if (!e) throw ErrorNegocio.noEncontrado('La solicitud')
         e
     }
 
     Map cabecera(Long id) {
         def e = bd.uno('SELECT * FROM v_bandeja_solicitudes WHERE id_solicitud = :id', [id: id])
-        if (!e) throw ErrorNegocio.noEncontrado("La solicitud ${id}")
+        if (!e) throw ErrorNegocio.noEncontrado('La solicitud')
         e
     }
 
@@ -95,7 +95,7 @@ class SolicitudRepositorio {
     /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
     Map bloquear(Long id) {
         def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
-        if (!s) throw ErrorNegocio.noEncontrado("La solicitud ${id}")
+        if (!s) throw ErrorNegocio.noEncontrado('La solicitud')
         s
     }
 }
@@ -130,7 +130,7 @@ class CarteraRepositorio {
 
     Map credito(Long id) {
         def c = bd.uno('SELECT * FROM v_cartera WHERE id_credito = :id', [id: id])
-        if (!c) throw ErrorNegocio.noEncontrado("El crédito ${id}")
+        if (!c) throw ErrorNegocio.noEncontrado('El crédito')
         c
     }
 

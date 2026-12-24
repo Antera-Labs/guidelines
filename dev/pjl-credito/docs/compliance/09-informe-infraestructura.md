@@ -83,6 +83,27 @@ Se autorizó repetirla en un clúster kind local, aislado y desechable, con el c
 
 **Límites.** Es un solo nodo: no se probó la caída de una máquina. Durante la recuperación de web-trx y app-socio solo hubo tiempo para 2 y 3 consultas. Diez minutos no acreditan el 99,9 %. `verificar.sh` ahora se niega a correr si el contexto no es un clúster kind, porque elimina pods.
 
+### Repetición tras el cambio del Ingress (2026-12-21)
+
+El PR #18 quitó los snippets del Ingress y pasó la CSP a cada servicio, así que se repitió la verificación con clúster, base y secretos nuevos. Resultado: **60/60**, con E2E 32/32 y riesgos 108/108 sin omisiones ([k8s-kind](evidencias/k8s-kind-2026-12-21.log)). El clúster se eliminó al terminar.
+
+| Qué se pidió | Qué se comprobó |
+|---|---|
+| TLS | TLS 1.3 aceptado; TLS 1.2 rechazado con la alerta `protocol version` del servidor. HSTS y CSP en `/` y en `/api`, con el controlador sin snippets |
+| Enrutamiento | `/api` → core-api en `trx.` y en `socio.` |
+| Red interna | Un pod sin rol, uno con etiqueta `web-trx` y scoring-ml no llegan a oracle:1521; uno con etiqueta `core-api` sí. Control negativo: sin las políticas, el 1521 queda abierto y el script lo detecta |
+
+Hubo dos corridas no aprobadas antes (4 y 2 fallas). Ninguna falla fue de TLS ni de las NetworkPolicies:
+
+| Causa | Corrección |
+|---|---|
+| Producto: scoring-ml rechazaba conexiones al apagarse un pod (3 en 4 eliminaciones) | `preStop` de 10 s en `k8s/scoring-ml.yaml`, como core-api: 0 fallidas |
+| Simulador: el buró y la central leen a la vez el mismo registro de `JsonSlurper`, que no admite lecturas simultáneas; a veces daba 502. No afecta a producción | `JsonSlurperClassic` y `SimuladorConcurrenciaTest` |
+| Prueba: la carga del HPA arrancaba con un 503 tras eliminar todas las réplicas, y el E2E podía usar una réplica que se apagaba | `verificar.sh` espera a que el servicio responda y a que core-api vuelva a 2 réplicas |
+| Prueba: en kind no hay SMTP, y core-api anula el enlace de desbloqueo que no pudo enviar | `riesgos_sad.py --sin-correo` lo comprueba |
+
+**Límites.** Certificado autofirmado y un solo nodo. Las políticas reconocen a core-api por su etiqueta: quien pueda crear pods en `pjl-credito` puede ponérsela, y eso lo limita el RBAC del clúster institucional.
+
 ## IaC [Objetivo]
 
 `iac/terraform/main.tf` (ResourceQuota, LimitRange) e `iac/ansible/oracle-institucional.yml`: **validados**
