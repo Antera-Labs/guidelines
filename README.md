@@ -123,7 +123,7 @@ La arquitectura del sistema sigue un enfoque **modular, multicapa y desacoplado*
 
 El proyecto cuenta con un **Documento de Arquitectura de Software (SAD)** estructurado según la norma **ISO/IEC/IEEE 42010:2022** y el **Modelo de 4+1 Vistas de Kruchten**:
 
-📄 **[Consultar el Documento SAD Completo en Markdown](docs/DAS.md)** (versión 1.6.0: el contenido del [SAD v7 en Word](<docs/V7/SAD_Padre_Julian_Lorente_v7.docx>) más su adecuación al prototipo [`dev/pjl-credito`](dev/pjl-credito/), con cada parte marcada como *Implementado* u *Objetivo*). Las versiones de cada entregable están en [docs/ULTIMAS_VERSIONES.md](docs/ULTIMAS_VERSIONES.md).
+📄 **[Consultar el Documento SAD Completo en Markdown](docs/DAS.md)** (versión 1.6.0: el contenido del [SAD v7 en Word](<docs/V7/SAD_Padre_Julian_Lorente_v7.docx>) más su adecuación al prototipo [`dev/pjl-credito`](dev/pjl-credito/), con cada parte marcada como *Implementado* u *Objetivo*). El Word más reciente es el [SAD v11](<docs/V11/SAD_Padre_Julian_Lorente_v11.docx>) (versión 2.2.0, propuesta pendiente de aprobación), y la [wiki](https://github.com/Antera-Labs/guidelines/wiki) sigue su contenido. Las versiones de cada entregable están en [docs/ULTIMAS_VERSIONES.md](docs/ULTIMAS_VERSIONES.md).
 
 * **Vista de Casos de Uso**: Definición de actores y requerimientos significativos (ASRs).
 * **Vista Lógica**: Separación en objetos Borde, Control y Entidad (Patrón BCE).
