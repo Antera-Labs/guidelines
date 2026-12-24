@@ -102,7 +102,7 @@ Detalle en [35](35-tercera-revision-contraofertas.md). No cambian los umbrales, 
 |---|---|
 | Reglas | 10010: el CRS no inspecciona la clave de acceso (antes solo se excluían SQLi y XSS). 10001: la ruta se decodifica y normaliza antes de comparar |
 | Log | `SecAuditLogParts AHZ`: sin cabeceras ni cuerpos |
-| Pruebas y CI | 12 controles nuevos en `ataques_waf.py`. El job de integración ejecuta los ataques y el E2E a través del WAF |
+| Pruebas y CI | 12 controles nuevos en `ataques_waf.py`, y 6 más tras la revisión del PR para `/auth/recuperar/restablecer` (estos no están en la evidencia del 22 de diciembre; los ejecuta el CI). El job de integración ejecuta los ataques y el E2E a través del WAF |
 | Traslado | [operacion-waf](../operacion-waf.md): posición (D-24), ajustes, pruebas institucionales y reversión |
 
 SEC-11 sigue bloqueado: falta el WAF institucional.

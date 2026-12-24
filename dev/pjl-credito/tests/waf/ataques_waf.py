@@ -60,6 +60,8 @@ ataques = [
     ("Escáner conocido (User-Agent)", "GET", "/api/v1/info/productos", None, {"User-Agent": "Nikto/2.5.0"}),
     ("SSRF a metadatos en JSON", "POST", "/api/v1/info/simulacion", {"url": "http://169.254.169.254/latest/meta-data/"}, {}),
     ("SQLi en el usuario del login", "POST", "/api/v1/auth/login", {"usuario": "admin' OR 1=1--", "clave": "x"}, {}),
+    ("SQLi en el token al restablecer la clave", "POST", "/api/v1/auth/recuperar/restablecer",
+     {"token": "admin' OR 1=1--", "clave": "x"}, {}),
     ("Ruta interna /actuator", "GET", "/actuator/prometheus", None, {}),
     ("Ruta interna /sim", "GET", "/sim/core/socios/0102030405", None, {}),
     ("Ruta interna /v3", "GET", "/v3/api-docs", None, {}),
@@ -80,11 +82,14 @@ ok(pedir(w, "GET", "/api/v1/info/productos") == 200, "Legítimo: productos publi
 ok(pedir(w, "GET", "/api/v1/info/agencias") == 200, "Legítimo: agencias → 200")
 st_demo = pedir(w, "GET", "/api/v1/auth/demo")
 ok(st_demo == 200, "Legítimo: cuentas de demostración (perfil simulador) → 200", str(st_demo))
-# Usuario inexistente: no bloquea ninguna cuenta. 401 = llegó a core-api; 403 = falso positivo del WAF.
+# Usuario y token inexistentes: no bloquean ninguna cuenta ni cambian claves.
+# 401 (login) o 410 (enlace vencido) = llegó a core-api; 403 = falso positivo del WAF.
 marca = uuid.uuid4().hex
 for clave in ("O'Brien-2026; select", "Casa;cat /etc/passwd", "$(whoami)Pjl.2026", "../../etc/passwd9", "${jndi:ldap://x}"):
     st = pedir(w, "POST", "/api/v1/auth/login", {"usuario": "waf-inexistente", "clave": clave + marca})
     ok(st == 401, f"Legítimo: la clave «{clave}» no la bloquea el WAF", str(st))
+    st = pedir(w, "POST", "/api/v1/auth/recuperar/restablecer", {"token": "waf-inexistente", "clave": clave + marca})
+    ok(st == 410, f"Legítimo: restablecer con la clave «{clave}» no lo bloquea el WAF", str(st))
 for texto in ("Compra de mercadería (50 %) & pago a proveedores; local Nº 3, Av. O'Higgins y 10 de Agosto",
               "Se rechaza: ingresos < gastos y la cuota > 40 %. Select de clientes -- revisar",
               "Ampliación del taller / compra de torno \"usado\" = $2.500,00 + IVA"):
