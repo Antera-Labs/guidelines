@@ -1,4 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, mensajeError } from '../nucleo/api';
 import { FORMATOS } from '../nucleo/formato';
@@ -300,7 +307,7 @@ const SIMULADOR = '__simulador';
     }
   `,
 })
-export class Tarifario {
+export class Tarifario implements OnInit {
   private readonly api = inject(Api);
   protected readonly productos = signal<Mapa[]>([]);
   protected readonly meta = signal<Mapa | null>(null);
@@ -333,7 +340,7 @@ export class Tarifario {
     { id: SIMULADOR, texto: 'Simulador' },
   ]);
 
-  constructor() {
+  ngOnInit(): void {
     this.api
       .get<Mapa>('/info/productos')
       .then((r) => {

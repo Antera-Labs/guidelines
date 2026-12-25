@@ -130,7 +130,7 @@ export function Solicitar() {
       }),
     onSuccess: (r) => {
       aviso(`Solicitud ${r.numero} creada. Ahora verifica tu identidad.`);
-      navegar(`/solicitudes/${r.idSolicitud}`, { replace: true });
+      void navegar(`/solicitudes/${r.idSolicitud}`, { replace: true });
     },
   });
 

@@ -179,7 +179,7 @@ export function RequiereSesion({ children }: { children: ReactNode }) {
   const navegar = useNavigate();
   const hay = !!leerSesion();
   useEffect(() => {
-    if (!hay) navegar('/ingreso', { replace: true });
+    if (!hay) void navegar('/ingreso', { replace: true });
   }, [hay, navegar]);
   return hay ? <>{children}</> : null;
 }

@@ -262,8 +262,8 @@ export function Credito() {
               abierta={pagar}
               alCerrar={() => setPagar(false)}
               alPagar={() => {
-                cliente.invalidateQueries({ queryKey: ['credito', c.idCredito] });
-                cliente.invalidateQueries({ queryKey: ['inicio'] });
+                void cliente.invalidateQueries({ queryKey: ['credito', c.idCredito] });
+                void cliente.invalidateQueries({ queryKey: ['inicio'] });
               }}
             />
           )}
