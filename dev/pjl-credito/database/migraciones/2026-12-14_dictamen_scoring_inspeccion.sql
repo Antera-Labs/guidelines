@@ -30,6 +30,7 @@ DECLARE
   v_tipo_id VARCHAR2(30);
   TYPE t_cols IS TABLE OF VARCHAR2(30);
   esperadas t_cols := t_cols('ID_DICTAMEN', 'ID_SOLICITUD', 'SCORE_NUM', 'VEREDICTO', 'MONTO_SUGERIDO');
+  i         PLS_INTEGER;
   faltan    VARCHAR2(400);
   sobran    VARCHAR2(4000);
 
@@ -46,9 +47,11 @@ BEGIN
         || CASE WHEN n > 1 THEN ' (existen ambas: revisar antes de migrar)' END);
 
   -- 1. Estructura frente al SAD v1
-  FOR i IN 1 .. esperadas.COUNT LOOP
+  i := esperadas.FIRST;
+  WHILE i IS NOT NULL LOOP
     SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = v_tabla AND column_name = esperadas(i);
     IF n = 0 THEN faltan := faltan || esperadas(i) || ' '; END IF;
+    i := esperadas.NEXT(i);
   END LOOP;
   FOR c IN (SELECT column_name FROM user_tab_columns WHERE table_name = v_tabla
              AND column_name NOT IN ('ID_DICTAMEN','ID_SOLICITUD','SCORE_NUM','VEREDICTO','MONTO_SUGERIDO') ORDER BY column_id) LOOP

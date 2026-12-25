@@ -80,7 +80,7 @@ PY
 
 java_local_ok() {
   command -v java >/dev/null 2>&1 || return 1
-  [ "$(java -version 2>&1 | sed -nE '1s/.*version "([0-9]+).*/\1/p')" = "$JAVA_MAYOR" ]
+  [[ "$(java -version 2>&1 | sed -nE '1s/.*version "([0-9]+).*/\1/p')" = "$JAVA_MAYOR" ]]
 }
 node_local_ok() {
   command -v npm >/dev/null 2>&1 && command -v node >/dev/null 2>&1 || return 1
