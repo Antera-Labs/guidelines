@@ -29,6 +29,7 @@ class PropiedadSocioTest {
     static final Long OTRO = 1L
     static final Long AJENO = 1L
     static final Long INEXISTENTE = 999L
+    static final String CLAVE = '3f0c2a4e-7b1d-4c58-9a36-0d5e8f7b2c11'
 
     static class BdFalsa extends Bd {
         final List<String> efectos = []
@@ -88,7 +89,7 @@ class PropiedadSocioTest {
     @Test
     void pagarYDesistirLoAjenoDan404SinEfectos() {
         sesion(OTRO)
-        assertEquals([404, 'NO_ENCONTRADO'], respuesta { movil.pagar(AJENO, [monto: 5]) }.take(2))
+        assertEquals([404, 'NO_ENCONTRADO'], respuesta { movil.pagar(AJENO, [monto: 5], CLAVE) }.take(2))
         assertEquals([404, 'NO_ENCONTRADO'], respuesta { movil.desistir(AJENO, [estado: 'DESISTIDA']) }.take(2))
         assertEquals([], bd.efectos)
     }
@@ -108,7 +109,7 @@ class PropiedadSocioTest {
             'desistir'      : { Long id -> movil.desistir(id, [estado: 'DESISTIDA']) },
             'enviar'        : { Long id -> movil.enviar(id) },
             'leer crédito'  : { Long id -> movil.credito(id) },
-            'pagar'         : { Long id -> movil.pagar(id, [monto: 5]) },
+            'pagar'         : { Long id -> movil.pagar(id, [monto: 5], CLAVE) },
         ].each { nombre, accion ->
             assertEquals(respuesta { accion(INEXISTENTE) }, respuesta { accion(AJENO) }, nombre)
         }
@@ -118,9 +119,9 @@ class PropiedadSocioTest {
     @Test
     void elDuenoSiPagaYDesiste() {
         sesion(DUENO)
-        movil.pagar(AJENO, [monto: 5])
+        movil.pagar(AJENO, [monto: 5], CLAVE)
         movil.desistir(AJENO, [estado: 'DESISTIDA'])
-        assertEquals(['debito', 'pkg_credito.registrar_pago'], bd.efectos.take(2))
+        assertEquals(['pkg_credito.registrar_pago', 'debito'], bd.efectos.findAll { it in ['debito', 'pkg_credito.registrar_pago'] })
         assertEquals(1, bd.efectos.count { it.contains("estado = 'DESISTIDA'") })
     }
 }

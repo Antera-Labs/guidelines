@@ -2,7 +2,9 @@ package ec.coop.pjl.credito
 
 import com.sun.net.httpserver.HttpServer
 import ec.coop.pjl.credito.comun.ErrorIntegracion
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import ec.coop.pjl.credito.integracion.Interruptor
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import ec.coop.pjl.credito.integracion.ServiciosExternosCliente
 import org.junit.jupiter.api.AfterEach
@@ -46,6 +48,8 @@ class IntegracionResilienciaTest {
             Thread.sleep(1500)
             responder(ex, 200, '{}')
         }
+        // Core: rechazo de negocio (sin saldo)
+        servidor.createContext('/cuentas/sin-saldo/debitos') { ex -> responder(ex, 422, '{"detail":"Saldo insuficiente en la cuenta de ahorros."}') }
         // Core: la acreditación responde 503; no debe repetirse
         servidor.createContext('/cuentas/') { ex ->
             llamadasAcreditar.incrementAndGet()
@@ -93,6 +97,14 @@ class IntegracionResilienciaTest {
         def core = new CoreBancarioCliente(base, politica(3))
         assertThrows(ErrorIntegracion) { core.acreditar('2001001001', 1500.00G, 'SOL-1') }
         assertEquals(1, llamadasAcreditar.get(), 'una acreditación fallida nunca se repite a ciegas')
+    }
+
+    @Test
+    void unRechazoDelCoreLlegaComo422ConSuMotivoYNoComoCaida() {
+        def core = new CoreBancarioCliente(base, new PoliticaIntegracion(1000, 3000, 0, 10, 1, 30000))
+        def e = assertThrows(ErrorNegocio) { core.debitar('sin-saldo', 112.00G, 'APP-1') }
+        assertEquals([422, 'Saldo insuficiente en la cuenta de ahorros.'], [e.estado.value(), e.message])
+        assertEquals(Interruptor.Estado.CERRADO, core.interruptor.estado, 'el core respondió: no cuenta como falla')
     }
 
     @Test

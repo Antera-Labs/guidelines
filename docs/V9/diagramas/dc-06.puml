@@ -57,7 +57,7 @@ class CarteraServicio <<control>> {
   + monitorear(): Map
   + asignarCobranza(a: Map): Map
   + ejecutarCobranza(idGestion: Long, g: Map): Map
-  + pagar(idCredito, monto, canal, idSocioPropietario): Map
+  + pagar(idCredito, monto, canal, idSocioPropietario, clave): Map
   + calcularProvisiones(periodo: String): Map
 }
 class ReporteServicio <<control>> {
