@@ -2,6 +2,7 @@
 
 Recorre la API real de core-api (con Oracle y scoring-ml) en el perfil «simulador» (dev/UAT):
   CU-01 consentimiento LOPDP (403), datos obligatorios (422), KYC (200 / 422 PLA/FT con bloqueo), documentos (201)
+        desde la app del socio: simulación, 403 sin autorización y 201 en la etapa 1 (US-07)
   CU-02 datos internos y externos en paralelo; evento DatosConsolidados → SD-03 y CU-4.1
   CU-03 PD maestra 60/40, score, categoría y factores persistidos
   CU-04 zona gris: condiciones bloqueadas hasta el fallo; fallo con acta obligatoria
@@ -78,6 +79,13 @@ class Api:
         if st != 200:
             raise RuntimeError(f"No se pudo iniciar sesión con {usuario}: {st} {r}")
         return r["token"]
+
+
+def revocar_autorizaciones(api: Api, token: str) -> None:
+    """El socio revoca desde la app todas sus autorizaciones LOPDP vigentes."""
+    for c in api.llamar("GET", "/movil/consentimientos", token)[1] or []:
+        if c.get("revocado") in (None, "N", 0, False):
+            api.llamar("POST", f"/movil/consentimientos/{c['idConsentimiento']}/revocacion", token)
 
 
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
@@ -160,10 +168,7 @@ def main() -> int:
         # revoca sus autorizaciones desde la app, se prueba el 403 y las vuelve a firmar. Nunca se da por buena omitida.
         cedula_demo = "1145525752"
         t_demo = api.login(cedula_demo, clave, app="movil")
-        vigentes = [c for c in (api.llamar("GET", "/movil/consentimientos", t_demo)[1] or [])
-                    if not c.get("revocado") or c.get("revocado") in ("N", 0, False)]
-        for c in vigentes:
-            api.llamar("POST", f"/movil/consentimientos/{c['idConsentimiento']}/revocacion", t_demo)
+        revocar_autorizaciones(api, t_demo)
         try:
             st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_demo, consumo["idProducto"], 5000, 24, firma=False))
             comprobar("SD-01: sin consentimiento LOPDP vigente → 403 (tras revocar desde la app)", st == 403,
@@ -261,7 +266,7 @@ def main() -> int:
     finally:
         api.llamar("PUT", f"{sim}/sim/externos/{socio_plaft}/listas", cuerpo={})
 
-    # ------------------------------------------- canal del socio: PLA/FT → 422 sin revelar la lista (app-socio)
+    # ------------------------------------------- canal del socio (US-07): simular, firmar y solicitar; PLA/FT → 422
     cedula_socia = "1145525752"
     try:
         t_socio = api.login(cedula_socia, clave, app="movil")
@@ -269,14 +274,28 @@ def main() -> int:
         t_socio = None
         comprobar("App del socio: sesión del socio de demostración", False, str(e))
     if t_socio:
-        st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, {
-            "idProducto": consumo["idProducto"], "monto": 1500, "plazoMeses": 12, "destino": "Prueba E2E canal móvil",
-            "autorizacion": {"acepta": True}, "actividad": {"condicion": "EMPLEADO_PRIVADO", "empresa": "Comercial E2E",
-                                                            "sector": "COMERCIO", "tiempoTrabajoMeses": 36},
-            "ingresos": {"principal": 1800}, "egresos": {"alimentacion": 200}})
-        if st != 201:
-            comprobar("App del socio: POST /movil/solicitudes → 201", False, f"{st} {sm}")
-        else:
+        pedido = {"idProducto": consumo["idProducto"], "monto": 1500, "plazoMeses": 12}
+        st, r = api.llamar("POST", "/info/simulacion", cuerpo=pedido)
+        comprobar("App del socio: la simulación da la cuota sin iniciar sesión → 200", st == 200 and r["cuota"] > 0,
+                  f"{st} cuota {(r or {}).get('cuota')}")
+
+        pedido |= {"destino": "Prueba E2E canal móvil", "ingresos": {"principal": 1800}, "egresos": {"alimentacion": 200},
+                   "actividad": {"condicion": "EMPLEADO_PRIVADO", "empresa": "Comercial E2E", "sector": "COMERCIO",
+                                 "tiempoTrabajoMeses": 36}}
+        antes = len(api.llamar("GET", "/movil/solicitudes", t_socio)[1])
+        revocar_autorizaciones(api, t_socio)
+        st, r = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": False}})
+        despues = len(api.llamar("GET", "/movil/solicitudes", t_socio)[1])
+        comprobar("App del socio: sin firmar la autorización LOPDP → 403 y no se registra la solicitud",
+                  st == 403 and r.get("codigo") == "SIN_CONSENTIMIENTO_LOPDP" and despues == antes,
+                  f"{st} {(r or {}).get('codigo')} · solicitudes {antes} → {despues}")
+
+        st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": True}})
+        propia = api.llamar("GET", f"/movil/solicitudes/{sm['idSolicitud']}", t_socio)[1] if st == 201 else {}
+        comprobar("App del socio: firma y envía → 201, y ve su solicitud en la etapa 1",
+                  st == 201 and propia.get("idEtapa") == 1 and propia.get("canal") == "MOVIL",
+                  f"{st} etapa {propia.get('idEtapa')} · {propia.get('subetapa')}")
+        if st == 201:
             api.llamar("PUT", f"{sim}/sim/externos/{cedula_socia}/listas", cuerpo={"uafe": "NO_SATISFACTORIO"})
             try:
                 st, r = api.llamar("POST", f"/movil/solicitudes/{sm['idSolicitud']}/kyc", t_socio)

@@ -4,8 +4,9 @@ Recorren las aplicaciones servidas de verdad (nginx + core-api + Oracle), no com
   web-trx   ingreso con usuario y clave, JWT en cada llamada /api (interceptor), panel por rol, guardas RBAC de
             rutas (el asesor no entra a provisiones; cartera sí), bandeja, expediente con PD interna/buró/maestra
             60/40, categoría y factores (FE-02), cierre de sesión y sin errores de consola ni violaciones de CSP
-  app-socio ingreso del socio en vista móvil, inicio con su nombre, solo sus solicitudes, manifiesto PWA y
-            service worker, sin errores de consola
+  app-socio ingreso del socio en vista móvil, inicio con su nombre, solo sus solicitudes, PWA instalable (manifiesto
+            y service worker), solicitud completa en teléfono, tablet y PC (US-07), sin errores de consola
+Escribe en la base: crea una solicitud del socio de demostración por cada tamaño de pantalla y la desiste al terminar.
 Uso (dentro de la imagen mcr.microsoft.com/playwright/python, ver tests/navegador/README.md):
   python -I tests/navegador/navegador_sad.py --trx https://trx.pjl-credito.coop --socio https://socio.pjl-credito.coop
 Sale con 1 si alguna comprobación falla.
@@ -49,6 +50,79 @@ def ingresar_trx(page: Page, base: str, usuario: str, clave: str) -> None:
               aviso.count() == 0, aviso.inner_text() if aviso.count() else "")
     page.locator("#ir-panel").click()
     page.wait_for_url(re.compile(r".*/panel"), timeout=20000)
+
+
+CAMARA_JS = """(() => { const m = navigator.mediaDevices; if (!m || !m.getUserMedia) return;
+    const o = m.getUserMedia.bind(m); m.getUserMedia = (...a) => { window.__pjlAvisoCamara(); return o(...a); }; })()"""
+# El texto se ve si es lo que hay en su propio centro: ni fuera de la pantalla ni debajo de otro elemento
+VISIBLE_JS = """e => { const r = e.getBoundingClientRect();
+    const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && e.contains(t); }"""
+
+
+def solicitar_desde_la_app(page: Page, base: str, pantalla: str) -> None:
+    """US-07: simula la cuota, completa los 4 pasos, firma la autorización LOPDP y ve su solicitud en la etapa 1."""
+    envios: list[int] = []
+    page.on("response", lambda r: envios.append(r.status)
+            if r.request.method == "POST" and r.url.endswith("/movil/solicitudes") else None)
+    cuota = page.locator(".resultado-sim .principal dd")
+    aviso = page.locator("form [role=alert]")
+    continuar = page.get_by_role("button", name="Continuar")
+    desbordes: list[str] = []
+    ocultos: list[str] = []
+
+    def paso(nombre: str) -> None:
+        if page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth"):
+            desbordes.append(nombre)
+
+    def avisa(boton, texto: str) -> None:
+        boton.click()
+        aviso.filter(has_text=texto).wait_for()
+        if not aviso.evaluate(VISIBLE_JS):
+            ocultos.append(texto)
+
+    page.goto(f"{base}/simulador")
+    cuota.wait_for()
+    paso("simulador")
+    comprobar(f"app-socio US-07 ({pantalla}): el simulador muestra la cuota antes de solicitar",
+              re.search(r"[1-9]", cuota.inner_text()) is not None, cuota.inner_text())
+
+    page.goto(f"{base}/solicitar")
+    page.locator("label.producto").first.wait_for()
+    paso("producto")
+    avisa(continuar, "Elige el tipo de crédito")
+    page.locator("label.producto").first.click()
+    continuar.click()
+    cuota.wait_for()
+    paso("monto y plazo")
+    avisa(continuar, "para qué usarás el dinero")
+    page.get_by_label("¿Para qué usarás el dinero?").fill("Prueba en navegador")
+    continuar.click()
+    page.get_by_label("Meses en esta actividad").fill("36")
+    paso("ingresos")
+    avisa(continuar, "Ingresa tu ingreso mensual")
+    page.get_by_label("Ganancia o ventas de tu negocio").fill("1800")
+    continuar.click()
+    firmar = page.get_by_role("button", name="Firmar y enviar solicitud")
+    firmar.wait_for()
+    paso("autorización")
+    avisa(firmar, "necesitamos tu autorización")
+    comprobar(f"app-socio US-07 ({pantalla}): sin firmar la autorización LOPDP no se envía la solicitud", not envios, str(envios))
+    comprobar(f"app-socio US-07 ({pantalla}): cada aviso de dato faltante se ve en la pantalla", not ocultos, "; ".join(ocultos))
+
+    page.get_by_text("Leí y autorizo").click()
+    firmar.click()
+    page.wait_for_url(re.compile(r".*/solicitudes/\d+$"), timeout=20000)
+    etapa = page.locator("figure.arco").get_attribute("aria-label") or ""
+    paso("seguimiento")
+    comprobar(f"app-socio US-07 ({pantalla}): firma y envía → 201 y ve su solicitud en la etapa 1",
+              envios == [201] and etapa.startswith("Etapa 1 de 6"), f"{envios} · {etapa}")
+    comprobar(f"app-socio US-07 ({pantalla}): ninguna pantalla se desborda a lo ancho", not desbordes, ", ".join(desbordes))
+    desistida = page.evaluate("async id => { const t = " + TOKEN_JS + """;
+        const r = await fetch('/api/v1/movil/solicitudes/' + id, {method: 'PATCH',
+            headers: {Authorization: 'Bearer ' + t, 'Content-Type': 'application/json'},
+            body: JSON.stringify({estado: 'DESISTIDA', motivo: 'Prueba en navegador'})});
+        return r.status; }""", page.url.rsplit("/", 1)[-1])
+    comprobar(f"app-socio US-07 ({pantalla}): la solicitud de prueba queda desistida", desistida == 200, str(desistida))
 
 
 def main() -> int:
@@ -206,8 +280,7 @@ def main() -> int:
         # Cualquier petición de cámara o micrófono (biometría) queda registrada aunque la página navegue
         camara: list[int] = []
         ctx.expose_binding("__pjlAvisoCamara", lambda _origen: camara.append(1))
-        ctx.add_init_script("""(() => { const m = navigator.mediaDevices; if (!m || !m.getUserMedia) return;
-            const o = m.getUserMedia.bind(m); m.getUserMedia = (...a) => { window.__pjlAvisoCamara(); return o(...a); }; })()""")
+        ctx.add_init_script(CAMARA_JS)
         page = ctx.new_page()
         errores = []
         vigilar(page, errores)
@@ -225,6 +298,10 @@ def main() -> int:
         comprobar("app-socio: manifiesto PWA enlazado", bool(manifiesto), manifiesto)
         sw = page.evaluate("async () => { const r = await navigator.serviceWorker?.getRegistrations?.(); return (r || []).length }")
         comprobar("app-socio: service worker registrado", sw > 0, f"registros={sw}")
+        # Los criterios de Chrome para ofrecer «Instalar»: manifiesto completo, iconos y página de inicio
+        faltan = [e["errorId"] for e in ctx.new_cdp_session(page).send("Page.getInstallabilityErrors")["installabilityErrors"]
+                  if e["errorId"] != "in-incognito"]
+        comprobar("app-socio: Chrome la considera instalable", not faltan, ", ".join(faltan))
         propias = page.evaluate("""async () => {
             const t = Object.values(sessionStorage).map(v => { try { return JSON.parse(v).token } catch { return null } }).find(Boolean);
             const r = await fetch('/api/v1/movil/solicitudes', {headers: {Authorization: 'Bearer ' + t}});
@@ -260,8 +337,18 @@ def main() -> int:
             page.wait_for_load_state("networkidle")
             comprobar("app-socio: seguimiento de su solicitud con etapa y estado", "/solicitudes/" in page.url
                       and re.search(r"[Ee]tapa|[Ee]stado|[Ss]olicitud", page.locator("body").inner_text()) is not None, f"solicitud {sols[0]}")
-        page.goto(f"{a.socio}/solicitar")
-        page.wait_for_load_state("networkidle")
+        solicitar_desde_la_app(page, a.socio, "teléfono")
+        sesion = page.evaluate("() => JSON.stringify(sessionStorage)")
+        for pantalla, ancho, alto in (("tablet", 820, 1180), ("PC", 1366, 768)):
+            otra = nav.new_context(ignore_https_errors=a.inseguro, viewport={"width": ancho, "height": alto}, locale="es-EC")
+            otra.expose_binding("__pjlAvisoCamara", lambda _origen: camara.append(1))
+            otra.add_init_script(CAMARA_JS)
+            pagina = otra.new_page()
+            vigilar(pagina, errores)
+            pagina.goto(f"{a.socio}/ingreso")
+            pagina.evaluate("s => Object.entries(JSON.parse(s)).forEach(([k, v]) => sessionStorage.setItem(k, v))", sesion)
+            solicitar_desde_la_app(pagina, a.socio, pantalla)
+            otra.close()
         comprobar("app-socio: originación sin biometría (ninguna petición de cámara o micrófono)", not camara, f"getUserMedia={len(camara)}")
         js = [e for e in errores if "Failed to load resource" not in e]
         comprobar("app-socio: sin errores de JavaScript ni de CSP en consola", not js, "; ".join(js)[:300])

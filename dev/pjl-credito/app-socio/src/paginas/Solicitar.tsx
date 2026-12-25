@@ -134,6 +134,15 @@ export function Solicitar() {
     },
   });
 
+  // El aviso va junto al botón: en el teléfono el final del formulario queda fuera de la pantalla
+  const textoAviso = error ?? (crear.isError ? mensaje(crear.error) : null);
+
+  function atras() {
+    setError(null);
+    crear.reset();
+    setPaso(paso - 1);
+  }
+
   function siguiente(e: FormEvent) {
     e.preventDefault();
     setError(null);
@@ -164,7 +173,7 @@ export function Solicitar() {
     <div className="pagina">
       <header className="cab-flujo">
         {paso > 0 ? (
-          <button type="button" className="volver" onClick={() => setPaso(paso - 1)}>
+          <button type="button" className="volver" onClick={atras}>
             <ArrowLeft size={18} aria-hidden /> Atrás
           </button>
         ) : (
@@ -448,13 +457,8 @@ export function Solicitar() {
           </section>
         )}
 
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {crear.isError && <ErrorCaja texto={mensaje(crear.error)} />}
         <div className="pie-flujo">
+          {textoAviso && <ErrorCaja texto={textoAviso} />}
           <button
             className="btn btn-primario btn-bloque btn-grande"
             type="submit"

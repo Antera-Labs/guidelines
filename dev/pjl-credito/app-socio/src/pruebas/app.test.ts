@@ -330,6 +330,7 @@ describe('solicitar', () => {
     await app.ver('¿Qué tipo de crédito necesitas?');
     await app.pulsar('Continuar');
     await app.ver('Elige el tipo de crédito.');
+    expect(app.uno('.pie-flujo [role=alert]').textContent).toBe('Elige el tipo de crédito.'); // junto al botón
     await app.pulsar('Para mí o mi hogar');
     await app.ver('Consumo');
     await app.pulsar('Para mi negocio');
@@ -354,6 +355,9 @@ describe('solicitar', () => {
     await app.pulsar('Comerciante');
     await app.pulsar('Continuar');
     await app.ver('¿Cuántos meses llevas');
+    await app.pulsar('Atrás');
+    expect(app.texto).not.toContain('¿Cuántos meses llevas'); // el aviso es del paso que se dejó
+    await app.pulsar('Continuar');
     await app.llenar('Meses en esta actividad', 24);
     await app.llenar('Nombre del negocio', 'Tienda');
     await app.llenar('Ingreso de tu cónyuge', 100);
@@ -371,6 +375,9 @@ describe('solicitar', () => {
     await app.pulsar('Leí y autorizo');
     await app.pulsar('Firmar y enviar');
     await app.ver('Ya tienes una solicitud en curso.');
+    await app.pulsar('Atrás');
+    expect(app.texto).not.toContain('Ya tienes una solicitud en curso.');
+    await app.pulsar('Continuar');
 
     app.respuestas['POST /movil/solicitudes'] = { idSolicitud: 9, numero: 'SC-9' };
     await app.pulsar('Firmar y enviar');
