@@ -40,7 +40,7 @@ export function Ingreso() {
         cuerpo: { usuario: cedula, clave, app: 'movil' },
       });
       guardarSesion(r.token, r.usuario, r.expiraEn);
-      navegar('/', { replace: true });
+      void navegar('/', { replace: true });
     } catch (err) {
       setError(mensaje(err));
     } finally {

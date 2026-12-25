@@ -16,7 +16,7 @@ SET DEFINE OFF
 -- 1. KYC sin biometría --------------------------------------------------
 ALTER TABLE tb_validacion_kyc ADD (fecha_nacimiento_rc DATE, datos_validados CHAR(1));
 -- Las validaciones anteriores se aceptan como datos validados si la identidad quedó aprobada.
-UPDATE tb_validacion_kyc SET datos_validados = CASE WHEN resultado = 'APROBADO' THEN 'S' ELSE 'N' END;
+UPDATE tb_validacion_kyc SET datos_validados = CASE WHEN resultado = 'APROBADO' THEN 'S' ELSE 'N' END WHERE datos_validados IS NULL;
 ALTER TABLE tb_validacion_kyc MODIFY (datos_validados NOT NULL);
 ALTER TABLE tb_validacion_kyc ADD CONSTRAINT ck_kyc_datos CHECK (datos_validados IN ('S','N'));
 ALTER TABLE tb_validacion_kyc DROP CONSTRAINT ck_kyc_bio;

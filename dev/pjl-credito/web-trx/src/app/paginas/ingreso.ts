@@ -220,14 +220,11 @@ export class Ingreso implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly demo = signal<Demo | null>(null);
 
-  constructor() {
+  ngOnInit(): void {
     this.api
       .get<Demo>('/auth/demo')
       .then((d) => this.demo.set(d))
       .catch(() => this.demo.set(null));
-  }
-
-  ngOnInit(): void {
     const c = this.cuenta();
     if (c) {
       this.usuario = c;

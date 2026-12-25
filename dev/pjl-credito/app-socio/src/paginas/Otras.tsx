@@ -214,7 +214,7 @@ export function Perfil() {
       }),
     onSuccess: (lista) => {
       cliente.setQueryData(['consentimientos'], lista);
-      cliente.invalidateQueries({ queryKey: ['inicio'] });
+      void cliente.invalidateQueries({ queryKey: ['inicio'] });
       setRevocar(null);
       aviso('Autorización revocada.');
     },

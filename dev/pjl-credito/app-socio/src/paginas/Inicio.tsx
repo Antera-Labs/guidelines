@@ -202,7 +202,7 @@ export function Inicio() {
           abierta={!!pagando}
           alCerrar={() => setPagando(null)}
           alPagar={() => {
-            cliente.invalidateQueries({ queryKey: ['inicio'] });
+            void cliente.invalidateQueries({ queryKey: ['inicio'] });
           }}
         />
       )}
