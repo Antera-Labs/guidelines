@@ -1,7 +1,7 @@
 """Pruebas E2E de PJL Crédito contra el SAD v2.1.0 (Tabla 7.3 y SD-01 … SD-06).
 
 Recorre la API real de core-api (con Oracle y scoring-ml) en el perfil «simulador» (dev/UAT):
-  CU-01 consentimiento LOPDP (403), KYC (200 / 422 PLA/FT con bloqueo), documentos (201)
+  CU-01 consentimiento LOPDP (403), datos obligatorios (422), KYC (200 / 422 PLA/FT con bloqueo), documentos (201)
   CU-02 datos internos y externos en paralelo; evento DatosConsolidados → SD-03 y CU-4.1
   CU-03 PD maestra 60/40, score, categoría y factores persistidos
   CU-04 zona gris: condiciones bloqueadas hasta el fallo; fallo con acta obligatoria
@@ -170,6 +170,16 @@ def main() -> int:
                       f"{st} {(r or {}).get('codigo') if isinstance(r, dict) else r}")
         finally:
             api.llamar("POST", "/movil/consentimientos", t_demo, {"acepta": True})
+
+    # ---------------------------------------------------------------- CU-1.1 datos inválidos → 422 que nombra el dato
+    completa = formulario(socio_principal, consumo["idProducto"], 5000, 24, firma=True)
+    for caso, cambio, dato in (
+            ("sin producto, monto ni plazo", {"idProducto": None, "monto": None, "plazoMeses": None}, "producto, monto, plazo"),
+            ("cédula no válida", {"cedula": "1145525753"}, "cédula"),
+            ("bien sin valor comercial", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": None}]}, "valor comercial")):
+        st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], completa | cambio)
+        detalle = str(r.get("detail")) if isinstance(r, dict) else str(r)
+        comprobar(f"CU-1.1 {caso} → 422 con el error", st == 422 and dato in detalle, f"{st} {detalle}")
 
     # ---------------------------------------------------------------- CU-01 → CU-04 por la zona gris (monto sobre el umbral)
     st, sol = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_principal, consumo["idProducto"], 25000, 60, firma=True, sueldo=7800,

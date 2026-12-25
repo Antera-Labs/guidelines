@@ -22,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile
 
 import java.security.MessageDigest
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -42,6 +43,8 @@ class SolicitudServicio {
     static final List<String> MIME_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
     /** Garantías que se registran con documento de respaldo (la A17 sale del core: ahorro o depósito a plazo). */
     static final List<String> GARANTIAS_RESPALDADAS = ['A11', 'A12', 'A13']
+    /** Obligatorios del contrato (esquema Solicitud): campo → nombre con el que se le informa a quien la registra. */
+    static final Map<String, String> OBLIGATORIOS = [cedula: 'cédula', idProducto: 'producto', monto: 'monto', plazoMeses: 'plazo', destino: 'destino del crédito']
     static final List<String> TIPOS_OPERACION = ['NUEVA', 'NOVACION', 'REFINANCIAMIENTO', 'REESTRUCTURACION']
     static final String ACTOR_AUTO = 'Motor de decisión'
     /** Espera máxima de las consultas paralelas al buró y a SB/SEPS (CU-2.2). */
@@ -86,18 +89,18 @@ class SolicitudServicio {
     // ================================================================ 1.1 Recepción de solicitud
     @Transactional
     Map crear(Map f, String canal) {
-        String cedula = (f.cedula as String)?.trim()
+        exigirDatos(f)
+        String cedula = (f.cedula as String).trim()
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
-        Map producto = catalogo.producto(f.idProducto as Long)
-        BigDecimal monto = new BigDecimal(f.monto.toString())
-        int plazo = f.plazoMeses as Integer
+        BigDecimal monto = numero(f.monto, 'monto')
+        int plazo = entero(f.plazoMeses, 'plazo')
+        Map producto = catalogo.producto(entero(f.idProducto, 'producto') as Long)
         if (monto < (producto.montoMinimo as BigDecimal) || monto > (producto.montoMaximo as BigDecimal)) {
             throw ErrorNegocio.regla(String.format('El monto debe estar entre $%,.2f y $%,.2f para %s.', producto.montoMinimo as BigDecimal, producto.montoMaximo as BigDecimal, producto.nombre))
         }
         if (plazo < 1 || plazo > (producto.plazoMaximoMeses as Integer)) {
             throw ErrorNegocio.regla("El plazo máximo de ${producto.nombre} es ${producto.plazoMaximoMeses} meses.")
         }
-        if (!(f.destino as String)?.trim()) throw ErrorNegocio.regla('Indica el destino del crédito.')
 
         String actividadPrincipal = actividadPrincipal(f)
         Map socio = socios.porCedula(cedula) ?: registrarSocio(cedula, f.socio as Map, actividadPrincipal)
@@ -141,6 +144,46 @@ class SolicitudServicio {
         bd.avanzarEtapa(id, '1.2', 'Validación de identidad (KYC)', 'Pendiente de verificación de cédula, datos del solicitante y listas restrictivas.', actor)
         bd.auditar(UsuarioActual.usuario(), 'CREAR_SOLICITUD', 'SOLICITUD', id, "Socio ${Cedula.enmascarar(cedula)}", UsuarioActual.ip())
         repo.cabecera(id)
+    }
+
+    /**
+     * Los datos obligatorios que faltan responden 422 (contrato de POST /solicitudes) y se informan juntos, antes de leer
+     * o escribir en Oracle. También exige los que Oracle no admite vacíos en las secciones que sí se llenaron.
+     */
+    private static void exigirDatos(Map f) {
+        List<String> faltan = OBLIGATORIOS.findAll { campo, nombre -> vacio(f[campo]) }.values().toList()
+        Map conyuge = (f.conyuge ?: [:]) as Map
+        if (((f.actividades ?: []) as List<Map>).take(2).any { vacio(it.condicion) }) faltan << 'condición laboral'
+        if (conyuge.nombres && vacio(conyuge.apellidos)) faltan << 'apellidos del cónyuge'
+        if (((f.referencias ?: []) as List<Map>).any { it.nombre && vacio(it.tipo) }) faltan << 'tipo de referencia'
+        if (((f.bienes ?: []) as List<Map>).any { it.tipo && it.descripcion && vacio(it.valorComercial) }) faltan << 'valor comercial de los bienes'
+        if (faltan) throw ErrorNegocio.regla("Faltan datos obligatorios: ${faltan.join(', ')}.")
+
+        [(f.socio as Map)?.fechaNacimiento, conyuge.fechaNacimiento].findAll { !vacio(it) }.each {
+            try {
+                LocalDate.parse(it as String)
+            } catch (DateTimeParseException ignored) {
+                throw ErrorNegocio.regla('La fecha de nacimiento no es válida (formato AAAA-MM-DD).')
+            }
+        }
+    }
+
+    private static boolean vacio(Object valor) { !valor?.toString()?.trim() }
+
+    private static BigDecimal numero(Object valor, String nombre) {
+        try {
+            new BigDecimal(valor.toString().trim())
+        } catch (NumberFormatException ignored) {
+            throw ErrorNegocio.regla("El ${nombre} debe ser un número.")
+        }
+    }
+
+    private static int entero(Object valor, String nombre) {
+        try {
+            numero(valor, nombre).intValueExact()
+        } catch (ArithmeticException ignored) {
+            throw ErrorNegocio.regla("El ${nombre} debe ser un número entero.")
+        }
     }
 
     /** SAD §10, tb_socio.actividad_economica (obligatoria): la declarada en la solicitud; si falta el detalle, su condición laboral. */
