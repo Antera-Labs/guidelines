@@ -397,7 +397,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ runner.temp }}/cache-gradle
-          key: imagen-gradle-${{ hashFiles(format('{0}/core-api/*.gradle', matrix.prod.dir), format('{0}/core-api/gradle/**', matrix.prod.dir), format('{0}/shared/core-security/*.gradle', matrix.prod.dir)) }}
+          key: imagen-gradle-${{ hashFiles(format('{0}/core-api/*.gradle', matrix.prod.dir), format('{0}/core-api/gradle/**', matrix.prod.dir), format('{0}/shared/core-security/*.gradle', matrix.prod.dir), format('{0}/**/gradle.lockfile', matrix.prod.dir)) }}
 
       # Crons de SD-06 y recuperación SD-03 cortos: así las pruebas D (programador) y F (caída y recuperación)
       # de riesgos_sad.py corren en el CI en lugar de quedar omitidas.

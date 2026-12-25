@@ -55,6 +55,20 @@ exige(n["version"] == mayor(rt["node"]) and n["image"].startswith(f"node:{n['ver
       f"Node {n['version']} / {n['image']} no coincide con node = {rt['node']} de mise.toml")
 exige(json.loads(lee("web-trx/package.json")).get("packageManager") == f"npm@{npm['version']}",
       f"packageManager de web-trx/package.json no es npm@{npm['version']}")
+# Locks de Python: la imagen y el CI instalan solo desde el .lock; si un .txt cambia sin regenerarlo, nadie más lo nota.
+def fijados(ruta):
+    return {re.sub(r"[-_.]+", "-", p).lower(): v for p, v in re.findall(r"^([\w.-]+)==([^\s;\\]+)", lee(ruta), re.M)}
+def exige_lock(lock, *entradas):
+    fijo = fijados(lock)
+    for entrada in entradas:
+        for paquete, version in fijados(entrada).items():
+            exige(fijo.get(paquete) == version,
+                  f"{lock} trae {paquete} {fijo.get(paquete)} y {entrada} pide {version}: regenera el lock")
+ML, DEV, GEN = "scoring-ml/requirements.txt", "scoring-ml/requirements-dev.txt", "tests/scripts/requirements.txt"
+exige_lock("scoring-ml/requirements.lock", ML)
+exige_lock("scoring-ml/requirements-dev.lock", ML, DEV, "scoring-ml/requirements.lock")  # se prueba lo que se despliega
+exige_lock("tests/scripts/requirements.lock", GEN)
+exige_lock("tests/cobertura-python.lock", ML, DEV, GEN)
 # Versión mínima de Node que piden las dependencias de las apps (engines de package-lock.json).
 minimos = [(int(n["version"]), 0, 0)]
 for app in ("web-trx", "app-socio"):

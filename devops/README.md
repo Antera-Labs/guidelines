@@ -111,7 +111,7 @@ Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). 
 uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: scoring-ml/requirements-dev.txt -o scoring-ml/requirements-dev.lock
 ```
 
-Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paquete nuevo no tiene hash. La construcción de la imagen de scoring-ml falla por lo mismo. Los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
+`pip` no detecta un lock desactualizado, porque solo lee el `.lock`. Lo detecta `scripts/run-tests.sh contrato`, que corre en el CI: compara cada `.txt` con su lock, y el lock de la imagen con el de desarrollo. Las dependencias transitivas quedan fijas y Dependabot no cubre Python: para recibir sus parches, regenera los locks con `--upgrade`. Los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
 
 ## Hallazgos al montar el pipeline
 

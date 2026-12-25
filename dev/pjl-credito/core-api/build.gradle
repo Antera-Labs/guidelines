@@ -21,7 +21,7 @@ repositories {
     mavenCentral()
 }
 
-// Versiones resueltas fijas en gradle.lockfile (como package-lock.json en las webs). Al cambiar una dependencia:
+// Versiones resueltas fijas en gradle.lockfile (solo versiones, sin hashes). Al cambiar una dependencia:
 //   ./gradlew dependencies --write-locks
 dependencyLocking {
     lockAllConfigurations()
