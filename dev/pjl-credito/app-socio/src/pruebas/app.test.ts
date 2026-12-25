@@ -268,6 +268,47 @@ describe('crédito', () => {
     await vi.waitFor(() => expect(app.raiz.querySelector('.hoja-capa.abierta')).toBeNull());
   });
 
+  it('un pago sin respuesta se confirma con la misma clave y monto, aunque se recargue la app', async () => {
+    const PAGO = 'POST /movil/creditos/5/pagos';
+    const cuota = { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 112 };
+    const red = (pago: unknown, pendiente = 112, saldo = 300) => ({
+      'GET /movil/inicio': inicio({
+        cuentas: [{ numero: '2201000001', tipo: 'AHORRO_VISTA', nombre: 'Ahorro', saldo }],
+      }),
+      'GET /movil/creditos/5': detalle({ tabla: [{ ...cuota, pendiente }] }),
+      [PAGO]: pago,
+    });
+    const app = await App.abrir('/creditos/5', red(fallo(0)));
+    await app.pulsar('Pagar cuota');
+    await app.pulsar('Pagar $112.00');
+    await app.ver('Sin conexión.');
+    await app.ver('No sabemos si tu último pago se completó.');
+    const { idempotencia } = app.enviada(PAGO);
+    expect(idempotencia).toMatch(/^[0-9a-f-]{36}$/);
+    app.respuestas[PAGO] = fallo(502, 'No se pudo contactar al core.');
+    await app.pulsar('Confirmar pago de $112.00');
+    await app.ver('No se pudo contactar al core.');
+    expect(app.enviada(PAGO).idempotencia).toBe(idempotencia);
+
+    // Al recargar, el core ya cobró: el saldo bajó y la cuota sugerida es otra, pero se confirma el mismo pago
+    const otra = await App.abrir('/creditos/5', red({ monto: 112, referencia: 'APP-1' }, 90, 38));
+    await otra.pulsar('Pagar cuota');
+    await otra.pulsar('Confirmar pago de $112.00');
+    await otra.ver('Comprobante APP-1');
+    expect(otra.enviada(PAGO)).toMatchObject({ idempotencia, cuerpo: { monto: 112 } });
+
+    // Confirmado, el siguiente pago lleva su propia clave; un rechazo (422) también la libera
+    const nueva = await App.abrir('/creditos/5', red(fallo(422, 'La cuenta está bloqueada.'), 90));
+    await nueva.pulsar('Pagar cuota');
+    await nueva.pulsar('Pagar $90.00');
+    await nueva.ver('La cuenta está bloqueada.');
+    const rechazada = nueva.enviada(PAGO).idempotencia;
+    expect(rechazada).not.toBe(idempotencia);
+    await nueva.pulsar('Pagar $90.00');
+    expect(nueva.veces(PAGO)).toBe(2);
+    expect(nueva.enviada(PAGO).idempotencia).not.toBe(rechazada);
+  });
+
   it('un crédito cancelado no se paga; uno ajeno muestra el error', async () => {
     const app = await App.abrir('/creditos/5', {
       'GET /movil/inicio': inicio(),

@@ -4,6 +4,7 @@ interface Peticion {
   clave: string;
   cuerpo: any;
   autorizacion: string | undefined;
+  idempotencia: string | undefined;
 }
 class Fallo {
   constructor(
@@ -52,6 +53,7 @@ export class App {
       clave,
       cuerpo: typeof o.body === 'string' ? JSON.parse(o.body) : o.body,
       autorizacion: (o.headers as Record<string, string>).Authorization,
+      idempotencia: (o.headers as Record<string, string>)['Idempotency-Key'],
     });
     const r = clave in this.respuestas ? this.respuestas[clave] : fallo(404, `Sin datos: ${clave}`);
     const valor = typeof r === 'function' ? r() : r;
