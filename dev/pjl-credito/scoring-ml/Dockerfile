@@ -5,8 +5,10 @@ FROM python:3.12-slim AS construccion
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH
 RUN python -m venv /opt/venv
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Lock con hashes (requirements.txt → requirements.lock, ver devops/README.md § Dependencias de Python):
+# versiones resueltas fijas y solo wheels, sin ejecutar setup.py de terceros.
+COPY requirements.lock .
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock
 COPY pjl_scoring ./pjl_scoring
 COPY entrenamiento ./entrenamiento
 # Modelo de respaldo, entrenado con una cartera sintética: el real se monta en /app/modelos.

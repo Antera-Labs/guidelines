@@ -4,7 +4,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY . .
-RUN npx ng build --configuration production
+RUN npm run build -- --configuration production
 
 # ---- ejecución: NGINX sin privilegios (uid 101, puerto 8080), SAD §9.4 y §12.1
 FROM nginxinc/nginx-unprivileged:1.31-alpine

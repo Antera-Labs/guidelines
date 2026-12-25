@@ -20,6 +20,12 @@ repositories {
     mavenCentral()
 }
 
+// Versiones resueltas fijas en gradle.lockfile (como package-lock.json en las webs). Al cambiar una dependencia:
+//   ../../core-api/gradlew -p . dependencies --write-locks
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 dependencies {
     compileOnly 'org.apache.groovy:groovy:5.0.8'
 }

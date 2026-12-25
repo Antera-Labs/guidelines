@@ -21,6 +21,12 @@ repositories {
     mavenCentral()
 }
 
+// Versiones resueltas fijas en gradle.lockfile (como package-lock.json en las webs). Al cambiar una dependencia:
+//   ./gradlew dependencies --write-locks
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 // Spring Boot 4.1.4 o superior: Tomcat 11.0.30 corrige CVE-2026-118028.
 // Spring Framework 7 corrige CVE-2026-47884 y CVE-2026-47890 (spring-webmvc),
 // sin corrección OSS en la línea 6.2 (ADR-0007). Sin overrides: las versiones las fija el BOM de Boot.
