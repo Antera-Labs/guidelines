@@ -1358,6 +1358,8 @@ fieldset legend.titulo-seccion {
 .pie-flujo {
   position: sticky;
   bottom: calc(72px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 8px;
   padding: 12px 0 4px;
   background: linear-gradient(transparent, var(--fondo) 30%);
 }
