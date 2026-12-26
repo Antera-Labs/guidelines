@@ -31,7 +31,9 @@ titulo() { printf '\n==> %s\n' "$1"; }
 # ---- contrato de herramientas (mise.toml + .config/herramientas.json) -----
 # Lee los dos archivos, verifica que el manifiesto coincide con los archivos
 # donde cada versión está fijada y exporta las variables que usa este script.
-eval "$(python3 -I - "$RAIZ" <<'PY'
+# Se asigna antes del eval: con eval "$(python3 …)" un fallo de Python se pierde
+# y el script seguiría hasta el OK sin haber verificado nada.
+contrato="$(python3 -I - "$RAIZ" <<'PY'
 import json, re, shlex, sys, tomllib
 from pathlib import Path
 raiz = Path(sys.argv[1])
@@ -77,6 +79,7 @@ else:
         print(f"{k}={shlex.quote(val)}")
 PY
 )"
+eval "$contrato"
 
 java_local_ok() {
   command -v java >/dev/null 2>&1 || return 1
