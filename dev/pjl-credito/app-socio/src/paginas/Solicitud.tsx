@@ -46,8 +46,8 @@ export function Solicitud() {
   const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
   const refrescar = () => {
-    cliente.invalidateQueries({ queryKey: clave });
-    cliente.invalidateQueries({ queryKey: ['inicio'] });
+    void cliente.invalidateQueries({ queryKey: clave });
+    void cliente.invalidateQueries({ queryKey: ['inicio'] });
   };
 
   const identidad = useMutation({

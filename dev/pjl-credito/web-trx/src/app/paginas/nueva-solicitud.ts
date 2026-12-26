@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  OnInit,
   computed,
   effect,
   inject,
@@ -205,7 +206,7 @@ const VACIO = JSON.stringify(modeloVacio());
   styleUrl: './nueva-solicitud.css',
   host: { '(window:pagehide)': 'guardarActual()' },
 })
-export class NuevaSolicitud {
+export class NuevaSolicitud implements OnInit {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly avisos = inject(Avisos);
@@ -283,16 +284,19 @@ export class NuevaSolicitud {
   });
 
   constructor() {
-    this.api
-      .get<Mapa[]>('/catalogos/productos')
-      .then((p) => this.productos.set(p))
-      .catch((e) => this.errorGeneral.set(mensajeError(e)));
     this.borradores.cargar();
     effect(() => {
       const id = this.borrador() ?? null;
       untracked(() => this.abrir(id));
     });
     inject(DestroyRef).onDestroy(() => this.guardarActual());
+  }
+
+  ngOnInit(): void {
+    this.api
+      .get<Mapa[]>('/catalogos/productos')
+      .then((p) => this.productos.set(p))
+      .catch((e) => this.errorGeneral.set(mensajeError(e)));
   }
 
   protected tocar() {

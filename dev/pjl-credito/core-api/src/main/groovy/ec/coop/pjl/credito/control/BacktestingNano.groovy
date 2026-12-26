@@ -17,7 +17,7 @@ class BacktestingNano {
     /** @param ops filas con monto, plazoMeses, tna, pd, puntaje, lgd, cabezaHogar y mora (1/0) */
     static Map calcular(List<Map> ops, Map producto) {
         Map p = MotorNanocredito.parametros(producto)
-        List<Map> niveles = (p.niveles as List<Map>).sort(false) { Map n -> -(n.puntaje_min as int) }
+        List<Map> niveles = (p.niveles as List<Map>).toSorted { Map n -> -(n.puntaje_min as int) }
         Map pricing = p.pricing as Map
         double costos = (pricing.costo_fondeo as double) + (pricing.gasto_operativo_digital as double)
         List<Map> filas = ops.collect { Map o ->

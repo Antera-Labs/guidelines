@@ -14,12 +14,12 @@ REL="$(realpath --relative-to="$TOP" "$PROY/.husky")"
 cd "$TOP"
 
 actual="$(git config --get core.hooksPath || true)"
-if [ -n "$actual" ] && [ "$actual" != "$REL" ]; then
+if [[ -n "$actual" && "$actual" != "$REL" ]]; then
   echo "core.hooksPath ya apunta a '$actual'; no se cambia." >&2
   exit 1
 fi
 dir_hooks="$(git rev-parse --git-path hooks)"
-if [ -z "$actual" ] && [ -d "$dir_hooks" ] && find "$dir_hooks" -type f ! -name '*.sample' | grep -q .; then
+if [[ -z "$actual" && -d "$dir_hooks" ]] && find "$dir_hooks" -type f ! -name '*.sample' | grep -q .; then
   echo "Hay hooks activos en $dir_hooks; revísalos antes de cambiar core.hooksPath." >&2
   exit 1
 fi

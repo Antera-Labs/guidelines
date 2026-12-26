@@ -154,7 +154,7 @@ t0=$(date +%s)
 k delete pod "$victima" --wait=false >/dev/null
 sleep 3
 k wait --for=condition=available deploy/core-api --timeout=300s >/dev/null
-until [ "$(k get deploy core-api -o jsonpath='{.status.readyReplicas}')" -ge 2 ] 2>/dev/null; do sleep 2; [ $(($(date +%s) - t0)) -gt 300 ] && break; done
+until [[ "$(k get deploy core-api -o jsonpath='{.status.readyReplicas}')" -ge 2 ]] 2>/dev/null; do sleep 2; [[ $(($(date +%s) - t0)) -gt 300 ]] && break; done
 comprobar "core-api: pod eliminado → reemplazo listo" "$(($(date +%s) - t0)) s" test "$(k get deploy core-api -o jsonpath='{.status.readyReplicas}')" -ge 2
 # Los demás servicios: se elimina un pod de cada uno mientras se consulta el servicio por su ruta real
 recupera() {   # $1 = deployment · $2 = URL que debe seguir en 200 (vacía: se consulta desde un pod con etiqueta core-api)
@@ -164,9 +164,9 @@ recupera() {   # $1 = deployment · $2 = URL que debe seguir en 200 (vacía: se 
   k delete pod "$pod" --wait=false >/dev/null
   while :; do
     total=$((total + 1))
-    if [ -n "$url" ]; then [ "$(codigo "$url")" = 200 ] || malas=$((malas + 1)); else conecta np-recupera "$nombre" 8000 || malas=$((malas + 1)); fi
-    if ! k get pod "$pod" >/dev/null 2>&1 && [ "$(k get deploy "$nombre" -o jsonpath='{.status.readyReplicas}')" -ge 2 ] 2>/dev/null; then break; fi
-    [ $(($(date +%s) - ini)) -gt 300 ] && { malas=$((malas + 1000)); break; }
+    if [[ -n "$url" ]]; then [[ "$(codigo "$url")" = 200 ]] || malas=$((malas + 1)); else conecta np-recupera "$nombre" 8000 || malas=$((malas + 1)); fi
+    if ! k get pod "$pod" >/dev/null 2>&1 && [[ "$(k get deploy "$nombre" -o jsonpath='{.status.readyReplicas}')" -ge 2 ]] 2>/dev/null; then break; fi
+    [[ $(($(date +%s) - ini)) -gt 300 ]] && { malas=$((malas + 1000)); break; }
     sleep 0.5
   done
   comprobar "$nombre: pod eliminado → reemplazo listo y el servicio no se interrumpe" "$(($(date +%s) - ini)) s · $total consultas, $malas fallidas" test "$malas" = 0
@@ -188,7 +188,7 @@ comprobar "scoring-ml: proceso caído → kubelet reinicia el contenedor y vuelv
 # ------------------------------------------------------------------ 5. rolling update sin cortes y rollback
 seccion "5. Rolling update sin cortes y rollback"
 sonda=$(mktemp)
-( fin=$(($(date +%s) + 600)); while [ ! -f "$sonda.fin" ] && [ "$(date +%s)" -lt $fin ]; do
+( fin=$(($(date +%s) + 600)); while [[ ! -f "$sonda.fin" && "$(date +%s)" -lt $fin ]]; do
     codigo "https://$H:$P/api/v1/auth/demo" >>"$sonda"; echo >>"$sonda"; sleep 0.2; done ) &
 k rollout restart deploy/core-api >/dev/null
 k rollout status deploy/core-api --timeout=420s >/dev/null
@@ -223,7 +223,7 @@ reinicio=$(k logs oracle-0 -c oracle | grep -c 'first database startup')
 comprobar "Oracle reinicia sobre el mismo PVC: datos intactos y sin reinicializar la base" \
   "solicitudes $antes → $despues · marca=$hallada · reinicializaciones=$reinicio" test "$antes" = "$despues" -a "$hallada" = 1 -a "$reinicio" = 0
 login_bd() { codigo -X POST -H 'Content-Type: application/json' --data "{\"usuario\":\"pespinosa\",\"clave\":\"$DEMO_CLAVE\",\"app\":\"web\"}" "https://$H:$P/api/v1/auth/login"; }
-for i in $(seq 1 60); do [ "$(login_bd)" = 200 ] && break; sleep 5; done
+for i in $(seq 1 60); do [[ "$(login_bd)" = 200 ]] && break; sleep 5; done
 comprobar "core-api se reconecta a Oracle tras el reinicio (inicio de sesión contra la base)" "" test "$(login_bd)" = 200
 
 # Expediente digital: volumen compartido por las réplicas de core-api; se eliminan todas
@@ -285,8 +285,8 @@ for i in $(seq 1 20); do
   u_api=$(k get hpa core-api -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')
   u_ml=$(k get hpa scoring-ml -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')
   echo "   t+$((i * 15))s core-api cpu=${u_api}% réplicas=$r_api · scoring-ml cpu=${u_ml}% réplicas=$r_ml"
-  [ "${r_api:-0}" -gt "$max_api" ] && max_api=$r_api
-  [ "${r_ml:-0}" -gt "$max_ml" ] && max_ml=$r_ml
+  [[ "${r_api:-0}" -gt "$max_api" ]] && max_api=$r_api
+  [[ "${r_ml:-0}" -gt "$max_ml" ]] && max_ml=$r_ml
 done
 wait $carga_api $carga_ml 2>/dev/null
 comprobar "HPA core-api escala bajo carga (máx. 4)" "réplicas máximas=$max_api" test "$max_api" -gt 2 -a "$max_api" -le 4

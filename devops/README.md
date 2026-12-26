@@ -100,17 +100,18 @@ Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). 
 
 | Lock (en `dev/pjl-credito/`) | Entrada | Lo usa |
 |---|---|---|
+| `scoring-ml/requirements.lock` | `scoring-ml/requirements.txt` | `scoring-ml/Dockerfile`, imagen que se despliega |
 | `scoring-ml/requirements-dev.lock` | `scoring-ml/requirements-dev.txt` | `ci-cd.yml`, job de servicios Python |
 | `tests/scripts/requirements.lock` | `tests/scripts/requirements.txt` | `ci-cd.yml`, pruebas de los generadores |
-| `tests/cobertura-python.lock` | las dos anteriores juntas | `sonarqube.yml`, cobertura de Python (un solo entorno) |
+| `tests/cobertura-python.lock` | `requirements-dev.txt` y `tests/scripts/requirements.txt` juntas | `sonarqube.yml`, cobertura de Python (un solo entorno) |
 
-**Al cambiar un `requirements*.txt`, regenera su lock** (y el combinado si es una de sus entradas). El comando exacto está en la cabecera de cada `.lock`; desde `dev/pjl-credito`:
+**Al cambiar un `requirements*.txt`, regenera su lock** (`scoring-ml/requirements.txt` alimenta tres: el de la imagen, el de desarrollo y el combinado). El comando exacto está en la cabecera de cada `.lock`; desde `dev/pjl-credito`:
 
 ```bash
 uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: scoring-ml/requirements-dev.txt -o scoring-ml/requirements-dev.lock
 ```
 
-Si el lock queda desactualizado, `pip --require-hashes` falla en el CI: un paquete nuevo no tiene hash. La imagen Docker de scoring-ml y los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
+`pip` no detecta un lock desactualizado, porque solo lee el `.lock`. Lo detecta `scripts/run-tests.sh contrato`, que corre en el CI: compara cada `.txt` con su lock, y el lock de la imagen con el de desarrollo. Las dependencias transitivas quedan fijas y Dependabot no cubre Python: para recibir sus parches, regenera los locks con `--upgrade`. Los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
 
 ## Hallazgos al montar el pipeline
 

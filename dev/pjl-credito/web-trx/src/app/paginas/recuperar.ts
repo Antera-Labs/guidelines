@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, mensajeError } from '../nucleo/api';
@@ -148,7 +148,7 @@ import { MarcoAcceso } from '../ui/marco-acceso';
     }
   `,
 })
-export class Recuperar {
+export class Recuperar implements OnInit {
   private readonly api = inject(Api);
 
   protected usuario = '';
@@ -158,7 +158,7 @@ export class Recuperar {
   protected readonly minutos = signal(30);
   protected readonly buzon = signal<string | null>(null);
 
-  constructor() {
+  ngOnInit(): void {
     // Solo responde con el perfil «simulador»: enlaza el buzón de Mailpit para las pruebas.
     this.api
       .get<{ buzon?: string }>('/auth/demo')
