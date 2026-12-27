@@ -46,14 +46,13 @@ class ConsentimientoServicio {
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
         String firma = MessageDigest.getInstance('SHA-256')
                 .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
-        boolean verifBio = datos.verificadoBiometria == true
-        String metodoVerif = (datos.metodoVerificacion as String)?.trim()?.take(40) ?: (verifBio ? 'WEBAUTHN_PLATAFORMA' : 'CREDENCIALES_OTP')
+        // LOPDP Art. 8: el cliente nunca declara verificado_biometria; solo el servidor lo marca tras validar firma WebAuthn.
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
             canal: canal, version_texto: VERSION_TEXTO, firma_hash: firma, ip_origen: UsuarioActual.ip()?.take(45),
             vigente_hasta: LocalDate.now().plusMonths(24),
-            verificado_biometria: verifBio ? 'S' : 'N', metodo_verificacion: metodoVerif,
+            verificado_biometria: 'N', metodo_verificacion: 'CREDENCIALES',
         ], 'ID_CONSENTIMIENTO')
         bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}…", UsuarioActual.ip())
         id

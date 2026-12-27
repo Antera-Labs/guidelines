@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ingresarConBiometria,
   registrarBiometria,
+  revocarBiometria,
   soportaBiometria,
   verificarBiometriaLopdp,
 } from '../biometria';
@@ -86,9 +87,12 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
       value: { create: createMock, get: vi.fn() },
     });
 
-    const reg = await registrarBiometria();
+    const reg = await registrarBiometria('Pjl.2026');
     expect(reg.idCredencial).toBe(1);
     expect(createMock).toHaveBeenCalledOnce();
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await revocarBiometria(1);
 
     // Error cuando el usuario cancela
     fetchMock.mockResolvedValueOnce(
@@ -107,7 +111,7 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
       ),
     );
     createMock.mockResolvedValueOnce(null);
-    await expect(registrarBiometria()).rejects.toThrow(/No se completó/);
+    await expect(registrarBiometria('Pjl.2026')).rejects.toThrow(/No se completó/);
 
     // Error cuando el navegador no expone getPublicKey()
     fetchMock.mockResolvedValueOnce(
@@ -129,7 +133,7 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
       rawId: bytesOf('cred-2'),
       response: { clientDataJSON: bytesOf('{}'), getPublicKey: () => null },
     });
-    await expect(registrarBiometria()).rejects.toThrow(/no expone la clave pública/);
+    await expect(registrarBiometria('Pjl.2026')).rejects.toThrow(/no expone la clave pública/);
   });
 
   it('ejecuta ingreso biométrico, verificación LOPDP y maneja cancelación', async () => {

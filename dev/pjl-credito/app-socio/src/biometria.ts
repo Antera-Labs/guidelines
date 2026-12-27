@@ -65,8 +65,8 @@ function detectarDispositivo(): string {
   return 'Navegador con sensor local';
 }
 
-/** Registra una clave pública FIDO2 en el dispositivo del socio autenticado. */
-export async function registrarBiometria(): Promise<{
+/** Registra una clave pública FIDO2 en el dispositivo del socio autenticado (exige confirmar clave actual). */
+export async function registrarBiometria(clave: string): Promise<{
   idCredencial: number;
   metodoBiometrico: string;
   dispositivo: string;
@@ -107,6 +107,7 @@ export async function registrarBiometria(): Promise<{
 
   return api('/auth/biometria/registro/verificar', {
     cuerpo: {
+      clave,
       credentialId: aB64Url(cred.rawId),
       clavePublica: aB64Url(spki),
       algoritmo,
@@ -115,6 +116,11 @@ export async function registrarBiometria(): Promise<{
       dispositivo,
     },
   });
+}
+
+/** Da de baja una credencial biométrica propia del socio autenticado. */
+export async function revocarBiometria(idCredencial: number): Promise<void> {
+  await api(`/auth/biometria/credenciales/${idCredencial}`, { metodo: 'DELETE' });
 }
 
 /** Ingresa a la app del socio mediante huella digital o reconocimiento facial. */

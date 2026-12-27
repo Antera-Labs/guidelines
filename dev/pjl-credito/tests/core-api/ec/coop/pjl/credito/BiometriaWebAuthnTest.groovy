@@ -2,7 +2,6 @@ package ec.coop.pjl.credito
 
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertFalse
-import static org.junit.jupiter.api.Assertions.assertNotEquals
 import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
@@ -12,10 +11,13 @@ import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
+import ec.coop.pjl.credito.control.ConsentimientoServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import groovy.json.JsonOutput
 import org.junit.jupiter.api.Test
+import org.springframework.http.HttpStatus
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 
 import java.nio.charset.StandardCharsets
@@ -26,8 +28,12 @@ import java.security.Signature
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.time.LocalDateTime
 
 class BiometriaWebAuthnTest {
+
+    private static final String ORIGEN = 'http://localhost:8082'
+    private static final String RP_ID = 'localhost'
 
     private static String b64Url(byte[] b) {
         Base64.urlEncoder.withoutPadding().encodeToString(b)
@@ -37,41 +43,66 @@ class BiometriaWebAuthnTest {
         KeyPairGenerator gen = KeyPairGenerator.getInstance('RSA')
         gen.initialize(2048)
         KeyPair kp = gen.generateKeyPair()
-        RSAKey jwk = new RSAKey.Builder((RSAPublicKey) kp.public).privateKey((RSAPrivateKey) kp.private).keyID('test').build()
-        new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)))
+        RSAKey rsa = new RSAKey.Builder((RSAPublicKey) kp.public)
+                .privateKey((RSAPrivateKey) kp.private).keyID('test').build()
+        new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(rsa)))
     }
 
-    @Test
-    void validaFormatoYHashDeCodigoDactilarSinTextoPlano() {
-        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234E5678'))
-        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('v1234e5678'))
-        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234'))
-        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234-5678'))
-        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido(null))
-
-        String h1 = BiometriaWebAuthnServicio.hashCodigoDactilar(10L, 'V1234E5678')
-        String h2 = BiometriaWebAuthnServicio.hashCodigoDactilar(11L, 'V1234E5678')
-        assertEquals(64, h1.length())
-        assertFalse(h1.contains('V1234E5678'))
-        assertNotEquals(h1, h2)
-
-        String sim = BiometriaWebAuthnServicio.codigoDactilarSimulado('1145525752')
-        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido(sim))
-        assertEquals(sim, BiometriaWebAuthnServicio.codigoDactilarSimulado('1145525752'))
+    private static byte[] authDataCon(String rpId, int flags, int signCount) {
+        byte[] authData = new byte[37]
+        byte[] rpHash = MessageDigest.getInstance('SHA-256').digest(rpId.getBytes(StandardCharsets.UTF_8))
+        System.arraycopy(rpHash, 0, authData, 0, 32)
+        authData[32] = (byte) flags
+        authData[33] = (byte) ((signCount >>> 24) & 0xFF)
+        authData[34] = (byte) ((signCount >>> 16) & 0xFF)
+        authData[35] = (byte) ((signCount >>> 8) & 0xFF)
+        authData[36] = (byte) (signCount & 0xFF)
+        authData
     }
 
-    @Test
-    void flujoCompletoWebAuthnRegistroYVerificacionEcdsa() {
+    private static byte[] firmarAsercion(KeyPair kp, byte[] authData, byte[] clientBytes) {
+        byte[] clientHash = MessageDigest.getInstance('SHA-256').digest(clientBytes)
+        byte[] firmado = new byte[authData.length + clientHash.length]
+        System.arraycopy(authData, 0, firmado, 0, authData.length)
+        System.arraycopy(clientHash, 0, firmado, authData.length, clientHash.length)
+        Signature signer = Signature.getInstance('SHA256withECDSA')
+        signer.initSign(kp.private)
+        signer.update(firmado)
+        signer.sign()
+    }
+
+    private static Map<String, Object> entornoPrueba() {
+        BCryptPasswordEncoder pwdEnc = new BCryptPasswordEncoder()
+        String hashClave = pwdEnc.encode('Pjl.2026')
         List<Map<String, Object>> creds = []
+        List<Map<String, Object>> retos = []
+        List<Map<String, Object>> auditoria = []
+        Map<String, Object> estadoUsuario = [bloqueadoHasta: null]
+
         Bd bdFake = new Bd(null) {
             @Override
-            List<Map<String, Object>> lista(String sql, Map params = [:]) { creds }
+            List<Map<String, Object>> lista(String sql, Map params = [:]) {
+                creds.findAll { it.idSocio == params.s && it.activa == 'S' }
+            }
 
             @Override
             Map<String, Object> uno(String sql, Map params = [:]) {
-                if (sql.contains('tb_credencial_webauthn')) return creds.find { it.credentialId == params.cid }
+                if (sql.contains('tb_credencial_webauthn')) {
+                    return sql.contains("activa = 'S'")
+                            ? creds.find { it.credentialId == params.cid && it.activa == 'S' }
+                            : creds.find { it.credentialId == params.cid }
+                }
                 if (sql.contains('tb_usuario')) {
-                    Map<String, Object> u = [idUsuario: 9L, usuario: '1145525752', nombreCompleto: 'María Fernanda', rol: 'SOCIO', agencia: 'Matriz', idSocio: 1L]
+                    Map<String, Object> u = [
+                        idUsuario     : 9L,
+                        usuario       : '1145525752',
+                        nombreCompleto: 'María Fernanda',
+                        rol           : 'SOCIO',
+                        agencia       : 'Matriz',
+                        idSocio       : params.s ?: 1L,
+                        claveHash     : hashClave,
+                        bloqueadoHasta: estadoUsuario.bloqueadoHasta,
+                    ]
                     return u
                 }
                 null
@@ -79,9 +110,29 @@ class BiometriaWebAuthnTest {
 
             @Override
             int ejecutar(String sql, Map params = [:]) {
-                if (sql.startsWith('UPDATE tb_credencial_webauthn')) {
+                if (sql.startsWith('INSERT INTO int_reto_webauthn')) {
+                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, expira: params.exp, usado: null]
+                    return 1
+                }
+                if (sql.startsWith('UPDATE int_reto_webauthn')) {
+                    def r = retos.find {
+                        it.challenge == params.ch && it.idSocio == params.s && it.proposito == params.p &&
+                                it.usado == null && ((LocalDateTime) it.expira).isAfter(LocalDateTime.now())
+                    }
+                    if (!r) return 0
+                    r.usado = LocalDateTime.now()
+                    return 1
+                }
+                if (sql.contains('SET activa = \'N\'')) {
+                    def c = creds.find { it.idCredencial == params.id && it.idSocio == params.s && it.activa == 'S' }
+                    if (!c) return 0
+                    c.activa = 'N'
+                    return 1
+                }
+                if (sql.startsWith('UPDATE tb_credencial_webauthn SET sign_count')) {
                     def c = creds.find { it.idCredencial == params.id }
                     if (c) c.signCount = params.sc
+                    return 1
                 }
                 1
             }
@@ -89,40 +140,80 @@ class BiometriaWebAuthnTest {
             @Override
             Long insertar(String tabla, Map vals, String pk) {
                 Map<String, Object> fila = [
-                    idCredencial    : 1L,
+                    idCredencial    : (creds.size() + 1L),
                     idSocio         : vals.id_socio,
                     credentialId    : vals.credential_id,
                     clavePublicaCose: vals.clave_publica_cose,
                     algoritmo       : vals.algoritmo,
                     signCount       : vals.sign_count,
                     metodoBiometrico: vals.metodo_biometrico,
+                    activa          : vals.activa ?: 'S',
                 ]
                 creds << fila
-                1L
+                fila.idCredencial as Long
             }
 
             @Override
-            void auditar(String u, String ev, String ent, Object idEnt, String det, String ip) { }
+            void auditar(String u, String ev, String ent, Object idEnt, String det, String ip) {
+                auditoria << [usuario: u, evento: ev, entidad: ent, id: idEnt, detalle: det]
+            }
         }
+
         SocioRepositorio sociosFake = new SocioRepositorio(bdFake) {
             @Override
-            Map porId(Long id) { [idSocio: 1L, cedula: '1145525752', nombres: 'María', apellidoPaterno: 'Fernanda'] }
+            Map porId(Long id) { [idSocio: id, cedula: '1145525752', nombres: 'María', apellidoPaterno: 'Fernanda'] }
 
             @Override
-            Map usuario(String u) { [idUsuario: 9L, usuario: u, rol: 'SOCIO', idSocio: 1L] }
+            Map usuario(String u) {
+                u == '1145525752'
+                        ? [idUsuario: 9L, usuario: u, rol: 'SOCIO', idSocio: 1L, bloqueadoHasta: estadoUsuario.bloqueadoHasta]
+                        : null
+            }
         }
 
-        def svc = new BiometriaWebAuthnServicio(bdFake, sociosFake, encoderPrueba(), 480L, 'localhost', 'PJL')
+        BiometriaWebAuthnServicio svc = new BiometriaWebAuthnServicio(
+                bdFake, sociosFake, encoderPrueba(), pwdEnc, 480L, RP_ID, 'PJL', ORIGEN)
+        [svc: svc, bd: bdFake, socios: sociosFake, creds: creds, auditoria: auditoria, estadoUsuario: estadoUsuario]
+    }
 
-        // 1. Generar par ECDSA P-256 simulando el enclave seguro del teléfono
+    @Test
+    void validaFormatoYSimuladorCodigoDactilar() {
+        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234E5678'))
+        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('v1234e5678'))
+        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234'))
+        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido('V1234-5678'))
+        assertFalse(BiometriaWebAuthnServicio.formatoCodigoDactilarValido(null))
+
+        String sim = BiometriaWebAuthnServicio.codigoDactilarSimulado('1145525752')
+        assertTrue(BiometriaWebAuthnServicio.formatoCodigoDactilarValido(sim))
+        assertEquals(sim, BiometriaWebAuthnServicio.codigoDactilarSimulado('1145525752'))
+    }
+
+    @Test
+    void flujoCompletoWebAuthnYPruebasNegativasDeSeguridad() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        List<Map<String, Object>> auditoria = env.auditoria as List<Map<String, Object>>
+        Map<String, Object> estadoUsuario = env.estadoUsuario as Map<String, Object>
+
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance('EC')
         ecGen.initialize(new ECGenParameterSpec('secp256r1'))
         KeyPair dispositivoKp = ecGen.generateKeyPair()
 
-        // 2. Registro WebAuthn
-        Map opsReg = svc.opcionesRegistro(1L, 'localhost:8082')
-        String clientDataReg = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: opsReg.challenge, origin: 'https://localhost:8082']).getBytes(StandardCharsets.UTF_8))
+        // Punto 5: registrar sin clave actual válida debe fallar (401) y auditarse
+        Map opsRegBad = svc.opcionesRegistro(1L)
+        String cdBad = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: opsRegBad.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
+        ErrorNegocio errClave = assertThrows(ErrorNegocio) {
+            svc.registrarCredencial(1L, [clave: 'Incorrecta', credentialId: 'cred-1', clavePublica: b64Url(dispositivoKp.public.encoded), clientDataJSON: cdBad])
+        }
+        assertEquals(HttpStatus.UNAUTHORIZED, errClave.estado)
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CLAVE_INVALIDA' })
+
+        // Registro válido con clave actual
+        Map opsReg = svc.opcionesRegistro(1L)
+        String clientDataReg = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: opsReg.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
         Map reg = svc.registrarCredencial(1L, [
+            clave           : 'Pjl.2026',
             credentialId    : 'cred-pixel9-001',
             clavePublica    : b64Url(dispositivoKp.public.encoded),
             algoritmo       : 'ES256',
@@ -132,40 +223,112 @@ class BiometriaWebAuthnTest {
         ])
         assertEquals(1L, reg.idCredencial)
 
-        // 3. Verificación LOGIN con firma ECDSA real y flags UP+UV (0x05)
-        Map opsLogin = svc.opcionesVerificacion('1145525752', 'LOGIN', null, 'localhost:8082')
-        byte[] clientBytes = JsonOutput.toJson([type: 'webauthn.get', challenge: opsLogin.challenge, origin: 'https://localhost:8082']).getBytes(StandardCharsets.UTF_8)
-        byte[] authData = new byte[37]
-        authData[32] = (byte) 0x05 // UP (0x01) + UV (0x04)
-        authData[36] = (byte) 1    // sign_count = 1
-        byte[] clientHash = MessageDigest.getInstance('SHA-256').digest(clientBytes)
-        byte[] firmado = new byte[authData.length + clientHash.length]
-        System.arraycopy(authData, 0, firmado, 0, authData.length)
-        System.arraycopy(clientHash, 0, firmado, authData.length, clientHash.length)
-        Signature signer = Signature.getInstance('SHA256withECDSA')
-        signer.initSign(dispositivoKp.private)
-        signer.update(firmado)
-        byte[] firma = signer.sign()
+        // Punto 1 (OWASP A01): otro socio NO puede registrar ni borrar un credentialId ya existente (409)
+        Map opsOtro = svc.opcionesRegistro(2L)
+        String cdOtro = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: opsOtro.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
+        ErrorNegocio errDup = assertThrows(ErrorNegocio) {
+            svc.registrarCredencial(2L, [clave: 'Pjl.2026', credentialId: 'cred-pixel9-001', clavePublica: b64Url(dispositivoKp.public.encoded), clientDataJSON: cdOtro])
+        }
+        assertEquals(HttpStatus.CONFLICT, errDup.estado)
 
+        // Punto 1 (OWASP A01): otro socio NO puede dar de baja la credencial del socio 1 (404)
+        ErrorNegocio errBajaAjena = assertThrows(ErrorNegocio) { svc.revocarCredencial(2L, 1L) }
+        assertEquals(HttpStatus.NOT_FOUND, errBajaAjena.estado)
+
+        // Anti-enumeración: /verificar/opciones devuelve allowCredentials vacío para cédula existente e inexistente
+        Map opsInexistente = svc.opcionesVerificacion('9999999999', 'LOGIN', null)
+        assertEquals([], opsInexistente.allowCredentials)
+        Map opsLogin = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
+        assertEquals([], opsLogin.allowCredentials)
+
+        // Punto 4 (OWASP A07): rechazar origin no permitido
+        byte[] cdOrigenMalo = JsonOutput.toJson([type: 'webauthn.get', challenge: opsLogin.challenge, origin: 'https://evil.example']).getBytes(StandardCharsets.UTF_8)
+        byte[] adOk = authDataCon(RP_ID, 0x05, 1)
+        assertThrows(ErrorNegocio) {
+            svc.validarVerificacion([
+                credentialId: 'cred-pixel9-001', clientDataJSON: b64Url(cdOrigenMalo),
+                authenticatorData: b64Url(adOk), signature: b64Url(firmarAsercion(dispositivoKp, adOk, cdOrigenMalo)), proposito: 'LOGIN',
+            ])
+        }
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && (it.detalle as String).startsWith('ORIGEN_NO_PERMITIDO') })
+
+        // Punto 4 (OWASP A07): rechazar rpIdHash incorrecto
+        Map opsRpMalo = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
+        byte[] cdRpMalo = JsonOutput.toJson([type: 'webauthn.get', challenge: opsRpMalo.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
+        byte[] adRpMalo = authDataCon('otro-dominio.ec', 0x05, 1)
+        assertThrows(ErrorNegocio) {
+            svc.validarVerificacion([
+                credentialId: 'cred-pixel9-001', clientDataJSON: b64Url(cdRpMalo),
+                authenticatorData: b64Url(adRpMalo), signature: b64Url(firmarAsercion(dispositivoKp, adRpMalo, cdRpMalo)), proposito: 'LOGIN',
+            ])
+        }
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'VERIF_RPID_HASH_INVALIDO' })
+
+        // Verificación LOGIN válida (sign_count = 5)
+        Map opsValido = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
+        byte[] clientBytes = JsonOutput.toJson([type: 'webauthn.get', challenge: opsValido.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
+        byte[] authData5 = authDataCon(RP_ID, 0x05, 5)
         Map loginResp = svc.validarVerificacion([
             credentialId     : 'cred-pixel9-001',
             clientDataJSON   : b64Url(clientBytes),
-            authenticatorData: b64Url(authData),
-            signature        : b64Url(firma),
+            authenticatorData: b64Url(authData5),
+            signature        : b64Url(firmarAsercion(dispositivoKp, authData5, clientBytes)),
             proposito        : 'LOGIN',
         ])
         assertNotNull(loginResp.token)
         assertEquals('SOCIO', (loginResp.usuario as Map).rol)
 
-        // 4. Replay del mismo challenge debe fallar
+        // Punto 4 (OWASP A07): rechazar sign_count que vuelve a cero (0 <= 5)
+        Map opsClone = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
+        byte[] cdClone = JsonOutput.toJson([type: 'webauthn.get', challenge: opsClone.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
+        byte[] adCero = authDataCon(RP_ID, 0x05, 0)
         assertThrows(ErrorNegocio) {
             svc.validarVerificacion([
-                credentialId     : 'cred-pixel9-001',
-                clientDataJSON   : b64Url(clientBytes),
-                authenticatorData: b64Url(authData),
-                signature        : b64Url(firma),
-                proposito        : 'LOGIN',
+                credentialId: 'cred-pixel9-001', clientDataJSON: b64Url(cdClone),
+                authenticatorData: b64Url(adCero), signature: b64Url(firmarAsercion(dispositivoKp, adCero, cdClone)), proposito: 'LOGIN',
             ])
         }
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && (it.detalle as String).startsWith('VERIF_SIGNCOUNT_CLONADO') })
+
+        // Punto 5 (OWASP A07/A09): cuenta con bloqueado_hasta futuro NO puede ingresar por biometría
+        estadoUsuario.bloqueadoHasta = LocalDateTime.now().plusMinutes(15)
+        assertThrows(ErrorNegocio) {
+            svc.validarVerificacion([
+                credentialId: 'cred-pixel9-001', clientDataJSON: b64Url(clientBytes),
+                authenticatorData: b64Url(authDataCon(RP_ID, 0x05, 6)),
+                signature: b64Url(firmarAsercion(dispositivoKp, authDataCon(RP_ID, 0x05, 6), clientBytes)), proposito: 'LOGIN',
+            ])
+        }
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'BIOMETRIA_LOGIN_BLOQUEADO' })
+
+        // Baja propia de dispositivo funciona
+        estadoUsuario.bloqueadoHasta = null
+        svc.revocarCredencial(1L, 1L)
+        assertTrue(svc.listarCredenciales(1L).empty)
+    }
+
+    @Test
+    void consentimientoIgnoraBanderaBiometricaEnviadaPorElCliente() {
+        Map<String, Object> insertado = [:]
+        Bd bdFake = new Bd(null) {
+            @Override
+            Long insertar(String tabla, Map vals, String pk) {
+                insertado.putAll(vals)
+                10L
+            }
+
+            @Override
+            void auditar(String u, String ev, String ent, Object idEnt, String det, String ip) { }
+        }
+        SocioRepositorio sociosFake = new SocioRepositorio(bdFake) {
+            @Override
+            Map porId(Long id) { [idSocio: id, cedula: '1145525752', nombres: 'María', apellidoPaterno: 'Fernanda', celular: '099', correo: 'm@t.ec'] }
+        }
+        ConsentimientoServicio cs = new ConsentimientoServicio(bdFake, sociosFake)
+        cs.firmar(1L, 'MOVIL', [acepta: true, verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
+
+        // Punto 3 (LOPDP Art. 8): el servidor ignora la declaración del cliente y guarda 'N' / 'CREDENCIALES'
+        assertEquals('N', insertado.verificado_biometria)
+        assertEquals('CREDENCIALES', insertado.metodo_verificacion)
     }
 }

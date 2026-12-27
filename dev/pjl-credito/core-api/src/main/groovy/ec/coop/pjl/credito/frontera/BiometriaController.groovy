@@ -3,10 +3,12 @@ package ec.coop.pjl.credito.frontera
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
-import jakarta.servlet.http.HttpServletRequest
+import groovy.transform.CompileStatic
 import org.springframework.http.HttpStatus
 import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -14,14 +16,12 @@ import org.springframework.web.bind.annotation.ResponseStatus
 import org.springframework.web.bind.annotation.RestController
 
 /**
- * ADR 0009 · Endpoints WebAuthn / FIDO2 del SAD v12 (2.3.0):
- * - POST /api/v1/auth/biometria/registro/opciones
- * - POST /api/v1/auth/biometria/registro/verificar
- * - POST /api/v1/auth/biometria/verificar/opciones
- * - POST /api/v1/auth/biometria/verificar/validar
+ * Endpoints WebAuthn/FIDO2 para autenticación biométrica local multiplataforma (ADR 0009).
+ * Compatible con iOS (Face ID / Touch ID), Android (BiometricPrompt / FIDO2), Huawei (HMS) y Poco/Xiaomi (HyperOS).
  */
 @RestController
 @RequestMapping('/api/v1/auth/biometria')
+@CompileStatic
 class BiometriaController {
 
     final BiometriaWebAuthnServicio biometria
@@ -30,44 +30,48 @@ class BiometriaController {
         this.biometria = biometria
     }
 
-    private static Long socioActual() {
+    private static Long socio() {
         Long id = UsuarioActual.idSocio()
-        if (!id) throw ErrorNegocio.prohibido('Tu sesión no está asociada a un socio.')
+        if (!id) throw ErrorNegocio.prohibido('Solo los socios pueden gestionar credenciales biométricas.')
         id
-    }
-
-    private static String hostDesde(HttpServletRequest req) {
-        req.getHeader('X-Forwarded-Host') ?: req.getHeader('Host')
     }
 
     @GetMapping('/credenciales')
     @PreAuthorize("hasRole('SOCIO')")
-    List<Map> credenciales() {
-        biometria.credencialesActivas(socioActual())
+    List<Map<String, Object>> credenciales() {
+        biometria.listarCredenciales(socio())
+    }
+
+    @DeleteMapping('/credenciales/{id}')
+    @PreAuthorize("hasRole('SOCIO')")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void revocar(@PathVariable Long id) {
+        biometria.revocarCredencial(socio(), id)
     }
 
     @PostMapping('/registro/opciones')
     @PreAuthorize("hasRole('SOCIO')")
-    Map<String, Object> opcionesRegistro(HttpServletRequest req) {
-        biometria.opcionesRegistro(socioActual(), hostDesde(req))
+    Map<String, Object> opcionesRegistro() {
+        biometria.opcionesRegistro(socio())
     }
 
     @PostMapping('/registro/verificar')
-    @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('SOCIO')")
-    Map<String, Object> verificarRegistro(@RequestBody Map<String, Object> cuerpo) {
-        biometria.registrarCredencial(socioActual(), cuerpo)
+    @ResponseStatus(HttpStatus.CREATED)
+    Map<String, Object> registrar(@RequestBody Map datos) {
+        biometria.registrarCredencial(socio(), datos)
     }
 
     @PostMapping('/verificar/opciones')
-    Map<String, Object> opcionesVerificacion(@RequestBody(required = false) Map<String, Object> cuerpo, HttpServletRequest req) {
-        Long idSocio = UsuarioActual.idSocio()
-        biometria.opcionesVerificacion(cuerpo?.usuario as String, cuerpo?.proposito as String, idSocio, hostDesde(req))
+    Map<String, Object> opcionesVerificacion(@RequestBody(required = false) Map datos) {
+        biometria.opcionesVerificacion(
+                datos?.usuario as String,
+                datos?.proposito as String,
+                UsuarioActual.idSocio())
     }
 
     @PostMapping('/verificar/validar')
-    Map<String, Object> validarVerificacion(@RequestBody Map<String, Object> cuerpo) {
-        Long idSocio = UsuarioActual.idSocio()
-        biometria.validarVerificacion(cuerpo, idSocio)
+    Map<String, Object> validar(@RequestBody Map datos) {
+        biometria.validarVerificacion(datos, UsuarioActual.idSocio())
     }
 }

@@ -14,6 +14,12 @@ CREATE TABLE tb_credencial_webauthn (
   creado_en TIMESTAMP DEFAULT LOCALTIMESTAMP NOT NULL, ultimo_uso TIMESTAMP
 );
 
+CREATE TABLE int_reto_webauthn (
+  challenge VARCHAR2(128) NOT NULL CONSTRAINT pk_reto_webauthn PRIMARY KEY,
+  id_socio NUMBER NOT NULL CONSTRAINT fk_reto_webauthn_socio REFERENCES tb_socio ON DELETE CASCADE,
+  proposito VARCHAR2(30) NOT NULL, expira TIMESTAMP NOT NULL, usado TIMESTAMP
+);
+
 ALTER TABLE tb_validacion_kyc ADD (
   codigo_dactilar_validado VARCHAR2(1) DEFAULT 'N' NOT NULL CONSTRAINT ck_kyc_dactilar CHECK (codigo_dactilar_validado IN ('S','N')),
   codigo_dactilar_hash VARCHAR2(128),

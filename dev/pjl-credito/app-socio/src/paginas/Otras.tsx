@@ -3,7 +3,12 @@ import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
 import { api, leerSesion, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
-import { registrarBiometria, soportaBiometria, verificarBiometriaLopdp } from '../biometria';
+import {
+  registrarBiometria,
+  revocarBiometria,
+  soportaBiometria,
+  verificarBiometriaLopdp,
+} from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, salir, useAviso } from '../componentes/Base';
 import { dinero, fechaLarga, pct } from '../formato';
 
@@ -222,6 +227,7 @@ export function Perfil() {
   });
   const s = inicio.data?.socio;
   const [conBiometria, setConBiometria] = useState(false);
+  const [claveBio, setClaveBio] = useState('');
   useEffect(() => {
     void soportaBiometria().then(setConBiometria);
   }, []);
@@ -233,10 +239,24 @@ export function Perfil() {
       ),
   });
   const activarBio = useMutation({
-    mutationFn: () => registrarBiometria(),
+    mutationFn: () => {
+      if (!claveBio.trim()) {
+        return Promise.reject(new Error('Ingresa tu clave actual para activar la biometría.'));
+      }
+      return registrarBiometria(claveBio);
+    },
     onSuccess: () => {
+      setClaveBio('');
       void cliente.invalidateQueries({ queryKey: ['biometria-credenciales'] });
       aviso('Huella / rostro activado en este dispositivo (WebAuthn/FIDO2).');
+    },
+    onError: (err) => aviso(mensaje(err), 'error'),
+  });
+  const darBajaBio = useMutation({
+    mutationFn: (idCredencial: number) => revocarBiometria(idCredencial),
+    onSuccess: () => {
+      void cliente.invalidateQueries({ queryKey: ['biometria-credenciales'] });
+      aviso('Dispositivo biométrico dado de baja.');
     },
     onError: (err) => aviso(mensaje(err), 'error'),
   });
@@ -289,26 +309,52 @@ export function Perfil() {
             guardamos una clave pública del dispositivo.
           </p>
           {credencialesBio.data?.length ? (
-            <p className="muted">
-              Dispositivo activo: <strong>{credencialesBio.data[0].dispositivo}</strong>
-            </p>
+            <ul className="lista">
+              {credencialesBio.data.map((c) => (
+                <li key={c.idCredencial}>
+                  <span className="lista-texto">
+                    <strong>{c.dispositivo || 'Dispositivo biométrico'}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-chico btn-peligro"
+                    disabled={darBajaBio.isPending}
+                    onClick={() => darBajaBio.mutate(c.idCredencial)}
+                  >
+                    Dar de baja
+                  </button>
+                </li>
+              ))}
+            </ul>
           ) : (
             <p className="muted">Aún no has activado el acceso biométrico en este dispositivo.</p>
           )}
           {conBiometria ? (
-            <button
-              type="button"
-              className="btn btn-primario btn-bloque"
-              disabled={activarBio.isPending}
-              onClick={() => activarBio.mutate()}
-            >
-              <Fingerprint size={18} aria-hidden />{' '}
-              {activarBio.isPending
-                ? 'Esperando sensor…'
-                : credencialesBio.data?.length
-                  ? 'Registrar otro dispositivo'
-                  : 'Activar huella o rostro'}
-            </button>
+            <div className="pila">
+              <label className="campo">
+                <span>Confirma tu clave actual</span>
+                <input
+                  className="entrada"
+                  type="password"
+                  autoComplete="current-password"
+                  value={claveBio}
+                  onChange={(e) => setClaveBio(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="btn btn-primario btn-bloque"
+                disabled={activarBio.isPending}
+                onClick={() => activarBio.mutate()}
+              >
+                <Fingerprint size={18} aria-hidden />{' '}
+                {activarBio.isPending
+                  ? 'Esperando sensor…'
+                  : credencialesBio.data?.length
+                    ? 'Registrar otro dispositivo'
+                    : 'Activar huella o rostro'}
+              </button>
+            </div>
           ) : (
             <p className="muted">
               Este navegador no reporta sensor biométrico local; puedes seguir usando tu clave.

@@ -166,6 +166,14 @@ CREATE TABLE tb_credencial_webauthn (
   ultimo_uso            TIMESTAMP
 );
 
+CREATE TABLE int_reto_webauthn (
+  challenge             VARCHAR2(128) NOT NULL CONSTRAINT pk_reto_webauthn PRIMARY KEY,
+  id_socio              NUMBER        NOT NULL CONSTRAINT fk_reto_webauthn_socio REFERENCES tb_socio ON DELETE CASCADE,
+  proposito             VARCHAR2(30)  NOT NULL,
+  expira                TIMESTAMP     NOT NULL,
+  usado                 TIMESTAMP
+);
+
 -- ---------------------------------------------------------------------
 --  CU-01 · Solicitud y captación  (formulario "Solicitud de Crédito")
 -- ---------------------------------------------------------------------

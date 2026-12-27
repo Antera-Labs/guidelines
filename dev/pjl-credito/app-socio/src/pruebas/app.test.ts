@@ -700,9 +700,13 @@ describe('biometría en interfaz (ADR 0009)', () => {
         verificadoBiometria: true,
         metodoVerificacion: 'WEBAUTHN_PLATAFORMA',
       },
+      'DELETE /auth/biometria/credenciales/1': {},
     });
 
     await app.ver('Biometría del dispositivo');
+    await app.pulsar('Activar huella o rostro');
+    await app.ver('Ingresa tu clave actual');
+    await app.llenar('Confirma tu clave actual', 'Pjl.2026');
     app.respuestas['GET /auth/biometria/credenciales'] = [
       {
         idCredencial: 1,
@@ -714,6 +718,9 @@ describe('biometría en interfaz (ADR 0009)', () => {
     await app.ver('Huella / rostro activado');
     await app.pulsar('Confirmar');
     await app.ver('confirmado con biometría');
+    app.respuestas['GET /auth/biometria/credenciales'] = [];
+    await app.pulsar('Dar de baja');
+    await app.ver('dado de baja');
     vi.unstubAllGlobals();
   });
 });

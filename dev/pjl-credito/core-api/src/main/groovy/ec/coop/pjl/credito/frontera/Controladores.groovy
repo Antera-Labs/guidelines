@@ -194,18 +194,17 @@ class SolicitudController {
     Map desistir(@PathVariable Long id, @RequestBody Map d) { servicio.desistir(id, d) }
 
     /**
-     * SD-01 · CU-1.2 (SAD v12 / ADR 0009): cédula, datos civiles y código dactilar (filtro knock-out) contra
-     * Registro Civil y listas PLA/FT → 200, o 422 cuando falla código dactilar o hay coincidencia en listas.
+     * SD-01 · CU-1.2 (SAD v12 / ADR 0009): cédula, datos civiles y código dactilar obligatorio contra
+     * Registro Civil (422 CODIGO_DACTILAR_INVALIDO con reintento si no coincide) y listas PLA/FT
+     * (422 BLOQUEADA_PLA_FT si hay coincidencia).
      */
     @PostMapping('/{id}/kyc')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     ResponseEntity<Map> kyc(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         Map r = servicio.validarIdentidad(id, datos ?: [:])
         if (!r.bloqueada) return ResponseEntity.ok(r)
-        String msg = r.motivoBloqueo == 'CODIGO_DACTILAR'
-                ? 'Solicitud bloqueada (filtro knock-out): el código dactilar no coincide con el Registro Civil.'
-                : 'Solicitud bloqueada y derivada a Cumplimiento por coincidencia en listas PLA/FT.'
-        ResponseEntity.unprocessableEntity().body(r + [codigo: CodigoError.BLOQUEADA_PLA_FT, mensaje: msg])
+        ResponseEntity.unprocessableEntity().body(r + [codigo: CodigoError.BLOQUEADA_PLA_FT,
+                                                       mensaje: 'Solicitud bloqueada y derivada a Cumplimiento por coincidencia en listas PLA/FT.'])
     }
 
     /** SD-01 · CU-1.3: carga documental al expediente digital → 201 Created; con RESPALDO_GARANTIA, la garantía y su valor. */
