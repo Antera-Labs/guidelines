@@ -9,8 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import com.nimbusds.jwt.SignedJWT
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
+import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.ConsentimientoServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
@@ -19,7 +22,10 @@ import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.transaction.annotation.Propagation
+import org.springframework.transaction.annotation.Transactional
 
+import java.lang.reflect.Method
 import java.nio.charset.StandardCharsets
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -77,7 +83,7 @@ class BiometriaWebAuthnTest {
         List<Map<String, Object>> creds = []
         List<Map<String, Object>> retos = []
         List<Map<String, Object>> auditoria = []
-        Map<String, Object> estadoUsuario = [bloqueadoHasta: null]
+        Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null]
 
         Bd bdFake = new Bd(null) {
             @Override
@@ -121,6 +127,25 @@ class BiometriaWebAuthnTest {
                     }
                     if (!r) return 0
                     r.usado = LocalDateTime.now()
+                    return 1
+                }
+                if (sql.contains('UPDATE tb_usuario SET intentos_fallidos = 0')) {
+                    if (estadoUsuario.bloqueadoHasta && ((LocalDateTime) estadoUsuario.bloqueadoHasta).isAfter(LocalDateTime.now())) {
+                        return 0
+                    }
+                    estadoUsuario.intentosFallidos = 0
+                    estadoUsuario.bloqueadoHasta = null
+                    return 1
+                }
+                if (sql.contains('SET intentos_fallidos = CASE')) {
+                    if (estadoUsuario.bloqueadoHasta && ((LocalDateTime) estadoUsuario.bloqueadoHasta).isAfter(LocalDateTime.now())) {
+                        return 0
+                    }
+                    int n = (estadoUsuario.intentosFallidos as int) + 1
+                    estadoUsuario.intentosFallidos = n
+                    if (n >= BloqueoAcceso.MAX_INTENTOS) {
+                        estadoUsuario.bloqueadoHasta = LocalDateTime.now().plusMinutes(15)
+                    }
                     return 1
                 }
                 if (sql.contains('SET activa = \'N\'')) {
@@ -171,9 +196,55 @@ class BiometriaWebAuthnTest {
             }
         }
 
+        BloqueoAcceso bloqueo = new BloqueoAcceso(bdFake, 15, 30)
+        AuditoriaSeguridad audSeg = new AuditoriaSeguridad(bdFake, bloqueo)
         BiometriaWebAuthnServicio svc = new BiometriaWebAuthnServicio(
-                bdFake, sociosFake, encoderPrueba(), pwdEnc, 480L, RP_ID, 'PJL', ORIGEN)
-        [svc: svc, bd: bdFake, socios: sociosFake, creds: creds, auditoria: auditoria, estadoUsuario: estadoUsuario]
+                bdFake, sociosFake, encoderPrueba(), pwdEnc, audSeg, 480L, RP_ID, 'PJL', ORIGEN)
+        [svc: svc, bd: bdFake, socios: sociosFake, creds: creds, retos: retos, auditoria: auditoria, estadoUsuario: estadoUsuario]
+    }
+
+    @Test
+    void auditoriaYConsumoDeRetoUsanTransaccionIndependienteRequiresNew() {
+        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave'].each { String nombre ->
+            Method m = AuditoriaSeguridad.declaredMethods.find { it.name == nombre }
+            assertNotNull(m, "Falta método ${nombre}")
+            Transactional tx = m.getAnnotation(Transactional)
+            assertNotNull(tx, "${nombre} debe tener @Transactional")
+            assertEquals(Propagation.REQUIRES_NEW, tx.propagation(), "${nombre} debe usar REQUIRES_NEW para sobrevivir rollback")
+        }
+    }
+
+    @Test
+    void registroBiometricoBloqueaTrasTresClavesFallidasYPersisteAuditoria() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        List<Map<String, Object>> auditoria = env.auditoria as List<Map<String, Object>>
+        Map<String, Object> estadoUsuario = env.estadoUsuario as Map<String, Object>
+
+        KeyPairGenerator ecGen = KeyPairGenerator.getInstance('EC')
+        ecGen.initialize(new ECGenParameterSpec('secp256r1'))
+        KeyPair kp = ecGen.generateKeyPair()
+
+        // 3 intentos fallidos con clave incorrecta bloquean la cuenta (OWASP A07 / SEPS-CE Art. 8 num. 8)
+        3.times {
+            Map ops = svc.opcionesRegistro(1L)
+            String cd = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: ops.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
+            ErrorNegocio err = assertThrows(ErrorNegocio) {
+                svc.registrarCredencial(1L, [clave: 'Mala.123', credentialId: 'c1', clavePublica: b64Url(kp.public.encoded), clientDataJSON: cd])
+            }
+            assertEquals(HttpStatus.UNAUTHORIZED, err.estado)
+        }
+        assertNotNull(estadoUsuario.bloqueadoHasta, 'La cuenta debe quedar bloqueada al 3er fallo de clave')
+        assertEquals(3, auditoria.count { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CLAVE_INVALIDA' })
+
+        // Aunque ahora envíe la clave correcta, sigue bloqueada
+        Map ops4 = svc.opcionesRegistro(1L)
+        String cd4 = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: ops4.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
+        ErrorNegocio errBloq = assertThrows(ErrorNegocio) {
+            svc.registrarCredencial(1L, [clave: 'Pjl.2026', credentialId: 'c1', clavePublica: b64Url(kp.public.encoded), clientDataJSON: cd4])
+        }
+        assertEquals(HttpStatus.UNAUTHORIZED, errBloq.estado)
+        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CUENTA_BLOQUEADA' })
     }
 
     @Test
@@ -193,21 +264,13 @@ class BiometriaWebAuthnTest {
     void flujoCompletoWebAuthnYPruebasNegativasDeSeguridad() {
         Map env = entornoPrueba()
         BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        List<Map<String, Object>> retos = env.retos as List<Map<String, Object>>
         List<Map<String, Object>> auditoria = env.auditoria as List<Map<String, Object>>
         Map<String, Object> estadoUsuario = env.estadoUsuario as Map<String, Object>
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance('EC')
         ecGen.initialize(new ECGenParameterSpec('secp256r1'))
         KeyPair dispositivoKp = ecGen.generateKeyPair()
-
-        // Punto 5: registrar sin clave actual válida debe fallar (401) y auditarse
-        Map opsRegBad = svc.opcionesRegistro(1L)
-        String cdBad = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: opsRegBad.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
-        ErrorNegocio errClave = assertThrows(ErrorNegocio) {
-            svc.registrarCredencial(1L, [clave: 'Incorrecta', credentialId: 'cred-1', clavePublica: b64Url(dispositivoKp.public.encoded), clientDataJSON: cdBad])
-        }
-        assertEquals(HttpStatus.UNAUTHORIZED, errClave.estado)
-        assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CLAVE_INVALIDA' })
 
         // Registro válido con clave actual
         Map opsReg = svc.opcionesRegistro(1L)
@@ -235,9 +298,8 @@ class BiometriaWebAuthnTest {
         ErrorNegocio errBajaAjena = assertThrows(ErrorNegocio) { svc.revocarCredencial(2L, 1L) }
         assertEquals(HttpStatus.NOT_FOUND, errBajaAjena.estado)
 
-        // Anti-enumeración: /verificar/opciones devuelve allowCredentials vacío para cédula existente e inexistente
-        Map opsInexistente = svc.opcionesVerificacion('9999999999', 'LOGIN', null)
-        assertEquals([], opsInexistente.allowCredentials)
+        // Anti-enumeración: /verificar/opciones devuelve allowCredentials vacío
+        assertEquals([], svc.opcionesVerificacion('9999999999', 'LOGIN', null).allowCredentials)
         Map opsLogin = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
         assertEquals([], opsLogin.allowCredentials)
 
@@ -252,7 +314,7 @@ class BiometriaWebAuthnTest {
         }
         assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && (it.detalle as String).startsWith('ORIGEN_NO_PERMITIDO') })
 
-        // Punto 4 (OWASP A07): rechazar rpIdHash incorrecto
+        // Punto 4 + OWASP A09: al fallar rpIdHash después de consumir el reto, el reto queda usado y la auditoría persiste
         Map opsRpMalo = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
         byte[] cdRpMalo = JsonOutput.toJson([type: 'webauthn.get', challenge: opsRpMalo.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
         byte[] adRpMalo = authDataCon('otro-dominio.ec', 0x05, 1)
@@ -262,9 +324,10 @@ class BiometriaWebAuthnTest {
                 authenticatorData: b64Url(adRpMalo), signature: b64Url(firmarAsercion(dispositivoKp, adRpMalo, cdRpMalo)), proposito: 'LOGIN',
             ])
         }
+        assertNotNull(retos.find { it.challenge == opsRpMalo.challenge }.usado, 'El reto debe permanecer consumido tras el error')
         assertTrue(auditoria.any { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'VERIF_RPID_HASH_INVALIDO' })
 
-        // Verificación LOGIN válida (sign_count = 5)
+        // Verificación LOGIN válida (sign_count = 5) y claim idUsuario en JWT (UsuarioActual.idUsuario())
         Map opsValido = svc.opcionesVerificacion('1145525752', 'LOGIN', null)
         byte[] clientBytes = JsonOutput.toJson([type: 'webauthn.get', challenge: opsValido.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
         byte[] authData5 = authDataCon(RP_ID, 0x05, 5)
@@ -276,6 +339,7 @@ class BiometriaWebAuthnTest {
             proposito        : 'LOGIN',
         ])
         assertNotNull(loginResp.token)
+        assertEquals(9L, SignedJWT.parse(loginResp.token as String).JWTClaimsSet.getLongClaim('idUsuario'))
         assertEquals('SOCIO', (loginResp.usuario as Map).rol)
 
         // Punto 4 (OWASP A07): rechazar sign_count que vuelve a cero (0 <= 5)

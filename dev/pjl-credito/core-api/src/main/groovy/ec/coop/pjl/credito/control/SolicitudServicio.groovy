@@ -66,6 +66,8 @@ class SolicitudServicio {
     /** [Objetivo] eventos al ESB (bandeja de salida): opcional; desactivada no escribe nada. */
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
+    @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
+    static final int MAX_INTENTOS_DACTILAR = 5
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
                       EvaluacionServicio evaluaciones, CoreBancarioCliente core, ServiciosExternosCliente externos,
@@ -234,7 +236,11 @@ class SolicitudServicio {
         boolean fechaOk = nacimientoRc != null && nacimientoRc == fechaLocal(socio.fechaNacimiento)
         boolean datosOk = nombreOk && fechaOk
 
-        // OWASP A06 / ADR 0009: código dactilar obligatorio en servidor; solo se guarda S/N (OWASP A04 / LOPDP Art. 37)
+        // OWASP A06 / ADR 0009: código dactilar obligatorio en servidor; límite de reintentos y auditoría REQUIRES_NEW (OWASP A09)
+        if (auditoriaSeguridad && auditoriaSeguridad.contarFallosDactilar(id) >= MAX_INTENTOS_DACTILAR) {
+            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, CodigoError.CODIGO_DACTILAR_INVALIDO,
+                    'Has superado el máximo de intentos de código dactilar para esta solicitud. Acércate a tu agencia.')
+        }
         String codigoEnviado = (datos?.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
         if (!codigoEnviado || !BiometriaWebAuthnServicio.formatoCodigoDactilarValido(codigoEnviado)) {
             throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, CodigoError.CODIGO_DACTILAR_INVALIDO,
@@ -242,15 +248,13 @@ class SolicitudServicio {
         }
         String codigoEsperado = (rc.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
         if (!codigoEsperado) {
-            bd.auditar(UsuarioActual.usuario(), 'KYC_RC_SIN_DACTILAR', 'SOLICITUD', id,
-                    'Registro Civil no devolvió código dactilar', UsuarioActual.ip())
+            registrarAuditoriaKycFallo('KYC_RC_SIN_DACTILAR', id, 'Registro Civil no devolvió código dactilar')
             throw new ErrorNegocio(HttpStatus.BAD_GATEWAY, 'SERVICIO_NO_DISPONIBLE',
                     'El Registro Civil no devolvió el código dactilar del titular. Intenta nuevamente más tarde.')
         }
         if (codigoEnviado != codigoEsperado) {
-            // Permite reintento sin bloquear la solicitud ni mezclar con BLOQUEADA_PLA_FT
-            bd.auditar(UsuarioActual.usuario(), 'KYC_DACTILAR_NO_COINCIDE', 'SOLICITUD', id,
-                    'Código dactilar no coincide con Registro Civil (reintento permitido)', UsuarioActual.ip())
+            // Permite reintento sin bloquear la solicitud ni mezclar con BLOQUEADA_PLA_FT; persiste en REQUIRES_NEW
+            registrarAuditoriaKycFallo('KYC_DACTILAR_NO_COINCIDE', id, 'Código dactilar no coincide con Registro Civil (reintento permitido)')
             throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, CodigoError.CODIGO_DACTILAR_INVALIDO,
                     'El código dactilar no coincide con el Registro Civil. Verifica los 10 caracteres del reverso de tu cédula e intenta nuevamente.')
         }
@@ -295,6 +299,14 @@ class SolicitudServicio {
         [resultado: resultado, bloqueada: resultado == 'RECHAZADO', derivadaA: resultado == 'RECHAZADO' ? 'CUMPLIMIENTO' : null,
          cedulaVerificada: cedulaOk, datosValidados: datosOk, codigoDactilarValidado: true,
          listas: listas, solicitud: repo.cabecera(id)]
+    }
+
+    private void registrarAuditoriaKycFallo(String accion, Long idSolicitud, String detalle) {
+        if (auditoriaSeguridad) {
+            auditoriaSeguridad.auditar(UsuarioActual.usuario(), accion, 'SOLICITUD', idSolicitud, detalle, UsuarioActual.ip())
+        } else {
+            bd.auditar(UsuarioActual.usuario(), accion, 'SOLICITUD', idSolicitud, detalle, UsuarioActual.ip())
+        }
     }
 
     // ================================================================ 1.3 Recolección documental

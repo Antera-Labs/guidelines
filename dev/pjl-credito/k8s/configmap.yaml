@@ -10,6 +10,8 @@ data:
   PJL_DB_USER: SCORE_PJL
   PJL_SCORING_ML_URL: http://scoring-ml:8000
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
+  PJL_BIOMETRIA_RP_ID: socio.pjl-credito.coop
+  PJL_BIOMETRIA_ORIGENES: https://socio.pjl-credito.coop
   PJL_WEB_URL: https://trx.pjl-credito.coop
   PJL_APP_URL: https://socio.pjl-credito.coop
   PJL_EXPEDIENTE_DIR: /var/pjl/expediente

@@ -59,6 +59,7 @@ class BiometriaWebAuthnServicio {
     final SocioRepositorio socios
     final JwtEncoder jwt
     final PasswordEncoder passwordEncoder
+    final AuditoriaSeguridad auditoriaSeguridad
     final long minutosJwt
     final String rpId
     final String rpNombre
@@ -70,6 +71,7 @@ class BiometriaWebAuthnServicio {
             SocioRepositorio socios,
             JwtEncoder jwt,
             PasswordEncoder passwordEncoder,
+            AuditoriaSeguridad auditoriaSeguridad,
             @Value('${pjl.jwt.minutos:480}') long minutosJwt,
             @Value('${pjl.biometria.rp-id:localhost}') String rpId,
             @Value('${pjl.biometria.rp-nombre:COAC Padre Julián Lorente}') String rpNombre,
@@ -78,6 +80,7 @@ class BiometriaWebAuthnServicio {
         this.socios = socios
         this.jwt = jwt
         this.passwordEncoder = passwordEncoder
+        this.auditoriaSeguridad = auditoriaSeguridad
         this.minutosJwt = minutosJwt
         this.rpId = rpId?.trim() ?: 'localhost'
         this.rpNombre = rpNombre
@@ -154,11 +157,22 @@ class BiometriaWebAuthnServicio {
         Map<String, Object> u = bd.uno(
                 'SELECT id_usuario, usuario, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND activo = \'S\'',
                 [s: idSocio])
-        if (!u || clave.empty || !passwordEncoder.matches(clave, u.claveHash as String)) {
-            auditarFallo(u?.usuario as String, idSocio, 'REGISTRO_CLAVE_INVALIDA')
+        if (!u) {
+            auditarFallo(null, idSocio, 'REGISTRO_USUARIO_INACTIVO')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Debes confirmar tu clave actual para activar la biometría.')
         }
+        Long idUsuario = (u.idUsuario as Number).longValue()
         if (estaBloqueado(u.bloqueadoHasta)) {
+            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CUENTA_BLOQUEADA')
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
+        }
+        if (clave.empty || !passwordEncoder.matches(clave, u.claveHash as String)) {
+            // OWASP A07 / SEPS-CE Art. 8 num. 8: aplica el mismo tope de 3 fallos en transacción REQUIRES_NEW
+            auditoriaSeguridad.registrarFalloClave(idUsuario)
+            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CLAVE_INVALIDA')
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Debes confirmar tu clave actual para activar la biometría.')
+        }
+        if (!auditoriaSeguridad.aceptarClave(idUsuario)) {
             auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CUENTA_BLOQUEADA')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
         }
@@ -386,7 +400,7 @@ class BiometriaWebAuthnServicio {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer('pjl-core-api').issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutosJwt)))
                 .subject(u.usuario as String)
-                .claim('uid', u.idUsuario).claim('rol', u.rol).claim('nombre', u.nombreCompleto)
+                .claim('idUsuario', u.idUsuario).claim('rol', u.rol).claim('nombre', u.nombreCompleto)
                 .claim('agencia', u.agencia).claim('idSocio', u.idSocio)
                 .claim('amr', 'webauthn_biometric')
                 .build()
@@ -422,12 +436,8 @@ class BiometriaWebAuthnServicio {
             auditarFallo(usuario, idSocio, 'RETO_AUSENTE')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
-        int n = bd.ejecutar('''UPDATE int_reto_webauthn
-                                  SET usado = LOCALTIMESTAMP
-                                WHERE challenge = :ch AND id_socio = :s AND proposito = :p
-                                  AND usado IS NULL AND expira > LOCALTIMESTAMP''',
-                [ch: challenge, s: idSocio, p: proposito])
-        if (n != 1) {
+        // OWASP A09: se consume en transacción REQUIRES_NEW para no revertirse si falla una validación posterior
+        if (!auditoriaSeguridad.consumirReto(challenge, idSocio, proposito)) {
             auditarFallo(usuario, idSocio, 'RETO_EXPIRADO_O_REUSADO')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
@@ -476,7 +486,7 @@ class BiometriaWebAuthnServicio {
 
     private void auditarFallo(String usuario, Long idSocio, String motivo) {
         String actor = usuario ? Cedula.enmascarar(usuario) : (UsuarioActual.usuario() ?: 'anonimo')
-        bd.auditar(actor, 'BIOMETRIA_FALLO', 'CREDENCIAL_WEBAUTHN', idSocio, motivo, UsuarioActual.ip())
+        auditoriaSeguridad.auditar(actor, 'BIOMETRIA_FALLO', 'CREDENCIAL_WEBAUTHN', idSocio, motivo, UsuarioActual.ip())
     }
 
     private static byte[] decodificarB64Url(String valor) {
