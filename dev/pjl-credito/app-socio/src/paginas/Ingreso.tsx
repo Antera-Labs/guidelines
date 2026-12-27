@@ -39,7 +39,7 @@ export function Ingreso() {
     try {
       const r = await ingresarConBiometria(cedula);
       guardarSesion(r.token, r.usuario, r.expiraEn);
-      navegar('/', { replace: true });
+      void navegar('/', { replace: true });
     } catch (err) {
       setError(mensaje(err));
     } finally {
@@ -64,7 +64,7 @@ export function Ingreso() {
         cuerpo: { usuario: cedula, clave, app: 'movil' },
       });
       guardarSesion(r.token, r.usuario, r.expiraEn);
-      navegar('/', { replace: true });
+      void navegar('/', { replace: true });
     } catch (err) {
       setError(mensaje(err));
     } finally {

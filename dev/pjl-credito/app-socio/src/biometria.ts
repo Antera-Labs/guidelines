@@ -41,7 +41,7 @@ function aB64Url(datos: ArrayBuffer | Uint8Array): string {
   const bytes = datos instanceof Uint8Array ? datos : new Uint8Array(datos);
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 }
 
 /** Comprueba si el navegador y dispositivo admiten WebAuthn/FIDO2 con sensor local (huella/rostro). */
