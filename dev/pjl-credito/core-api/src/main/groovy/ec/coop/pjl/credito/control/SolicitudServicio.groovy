@@ -216,14 +216,14 @@ class SolicitudServicio {
 
     // ================================================================ 1.2 Validación de identidad (KYC)
     @Transactional
-    Map validarIdentidad(Long id) {
+    Map validarIdentidad(Long id, Map datos = [:]) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'EN_PROCESO')
         if (idx(s.idSubetapa as String) > idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
         Map socio = socios.porId(s.idSocio as Long)
         String cedula = socio.cedula
 
-        // CU-1.2 (SAD v7): cédula vigente y datos del solicitante (nombres y fecha de nacimiento) contra el Registro Civil
+        // CU-1.2 (SAD v12 / ADR 0009): cédula vigente, datos civiles y código dactilar (filtro knock-out) contra el Registro Civil
         Map rc = externos.registroCivil(cedula) ?: [:]
         Map listas = externos.listasRestrictivas(cedula) ?: [:]
         boolean cedulaOk = rc.estadoCedula == 'VIGENTE'
@@ -231,39 +231,63 @@ class SolicitudServicio {
         boolean nombreOk = Cedula.mismoNombre(rc.nombre as String, "${socio.apellidoPaterno ?: ''} ${socio.apellidoMaterno ?: ''} ${socio.nombres ?: ''}")
         boolean fechaOk = nacimientoRc != null && nacimientoRc == fechaLocal(socio.fechaNacimiento)
         boolean datosOk = nombreOk && fechaOk
+
+        String codigoEnviado = (datos?.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
+        String codigoEsperado = (rc.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
+        boolean tieneCodigoEnviado = codigoEnviado != null && !codigoEnviado.empty
+        if (tieneCodigoEnviado && !BiometriaWebAuthnServicio.formatoCodigoDactilarValido(codigoEnviado)) {
+            throw ErrorNegocio.regla('El código dactilar debe tener exactamente 10 caracteres alfanuméricos.')
+        }
+        boolean dactilarOk = !tieneCodigoEnviado || (codigoEsperado != null && codigoEnviado == codigoEsperado)
+        String dactilarHash = tieneCodigoEnviado ? BiometriaWebAuthnServicio.hashCodigoDactilar(id, codigoEnviado) : null
+        String metodoBiometrico = (datos?.metodoBiometrico as String)?.trim()?.take(40)
+
         boolean listasOk = ['uafe', 'ofac', 'onu'].every { listas[it] == 'SATISFACTORIO' }
-        String resultado = !listasOk ? 'RECHAZADO' : (cedulaOk && datosOk ? 'APROBADO' : 'OBSERVADO')
+        boolean falloKnockout = !listasOk || !dactilarOk
+        String resultado = falloKnockout ? 'RECHAZADO' : (cedulaOk && datosOk ? 'APROBADO' : 'OBSERVADO')
         List<String> diferencias = []
         if (!cedulaOk) diferencias << 'la cédula no está vigente'
         if (!nombreOk) diferencias << 'los nombres no coinciden'
         if (!fechaOk) diferencias << 'la fecha de nacimiento no coincide'
 
+        String obs = null
+        if (!dactilarOk) obs = 'Código dactilar no coincide con el Registro Civil (filtro knock-out ADR 0009).'
+        else if (resultado == 'OBSERVADO') obs = "Registro Civil: ${diferencias.join(', ')}. Requiere verificación presencial.".toString()
+
         bd.ejecutar('DELETE FROM tb_validacion_kyc WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_validacion_kyc', [
             id_solicitud : id, cedula_verificada: cedulaOk, nombre_registro_civil: rc.nombre, fecha_nacimiento_rc: nacimientoRc,
-            datos_validados: datosOk, lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
+            datos_validados: datosOk, codigo_dactilar_validado: tieneCodigoEnviado && dactilarOk,
+            codigo_dactilar_hash: dactilarHash, metodo_biometrico_dispositivo: metodoBiometrico,
+            lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
             lista_onu    : listas.onu ?: 'NO_SATISFACTORIO', resultado: resultado, id_usuario: UsuarioActual.idUsuario(),
-            observaciones: resultado == 'OBSERVADO' ? "Registro Civil: ${diferencias.join(', ')}. Requiere verificación presencial.".toString() : null,
+            observaciones: obs,
         ])
         String actor = UsuarioActual.rol() == 'SOCIO' ? 'Socio (app móvil)' : UsuarioActual.nombre()
         switch (resultado) {
             case 'APROBADO':
                 bd.avanzarEtapa(id, '1.3', 'Identidad verificada',
-                        'Cédula vigente, nombres y fecha de nacimiento confirmados en el Registro Civil, listas UAFE/OFAC/ONU satisfactorias.', actor)
+                        tieneCodigoEnviado
+                                ? 'Cédula vigente, código dactilar y datos confirmados en el Registro Civil, listas UAFE/OFAC/ONU satisfactorias.'
+                                : 'Cédula vigente, nombres y fecha de nacimiento confirmados en el Registro Civil, listas UAFE/OFAC/ONU satisfactorias.', actor)
                 break
             case 'OBSERVADO':
                 bd.avanzarEtapa(id, '1.2', 'Identidad observada', 'No se pudo confirmar tus datos en el Registro Civil. Acércate a tu agencia con tu cédula.', actor)
                 break
             default:
-                // Coincidencia en listas PLA/FT: la solicitud queda bloqueada y derivada a Cumplimiento (SAD Tabla 7.3 → 422)
+                // Coincidencia en listas PLA/FT o fallo knock-out de código dactilar: BLOQUEADA y derivada a Cumplimiento (SAD Tabla 7.3 → 422)
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'BLOQUEADA' WHERE id_solicitud = :id", [id: id])
                 bd.avanzarEtapa(id, '1.2', 'Solicitud bloqueada', 'La solicitud no puede continuar. Tu asesor te explicará las alternativas.', actor)
                 bd.avanzarEtapa(id, '1.2', 'Derivada a Cumplimiento',
-                        'Coincidencia en listas de control PLA/FT (UAFE/OFAC/ONU): revisión del oficial de cumplimiento.', 'Sistema', false)
+                        !dactilarOk
+                                ? 'Código dactilar no coincide con el Registro Civil (filtro knock-out): revisión de cumplimiento.'
+                                : 'Coincidencia en listas de control PLA/FT (UAFE/OFAC/ONU): revisión del oficial de cumplimiento.', 'Sistema', false)
         }
         bd.auditar(UsuarioActual.usuario(), 'KYC', 'SOLICITUD', id, "Resultado ${resultado}", UsuarioActual.ip())
         [resultado: resultado, bloqueada: resultado == 'RECHAZADO', derivadaA: resultado == 'RECHAZADO' ? 'CUMPLIMIENTO' : null,
-         cedulaVerificada: cedulaOk, datosValidados: datosOk, listas: listas, solicitud: repo.cabecera(id)]
+         motivoBloqueo: !dactilarOk ? 'CODIGO_DACTILAR' : (!listasOk ? 'PLA_FT' : null),
+         cedulaVerificada: cedulaOk, datosValidados: datosOk, codigoDactilarValidado: tieneCodigoEnviado && dactilarOk,
+         listas: listas, solicitud: repo.cabecera(id)]
     }
 
     // ================================================================ 1.3 Recolección documental

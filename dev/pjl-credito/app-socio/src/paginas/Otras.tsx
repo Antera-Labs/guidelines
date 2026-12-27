@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Building2, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
+import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
 import { api, leerSesion, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
+import { registrarBiometria, soportaBiometria, verificarBiometriaLopdp } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, salir, useAviso } from '../componentes/Base';
 import { dinero, fechaLarga, pct } from '../formato';
 
@@ -220,6 +221,34 @@ export function Perfil() {
     },
   });
   const s = inicio.data?.socio;
+  const [conBiometria, setConBiometria] = useState(false);
+  useEffect(() => {
+    void soportaBiometria().then(setConBiometria);
+  }, []);
+  const credencialesBio = useQuery({
+    queryKey: ['biometria-credenciales'],
+    queryFn: () =>
+      api<{ idCredencial: number; dispositivo: string; metodoBiometrico: string }[]>(
+        '/auth/biometria/credenciales',
+      ),
+  });
+  const activarBio = useMutation({
+    mutationFn: () => registrarBiometria(),
+    onSuccess: () => {
+      void cliente.invalidateQueries({ queryKey: ['biometria-credenciales'] });
+      aviso('Huella / rostro activado en este dispositivo (WebAuthn/FIDO2).');
+    },
+    onError: (err) => aviso(mensaje(err), 'error'),
+  });
+  const confirmarLopdpBio = useMutation({
+    mutationFn: (idConsentimiento: number) => verificarBiometriaLopdp(idConsentimiento),
+    onSuccess: () => {
+      void cliente.invalidateQueries({ queryKey: ['consentimientos'] });
+      void cliente.invalidateQueries({ queryKey: ['inicio'] });
+      aviso('Consentimiento LOPDP confirmado con biometría local.');
+    },
+    onError: (err) => aviso(mensaje(err), 'error'),
+  });
 
   return (
     <div className="pagina">
@@ -250,6 +279,44 @@ export function Perfil() {
         </section>
       )}
 
+      <section className="pila" aria-labelledby="t-bio">
+        <h2 id="t-bio" className="titulo-seccion">
+          Biometría del dispositivo (Huella / Rostro)
+        </h2>
+        <div className="tarjeta pila">
+          <p className="suave">
+            Tu huella o rostro nunca sale de tu teléfono (WebAuthn/FIDO2 · Art. 25 LOPDP). Solo
+            guardamos una clave pública del dispositivo.
+          </p>
+          {credencialesBio.data?.length ? (
+            <p className="muted">
+              Dispositivo activo: <strong>{credencialesBio.data[0].dispositivo}</strong>
+            </p>
+          ) : (
+            <p className="muted">Aún no has activado el acceso biométrico en este dispositivo.</p>
+          )}
+          {conBiometria ? (
+            <button
+              type="button"
+              className="btn btn-primario btn-bloque"
+              disabled={activarBio.isPending}
+              onClick={() => activarBio.mutate()}
+            >
+              <Fingerprint size={18} aria-hidden />{' '}
+              {activarBio.isPending
+                ? 'Esperando sensor…'
+                : credencialesBio.data?.length
+                  ? 'Registrar otro dispositivo'
+                  : 'Activar huella o rostro'}
+            </button>
+          ) : (
+            <p className="muted">
+              Este navegador no reporta sensor biométrico local; puedes seguir usando tu clave.
+            </p>
+          )}
+        </div>
+      </section>
+
       <section id="autorizaciones" className="pila" aria-labelledby="t-aut">
         <h2 id="t-aut" className="titulo-seccion">
           Autorizaciones de datos (LOPDP)
@@ -276,13 +343,25 @@ export function Perfil() {
                   </span>
                 </span>
                 {!c.revocado && (
-                  <button
-                    type="button"
-                    className="btn btn-chico btn-peligro"
-                    onClick={() => setRevocar(c)}
-                  >
-                    Revocar
-                  </button>
+                  <div className="pila">
+                    {conBiometria && !!credencialesBio.data?.length && (
+                      <button
+                        type="button"
+                        className="btn btn-chico"
+                        disabled={confirmarLopdpBio.isPending}
+                        onClick={() => confirmarLopdpBio.mutate(c.idConsentimiento)}
+                      >
+                        <Fingerprint size={14} aria-hidden /> Confirmar
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-chico btn-peligro"
+                      onClick={() => setRevocar(c)}
+                    >
+                      Revocar
+                    </button>
+                  </div>
                 )}
               </li>
             ))}

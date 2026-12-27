@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Eye, EyeOff, Calculator } from 'lucide-react';
+import { Eye, EyeOff, Calculator, Fingerprint } from 'lucide-react';
 import { api, guardarSesion, mensaje, type Usuario } from '../api';
+import { ingresarConBiometria, soportaBiometria } from '../biometria';
 import { CampoMarca } from '../componentes/Base';
 
 export function Ingreso() {
@@ -12,16 +13,39 @@ export function Ingreso() {
   const [ver, setVer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [conBiometria, setConBiometria] = useState(false);
   const [demo, setDemo] = useState<{
     clave: string;
-    socio: { usuario: string; nombre: string };
+    socio: { usuario: string; nombre: string; codigoDactilar?: string };
   } | null>(null);
   // Cuenta de demostración: solo existe cuando el backend corre con el perfil "simulador"
   useEffect(() => {
-    api<{ clave: string; socio: { usuario: string; nombre: string } }>('/auth/demo')
+    void soportaBiometria().then(setConBiometria);
+    void api<{
+      clave: string;
+      socio: { usuario: string; nombre: string; codigoDactilar?: string };
+    }>('/auth/demo')
       .then(setDemo)
       .catch(() => setDemo(null));
   }, []);
+
+  async function ingresarBiometria() {
+    if (!/^\d{10}$/.test(cedula)) {
+      setError('Escribe tu cédula de 10 dígitos para ingresar con huella o rostro.');
+      return;
+    }
+    setCargando(true);
+    setError(null);
+    try {
+      const r = await ingresarConBiometria(cedula);
+      guardarSesion(r.token, r.usuario, r.expiraEn);
+      navegar('/', { replace: true });
+    } catch (err) {
+      setError(mensaje(err));
+    } finally {
+      setCargando(false);
+    }
+  }
 
   async function ingresar(e: FormEvent) {
     e.preventDefault();
@@ -101,6 +125,16 @@ export function Ingreso() {
           <button className="btn btn-primario btn-bloque" type="submit" disabled={cargando}>
             {cargando ? 'Verificando…' : 'Ingresar'}
           </button>
+          {conBiometria && (
+            <button
+              className="btn btn-bloque"
+              type="button"
+              disabled={cargando}
+              onClick={() => void ingresarBiometria()}
+            >
+              <Fingerprint size={18} aria-hidden /> Ingresar con huella o rostro
+            </button>
+          )}
         </form>
         <Link to="/simulador" className="btn btn-fantasma btn-bloque">
           <Calculator size={18} aria-hidden /> Simular un crédito sin ingresar

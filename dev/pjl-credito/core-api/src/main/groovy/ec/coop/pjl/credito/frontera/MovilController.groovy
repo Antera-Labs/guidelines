@@ -70,7 +70,7 @@ class MovilController {
          cuentas       : c?.cuentas ?: [],
          creditos      : repoCartera.cartera([idSocio: id]),
          solicitudes   : repoSolicitudes.bandeja([idSocio: id, activas: true]),
-         consentimiento: socios.consentimientoVigente(id)?.subMap(['idConsentimiento', 'fechaOtorgamiento', 'vigenteHasta']),
+         consentimiento: socios.consentimientoVigente(id)?.subMap(['idConsentimiento', 'fechaOtorgamiento', 'vigenteHasta', 'verificadoBiometria', 'metodoVerificacion']),
          avisos        : info.avisos().avisos]
     }
 
@@ -80,7 +80,8 @@ class MovilController {
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id), kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados']),
+        s + [condicion: repoSolicitudes.condicion(id), documentos: repoSolicitudes.documentos(id),
+             kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
              lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
     }
 
@@ -110,14 +111,16 @@ class MovilController {
     }
 
     @PostMapping('/solicitudes/{id}/kyc')
-    ResponseEntity<Map> identidad(@PathVariable Long id) {
+    ResponseEntity<Map> identidad(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         propia(id)
         // Al socio solo se le informa el resultado: el detalle de las listas PLA/FT queda para el personal.
-        Map r = solicitudes.validarIdentidad(id)
-        if (!r.bloqueada) return ResponseEntity.ok(r.subMap(['resultado', 'datosValidados']))
-        // SAD Tabla 7.3: 422 y solicitud bloqueada; al socio no se le revela la lista ni el motivo
-        ResponseEntity.unprocessableEntity().body([codigo: CodigoError.REVISION_CUMPLIMIENTO, resultado: 'RECHAZADO',
-                mensaje: 'Tu solicitud necesita una revisión adicional. Tu asesor se comunicará contigo.'])
+        Map r = solicitudes.validarIdentidad(id, datos ?: [:])
+        if (!r.bloqueada) return ResponseEntity.ok(r.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']))
+        // SAD Tabla 7.3 / ADR 0009: 422 y solicitud bloqueada; al socio no se le revela la lista
+        String msg = r.motivoBloqueo == 'CODIGO_DACTILAR'
+                ? 'El código dactilar no coincide con el Registro Civil. Verifica los 10 caracteres del reverso de tu cédula.'
+                : 'Tu solicitud necesita una revisión adicional. Tu asesor se comunicará contigo.'
+        ResponseEntity.unprocessableEntity().body([codigo: CodigoError.REVISION_CUMPLIMIENTO, resultado: 'RECHAZADO', mensaje: msg])
     }
 
     /** SD-05 [cliente rechaza]: el socio rechaza las condiciones o retira su solicitud (estado DESISTIDA). */

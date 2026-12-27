@@ -45,14 +45,20 @@ export function Solicitud() {
   const clave = ['solicitud', Number(id)];
   const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
+  const [codigoDactilar, setCodigoDactilar] = useState('');
   const refrescar = () => {
-    cliente.invalidateQueries({ queryKey: clave });
-    cliente.invalidateQueries({ queryKey: ['inicio'] });
+    void cliente.invalidateQueries({ queryKey: clave });
+    void cliente.invalidateQueries({ queryKey: ['inicio'] });
   };
 
   const identidad = useMutation({
     mutationFn: () =>
-      api<{ resultado: string }>(`/movil/solicitudes/${id}/kyc`, { metodo: 'POST' }),
+      api<{ resultado: string; codigoDactilarValidado?: boolean }>(`/movil/solicitudes/${id}/kyc`, {
+        metodo: 'POST',
+        cuerpo: codigoDactilar.trim()
+          ? { codigoDactilar: codigoDactilar.trim().toUpperCase() }
+          : undefined,
+      }),
     // 422: la solicitud quedó bloqueada (revisión de cumplimiento); el estado nuevo se vuelve a leer
     onError: () => refrescar(),
     onSuccess: (r) => {
@@ -148,6 +154,8 @@ export function Solicitud() {
                 onIdentidad={() => identidad.mutate()}
                 onEnviar={() => envio.mutate()}
                 onOferta={() => setOfertaAbierta(true)}
+                codigoDactilar={codigoDactilar}
+                onCodigoDactilar={setCodigoDactilar}
                 ocupado={identidad.isPending || envio.isPending}
                 alSubir={refrescar}
               />
@@ -247,6 +255,8 @@ function PasoSiguiente({
   onIdentidad,
   onEnviar,
   onOferta,
+  codigoDactilar,
+  onCodigoDactilar,
   ocupado,
   alSubir,
 }: {
@@ -254,6 +264,8 @@ function PasoSiguiente({
   onIdentidad: () => void;
   onEnviar: () => void;
   onOferta: () => void;
+  codigoDactilar: string;
+  onCodigoDactilar: (v: string) => void;
   ocupado: boolean;
   alSubir: () => void;
 }) {
@@ -337,16 +349,35 @@ function PasoSiguiente({
     );
   }
   if (sub === '1.1' || sub === '1.2') {
+    const listoDactilar = !codigoDactilar.trim() || /^[A-Z0-9]{10}$/.test(codigoDactilar.trim());
     return (
       <>
         <Texto
           t="Verifica tu identidad"
-          d="Confirmamos tu cédula, tus nombres y tu fecha de nacimiento en el Registro Civil y revisamos listas de control. Toma menos de un minuto."
+          d="Confirmamos tu cédula, código dactilar (10 caracteres en el reverso de tu cédula) y datos en el Registro Civil y listas de control."
         />
+        <label className="campo">
+          <span>Código dactilar (reverso de la cédula)</span>
+          <input
+            className="entrada"
+            maxLength={10}
+            autoCapitalize="characters"
+            placeholder="Ej. V1234E5678"
+            value={codigoDactilar}
+            onChange={(e) =>
+              onCodigoDactilar(
+                e.target.value
+                  .toUpperCase()
+                  .replace(/[^A-Z0-9]/g, '')
+                  .slice(0, 10),
+              )
+            }
+          />
+        </label>
         <button
           type="button"
           className="btn btn-primario btn-bloque btn-grande"
-          disabled={ocupado}
+          disabled={ocupado || !listoDactilar}
           onClick={onIdentidad}
         >
           <IdCard size={20} aria-hidden /> {ocupado ? 'Verificando…' : 'Verificar mis datos'}
