@@ -100,7 +100,7 @@ class BiometriaWebAuthnServicio {
             idSocio  : idSocio,
             proposito: 'REGISTRO',
             expira   : Instant.now().plusSeconds(TTL_CHALLENGE_SEG),
-        ] as Map<String, Object>
+        ]
         limpiarRetosVencidos()
 
         List<Map> existentes = credencialesActivas(idSocio)
@@ -125,7 +125,7 @@ class BiometriaWebAuthnServicio {
                 userVerification       : 'required',
             ],
             excludeCredentials    : existentes.collect { Map c -> [id: c.credentialId, type: 'public-key'] },
-        ] as Map<String, Object>
+        ]
     }
 
     /** Paso 2 de registro: valida challenge y persiste únicamente la clave pública en Oracle. */
@@ -160,7 +160,7 @@ class BiometriaWebAuthnServicio {
         ], 'ID_CREDENCIAL')
         bd.auditar(UsuarioActual.usuario(), 'WEBAUTHN_REGISTRO', 'SOCIO', idSocio,
                 "Credencial ${idCred} (${metodo})", UsuarioActual.ip())
-        [idCredencial: idCred, credentialId: credentialId, metodoBiometrico: metodo, dispositivo: dispositivo] as Map<String, Object>
+        [idCredencial: idCred, credentialId: credentialId, metodoBiometrico: metodo, dispositivo: dispositivo]
     }
 
     /** Paso 1 de verificación: genera challenge de un solo uso para LOGIN o step-up CONSENTIMIENTO_LOPDP. */
@@ -189,7 +189,7 @@ class BiometriaWebAuthnServicio {
             idSocio  : idSocio,
             proposito: prop,
             expira   : Instant.now().plusSeconds(TTL_CHALLENGE_SEG),
-        ] as Map<String, Object>
+        ]
         limpiarRetosVencidos()
 
         [
@@ -199,7 +199,7 @@ class BiometriaWebAuthnServicio {
             userVerification: 'required',
             proposito       : prop,
             allowCredentials: creds.collect { Map c -> [id: c.credentialId, type: 'public-key'] },
-        ] as Map<String, Object>
+        ]
     }
 
     /** Paso 2 de verificación: valida la aserción WebAuthn/FIDO2 y emite JWT RS256 o marca LOPDP verificado. */
@@ -271,7 +271,7 @@ class BiometriaWebAuthnServicio {
             }
             bd.auditar(UsuarioActual.usuario(), 'LOPDP_BIOMETRIA_OK', 'SOCIO', idSocio,
                     "Consentimiento ${idC ?: 'pendiente'} (${cred.metodoBiometrico})", UsuarioActual.ip())
-            return [verificadoBiometria: true, metodoVerificacion: cred.metodoBiometrico, idConsentimiento: idC] as Map<String, Object>
+            return [verificadoBiometria: true, metodoVerificacion: cred.metodoBiometrico, idConsentimiento: idC]
         }
 
         // Propósito LOGIN: emitir JWT RS256 para el socio
@@ -303,7 +303,7 @@ class BiometriaWebAuthnServicio {
                 agencia: u.agencia,
                 idSocio: u.idSocio,
             ],
-        ] as Map<String, Object>
+        ]
     }
 
     List<Map> credencialesActivas(Long idSocio) {

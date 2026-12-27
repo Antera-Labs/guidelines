@@ -81,7 +81,8 @@ def endpoints_core():
 
 def regla_url(metodo, ruta):
     if (metodo, ruta) in {("POST", "/api/v1/auth/login"), ("GET", "/api/v1/auth/demo")} or \
-            (metodo == "POST" and ruta.startswith("/api/v1/auth/recuperar")) or ruta.startswith("/api/v1/info/"):
+            (metodo == "POST" and (ruta.startswith("/api/v1/auth/recuperar") or ruta.startswith("/api/v1/auth/biometria/verificar/"))) or \
+            ruta.startswith("/api/v1/info/"):
         return {"publico"}
     if ruta.startswith("/api/v1/movil/"):
         return {"SOCIO"}

@@ -399,7 +399,7 @@ tb_credito --> tb_cuota'''.splitlines()] + ['legend bottom', 'Los adaptadores lo
 #  Modelo entidad-relación (todas las tablas; la cardinalidad sale de las claves foráneas)
 # ---------------------------------------------------------------------------------------------------------------------
 
-ER_1 = [['tb_recuperacion_clave', 'tb_usuario', 'tb_socio'], ['tb_etapa', 'tb_solicitud_credito', 'tb_consentimiento_lopdp'],
+ER_1 = [['tb_recuperacion_clave', 'tb_usuario', 'tb_socio', 'tb_credencial_webauthn'], ['tb_etapa', 'tb_solicitud_credito', 'tb_consentimiento_lopdp'],
         ['tb_subetapa', 'tb_historial_solicitud', 'tb_producto_credito']]
 ER_2 = [['tb_actividad_economica', 'tb_conyuge', 'tb_referencia', 'tb_bien'], ['tb_consulta_externa', 'tb_solicitud_credito', 'tb_situacion_financiera'],
         ['tb_validacion_kyc', 'tb_documento', 'tb_datos_internos', 'tb_feature_vector_local']]
@@ -407,7 +407,7 @@ ER_3 = [['tb_evaluacion', 'tb_solicitud_credito', 'tb_condicion_credito'], ['tb_
         ['tb_provision', 'tb_cuota', 'tb_alerta_cartera', 'tb_gestion_cobranza'], ['par_definicion', 'par_valor', 'int_mensaje_salida'], ['rep_diario', 'tb_auditoria']]
 CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'tb_socio': ['identificacion', 'nombres_completos', 'estado'], 'tb_usuario': ['usuario', 'rol', 'clave_hash'], 'tb_recuperacion_clave': ['hash_token', 'expira'],
-    'tb_consentimiento_lopdp': ['firma_hash', 'vigente_hasta', 'revocado'], 'tb_producto_credito': ['codigo', 'subsegmento', 'tasa_referencial', 'parametros_json'],
+    'tb_consentimiento_lopdp': ['firma_hash', 'vigente_hasta', 'revocado'], 'tb_credencial_webauthn': ['credential_id', 'algoritmo', 'metodo_biometrico', 'activa'], 'tb_producto_credito': ['codigo', 'subsegmento', 'tasa_referencial', 'parametros_json'],
     'tb_etapa': ['nombre', 'caso_uso'], 'tb_subetapa': ['nombre', 'automatica'], 'tb_solicitud_credito': ['monto_solicitado', 'plazo_meses', 'tipo_operacion', 'estado', 'dictamen'],
     'tb_actividad_economica': ['condicion', 'sector'], 'tb_conyuge': ['cedula'], 'tb_referencia': ['tipo', 'nombre'], 'tb_bien': ['tipo', 'valor_comercial'],
     'tb_situacion_financiera': ['total_ingresos', 'total_egresos', 'patrimonio'], 'tb_validacion_kyc': ['datos_validados', 'resultado'],

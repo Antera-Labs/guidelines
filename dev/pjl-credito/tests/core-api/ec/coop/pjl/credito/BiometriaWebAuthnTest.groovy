@@ -1,5 +1,12 @@
 package ec.coop.pjl.credito
 
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertNotEquals
+import static org.junit.jupiter.api.Assertions.assertNotNull
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
@@ -19,13 +26,6 @@ import java.security.Signature
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 import java.security.spec.ECGenParameterSpec
-
-import static org.junit.jupiter.api.Assertions.assertEquals
-import static org.junit.jupiter.api.Assertions.assertFalse
-import static org.junit.jupiter.api.Assertions.assertNotEquals
-import static org.junit.jupiter.api.Assertions.assertNotNull
-import static org.junit.jupiter.api.Assertions.assertThrows
-import static org.junit.jupiter.api.Assertions.assertTrue
 
 class BiometriaWebAuthnTest {
 
@@ -71,7 +71,8 @@ class BiometriaWebAuthnTest {
             Map<String, Object> uno(String sql, Map params = [:]) {
                 if (sql.contains('tb_credencial_webauthn')) return creds.find { it.credentialId == params.cid }
                 if (sql.contains('tb_usuario')) {
-                    return [idUsuario: 9L, usuario: '1145525752', nombreCompleto: 'María Fernanda', rol: 'SOCIO', agencia: 'Matriz', idSocio: 1L] as Map<String, Object>
+                    Map<String, Object> u = [idUsuario: 9L, usuario: '1145525752', nombreCompleto: 'María Fernanda', rol: 'SOCIO', agencia: 'Matriz', idSocio: 1L]
+                    return u
                 }
                 null
             }
@@ -87,7 +88,7 @@ class BiometriaWebAuthnTest {
 
             @Override
             Long insertar(String tabla, Map vals, String pk) {
-                creds << ([
+                Map<String, Object> fila = [
                     idCredencial    : 1L,
                     idSocio         : vals.id_socio,
                     credentialId    : vals.credential_id,
@@ -95,7 +96,8 @@ class BiometriaWebAuthnTest {
                     algoritmo       : vals.algoritmo,
                     signCount       : vals.sign_count,
                     metodoBiometrico: vals.metodo_biometrico,
-                ] as Map<String, Object>)
+                ]
+                creds << fila
                 1L
             }
 
