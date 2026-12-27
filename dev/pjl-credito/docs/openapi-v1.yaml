@@ -2330,6 +2330,13 @@ paths:
           required: true
           schema:
             type: "integer"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+            pattern: "^[A-Za-z0-9-]{16,64}$"
+          description: "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez."
       requestBody:
         required: true
         content:
@@ -2356,13 +2363,19 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Estado no admite la acción"
+          description: "Otro pago del crédito está en curso: se repite con la misma clave"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: "El core no respondió: se repite con la misma clave"
           content:
             "application/problem+json":
               schema:

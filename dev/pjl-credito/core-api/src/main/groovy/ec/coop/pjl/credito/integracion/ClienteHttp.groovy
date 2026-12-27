@@ -130,7 +130,7 @@ class Interruptor {
  * Idempotency-Key (la referencia de la operación) para que el sistema externo descarte duplicados, pero el contrato
  * institucional de idempotencia del core no está publicado (10-dependencias-y-bloqueos.md) y un reintento ciego
  * podría acreditar dos veces. Esas fallas suben como ErrorIntegracion (502) y la operación se repite desde el
- * proceso de negocio, que sí es idempotente (desembolso con 409 ante duplicado).
+ * proceso de negocio, que sí es idempotente (desembolso con 409 ante duplicado; pago desde la app con la misma referencia).
  */
 @Slf4j
 abstract class ClienteHttp {
@@ -255,7 +255,7 @@ abstract class ClienteHttp {
             interruptor.exito()
             medir(inicio, 'ok')
             return r
-        } catch (HttpClientErrorException.UnprocessableEntity e) {
+        } catch (HttpClientErrorException.UnprocessableContent e) {
             interruptor.exito()                          // el sistema respondió: es un rechazo de negocio
             medir(inicio, 'rechazo_negocio')
             def detalle = e.getResponseBodyAs(Map)?.detail ?: e.message

@@ -89,40 +89,49 @@ class CarteraServicio {
     }
 
     /**
-     * Pago de cuota. Canal MOVIL: primero se debita la cuenta de ahorros en el core (API) y luego
-     * se registra la transacción en Oracle; si Oracle falla se reversa el débito (compensación).
+     * Pago de cuota. Canal MOVIL: se registra en Oracle y, al final de la misma transacción, se debita la cuenta de
+     * ahorros en el core. Si el core rechaza o no responde, Oracle se deshace y no queda nada que reversar.
+     *
+     * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya
+     * registrado o, si el core cobró y no se alcanzó a registrar, repite el débito con la misma Idempotency-Key.
      */
-    // CatchException: la compensación (reversar el débito ya hecho en el core) debe
-    // correr ante cualquier falla al registrar el pago, incluidas las excepciones
-    // checked que Groovy deja pasar; la excepción se vuelve a lanzar intacta.
-    @SuppressWarnings('CatchException')
-    @Transactional
-    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null) {
+    // rollbackFor: el registro va antes del débito, así que ninguna falla puede confirmar un pago sin cobro, tampoco
+    // las excepciones checked que Groovy deja pasar.
+    @Transactional(rollbackFor = Exception)
+    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null) {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
         if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
         monto = monto.setScale(2, RoundingMode.HALF_UP)
-        String referencia = "${canal == 'MOVIL' ? 'APP' : 'VEN'}-${System.currentTimeMillis().toString().takeRight(9)}"
-        String cuenta = null
-        if (canal == 'MOVIL') {
-            Map socio = socios.porId(cr.idSocio as Long)
-            cuenta = ((core.socio(socio.cedula as String)?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
-            if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
-            core.debitar(cuenta, monto, referencia)
-        }
-        try {
-            def r = bd.llamar('pkg_credito.registrar_pago', [idCredito, monto, canal, referencia, UsuarioActual.nombre().take(40)], [Bd.NUMERO])
-            bd.auditar(UsuarioActual.usuario(), 'PAGO', 'CREDITO', idCredito, "Pago ${monto} canal ${canal}", UsuarioActual.ip())
-            contabilidad?.pago((r[0] as Number).longValue())
-            [idPago: (r[0] as Number).longValue(), referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
-        } catch (Exception e) {
-            if (cuenta) {
-                log.warn('Reversando débito {} por fallo al registrar el pago', referencia)
-                core.acreditar(cuenta, monto, "REV-${referencia}")
-            }
-            throw e
-        }
+        if (canal != 'MOVIL') return registrarPago(idCredito, monto, canal, "VEN-${System.currentTimeMillis().toString().takeRight(9)}")
+
+        String referencia = referenciaApp(idCredito, monto, clave)
+        repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
+        Map previo = repo.pago(idCredito, referencia)
+        if (previo) return [idPago: previo.idPago, referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
+
+        Map socio = socios.porId(cr.idSocio as Long)
+        String cuenta = ((core.socio(socio.cedula as String)?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
+        if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
+        Map pago = registrarPago(idCredito, monto, canal, referencia)
+        core.debitar(cuenta, monto, referencia)   // siempre al final: después de cobrar no debe quedar nada que pueda fallar
+        pago
+    }
+
+    private Map registrarPago(Long idCredito, BigDecimal monto, String canal, String referencia) {
+        def r = bd.llamar('pkg_credito.registrar_pago', [idCredito, monto, canal, referencia, UsuarioActual.nombre().take(40)], [Bd.NUMERO])
+        Long idPago = (r[0] as Number).longValue()
+        bd.auditar(UsuarioActual.usuario(), 'PAGO', 'CREDITO', idCredito, "Pago ${monto} canal ${canal}", UsuarioActual.ip())
+        contabilidad?.pago(idPago)
+        [idPago: idPago, referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
+    }
+
+    /** Misma clave, crédito y monto → misma referencia. Con otro monto es otro pago: lo cobrado y lo registrado siempre coinciden. */
+    private static String referenciaApp(Long idCredito, BigDecimal monto, String clave) {
+        if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('No pudimos identificar tu pago. Actualiza la app e intenta de nuevo.')
+        byte[] huella = MessageDigest.getInstance('SHA-256').digest("${idCredito}|${monto.toPlainString()}|${clave}".getBytes('UTF-8'))
+        "APP-${huella.encodeHex().toString().take(16).toUpperCase()}"
     }
 
     /**

@@ -21,6 +21,8 @@ los estados, los efectos laterales y la auditoría:
      movimiento contable del desembolso con partida doble (INT-06, por concepto y sin plan de cuentas institucional)
   L. Controles financieros: mora propia vigente (CU-3.1), Monto Esperado acotado al neto (CU-5.3) y garantía respaldada (CU-1.3)
   K. Auditoría de solo inserción: UPDATE, DELETE y TRUNCATE sobre tb_auditoria rechazados en Oracle (SQL directo)
+  N. Pago desde la app: con la misma Idempotency-Key se cobra y se registra una sola vez (reintento, envíos simultáneos,
+     cobro del core sin registrar) y sin saldo no queda nada en Oracle
   M. Contraoferta del Nanocrédito con el plazo del nivel (Bronce, 3 meses): respeta la carga financiera o rechaza por capacidad;
      un fallo permanente de la evaluación se intenta 3 veces y espera a una persona (requiere --programador-rapido)
 
@@ -45,6 +47,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -719,6 +722,63 @@ END;
     comprobar("Auditoría de solo inserción: ningún registro cambió tras los intentos",
               filas_despues is not None and filas_antes is not None and int(filas_despues) >= int(filas_antes),
               f"{filas_antes} → {filas_despues}")
+
+    # =========================================================== N. pago desde la app: se cobra y se registra una sola vez (US-39)
+    pagador = None
+    for ced, cred in bd.filas("""SELECT u.usuario, MIN(c.id_credito) FROM tb_usuario u JOIN tb_credito c ON c.id_socio = u.id_socio
+                                 WHERE u.rol = 'SOCIO' AND u.activo = 'S' AND c.estado = 'VIGENTE' AND c.saldo_capital > 100 GROUP BY u.usuario ORDER BY 1"""):
+        cta = next((c for c in (api.llamar("GET", f"{a.api}/sim/core/socios/{ced}")[1] or {}).get("cuentas", []) if c["tipo"] == "AHORRO_VISTA"), None)
+        if cta and float(cta["saldo"]) >= 50:
+            pagador = (ced, cred, cta["numero"])
+            break
+    if not pagador:
+        omitir("Pago único desde la app", "ningún socio con acceso tiene un crédito vigente y saldo en ahorros")
+    else:
+        ced_p, cred_p, cta_p = pagador
+        t_pago = api.login(ced_p, clave, app="movil")
+
+        def estado_pago() -> tuple[float, int]:
+            cuentas = api.llamar("GET", f"{a.api}/sim/core/socios/{ced_p}")[1]["cuentas"]
+            return (round(next(float(c["saldo"]) for c in cuentas if c["numero"] == cta_p), 2),
+                    int(bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {cred_p}")))
+
+        def pagar(llave: str | None, monto: float = 5) -> tuple[int, dict]:
+            return api.llamar("POST", f"/movil/creditos/{cred_p}/pagos", t_pago, {"monto": monto}, cabeceras={"Idempotency-Key": llave} if llave else None)
+
+        saldo_0, pagos_0 = estado_pago()
+        st, _ = pagar(None)
+        comprobar("Pago desde la app sin Idempotency-Key → 422 sin cobro", st == 422 and estado_pago() == (saldo_0, pagos_0), str(st))
+        llave = str(uuid.uuid4())
+        (st, p1), (st_2, p2) = pagar(llave), pagar(llave)
+        comprobar("Pago repetido con la misma clave: mismo comprobante, un cobro y un registro",
+                  (st, st_2) == (200, 200) and (p1["idPago"], p1["referencia"]) == (p2["idPago"], p2["referencia"])
+                  and estado_pago() == (round(saldo_0 - 5, 2), pagos_0 + 1), f"{st} {st_2} {estado_pago()} desde {(saldo_0, pagos_0)}")
+        llave = str(uuid.uuid4())
+        with cf.ThreadPoolExecutor(5) as ex:
+            rs = list(ex.map(lambda _: pagar(llave), range(5)))
+        comprobar("Cinco envíos simultáneos del mismo pago: un cobro y un registro",
+                  {s for s, _ in rs} <= {200, 409} and len({r["idPago"] for s, r in rs if s == 200}) == 1
+                  and estado_pago() == (round(saldo_0 - 10, 2), pagos_0 + 2), f"{[s for s, _ in rs]} {estado_pago()}")
+        # El core cobró, pero core-api cayó antes de registrarlo: el débito ya está hecho con la referencia de esa clave
+        llave = str(uuid.uuid4())
+        ref = "APP-" + hashlib.sha256(f"{cred_p}|5.00|{llave}".encode()).hexdigest()[:16].upper()
+        api.llamar("POST", f"{a.api}/sim/core/cuentas/{cta_p}/debitos", cuerpo={"monto": 5, "referencia": ref}, cabeceras={"Idempotency-Key": f"DEB-{ref}"})
+        cobrado = estado_pago()
+        st, p1 = pagar(llave)
+        comprobar("Cobro del core sin registrar: el reintento lo registra sin volver a cobrar",
+                  st == 200 and p1["referencia"] == ref and cobrado == (round(saldo_0 - 15, 2), pagos_0 + 2)
+                  and estado_pago() == (round(saldo_0 - 15, 2), pagos_0 + 3), f"{st} {cobrado} {estado_pago()}")
+        # Sin saldo: el core rechaza después de registrar en Oracle y la transacción se deshace completa
+        api.llamar("POST", f"{a.api}/sim/core/cuentas/{cta_p}/debitos", cuerpo={"monto": round(saldo_0 - 16, 2), "referencia": "E2E"})
+        foto = f"""SELECT c.saldo_capital, (SELECT SUM(capital_pagado + interes_pagado + mora_pagada) FROM tb_cuota q WHERE q.id_credito = c.id_credito),
+                          (SELECT COUNT(*) FROM tb_auditoria x WHERE x.accion = 'PAGO' AND x.id_entidad = '{cred_p}') FROM tb_credito c WHERE c.id_credito = {cred_p}"""
+        antes_n = (estado_pago(), bd.filas(foto))
+        st, r = pagar(str(uuid.uuid4()))
+        api.llamar("POST", f"{a.api}/sim/core/cuentas/{cta_p}/acreditaciones", cuerpo={"monto": round(saldo_0 - 1, 2), "referencia": "E2E"})
+        comprobar("Pago sin saldo → 422 y Oracle queda igual (pago, cuotas, saldo y auditoría)",
+                  st == 422 and antes_n[1] == bd.filas(foto) and antes_n[0][1] == estado_pago()[1], f"{st} {r.get('detail')} {antes_n}")
+        st, _ = pagar(str(uuid.uuid4()), 9_999_999)
+        comprobar("Pago mayor que lo adeudado → 422 sin tocar la cuenta", st == 422 and estado_pago() == (saldo_0, pagos_0 + 3), f"{st} {estado_pago()}")
 
     # =========================================================== E. respaldo KISS GLM v15
     def socio_libre() -> str:

@@ -56,10 +56,15 @@ export function cerrarSesion(): void {
 
 export async function api<T>(
   ruta: string,
-  opciones: { metodo?: string; cuerpo?: unknown; formulario?: FormData } = {},
+  opciones: {
+    metodo?: string;
+    cuerpo?: unknown;
+    formulario?: FormData;
+    cabeceras?: Record<string, string>;
+  } = {},
 ): Promise<T> {
   const sesion = leerSesion();
-  const cabeceras: Record<string, string> = {};
+  const cabeceras: Record<string, string> = { ...opciones.cabeceras };
   if (sesion) cabeceras.Authorization = `Bearer ${sesion.token}`;
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
   let r: Response;

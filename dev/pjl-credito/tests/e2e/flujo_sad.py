@@ -40,9 +40,9 @@ class Api:
     def __init__(self, base: str):
         self.base = base.rstrip("/")
 
-    def llamar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None):
+    def llamar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None, cabeceras: dict | None = None):
         url = ruta if ruta.startswith("http") else f"{self.base}/api/v1{ruta}"
-        cab = {"Accept": "application/json"}
+        cab = {"Accept": "application/json", **(cabeceras or {})}
         datos = None
         if token:
             cab["Authorization"] = f"Bearer {token}"

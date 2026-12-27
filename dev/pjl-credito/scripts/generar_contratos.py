@@ -29,6 +29,14 @@ EXTRA = {
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada o desembolso duplicado"},
+    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso: se repite con la misma clave",
+                                             "502": "El core no respondió: se repite con la misma clave"},
+}
+# Cabeceras propias de una operación
+CABECERAS = {
+    ("post", "/movil/creditos/{id}/pagos"): [{
+        "name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string", "pattern": "^[A-Za-z0-9-]{16,64}$"},
+        "description": "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez."}],
 }
 
 
@@ -165,7 +173,7 @@ rutas = {}
 for m, r, t, s, roles, cuerpo, codigo, sd in E:
     op = {"tags": [t], "summary": s, "description": f"Roles: {roles}." + (f" Diagrama: {sd}." if sd else "")}
     params = [{"name": p, "in": "path", "required": True, "schema": {"type": "integer" if p.startswith("id") else "string"}}
-              for p in [x.strip("{}") for x in r.split("/") if x.startswith("{")]]
+              for p in [x.strip("{}") for x in r.split("/") if x.startswith("{")]] + CABECERAS.get((m, r), [])
     if params:
         op["parameters"] = params
     if roles == "público":

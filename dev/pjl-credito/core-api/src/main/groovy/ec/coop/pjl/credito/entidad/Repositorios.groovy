@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.entidad
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import groovy.transform.CompileStatic
+import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.stereotype.Repository
 
 /** Lecturas del Value Stream: siempre desde vistas V_*. */
@@ -137,6 +138,19 @@ class CarteraRepositorio {
     List<Map> tabla(Long id) { bd.lista('SELECT * FROM v_tabla_amortizacion WHERE id_credito = :id ORDER BY numero', [id: id]) }
 
     List<Map> pagos(Long id) { bd.lista('SELECT * FROM tb_pago WHERE id_credito = :id ORDER BY fecha_pago DESC', [id: id]) }
+
+    Map pago(Long idCredito, String referencia) {
+        bd.uno('SELECT * FROM tb_pago WHERE id_credito = :id AND referencia = :referencia', [id: idCredito, referencia: referencia])
+    }
+
+    /** Reserva el crédito hasta el fin de la transacción. Si otra operación lo retiene más de 5 s → 409. */
+    void bloquear(Long id) {
+        try {
+            bd.uno('SELECT id_credito FROM tb_credito WHERE id_credito = :id FOR UPDATE WAIT 5', [id: id])
+        } catch (PessimisticLockingFailureException ignored) {
+            throw ErrorNegocio.conflicto('Ya estamos procesando un pago de este crédito. Espera unos segundos e intenta de nuevo.')
+        }
+    }
 
     List<Map> gestiones(Long id) {
         bd.lista('''SELECT g.*, u.nombre_completo AS gestor FROM tb_gestion_cobranza g JOIN tb_usuario u ON u.id_usuario = g.id_usuario

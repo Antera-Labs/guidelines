@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
-import { api, mensaje, type Credito as TCredito, type Cuenta, type Inicio } from '../api';
+import { api, ErrorApi, mensaje, type Credito as TCredito, type Cuenta, type Inicio } from '../api';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
 import { dinero, fecha, fechaHora, pct, ultimos4 } from '../formato';
+import { guardarPendiente, leerPendiente, olvidarPendiente } from '../pagoPendiente';
 
 interface Cuota {
   idCuota: number;
@@ -52,17 +53,32 @@ export function PagarCuota({
     : (cuota?.pendiente ?? credito.cuotaMensual);
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
   const pago = useMutation({
-    mutationFn: () =>
-      api<{ referencia: string; monto: number }>(`/movil/creditos/${credito.idCredito}/pagos`, {
-        cuerpo: { monto: Math.round(sugerido * 100) / 100 },
-      }),
+    mutationFn: () => {
+      const envio = leerPendiente(credito.idCredito) ?? {
+        clave: crypto.randomUUID(),
+        monto: Math.round(sugerido * 100) / 100,
+      };
+      guardarPendiente(credito.idCredito, envio);
+      return api<{ referencia: string; monto: number }>(
+        `/movil/creditos/${credito.idCredito}/pagos`,
+        { cuerpo: { monto: envio.monto }, cabeceras: { 'Idempotency-Key': envio.clave } },
+      );
+    },
+    onError: (e) => {
+      // Solo un 422 asegura que no se cobró; con cualquier otro error el pago pudo haberse hecho
+      if (e instanceof ErrorApi && e.estado === 422) olvidarPendiente(credito.idCredito);
+    },
     onSuccess: (r) => {
+      olvidarPendiente(credito.idCredito);
       setListo(r);
       alPagar();
       aviso('Pago registrado. Gracias por pagar a tiempo.');
     },
   });
-  const insuficiente = cuenta.saldo < sugerido;
+  const pendiente = pago.isPending ? null : leerPendiente(credito.idCredito);
+  const total = pendiente?.monto ?? sugerido;
+  // Un pago por confirmar pudo haberse cobrado ya: el saldo no impide repetirlo
+  const insuficiente = !pendiente && cuenta.saldo < sugerido;
 
   return (
     <Hoja abierta={abierta} titulo={listo ? 'Pago realizado' : 'Pagar cuota'} alCerrar={alCerrar}>
@@ -89,18 +105,20 @@ export function PagarCuota({
                 {credito.producto} · {credito.numeroOperacion}
               </dd>
             </div>
-            <div>
-              <dt>
-                {vencidas.length > 1
-                  ? `${vencidas.length} cuotas vencidas`
-                  : `Cuota ${cuota?.numero ?? ''}`}
-              </dt>
-              <dd>
-                {vencidas.length
-                  ? 'Incluye interés de mora'
-                  : `Vence el ${fecha(cuota?.fechaVencimiento)}`}
-              </dd>
-            </div>
+            {!pendiente && (
+              <div>
+                <dt>
+                  {vencidas.length > 1
+                    ? `${vencidas.length} cuotas vencidas`
+                    : `Cuota ${cuota?.numero ?? ''}`}
+                </dt>
+                <dd>
+                  {vencidas.length
+                    ? 'Incluye interés de mora'
+                    : `Vence el ${fecha(cuota?.fechaVencimiento)}`}
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Se debita de</dt>
               <dd>
@@ -109,8 +127,8 @@ export function PagarCuota({
             </div>
           </dl>
           <p className="monto-pagar">
-            <span>Total a pagar</span>
-            <strong>{dinero(sugerido)}</strong>
+            <span>{pendiente ? 'Pago por confirmar' : 'Total a pagar'}</span>
+            <strong>{dinero(total)}</strong>
           </p>
           {insuficiente && (
             <p className="texto-alerta">
@@ -118,13 +136,21 @@ export function PagarCuota({
             </p>
           )}
           {pago.isError && <ErrorCaja texto={mensaje(pago.error)} />}
+          {pendiente && (
+            <p className="texto-alerta">
+              No sabemos si tu último pago se completó. Confírmalo aquí: si ya se cobró, no se cobra
+              otra vez.
+            </p>
+          )}
           <button
             type="button"
             className="btn btn-primario btn-bloque btn-grande"
             disabled={pago.isPending || insuficiente}
             onClick={() => pago.mutate()}
           >
-            {pago.isPending ? 'Procesando pago…' : `Pagar ${dinero(sugerido)}`}
+            {pago.isPending
+              ? 'Procesando pago…'
+              : `${pendiente ? 'Confirmar pago de' : 'Pagar'} ${dinero(total)}`}
           </button>
         </div>
       )}
