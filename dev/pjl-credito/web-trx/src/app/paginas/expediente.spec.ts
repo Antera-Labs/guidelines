@@ -103,7 +103,7 @@ describe('expediente: etapas 1 a 3', () => {
   it.each([
     [{ dictamen: 'APROBADO', score: 730 }, 'Aprobada por la matriz · score 730'],
     [{ dictamen: 'RECHAZADO' }, 'La matriz rechazó la solicitud'],
-    [{ dictamen: 'SUJETO_VERIFICACION' }, 'Zona gris: deriva el caso al comité.'],
+    [{ dictamen: 'SUJETO_VERIFICACION' }, 'Sujeto a verificación: deriva el caso al comité.'],
     [null, 'La evaluación quedó pendiente'],
   ])('los datos externos encadenan el motor: %o', async (resultado, aviso) => {
     const p = await abrir(
@@ -244,6 +244,18 @@ describe('expediente: etapas 1 a 3', () => {
 });
 
 describe('expediente: decisión (etapa 4)', () => {
+  it('un monto alto aprobable no se presenta como zona gris', async () => {
+    const p = await abrir('ANALISTA', {
+      idEtapa: 4,
+      idSubetapa: '4.2',
+      dictamen: 'SUJETO_VERIFICACION',
+      decisiones: [{ motivo: 'El monto supera $20,000.00: lo resuelve el comité.' }],
+    });
+    expect(p.texto).toContain('Sujeto a verificación: derivar al comité');
+    expect(p.texto).toContain('El monto supera $20,000.00: lo resuelve el comité.');
+    expect(p.texto).not.toContain('Zona gris');
+  });
+
   it('el analista deriva la zona gris al comité con su motivo', async () => {
     const p = await abrir(
       'ANALISTA',

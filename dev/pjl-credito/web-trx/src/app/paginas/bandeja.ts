@@ -43,9 +43,9 @@ const FILTROS_ESTADO = [
 
       @if (comite()) {
         <p class="suave intro">
-          Casos en zona gris (categoría C o D), con cuota/ingreso sobre 40 % o montos sobre
-          $20,000.00. Abre cada expediente para revisar los factores del score y registrar la
-          resolución con su acta.
+          Casos sujetos a verificación, incluidos los montos sobre $20,000.00. Abre cada expediente
+          para ver por qué se derivó, revisar los factores del score y registrar la resolución con
+          su acta.
         </p>
       }
 
