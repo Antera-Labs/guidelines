@@ -188,7 +188,13 @@ def main() -> int:
     for caso, cambio, dato in (
             ("sin producto, monto ni plazo", {"idProducto": None, "monto": None, "plazoMeses": None}, "producto, monto, plazo"),
             ("cédula no válida", {"cedula": "1145525753"}, "cédula"),
-            ("bien sin valor comercial", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": None}]}, "valor comercial")):
+            ("bien sin valor comercial", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": None}]}, "valor comercial"),
+            ("valores fuera de catálogo", {"actividades": [{"condicion": "ASTRONAUTA"}], "referencias": [{"tipo": "VECINO", "nombre": "Luis Vega"}],
+                                           "bienes": [{"tipo": "YATE", "descripcion": "Velero", "valorComercial": 9000}]},
+             "condición laboral, tipo de referencia, tipo de bien"),
+            ("montos que no son números", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": "mucho"}],
+                                           "situacion": {"sueldo": "mil"}}, "valor comercial de los bienes, sueldo"),
+            ("teléfono que no cabe", {"socio": {"telefono": "0" * 20}}, "teléfono del socio (máximo 15 caracteres)")):
         st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], completa | cambio)
         detalle = str(r.get("detail")) if isinstance(r, dict) else str(r)
         comprobar(f"CU-1.1 {caso} → 422 con el error", st == 422 and dato in detalle, f"{st} {detalle}")
