@@ -353,6 +353,67 @@ describe('expediente: decisión (etapa 4)', () => {
     expect(p.enviada(PUT).cuerpo).toMatchObject({ tipoGarantia: null, detalleGarantia: null });
   });
 
+  it('el garante personal dice cuántos se piden según el monto', async () => {
+    const hipotecaria = {
+      ...ofertada,
+      montoAprobado: 25000,
+      tipoGarantia: 'HIPOTECARIA',
+      detalleGarantia: 'Hipoteca abierta sobre el inmueble declarado',
+    };
+    const p = await abrir('ANALISTA', hipotecaria);
+    await p.pulsar('Ajustar condiciones');
+    const detalle = () => p.raiz.querySelector<HTMLInputElement>('#ad')!.value;
+    await p.llenar('ag', 'GARANTE_PERSONAL');
+    expect(detalle()).toBe('Dos garantes personales');
+    await p.llenar('am', 20000);
+    expect(detalle()).toBe('Un garante personal con ingresos demostrables');
+    await p.llenar('ad', 'Un garante con casa propia');
+    await p.llenar('am', 25000);
+    expect(detalle()).toBe('Un garante con casa propia'); // lo que escribió el analista no se pisa
+  });
+
+  it('cambiar la garantía propuesta exige una justificación, y advierte que el socio la lee', async () => {
+    const p = await abrir('ANALISTA', ofertada, { [PUT]: expediente(ofertada) });
+    await p.pulsar('Ajustar condiciones');
+    expect(p.raiz.querySelector('#aj')).toBeNull(); // sin cambio de garantía no se pide
+    await p.llenar('ag', 'SOBRE_FIRMAS');
+    expect(p.texto).toContain('el socio la lee en el historial');
+    await p.llenar('aj', '  corta  ');
+    await p.pulsar('Definir condiciones');
+    expect(p.texto).toContain('Justifica el cambio de garantía (mínimo 10 caracteres).');
+    expect(p.veces(PUT)).toBe(0);
+    await p.llenar('aj', ' Socio con encaje y buen historial ');
+    await p.pulsar('Definir condiciones');
+    expect(p.enviada(PUT).cuerpo).toMatchObject({
+      tipoGarantia: 'SOBRE_FIRMAS',
+      justificacion: 'Socio con encaje y buen historial',
+    });
+    // Un cambio posterior no hereda la justificación anterior
+    await p.pulsar('Ajustar condiciones');
+    await p.llenar('ag', 'HIPOTECARIA');
+    expect(p.raiz.querySelector<HTMLInputElement>('#aj')!.value).toBe('');
+  });
+
+  it('reducir el detalle sin cambiar el tipo también se justifica', async () => {
+    const dos = { ...ofertada, montoAprobado: 25000, detalleGarantia: 'Dos garantes personales' };
+    const p = await abrir('ANALISTA', dos, { [PUT]: expediente(dos) });
+    await p.pulsar('Ajustar condiciones');
+    await p.llenar('ad', 'Un garante');
+    await p.pulsar('Definir condiciones');
+    expect(p.texto).toContain('Justifica el cambio de garantía');
+    expect(p.veces(PUT)).toBe(0);
+    // Si el texto cambia porque bajó el monto, es la regla del sistema: no hay nada que justificar
+    await p.llenar('ag', 'GARANTE_PERSONAL');
+    await p.llenar('am', 15000);
+    await p.pulsar('Definir condiciones');
+    expect(p.enviada(PUT).cuerpo).toEqual({
+      montoAprobado: 15000,
+      plazoMeses: 36,
+      tipoGarantia: 'GARANTE_PERSONAL',
+      detalleGarantia: 'Un garante personal con ingresos demostrables',
+    });
+  });
+
   it('un error al definir las condiciones conserva lo que escribió el analista', async () => {
     const p = await abrir('ANALISTA', ofertada, {
       [PUT]: fallo(422, 'El monto supera el aprobado en el dictamen final.'),

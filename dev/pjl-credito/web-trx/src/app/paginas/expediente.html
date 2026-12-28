@@ -266,7 +266,8 @@
                       class="entrada num"
                       type="number"
                       name="am"
-                      [(ngModel)]="ajuste.montoAprobado"
+                      [ngModel]="ajuste.montoAprobado"
+                      (ngModelChange)="cambiarMonto($event)"
                     />
                   </div>
                 </div>
@@ -301,6 +302,22 @@
                   <label for="ad">Detalle de la garantía</label
                   ><input id="ad" class="entrada" name="ad" [(ngModel)]="ajuste.detalleGarantia" />
                 </div>
+                @if (cambiaGarantia()) {
+                  <div class="campo c12">
+                    <label for="aj">Justificación del cambio de garantía</label>
+                    <input
+                      id="aj"
+                      class="entrada"
+                      name="aj"
+                      maxlength="200"
+                      [(ngModel)]="justificacionGarantia"
+                      aria-describedby="aj-ayuda"
+                    />
+                    <p id="aj-ayuda" class="suave">
+                      Queda en la auditoría, y el socio la lee en el historial de su solicitud.
+                    </p>
+                  </div>
+                }
                 <div class="c12 acciones">
                   <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
                     @if (trabajando() === 'ajuste') {
