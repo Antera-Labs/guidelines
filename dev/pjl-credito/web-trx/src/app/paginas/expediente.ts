@@ -278,7 +278,7 @@ export class Expediente {
             ? `Aprobada por la matriz · score ${r.resultado['score']}. Define las condiciones.`
             : d === 'RECHAZADO'
               ? 'La matriz rechazó la solicitud. Revisa los factores.'
-              : 'Zona gris: deriva el caso al comité.',
+              : 'Sujeto a verificación: deriva el caso al comité.',
         d === 'RECHAZADO' ? 'info' : 'ok',
       );
     } catch (err) {

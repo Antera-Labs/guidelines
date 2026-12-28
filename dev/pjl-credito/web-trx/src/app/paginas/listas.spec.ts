@@ -249,3 +249,16 @@ describe('tarifario', () => {
     expect(p.texto).toContain('No hay conexión con el servidor');
   });
 });
+
+describe('comité de crédito', () => {
+  it('explica por qué llegan los casos con las reglas vigentes de la matriz', async () => {
+    const p = await Pantalla.abrir('/comite', 'COMITE', { 'GET /solicitudes': [] });
+    expect(p.peticiones.at(-1)?.parametros['estado']).toBe('EN_COMITE');
+    expect(p.texto).toContain(
+      'Casos sujetos a verificación, incluidos los montos sobre $20,000.00.',
+    );
+    expect(p.texto).toContain('ver por qué se derivó');
+    // La matriz no decide por la categoría del score ni por un tope de cuota/ingreso del 40 %
+    expect(p.texto).not.toMatch(/categoría C o D|40 %/);
+  });
+});
