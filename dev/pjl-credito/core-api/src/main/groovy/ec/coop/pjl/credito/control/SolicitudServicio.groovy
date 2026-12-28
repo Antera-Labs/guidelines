@@ -87,7 +87,14 @@ class SolicitudServicio {
     }
 
     Map expedienteCompleto(Long id) {
-        repo.expediente(id) + repo.detalle(id)
+        Map e = repo.expediente(id) + repo.detalle(id)
+        e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
+    }
+
+    /** Oferta que el socio revisa en la app antes de aceptarla, con su seguro de desgravamen (CU-4.3). */
+    Map ofertaSocio(Long id) {
+        Map c = repo.condicion(id)
+        c == null ? null : c + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id).subMap(['tasa', 'valor', 'debitado'])]
     }
 
     // ================================================================ 1.1 Recepción de solicitud

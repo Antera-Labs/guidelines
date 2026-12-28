@@ -399,8 +399,7 @@ class EvaluacionServicio {
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
         e.monto = monto
         e.plazo = plazo
-        Map c = calcularCondiciones(id, resultado(id), e, s)
-        if (c.monto < monto) throw ErrorNegocio.regla("El monto supera la capacidad de pago. Máximo USD ${c.monto} al plazo indicado.")
+        calcularCondiciones(id, resultado(id), e, s)
     }
 
     private Map calcularCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s) {
