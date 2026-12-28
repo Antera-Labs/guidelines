@@ -242,6 +242,17 @@ def main() -> int:
     if dictamen in ("SUJETO_VERIFICACION", "APROBADO"):
         st, _ = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
         comprobar("CU-4.3 condiciones tras el dictamen final aprobado → 200", st == 200, str(st))
+        def oferta() -> tuple:
+            e = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1]
+            return tuple(e.get(k) for k in ("montoAprobado", "plazoAprobado", "cuotaMensual", "tipoGarantia"))
+
+        antes = oferta()
+        st, r = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"plazoMeses": 1})
+        comprobar("CU-4.3 cuota sobre la capacidad de pago → 422 con el monto máximo, y conserva la oferta anterior",
+                  st == 422 and "supera la capacidad de pago" in str(r) and all(antes) and oferta() == antes, f"{st} {r.get('detail')} · oferta {antes}")
+        roles = {x: api.llamar("PUT", f"/decisiones/{sid}/condiciones", t[x], {})[0] for x in ("RIESGO", "COMITE", "ADMIN")}
+        comprobar("CU-4.3 solo el analista define las condiciones: Riesgo, Comité y Administración → 403",
+                  set(roles.values()) == {403} and oferta() == antes, str(roles))
         # -------------------------------------------------------- CU-05
         st, _ = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
         comprobar("CU-5.1 POST /formalizaciones/validar → 200", st == 200, str(st))

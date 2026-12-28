@@ -266,9 +266,9 @@ class DecisionController {
     @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
     Map fallo(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
 
-    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. */
+    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. Solo el analista: quien aprueba no fija también la oferta. */
     @PutMapping('/{id}/condiciones')
-    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
+    @PreAuthorize("hasRole('ANALISTA')")
     Map condiciones(@PathVariable Long id, @RequestBody(required = false) Map c) { servicio.definirCondiciones(id, c) }
 }
 

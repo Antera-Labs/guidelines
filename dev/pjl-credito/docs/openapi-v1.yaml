@@ -1185,7 +1185,7 @@ paths:
       tags:
         - "CU-04 Decisión crediticia"
       summary: "CU-4.3 Define tasa, plazo, cupo y garantías"
-      description: "Roles: ANALISTA, RIESGO, COMITE, ADMIN. Diagrama: SD-04."
+      description: "Roles: ANALISTA. Diagrama: SD-04."
       parameters:
         - name: "id"
           in: "path"
@@ -1224,7 +1224,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Regla de negocio"
+          description: "El monto supera el aprobado o la cuota supera la capacidad de pago (indica el monto máximo). Se conserva la oferta anterior"
           content:
             "application/problem+json":
               schema:

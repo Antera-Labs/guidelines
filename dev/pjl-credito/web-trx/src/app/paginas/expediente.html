@@ -261,7 +261,7 @@
                 y la garantía dentro de la capacidad y el monto aprobado.
               </p>
             </div>
-            @if (sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
+            @if (sesion.es('ANALISTA')) {
               <form class="formulario sig-form" (ngSubmit)="guardarAjuste()">
                 <div class="campo c3">
                   <label for="am">Monto aprobado</label>
@@ -474,7 +474,7 @@
               <p class="suave">Operaciones registra la formalización.</p>
             }
             <div class="sig-form acciones">
-              @if (!e['aceptadaSocio'] && sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
+              @if (!e['aceptadaSocio'] && sesion.es('ANALISTA')) {
                 <button class="btn" type="button" (click)="ajustando.set(true)">
                   Ajustar condiciones
                 </button>
