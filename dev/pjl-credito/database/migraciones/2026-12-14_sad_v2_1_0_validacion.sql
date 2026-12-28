@@ -20,7 +20,7 @@ DECLARE
   END;
 BEGIN
   SELECT COUNT(*) INTO n FROM user_tables WHERE table_name LIKE 'TB\_%' ESCAPE '\';
-  exige(n = 29, '29 tablas tb_* (hay ' || n || ')');
+  exige(n = 30, '30 tablas tb_* (hay ' || n || ')');
   SELECT COUNT(*) INTO n FROM user_views WHERE view_name LIKE 'V\_%' ESCAPE '\';
   exige(n = 12, '12 vistas V_* (hay ' || n || ')');
   SELECT COUNT(*) INTO n FROM user_views WHERE view_name IN ('LST_SOCIOS','LST_CARTERA_ACTIVA','LST_MORA_4M');

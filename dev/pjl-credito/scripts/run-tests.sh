@@ -70,6 +70,7 @@ ML, DEV, GEN = "scoring-ml/requirements.txt", "scoring-ml/requirements-dev.txt",
 exige_lock("scoring-ml/requirements.lock", ML)
 exige_lock("scoring-ml/requirements-dev.lock", ML, DEV, "scoring-ml/requirements.lock")  # se prueba lo que se despliega
 exige_lock("tests/scripts/requirements.lock", GEN)
+exige_lock("iac/ansible/requirements.lock", "iac/ansible/requirements.txt")
 exige_lock("tests/cobertura-python.lock", ML, DEV, GEN)
 # Versión mínima de Node que piden las dependencias de las apps (engines de package-lock.json).
 minimos = [(int(n["version"]), 0, 0)]

@@ -72,10 +72,12 @@ SELECT b.*,
        s.croquis_casa_lat, s.croquis_casa_lng, s.croquis_negocio_lat, s.croquis_negocio_lng,
        s.id_consentimiento,
        cl.fecha_otorgamiento AS consentimiento_fecha, cl.vigente_hasta AS consentimiento_vigencia, cl.canal AS consentimiento_canal,
+       cl.verificado_biometria AS consentimiento_biometria, cl.metodo_verificacion AS consentimiento_metodo,
        -- Situación financiera
        sf.total_activos, sf.total_pasivos, sf.patrimonio, sf.total_ingresos, sf.total_egresos, sf.disponible,
        -- KYC
-       k.cedula_verificada, k.datos_validados, k.nombre_registro_civil, k.lista_uafe, k.lista_ofac, k.lista_onu,
+       k.cedula_verificada, k.datos_validados, k.codigo_dactilar_validado, k.metodo_biometrico_dispositivo,
+       k.nombre_registro_civil, k.lista_uafe, k.lista_ofac, k.lista_onu,
        k.resultado AS kyc_resultado, k.fecha AS kyc_fecha,
        -- Datos internos (core)
        di.antiguedad_meses, di.saldo_ahorros, di.saldo_certificados, di.saldo_plazo_fijo, di.creditos_anteriores,

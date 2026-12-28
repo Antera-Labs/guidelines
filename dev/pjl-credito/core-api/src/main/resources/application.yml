@@ -73,6 +73,10 @@ pjl:
       # Grupos LDAP / AD → rol («grupo=ROL;…»). Lo define la cooperativa; vacío = el IdP entrega el rol directamente.
       mapa-grupos: ${PJL_IDP_MAPA_GRUPOS:}
   cors: ${PJL_CORS:http://localhost:4200,http://localhost:5173,http://localhost:8081,http://localhost:8082}
+  biometria:
+    rp-id: ${PJL_BIOMETRIA_RP_ID:localhost}
+    rp-nombre: ${PJL_BIOMETRIA_RP_NOMBRE:COAC Padre Julián Lorente}
+    origenes: ${PJL_BIOMETRIA_ORIGENES:${pjl.cors}}
   integraciones:
     core-url: ${PJL_CORE_URL:http://localhost:${server.port}/sim/core}
     externos-url: ${PJL_EXTERNOS_URL:http://localhost:${server.port}/sim/externos}

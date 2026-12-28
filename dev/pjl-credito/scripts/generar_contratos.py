@@ -25,7 +25,8 @@ EXTRA = {
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
-    ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT: solicitud BLOQUEADA y derivada a Cumplimiento"},
+    ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"},
+    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada o desembolso duplicado"},
@@ -52,6 +53,12 @@ e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una cl
 e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", "público", "Objeto")
 e("post", "/auth/recuperar/restablecer", "Autenticación", "Guarda la clave nueva", "público", "Objeto")
 e("post", "/auth/recuperar/desbloquear", "Autenticación", "Quita el bloqueo del ingreso con el enlace del aviso", "público", "Objeto")
+e("get", "/auth/biometria/credenciales", "Autenticación", "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)", "SOCIO")
+e("delete", "/auth/biometria/credenciales/{id}", "Autenticación", "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)", "SOCIO", None, "204")
+e("post", "/auth/biometria/registro/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local", "SOCIO", "Objeto")
+e("post", "/auth/biometria/registro/verificar", "Autenticación", "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)", "SOCIO", "Objeto", "201")
+e("post", "/auth/biometria/verificar/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP", "público", "Objeto")
+e("post", "/auth/biometria/verificar/validar", "Autenticación", "Valida firma criptográfica WebAuthn/FIDO2; emite JWT RS256 (LOGIN) o marca LOPDP verificado", "público", "Objeto")
 e("get", "/info/productos", "Información", "Productos publicados en la nube privada", "público")
 e("get", "/info/agencias", "Información", "Agencias", "público")
 e("get", "/info/avisos", "Información", "Avisos", "público")
@@ -65,7 +72,7 @@ e("get", "/solicitudes", "CU-01 Solicitud y captación", "Bandeja de solicitudes
 e("post", "/solicitudes", "CU-01 Solicitud y captación", "CU-1.1 Recepción de solicitud", "ASESOR, ANALISTA, ADMIN", "Solicitud", "201", "SD-01")
 e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente completo", EXPEDIENTE)
 e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
-e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y datos contra el Registro Civil (sin biometría) y listas PLA/FT; 422 si queda bloqueada", "ASESOR, ANALISTA, ADMIN", None, "200", "SD-01")
+e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA, ADMIN", "Objeto", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 # SD-02
@@ -107,7 +114,7 @@ for m, r, s, c, cod in [
     ("get", "/movil/solicitudes/{id}", "Detalle de una solicitud propia", None, "200"),
     ("post", "/movil/solicitudes", "CU-1.1 Solicitud desde la app, con la firma LOPDP", "Objeto", "201"),
     ("patch", "/movil/solicitudes/{id}", "[cliente rechaza] El socio desiste", "Desistimiento", "200"),
-    ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app", None, "200"),
+    ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)", "Objeto", "200"),
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
     ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", None, "200"),

@@ -125,6 +125,7 @@ class SeguridadConfig {
                 a.requestMatchers('/actuator/health', '/actuator/health/liveness', '/actuator/health/readiness', '/actuator/info').permitAll()
                 if (prometheus) a.requestMatchers(HttpMethod.GET, '/actuator/prometheus').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/login').permitAll()
+                a.requestMatchers(HttpMethod.POST, '/api/v1/auth/biometria/verificar/opciones', '/api/v1/auth/biometria/verificar/validar').permitAll()
                 a.requestMatchers(HttpMethod.GET, '/api/v1/auth/demo').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/recuperar', '/api/v1/auth/recuperar/**').permitAll()
                 a.requestMatchers('/api/v1/info/**').permitAll()
