@@ -128,7 +128,7 @@ class SolicitudServicio {
             destino          : (f.destino as String).trim().take(250), monto_solicitado: monto, plazo_meses: plazo,
             canal            : canal, agencia: socio.agencia ?: 'Loja Centro',
             id_asesor        : canal == 'MOVIL' ? null : UsuarioActual.idUsuario(),
-            es_pep           : decl.esPep ? 'S' : 'N', declara_licitud: decl.declaraLicitud == false ? 'N' : 'S',
+            es_pep           : decl.esPep ? 'S' : 'N', declara_licitud: decl.declaraLicitud == true ? 'S' : 'N',
             croquis_casa_lat : croquis.casaLat, croquis_casa_lng: croquis.casaLng,
             croquis_negocio_lat: croquis.negocioLat, croquis_negocio_lng: croquis.negocioLng,
             observaciones    : (f.observaciones as String)?.take(1000),

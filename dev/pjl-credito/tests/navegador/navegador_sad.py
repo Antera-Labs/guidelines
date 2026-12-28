@@ -110,6 +110,9 @@ def solicitar_desde_la_app(page: Page, base: str, pantalla: str) -> None:
     comprobar(f"app-socio US-07 ({pantalla}): cada aviso de dato faltante se ve en la pantalla", not ocultos, "; ".join(ocultos))
 
     page.get_by_text("Leí y autorizo").click()
+    avisa(firmar, "declara el origen lícito de tus fondos")
+    comprobar(f"app-socio US-07 ({pantalla}): sin declarar la licitud de los fondos no se envía la solicitud", not envios, str(envios))
+    page.get_by_text("Declaro bajo juramento").click()
     firmar.click()
     page.wait_for_url(re.compile(r".*/solicitudes/\d+$"), timeout=20000)
     etapa = page.locator("figure.arco").get_attribute("aria-label") or ""

@@ -415,6 +415,10 @@ describe('solicitar', () => {
     expect(app.veces('POST /movil/solicitudes')).toBe(0); // sin autorización no se envía nada
     await app.pulsar('Leí y autorizo');
     await app.pulsar('Firmar y enviar');
+    await app.ver('declara el origen lícito de tus fondos');
+    expect(app.veces('POST /movil/solicitudes')).toBe(0); // la app no declara por el socio
+    await app.pulsar('Declaro bajo juramento');
+    await app.pulsar('Firmar y enviar');
     await app.ver('Ya tienes una solicitud en curso.');
     await app.pulsar('Atrás');
     expect(app.texto).not.toContain('Ya tienes una solicitud en curso.');
@@ -430,6 +434,7 @@ describe('solicitar', () => {
       plazoMeses: 6,
       destino: 'Mercadería',
       esPep: false,
+      declaraLicitud: true,
       actividad: {
         condicion: 'COMERCIANTE',
         empresa: 'Tienda',

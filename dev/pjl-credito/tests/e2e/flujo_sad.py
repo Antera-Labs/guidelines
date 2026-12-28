@@ -286,7 +286,7 @@ def main() -> int:
         comprobar("App del socio: la simulación da la cuota sin iniciar sesión → 200", st == 200 and r["cuota"] > 0,
                   f"{st} cuota {(r or {}).get('cuota')}")
 
-        pedido |= {"destino": "Prueba E2E canal móvil", "ingresos": {"principal": 1800}, "egresos": {"alimentacion": 200},
+        pedido |= {"destino": "Prueba E2E canal móvil", "declaraLicitud": True, "ingresos": {"principal": 1800}, "egresos": {"alimentacion": 200},
                    "actividad": {"condicion": "EMPLEADO_PRIVADO", "empresa": "Comercial E2E", "sector": "COMERCIO",
                                  "tiempoTrabajoMeses": 36}}
         antes = len(api.llamar("GET", "/movil/solicitudes", t_socio)[1])
@@ -296,6 +296,11 @@ def main() -> int:
         comprobar("App del socio: sin firmar la autorización LOPDP → 403 y no se registra la solicitud",
                   st == 403 and r.get("codigo") == "SIN_CONSENTIMIENTO_LOPDP" and despues == antes,
                   f"{st} {(r or {}).get('codigo')} · solicitudes {antes} → {despues}")
+
+        st, r = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": True}, "declaraLicitud": None})
+        despues = len(api.llamar("GET", "/movil/solicitudes", t_socio)[1])
+        comprobar("App del socio: sin declarar la licitud de los fondos → 422 y no se registra la solicitud",
+                  st == 422 and "origen lícito" in str(r) and despues == antes, f"{st} · solicitudes {antes} → {despues}")
 
         st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": True}})
         propia = api.llamar("GET", f"/movil/solicitudes/{sm['idSolicitud']}", t_socio)[1] if st == 201 else {}
