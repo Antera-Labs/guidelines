@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
  * - La respuesta a «pedir enlace» es siempre la misma: no revela si una cuenta existe.
  * - El token (256 bits) viaja solo en el correo; la base guarda su SHA-256, vence y se usa una vez.
  * - El correo se envía en un hilo aparte, para que el tiempo de respuesta tampoco delate la cuenta.
- * - Cada paso queda en la bitácora.
+ * - Cada paso queda en la bitácora, también abrir el enlace y los intentos con uno vencido o usado.
  * También avisa de una cuenta bloqueada por intentos fallidos. El socio, que no recupera su clave en línea, recibe ahí un
  * enlace de un solo uso que quita el bloqueo sin cambiar la clave: así un tercero no lo deja esperando.
  */
@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 class RecuperacionClaveServicio {
 
     static final int MAX_POR_USUARIO = 3      // enlaces por usuario cada 15 minutos
-    static final int MAX_POR_IP = 10          // pedidos por IP cada 15 minutos
+    static final int MAX_POR_IP = 10          // pedidos por IP cada 15 minutos, entre todas las réplicas
     static final long VENTANA_MS = 15 * 60 * 1000L
     static final int MINUTOS_DESBLOQUEO = 60  // vigencia del enlace; también, cada cuánto se repite el aviso de bloqueo
     /** Separa los dos usos del token: el de desbloqueo no sirve para cambiar la clave, ni al revés. */
@@ -64,7 +64,7 @@ class RecuperacionClaveServicio {
         String ip = UsuarioActual.ip()
         String u = usuario?.trim()?.toLowerCase()?.take(40)
         if (!u) return
-        if (!permitirIp(ip)) {
+        if (!permitirIp(ip) || pedidosDe(ip) >= MAX_POR_IP) {
             bd.auditar(u, 'RECUPERAR_CLAVE_LIMITE_IP', 'USUARIO', null, null, ip)
             return
         }
@@ -75,6 +75,8 @@ class RecuperacionClaveServicio {
             return
         }
         Long id = fila.idUsuario as Long
+        // Los pedidos simultáneos de una cuenta van en fila: sin esto contarían a la vez y pasarían del límite
+        bloquearCuenta(id)
         int recientes = (bd.valor('''SELECT COUNT(*) FROM tb_recuperacion_clave
                                        WHERE id_usuario = :id AND fecha_solicitud > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE')''', [id: id]) ?: 0) as int
         if (recientes >= MAX_POR_USUARIO) {
@@ -95,22 +97,38 @@ class RecuperacionClaveServicio {
 
     // ------------------------------------------------------------------ 2. abrir el enlace
     Map verificar(String token) {
+        String ip = UsuarioActual.ip()
         Map r = vigente(token)
-        r ? [valido: true, nombre: r.nombreCompleto, usuario: r.usuario] : [valido: false]
+        if (!r) {
+            auditarRechazo(token, ip)
+            return [valido: false]
+        }
+        bd.auditar(r.usuario as String, 'RECUPERAR_CLAVE_ENLACE_ABIERTO', 'USUARIO', r.idUsuario, null, ip)
+        [valido: true, nombre: r.nombreCompleto, usuario: r.usuario]
     }
 
     // ------------------------------------------------------------------ 3. crear la nueva clave
-    @Transactional
+    /** Los rechazos ocurren antes de cambiar nada: la transacción se confirma igual para conservar su registro. */
+    @Transactional(noRollbackFor = ErrorNegocio)
     Map restablecer(String token, String clave) {
         String ip = UsuarioActual.ip()
         Map r = vigente(token)
-        if (!r) throw enlaceVencido()
+        if (!r) {
+            auditarRechazo(token, ip)
+            throw enlaceVencido()
+        }
         String problema = problemaDeClave(clave, r.usuario as String)
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(clave, r.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la anterior.')
+        String hash = encoder.encode(clave)   // tarda: se calcula antes de bloquear la cuenta
+        // La cuenta se bloquea antes que el enlace, igual que al pedirlo: en otro orden podrían esperarse entre sí
+        bloquearCuenta(r.idUsuario as Long)
         // Se marca usado solo si nadie lo usó entre la lectura y ahora.
-        if (!marcarUsado(r)) throw enlaceVencido()
-        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: encoder.encode(clave), id: r.idUsuario])
+        if (!marcarUsado(r)) {
+            auditarRechazo(token, ip)
+            throw enlaceVencido()
+        }
+        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: hash, id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
         bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
                         WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: r.idUsuario])
@@ -197,8 +215,26 @@ class RecuperacionClaveServicio {
                 [id: r.idRecuperacion]) == 1
     }
 
+    private void bloquearCuenta(Long id) {
+        bd.uno('SELECT id_usuario FROM tb_usuario WHERE id_usuario = :id FOR UPDATE', [id: id])
+    }
+
+    /** Deja el motivo en la bitácora, sin el token ni su hash. A quien lo intenta se le responde siempre lo mismo. */
+    private void auditarRechazo(String token, String ip) {
+        Map r = bienFormado(token) ? bd.uno('''SELECT r.usado, u.id_usuario, u.usuario, u.activo
+                    FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario
+                   WHERE r.hash_token = :h''', [h: sha256(token)]) : null
+        String motivo = 'Enlace vencido'
+        if (!r) motivo = 'Enlace desconocido'
+        else if (r.usado) motivo = 'Enlace usado o reemplazado'
+        else if (!r.activo) motivo = 'Cuenta inactiva'
+        bd.auditar((r?.usuario ?: '-') as String, 'RECUPERAR_CLAVE_ENLACE_RECHAZADO', 'USUARIO', r?.idUsuario, motivo, ip)
+    }
+
+    private static boolean bienFormado(String token) { token ==~ /[A-Za-z0-9_\-]{43}/ }
+
     private Map vigente(String token, String uso = '') {
-        if (!(token ==~ /[A-Za-z0-9_\-]{43}/)) return null
+        if (!bienFormado(token)) return null
         bd.uno('''SELECT r.id_recuperacion, u.id_usuario, u.usuario, u.nombre_completo, u.correo, u.clave_hash
                     FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario
                    WHERE r.hash_token = :h AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP AND u.activo = 'S' ''', [h: sha256(uso + token)])
@@ -208,6 +244,13 @@ class RecuperacionClaveServicio {
         new ErrorNegocio(HttpStatus.GONE, 'ENLACE_VENCIDO', 'El enlace venció o ya se usó. Pide uno nuevo.')
     }
 
+    /** Pedidos ya registrados de esa IP: cada uno deja una sola fila, y la bitácora es común a todas las réplicas. */
+    private int pedidosDe(String ip) {
+        (bd.valor('''SELECT COUNT(*) FROM tb_auditoria WHERE fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE') AND ip_origen = :ip
+                      AND accion IN ('RECUPERAR_CLAVE_SOLICITUD', 'RECUPERAR_CLAVE_SIN_CUENTA', 'RECUPERAR_CLAVE_LIMITE')''', [ip: ip?.take(45)]) ?: 0) as int
+    }
+
+    /** Freno en memoria para las ráfagas: cuenta el pedido antes de que su registro se confirme en Oracle. */
     private boolean permitirIp(String ip) {
         long ahora = System.currentTimeMillis()
         List<Long> l = pedidosPorIp.computeIfAbsent(ip ?: '-') { Collections.synchronizedList(new ArrayList<Long>()) }

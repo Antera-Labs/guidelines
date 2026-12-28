@@ -130,6 +130,8 @@ for (metodo, ruta), roles in sorted(core.items()):
         continue
     usadas.add(cand[0]["nombre"])
     tags = {t[4:] for t in cand[0]["tags"] if t.startswith("rol-")}
+    if roles == set(PERSONAL) | {"SOCIO"}:   # Acceso.SESION: el contrato lo publica como «autenticado»
+        roles = {"autenticado"}
     if tags != roles:
         mal_acceso.append(f"{metodo} {ruta}: gateway {sorted(tags)} ≠ core-api {sorted(roles)}")
 ok(not sin_ruta, "cada endpoint tiene una ruta" + (f": faltan {sin_ruta}" if sin_ruta else ""))
