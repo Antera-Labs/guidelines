@@ -624,6 +624,10 @@ class SolicitudServicio {
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
+        boolean firmado = f.contratoFirmado || f.pagareFirmado
+        if (firmado && f.firmasValidadas != true) {
+            throw ErrorNegocio.regla('Confirma que comparaste las firmas del contrato y del pagaré con la cédula del socio.')
+        }
         if (!expedienteValidado(id)) comprobarExpediente(id, s)
         String tipo = (f.tipoOperacion ?: s.tipoOperacion ?: 'NUEVA') as String
         if (!(tipo in TIPOS_OPERACION)) throw ErrorNegocio.regla('Tipo de operación no válido.')
@@ -658,6 +662,9 @@ class SolicitudServicio {
             bd.avanzarEtapa(id, '5.2', 'Operación instrumentada y firmada',
                     "Operación ${tipo.toLowerCase()}: contrato, pagaré y tabla de amortización firmados; firmas validadas con la cédula; ${garantias}. Listo para desembolso.".toString(),
                     UsuarioActual.nombre())
+        }
+        if (firmado) {
+            bd.auditar(UsuarioActual.usuario(), 'VALIDACION_FIRMAS', 'SOLICITUD', id, 'Firmas comparadas con la cédula', UsuarioActual.ip())
         }
         bd.auditar(UsuarioActual.usuario(), 'FORMALIZACION', 'SOLICITUD', id, tipo, UsuarioActual.ip())
         expedienteCompleto(id)

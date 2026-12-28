@@ -70,6 +70,7 @@ export interface Formalizacion {
   idSolicitud: number;
   contratoFirmado?: boolean;
   pagareFirmado?: boolean;
+  firmasValidadas?: boolean;
   garantiasConstituidas?: boolean;
   tipoOperacion?: "NUEVA" | "NOVACION" | "REFINANCIAMIENTO" | "REESTRUCTURACION";
   idCreditoOrigen?: number;

@@ -168,7 +168,7 @@ def colocacion(f: Flujo, n: int, base_horas: float | None, fuente: str | None) -
             continue
         pasos = [f.api.llamar("PUT", f"/decisiones/{sid}/condiciones", f.t["ANALISTA"], {"justificacion": "Medición"})[0],
                  f.api.llamar("POST", "/formalizaciones/validar", f.t["OPERACIONES"], {"idSolicitud": sid})[0],
-                 f.api.llamar("POST", "/formalizaciones", f.t["OPERACIONES"], {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True,
+                 f.api.llamar("POST", "/formalizaciones", f.t["OPERACIONES"], {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True,
                                                                               "garantiasConstituidas": True, "tipoOperacion": "NUEVA"})[0],
                  f.api.llamar("POST", "/desembolsos", f.t["OPERACIONES"], {"idSolicitud": sid})[0]]
         if pasos[-1] == 201:
