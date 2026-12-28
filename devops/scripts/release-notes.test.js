@@ -31,6 +31,23 @@ test('recolectarPRs: PRs del rango por ancestría, sin promociones ni sincroniza
   assert.equal(prs[2].esBot, true);
 });
 
+test('recolectarPRs: lista los PRs internos de cada rol, no su integración ni su actualización', async () => {
+  const github = crearGithub({
+    compare: { 'v1.0.0...head': [commit('r1'), commit('u1'), commit('r2', { padres: 2 }), commit('r3', { padres: 2 }), commit('r4', { padres: 2 })] },
+    prs: [
+      pr({ numero: 7, titulo: 'fix(core-api): timeout', autor: 'lgarcia', head: 'fix/timeout', base: 'rol/backend', sha: 'r1' }),
+      pr({ numero: 8, titulo: 'chore(rol): actualiza backend desde staging', autor: 'lgarcia', head: 'staging', base: 'rol/backend', sha: 'r2' }),
+      pr({ numero: 9, titulo: 'chore(rol): actualiza backend desde staging', autor: 'lgarcia', head: 'chore/actualiza-backend', base: 'rol/backend', sha: 'r3' }),
+      pr({ numero: 10, titulo: 'chore(rol): integra backend en staging', autor: 'lgarcia', head: 'rol/backend', sha: 'r4' }),
+      pr({ numero: 6, titulo: 'feat: tokens nuevos', autor: 'alopez', head: 'feat/tokens', base: 'rol/ux-ui', sha: 'u1' }),
+      // En la rama del rol, pero aún sin integrar en staging.
+      pr({ numero: 11, titulo: 'feat: pendiente', autor: 'lgarcia', head: 'feat/pendiente', base: 'rol/backend', sha: 'pendiente' }),
+    ],
+  });
+  const prs = await recolectarPRs({ github, owner: 'org', repo: 'repo', base: 'v1.0.0', head: 'head' });
+  assert.deepEqual(prs.map((p) => p.numero), [6, 7]);
+});
+
 test('recolectarPRs: rango vacío no consulta PRs', async () => {
   const github = crearGithub({ compare: {} });
   assert.deepEqual(await recolectarPRs({ github, owner: 'o', repo: 'r', base: 'v1.0.0', head: 'x' }), []);

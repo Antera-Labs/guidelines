@@ -30,6 +30,7 @@ EXTRA = {
     ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
+    ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada o desembolso duplicado"},
     ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso: se repite con la misma clave",
                                              "502": "El core no respondió: se repite con la misma clave"},
@@ -162,6 +163,7 @@ ESQUEMAS = {
         "detalleGarantia": {"type": "string"}}},
     "Formalizacion": {"type": "object", "required": ["idSolicitud"], "properties": {
         "idSolicitud": {"type": "integer"}, "contratoFirmado": {"type": "boolean"}, "pagareFirmado": {"type": "boolean"},
+        "firmasValidadas": {"type": "boolean", "description": "Operaciones comparó las firmas con la cédula. Obligatorio (true) si el contrato o el pagaré están firmados."},
         "garantiasConstituidas": {"type": "boolean"},
         "tipoOperacion": {"type": "string", "enum": ["NUEVA", "NOVACION", "REFINANCIAMIENTO", "REESTRUCTURACION"]},
         "idCreditoOrigen": {"type": "integer"}, "pendientesGarantia": {"type": "string", "maxLength": 400},

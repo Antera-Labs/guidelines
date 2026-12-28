@@ -491,12 +491,14 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     await p.llenar('origen', 33);
     await p.llenar('c', true);
     await p.llenar('p', true);
+    await p.llenar('fc', true);
     await p.llenar('pend', ' Inscripción en el Registro ');
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.enviada('POST /formalizaciones').cuerpo).toEqual({
       idSolicitud: '9',
       contratoFirmado: true,
       pagareFirmado: true,
+      firmasValidadas: true,
       garantiasConstituidas: false,
       tipoOperacion: 'NOVACION',
       idCreditoOrigen: 33,
@@ -608,6 +610,21 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       motivo: 'Tasa alta',
     });
     expect(p.texto).toContain('Solicitud desistida');
+  });
+
+  it('las firmas solo se dan por comparadas con la cédula si Operaciones lo marca', async () => {
+    const p = await abrir(
+      'OPERACIONES',
+      { ...aprobada, contratoFirmado: true, pagareFirmado: true },
+      { 'POST /formalizaciones': fallo(422, 'Confirma que comparaste las firmas.') },
+    );
+    expect(p.texto).toContain('Comparé las firmas con la cédula del socio');
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({
+      contratoFirmado: true,
+      firmasValidadas: false, // haber firmado antes no confirma la comparación
+    });
+    expect(p.texto).toContain('Confirma que comparaste las firmas.');
   });
 
   it('el jefe de agencia legaliza el pagaré de un crédito desembolsado', async () => {

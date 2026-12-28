@@ -4,8 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertTrue
 
-import ec.coop.pjl.credito.config.SeguridadConfig
 import ec.coop.pjl.credito.frontera.Acceso
+import ec.coop.pjl.seguridad.Rol
 import org.junit.jupiter.api.Test
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider
 import org.springframework.core.annotation.AnnotatedElementUtils
@@ -18,10 +18,18 @@ import org.yaml.snakeyaml.Yaml
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Cada endpoint del personal declara sus roles, y son los mismos que publica el contrato (OWASP A01). */
+/** Cada endpoint protegido declara sus roles, y son los mismos que publica el contrato (OWASP A01). */
 class AccesoLecturasTest {
 
-    static final List<String> SIN_ROL = ['/api/v1/auth', '/api/v1/info', '/api/v1/movil']
+    static final Set<String> TODOS = Rol.values()*.name() as Set
+
+    /** Únicos endpoints sin sesión (permitAll en SeguridadConfig). Uno nuevo sin @PreAuthorize hace fallar la prueba. */
+    static final Set<String> PUBLICOS = [
+            'post /auth/login', 'get /auth/demo',
+            'post /auth/recuperar', 'post /auth/recuperar/verificar', 'post /auth/recuperar/restablecer', 'post /auth/recuperar/desbloquear',
+            'post /auth/biometria/verificar/opciones', 'post /auth/biometria/verificar/validar',
+            'get /info/productos', 'get /info/agencias', 'get /info/avisos', 'post /info/simulacion',
+    ] as Set
 
     /** «verbo ruta» → roles de @PreAuthorize (del método o de la clase); null si no declara. */
     static Map<String, Set<String>> rolesDelCodigo() {
@@ -31,7 +39,7 @@ class AccesoLecturasTest {
         escaner.findCandidateComponents('ec.coop.pjl.credito.frontera').each { bd ->
             Class<?> c = AccesoLecturasTest.classLoader.loadClass(bd.beanClassName)
             String base = AnnotatedElementUtils.findMergedAnnotation(c, RequestMapping)?.path()?.toList()?.getAt(0) ?: ''
-            if (!base.startsWith('/api/v1') || SIN_ROL.any { base.startsWith(it) }) return
+            if (!base.startsWith('/api/v1')) return
             c.declaredMethods.each { m ->
                 def rm = AnnotatedElementUtils.findMergedAnnotation(m, RequestMapping)
                 if (!rm) return
@@ -46,11 +54,11 @@ class AccesoLecturasTest {
     }
 
     @Test
-    void todoEndpointDelPersonalDeclaraSusRoles() {
+    void todoEndpointProtegidoDeclaraSusRoles() {
         def roles = rolesDelCodigo()
-        assertTrue(roles.size() > 25, "se esperaban los endpoints del personal y hay ${roles.size()}")
-        assertEquals([], roles.findAll { !it.value }.keySet().toList(), 'Endpoints sin @PreAuthorize')
-        assertEquals([], roles.values().flatten().toSet().findAll { !(it in SeguridadConfig.ROLES_PERSONAL) }.toList(), 'Roles que no existen')
+        assertTrue(roles.size() > 60, "se esperaban todos los endpoints y hay ${roles.size()}")
+        assertEquals(PUBLICOS.toSorted(), roles.findAll { !it.value }.keySet().toSorted(), 'Endpoints sin @PreAuthorize')
+        assertEquals([], roles.values().findAll().flatten().toSet().findAll { !(it in TODOS) }.toList(), 'Roles que no existen')
     }
 
     @Test
@@ -60,7 +68,8 @@ class AccesoLecturasTest {
             def (verbo, ruta) = op.split(' ', 2).toList()
             String d = doc.paths[ruta][verbo].description
             Set<String> publicados = (d =~ /Roles: ([^.]+)\./)[0][1].split(',')*.trim() as Set
-            assertEquals(roles.toSorted(), publicados.toSorted(), "Roles de «${op}» en openapi-v1.yaml")
+            Set<String> declarados = roles == null ? ['público'] as Set : roles == TODOS ? ['autenticado'] as Set : roles
+            assertEquals(declarados.toSorted(), publicados.toSorted(), "Roles de «${op}» en openapi-v1.yaml")
         }
     }
 
@@ -68,6 +77,15 @@ class AccesoLecturasTest {
     @Test
     void soloElAnalistaDefineLasCondiciones() {
         assertEquals(['ANALISTA'] as Set, rolesDelCodigo()['put /decisiones/{id}/condiciones'])
+    }
+
+    @Test
+    void elCanalMovilEsSoloDelSocioYLaSesionDeCualquierRol() {
+        def r = rolesDelCodigo()
+        def movil = r.findAll { it.key.contains(' /movil/') }
+        assertEquals(14, movil.size())
+        assertTrue(movil.values().every { it == ['SOCIO'] as Set }, movil.toString())
+        assertEquals(TODOS, r['get /auth/yo'])
     }
 
     @Test

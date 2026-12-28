@@ -53,6 +53,9 @@ jobs:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       # Sin espacios: el scanner separa los argumentos por espacio.
       SONAR_EXCLUSIONES: "**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.webp,**/*.ico,**/*.jar,**/*.docx,**/*.xlsx,**/*.pptx,**/*.pdf,**/*.log,**/*.drawio,**/*.archimate"
+      # generar_contratos.py escribe el mismo archivo en shared y en cada app: se
+      # analizan, pero no cuentan como código duplicado.
+      SONAR_SIN_DUPLICACION: "**/shared/contracts/src/index.ts,**/web-trx/src/app/nucleo/contratos.ts,**/app-socio/src/contratos.ts"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
@@ -181,6 +184,7 @@ jobs:
             -Dsonar.organization=${{ steps.sonar.outputs.organizacion }}
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
             -Dsonar.exclusions=${{ env.SONAR_EXCLUSIONES }}
+            -Dsonar.cpd.exclusions=${{ env.SONAR_SIN_DUPLICACION }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=coverage/python.xml

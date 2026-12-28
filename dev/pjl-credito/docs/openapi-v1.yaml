@@ -1310,7 +1310,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Regla de negocio"
+          description: "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"
           content:
             "application/problem+json":
               schema:
@@ -2937,6 +2937,9 @@ components:
           type: "boolean"
         pagareFirmado:
           type: "boolean"
+        firmasValidadas:
+          type: "boolean"
+          description: "Operaciones comparó las firmas con la cédula. Obligatorio (true) si el contrato o el pagaré están firmados."
         garantiasConstituidas:
           type: "boolean"
         tipoOperacion:

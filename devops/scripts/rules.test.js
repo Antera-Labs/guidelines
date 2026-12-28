@@ -2,7 +2,9 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseRama, parseTitulo, issuesEnCuerpo, issueEnCuerpo, clasificarPR } = require('./rules.js');
+const fs = require('node:fs');
+const path = require('node:path');
+const { ROLES, parseRama, parseTitulo, issuesEnCuerpo, issueEnCuerpo, clasificarPR } = require('./rules.js');
 
 test('parseRama: ramas de trabajo con o sin issue y descripción en kebab', () => {
   assert.deepEqual(parseRama('feat/login-oauth'), { clase: 'trabajo', tipo: 'feat', issue: null, descripcion: 'login-oauth' });
@@ -33,6 +35,8 @@ test('parseRama: hotfix, dependabot y ramas largas', () => {
   assert.deepEqual(parseRama('hotfix/57-crash-carga'), { clase: 'hotfix', tipo: 'fix', issue: 57, descripcion: 'crash-carga' });
   assert.deepEqual(parseRama('hotfix/crash-carga'), { clase: 'hotfix', tipo: 'fix', issue: null, descripcion: 'crash-carga' });
   assert.equal(parseRama('dependabot/github_actions/acciones-1a2b').clase, 'dependabot');
+  assert.deepEqual(parseRama('rol/ux-ui'), { clase: 'rol', rol: 'ux-ui' });
+  assert.equal(parseRama('rol/otro').clase, null);
   assert.equal(parseRama('main').clase, 'main');
   assert.equal(parseRama('staging').clase, 'staging');
 });
@@ -57,23 +61,23 @@ test('issueEnCuerpo: palabras de cierre y referencias', () => {
   assert.deepEqual(issuesEnCuerpo('Closes #5'), [5]);
 });
 
-test('clasificarPR: trabajo hacia staging con título del mismo tipo', () => {
-  const r = clasificarPR({ base: 'staging', head: 'feat/42-login-oauth', titulo: 'feat(web): login con OAuth' });
+test('clasificarPR: trabajo hacia la rama de un rol con título del mismo tipo', () => {
+  const r = clasificarPR({ base: 'rol/frontend', head: 'feat/42-login-oauth', titulo: 'feat(web): login con OAuth' });
   assert.equal(r.clase, 'trabajo');
   assert.equal(r.issue, 42);
   assert.deepEqual(r.errores, []);
 });
 
 test('clasificarPR: el tipo del título debe coincidir con el de la rama', () => {
-  const r = clasificarPR({ base: 'staging', head: 'feat/42-login-oauth', titulo: 'fix(web): login con OAuth' });
+  const r = clasificarPR({ base: 'rol/frontend', head: 'feat/42-login-oauth', titulo: 'fix(web): login con OAuth' });
   assert.equal(r.clase, 'trabajo');
   assert.equal(r.errores.length, 1);
   assert.match(r.errores[0], /no coincide/);
 });
 
 test('clasificarPR: título inválido y título largo', () => {
-  assert.match(clasificarPR({ base: 'staging', head: 'feat/1-x', titulo: 'Login' }).errores[0], /Conventional Commits/);
-  const largo = clasificarPR({ base: 'staging', head: 'feat/1-x', titulo: `feat: ${'a'.repeat(120)}` });
+  assert.match(clasificarPR({ base: 'rol/backend', head: 'feat/1-x', titulo: 'Login' }).errores[0], /Conventional Commits/);
+  const largo = clasificarPR({ base: 'rol/backend', head: 'feat/1-x', titulo: `feat: ${'a'.repeat(120)}` });
   assert.deepEqual(largo.errores, []);
   assert.equal(largo.avisos.length, 1);
 });
@@ -84,6 +88,21 @@ test('clasificarPR: matriz origen → destino', () => {
     ['staging', 'dependabot/github_actions/x', 'dependencias', 0],
     ['staging', 'hotfix/57-crash', 'invalida', 1],
     ['staging', 'ana-pruebas', 'invalida', 1],
+    ['staging', 'feat/42-login', 'invalida', 1],
+    ['staging', 'rol/backend', 'integracion', 0],
+    ['staging', 'rol/otro', 'invalida', 1],
+    ['staging', 'chore/actualiza-backend', 'invalida', 1],
+    ['rol/backend', 'feat/42-login', 'trabajo', 0],
+    ['rol/backend', 'staging', 'actualizacion', 0],
+    ['rol/backend', 'chore/actualiza-backend', 'actualizacion', 0],
+    ['rol/backend', 'chore/actualiza-frontend', 'invalida', 1],
+    ['rol/backend', 'rol/frontend', 'invalida', 1],
+    ['rol/backend', 'main', 'invalida', 1],
+    ['rol/backend', 'hotfix/57-crash', 'invalida', 1],
+    ['rol/backend', 'dependabot/npm/x', 'invalida', 1],
+    ['rol/backend', 'ana-pruebas', 'invalida', 1],
+    ['rol/otro', 'feat/42-login', 'invalida', 1],
+    ['main', 'rol/backend', 'invalida', 1],
     ['main', 'staging', 'promocion', 0],
     ['main', 'hotfix/57-crash', 'hotfix', 0],
     ['main', 'feat/42-login', 'invalida', 1],
@@ -95,6 +114,25 @@ test('clasificarPR: matriz origen → destino', () => {
     assert.equal(r.clase, clase, `${head} → ${base}`);
     assert.equal(r.errores.length, nErrores, `${head} → ${base}: ${r.errores.join(' | ')}`);
   }
+});
+
+test('clasificarPR: trabajo directo a staging solo mientras no existen las ramas de rol', () => {
+  const caso = { base: 'staging', head: 'ci/ramas-por-rol', titulo: 'ci: ramas por rol' };
+  const antes = clasificarPR({ ...caso, rolesExisten: false });
+  assert.equal(antes.clase, 'transicion');
+  assert.deepEqual(antes.errores, []);
+  assert.match(clasificarPR({ ...caso, titulo: 'feat: x', rolesExisten: false }).errores[0], /no coincide/);
+  assert.match(clasificarPR(caso).errores[0], /Cambia la base del PR.*`rol\/seguridad`/);
+});
+
+test('ROLES: los rulesets nombran las mismas ramas', () => {
+  const ramas = ROLES.map((rol) => `refs/heads/rol/${rol}`);
+  const refs = (archivo) => JSON.parse(fs.readFileSync(path.join(__dirname, '../../.github/rulesets', archivo), 'utf8')).conditions.ref_name;
+  assert.deepEqual(refs('ramas-de-rol.json').include, ramas);
+  assert.deepEqual(
+    refs('nombres-de-rama.json').exclude.filter((r) => r.startsWith('refs/heads/rol/')),
+    ramas
+  );
 });
 
 test('clasificarPR: un hotfix debe titularse fix', () => {

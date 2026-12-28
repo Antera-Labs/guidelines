@@ -88,7 +88,18 @@
           "minimum": 0
         },
         "comportamiento": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "EXCELENTE",
+            "BUENO",
+            "REGULAR",
+            "DEFICIENTE",
+            "SIN_HISTORIAL",
+            null
+          ]
         }
       }
     }

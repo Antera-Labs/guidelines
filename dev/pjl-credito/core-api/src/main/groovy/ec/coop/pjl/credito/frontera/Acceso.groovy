@@ -11,6 +11,8 @@ final class Acceso {
     private Acceso() {}
 
     static final String PERSONAL = "hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','JEFE_AGENCIA','CARTERA','COBRANZA','CUMPLIMIENTO','ADMIN')"
+    /** Cualquier sesión válida: el personal y el socio («autenticado» en el contrato). */
+    static final String SESION = "hasAnyRole('ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','JEFE_AGENCIA','CARTERA','COBRANZA','CUMPLIMIENTO','ADMIN','SOCIO')"
     /** Cuentas y saldos del core: solo quien llena la solicitud. */
     static final String CORE = "hasAnyRole('ASESOR','ANALISTA','ADMIN')"
     /** Bandeja, expediente y documentos: quien origina, decide, formaliza o controla PLA/FT. */

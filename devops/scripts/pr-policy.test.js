@@ -9,7 +9,7 @@ function contexto(pullRequest) {
   return { repo: { owner: 'org', repo: 'repo' }, payload: { pull_request: pullRequest } };
 }
 
-function prAbierto({ numero = 10, titulo, head, base = 'staging', body = '', labels = [] }) {
+function prAbierto({ numero = 10, titulo, head, base = 'rol/frontend', body = '', labels = [] }) {
   return { ...pr({ numero, titulo, autor: 'alopez', head, base, sha: null, body, labels }), merged_at: null };
 }
 
@@ -25,6 +25,8 @@ test('nunca comenta en el PR: el resultado va al resumen del check', async () =>
   assert.deepEqual(github.escrituras('createComment'), []);
   assert.deepEqual(github.escrituras('updateComment'), []);
   assert.equal(salida.fallo, null);
+  assert.deepEqual(salida.advertencias, []);
+  assert.match(salida.summary, /aporte a la rama de un rol/);
   assert.match(salida.summary, /Política de PR: todo en orden/);
   assert.match(salida.summary, /Issue #42 abierto/);
 });
@@ -78,6 +80,30 @@ test('hotfix que arrastra commits de staging: falla; el issue se referencia con 
   assert.deepEqual(github.escrituras('addLabels')[0].labels, ['hotfix']);
 });
 
+test('integración y actualización de un rol: fijan el título y piden merge commit', async () => {
+  const casos = [
+    [{ head: 'rol/ux-ui', base: 'staging' }, 'chore(rol): integra ux-ui en staging'],
+    [{ head: 'staging', base: 'rol/ux-ui' }, 'chore(rol): actualiza ux-ui desde staging'],
+    [{ head: 'chore/actualiza-ux-ui', base: 'rol/ux-ui' }, 'chore(rol): actualiza ux-ui desde staging'],
+  ];
+  for (const [ramas, titulo] of casos) {
+    const { github, salida } = await correr({}, prAbierto({ titulo: 'x', ...ramas }));
+    assert.equal(salida.fallo, null);
+    assert.equal(github.escrituras('pulls.update')[0].title, titulo);
+    assert.match(salida.summary, /Create a merge commit/);
+  }
+});
+
+test('trabajo directo a staging: aviso sin ramas de rol, error cuando existen', async () => {
+  const pull = prAbierto({ titulo: 'ci: ramas por rol', head: 'ci/ramas-por-rol', base: 'staging' });
+  const antes = await correr({}, pull);
+  assert.equal(antes.salida.fallo, null);
+  assert.match(antes.salida.advertencias[0], /Excepción de transición/);
+  const despues = await correr({ ramas: ['main', 'staging', 'rol/arquitecto'] }, pull);
+  assert.match(despues.salida.fallo, /1 problema/);
+  assert.match(despues.salida.errores[0], /Cambia la base del PR/);
+});
+
 test('arranque: sin staging, un PR de trabajo puede ir a main (con aviso)', async () => {
   const { salida } = await correr({ ramas: ['main'] }, prAbierto({ titulo: 'ci: pipeline CI/CD', head: 'ci/reestructura-pipeline', base: 'main' }));
   assert.equal(salida.fallo, null);
@@ -127,7 +153,7 @@ test('dependabot con token de solo lectura: valida igual y solo avisa', async ()
   github.rest.issues.addLabels = async () => {
     throw Object.assign(new Error('Resource not accessible by integration'), { status: 403 });
   };
-  const pull = prAbierto({ titulo: 'ci(deps): bump the acciones group', head: 'dependabot/github_actions/acciones-1a2b' });
+  const pull = prAbierto({ titulo: 'ci(deps): bump the acciones group', head: 'dependabot/github_actions/acciones-1a2b', base: 'staging' });
   const { salida } = await correr({}, pull, github);
   assert.equal(salida.fallo, null);
   assert.equal(salida.advertencias.length, 1);
@@ -135,7 +161,7 @@ test('dependabot con token de solo lectura: valida igual y solo avisa', async ()
 });
 
 test('sincronización: fija el título', async () => {
-  const { github, salida } = await correr({}, prAbierto({ titulo: 'Merge main', head: 'main' }));
+  const { github, salida } = await correr({}, prAbierto({ titulo: 'Merge main', head: 'main', base: 'staging' }));
   assert.equal(salida.fallo, null);
   assert.equal(github.escrituras('pulls.update')[0].title, 'chore(sync): main → staging');
 });

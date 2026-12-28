@@ -62,4 +62,12 @@ paso "15. Bloqueo del ingreso: reversión y la validación falla" "@migraciones/
 paso "16. Bloqueo del ingreso: migración, repetición y validación" "@migraciones/2026-12-19_bloqueo_acceso.sql
 @migraciones/2026-12-19_bloqueo_acceso.sql
 @migraciones/2026-12-19_bloqueo_acceso_validacion.sql" 0
+paso "17. Comportamiento no informado: reversión y la validación falla" "@migraciones/2026-12-28_comportamiento_no_informado_rollback.sql
+@migraciones/2026-12-28_comportamiento_no_informado_validacion.sql" $((20907 % 256))
+paso "18. Comportamiento no informado: migración, repetición y validación" "@migraciones/2026-12-28_comportamiento_no_informado.sql
+@migraciones/2026-12-28_comportamiento_no_informado.sql
+@migraciones/2026-12-28_comportamiento_no_informado_validacion.sql" 0
+paso "19. Comportamiento no informado: con una fila guardada la reversión se detiene" "UPDATE tb_datos_internos SET comportamiento='NO_INFORMADO' WHERE id_solicitud=(SELECT MAX(id_solicitud) FROM tb_datos_internos);
+COMMIT;
+@migraciones/2026-12-28_comportamiento_no_informado_rollback.sql" $((20908 % 256))
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]
