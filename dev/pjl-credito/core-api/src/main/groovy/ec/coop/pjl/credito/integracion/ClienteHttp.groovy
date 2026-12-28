@@ -187,7 +187,7 @@ abstract class ClienteHttp {
     }
 
     protected Map obtenerSegun(String contrato, String ruta, Object... vars) {
-        Map r = llamar(ruta) {
+        Map r = llamar(ruta, vars) {
             conReintentos(ruta) {
                 try {
                     http.get().uri(ruta, vars).retrieve().body(Map)
@@ -199,13 +199,20 @@ abstract class ClienteHttp {
         validar(contrato, r, ruta, vars)
     }
 
+    /** GET validado contra contrato cuya ejecución exitosa o sin historial (404) también queda auditada y enmascarada. */
+    protected Map obtenerAuditado(String contrato, String accion, String ruta, Object... vars) {
+        Map r = obtenerSegun(contrato, ruta, vars)
+        auditoria?.registrar(sistema, accion, ruta, vars, r == null ? 'HTTP 404 (sin historial)' : 'HTTP 200')
+        r
+    }
+
     /** POST sin reintento (cambia estado en el sistema externo), con clave de idempotencia y auditado. */
     protected Map enviar(String ruta, Object cuerpo, Object... vars) {
         enviarSegun(null, null, ruta, cuerpo, vars)
     }
 
     protected Map enviarSegun(String contrato, String claveIdempotencia, String ruta, Object cuerpo, Object... vars) {
-        Map r = llamar(ruta) {
+        Map r = llamar(ruta, vars) {
             def peticion = http.post().uri(ruta, vars).contentType(MediaType.APPLICATION_JSON)
             if (claveIdempotencia) peticion = peticion.header('Idempotency-Key', claveIdempotencia)
             peticion.body(cuerpo).retrieve().body(Map)
@@ -242,9 +249,11 @@ abstract class ClienteHttp {
         }
     }
 
-    protected <T> T llamar(Closure<T> accion) { llamar('', accion) }
+    protected <T> T llamar(Closure<T> accion) { llamar('', null, accion) }
 
-    protected <T> T llamar(String ruta, Closure<T> accion) {
+    protected <T> T llamar(String ruta, Closure<T> accion) { llamar(ruta, null, accion) }
+
+    protected <T> T llamar(String ruta, Object[] vars, Closure<T> accion) {
         if (!interruptor.permite()) {
             medir(System.nanoTime(), 'circuito_abierto')
             throw new ErrorIntegracion(sistema, "Interruptor abierto: ${sistema} falló repetidamente; se reintentará en ${politica.aperturaMs} ms.")
@@ -261,11 +270,11 @@ abstract class ClienteHttp {
             def detalle = e.getResponseBodyAs(Map)?.detail ?: e.message
             throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), detalle as String)
         } catch (ResourceAccessException e) {
-            fallo(ruta, 'Sin respuesta')
+            fallo(ruta, vars, 'Sin respuesta')
             medir(inicio, 'sin_respuesta')
             throw new ErrorIntegracion(sistema, 'Sin respuesta: ' + AuditoriaIntegracion.enmascarar(e.message), e)
         } catch (HttpServerErrorException e) {
-            fallo(ruta, "HTTP ${e.statusCode.value()}")
+            fallo(ruta, vars, "HTTP ${e.statusCode.value()}")
             medir(inicio, 'error_5xx')
             throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", e)
         } catch (RestClientResponseException e) {
@@ -275,9 +284,9 @@ abstract class ClienteHttp {
         }
     }
 
-    private void fallo(String ruta, String causa) {
+    private void fallo(String ruta, Object[] vars, String causa) {
         boolean abierto = interruptor.falla()
-        auditoria?.registrar(sistema, abierto ? 'INTEGRACION_CIRCUITO_ABIERTO' : 'INTEGRACION_FALLA', ruta, null, causa)
+        auditoria?.registrar(sistema, abierto ? 'INTEGRACION_CIRCUITO_ABIERTO' : 'INTEGRACION_FALLA', ruta, vars, causa)
         if (abierto) log.error('Integración {}: interruptor ABIERTO tras {} fallas seguidas', sistema, politica.fallasApertura)
     }
 }
