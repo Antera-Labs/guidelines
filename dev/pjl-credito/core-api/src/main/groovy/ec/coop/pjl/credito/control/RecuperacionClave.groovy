@@ -112,6 +112,8 @@ class RecuperacionClaveServicio {
         if (!marcarUsado(r)) throw enlaceVencido()
         bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: encoder.encode(clave), id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
+        bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
+                        WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: r.idUsuario])
         bd.auditar(r.usuario as String, 'RESTABLECER_CLAVE', 'USUARIO', r.idUsuario, null, ip)
         String nombre = r.nombreCompleto as String, destino = r.correo as String
         if (destino) Thread.ofVirtual().name('correo-aviso-clave').start {

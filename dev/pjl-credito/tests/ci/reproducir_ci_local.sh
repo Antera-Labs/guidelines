@@ -87,7 +87,7 @@ producto() {
     tf fmt -check -recursive; tf init -backend=false -input=false >/dev/null; tf validate; tf test -test-directory=pruebas | tail -3
     # ANSIBLE_CONFIG explícito: en un montaje de Windows la carpeta es escribible por todos y Ansible ignora el ansible.cfg local.
     docker run --rm -v "$(pwd -W 2>/dev/null || pwd)/iac:/iac" -w /iac/ansible -e ANSIBLE_CONFIG=/iac/ansible/ansible.cfg python:3.12-slim sh -c '
-      pip install -q --disable-pip-version-check --root-user-action=ignore "ansible-core==2.19.15" "ansible-lint==26.11.1" >/dev/null &&
+      pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements.txt >/dev/null &&
       ansible-galaxy collection install -r requirements.yml >/dev/null &&
       ansible-playbook --syntax-check -i inventarios/uat.example.yml oracle-institucional.yml &&
       ansible-lint --profile production' 2>&1 | tail -4

@@ -90,7 +90,9 @@ class AuthController {
     Map demo() {
         if (!env.matchesProfiles('simulador')) throw ErrorNegocio.noEncontrado('El recurso')
         def socio = socios.porId(1L)
-        [clave: 'Pjl.2026', personal: socios.personalDemo(), socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString()],
+        String dactilar = socio?.cedula ? ec.coop.pjl.credito.control.BiometriaWebAuthnServicio.codigoDactilarSimulado(socio.cedula as String) : null
+        [clave: 'Pjl.2026', personal: socios.personalDemo(),
+         socio: [usuario: socio?.cedula, nombre: "${socio?.nombres} ${socio?.apellidoPaterno}".toString(), codigoDactilar: dactilar],
          buzon: env.getProperty('pjl.recuperacion.buzon-desarrollo')]
     }
 }
@@ -192,16 +194,16 @@ class SolicitudController {
     Map desistir(@PathVariable Long id, @RequestBody Map d) { servicio.desistir(id, d) }
 
     /**
-     * SD-01 · CU-1.2: cédula y datos civiles contra el Registro Civil (sin biometría) y listas PLA/FT → 200, o 422
-     * cuando hay coincidencia en listas: la solicitud queda BLOQUEADA y derivada a Cumplimiento (Tabla 7.3). El
-     * bloqueo se confirma en Oracle antes de responder (no es una excepción que lo revierta).
+     * SD-01 · CU-1.2 (SAD v12 / ADR 0009): cédula, datos civiles y código dactilar obligatorio contra
+     * Registro Civil (422 CODIGO_DACTILAR_INVALIDO con reintento si no coincide) y listas PLA/FT
+     * (422 BLOQUEADA_PLA_FT si hay coincidencia).
      */
     @PostMapping('/{id}/kyc')
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
-    ResponseEntity<Map> kyc(@PathVariable Long id) {
-        Map r = servicio.validarIdentidad(id)
+    ResponseEntity<Map> kyc(@PathVariable Long id, @RequestBody(required = false) Map datos) {
+        Map r = servicio.validarIdentidad(id, datos ?: [:])
         if (!r.bloqueada) return ResponseEntity.ok(r)
-        ResponseEntity.unprocessableEntity().body(r + [codigo : CodigoError.BLOQUEADA_PLA_FT,
+        ResponseEntity.unprocessableEntity().body(r + [codigo: CodigoError.BLOQUEADA_PLA_FT,
                                                        mensaje: 'Solicitud bloqueada y derivada a Cumplimiento por coincidencia en listas PLA/FT.'])
     }
 

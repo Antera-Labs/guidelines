@@ -143,6 +143,13 @@ class int_mensaje_salida <<complementaria>> {
   {field} estado: VARCHAR2(10)
   {field} intentos: NUMBER(3)
 }
+class int_reto_webauthn <<entity>> {
+  {field} challenge: VARCHAR2(128) «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} proposito: VARCHAR2(30)
+  {field} expira: TIMESTAMP
+  {field} usado: TIMESTAMP
+}
 class rep_diario <<complementaria>> {
   {field} fecha: DATE «PK»
   {field} periodo: CHAR(7)
@@ -171,9 +178,11 @@ tb_pago -[hidden]down- tb_alerta_cartera
 tb_pago -[hidden]down- tb_gestion_cobranza
 par_definicion -[hidden]right- par_valor
 par_valor -[hidden]right- int_mensaje_salida
+int_mensaje_salida -[hidden]right- int_reto_webauthn
 tb_provision -[hidden]down- par_definicion
 tb_cuota -[hidden]down- par_valor
 tb_alerta_cartera -[hidden]down- int_mensaje_salida
+tb_gestion_cobranza -[hidden]down- int_reto_webauthn
 rep_diario -[hidden]right- tb_auditoria
 par_definicion -[hidden]down- rep_diario
 par_valor -[hidden]down- tb_auditoria

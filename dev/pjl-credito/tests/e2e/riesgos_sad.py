@@ -52,7 +52,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flujo_sad import PDF, RESULTADOS, Api, comprobar, formulario, subir_documentos  # noqa: E402
+from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, subir_documentos  # noqa: E402
 
 OMITIDAS: list[str] = []
 # Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
@@ -111,7 +111,7 @@ def consolidar(api: Api, t: dict, cedula: str, producto: int, monto: float, plaz
     if st != 201:
         raise RuntimeError(f"No se pudo registrar la solicitud de {cedula}: {st} {s}")
     sid = s["idSolicitud"]
-    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
     subir_documentos(api, t["ASESOR"], sid)
     api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
     st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
@@ -429,7 +429,7 @@ def main() -> int:
                               AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
     st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_conc, consumo, 2500, 18, firma=True))
     sid = (s or {}).get("idSolicitud")
-    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula_conc)})
     subir_documentos(api, t["ASESOR"], sid)
     api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
     with cf.ThreadPoolExecutor(5) as ex:
@@ -675,7 +675,7 @@ def main() -> int:
                              AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
     st, s_g = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_g, consumo, 5000, 24, firma=True, sueldo=5200, activos=ACTIVOS_SOLVENTES))
     sid_g = (s_g or {}).get("idSolicitud")
-    api.llamar("POST", f"/solicitudes/{sid_g}/kyc", t["ASESOR"])
+    api.llamar("POST", f"/solicitudes/{sid_g}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula_g)})
     subir_documentos(api, t["ASESOR"], sid_g)
 
     def respaldo(**campos) -> int:
@@ -1058,7 +1058,7 @@ END;
         cedula = socio_libre()
         st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, consumo, 2500, 18, firma=True))
         sid_c = s["idSolicitud"]
-        api.llamar("POST", f"/solicitudes/{sid_c}/kyc", t["ASESOR"])
+        api.llamar("POST", f"/solicitudes/{sid_c}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(api, t["ASESOR"], sid_c)
         api.llamar("POST", f"/solicitudes/{sid_c}/datos-internos", t["ANALISTA"])
         ml_colgar()                                  # la evaluación queda esperando a scoring-ml (timeout 3 s)

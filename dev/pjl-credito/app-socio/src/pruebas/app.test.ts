@@ -633,3 +633,147 @@ describe('formato', () => {
     expect(f.ultimos4('2201000001')).toBe('•••• 0001');
   });
 });
+
+describe('biometría en interfaz (ADR 0009)', () => {
+  const bytes = (s: string) => new Uint8Array([...s].map((c) => c.charCodeAt(0))).buffer;
+
+  it('permite ingresar con huella o rostro desde /ingreso y valida la cédula', async () => {
+    vi.stubGlobal('PublicKeyCredential', {
+      isUserVerifyingPlatformAuthenticatorAvailable: vi.fn().mockResolvedValue(true),
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        create: vi.fn(),
+        get: vi.fn().mockResolvedValue({
+          rawId: bytes('cred-1'),
+          response: {
+            clientDataJSON: bytes('{}'),
+            authenticatorData: bytes('auth'),
+            signature: bytes('sig'),
+          },
+        }),
+      },
+    });
+
+    const app = await App.abrir(
+      '/ingreso',
+      {
+        'GET /auth/demo': fallo(404),
+        'POST /auth/biometria/verificar/opciones': {
+          challenge: 'YWJjZA',
+          rpId: 'localhost',
+          timeout: 60000,
+          userVerification: 'required',
+          proposito: 'LOGIN',
+          allowCredentials: [{ id: 'YWJj', type: 'public-key' }],
+        },
+        'POST /auth/biometria/verificar/validar': {
+          token: 't-bio',
+          expiraEn: 3600,
+          usuario: { usuario: '******5752', nombre: 'María', rol: 'SOCIO', idSocio: 1 },
+        },
+        'GET /movil/inicio': inicio(),
+      },
+      false,
+    );
+
+    await app.ver('Ingresar con huella o rostro');
+    await app.pulsar('Ingresar con huella o rostro');
+    await app.ver('Escribe tu cédula de 10 dígitos');
+    await app.llenar('Cédula', '1145525752');
+    await app.pulsar('Ingresar con huella o rostro');
+    await app.ver('Hola, Luz');
+    vi.unstubAllGlobals();
+  });
+
+  it('permite activar biometría y confirmar LOPDP en /perfil', async () => {
+    vi.stubGlobal('PublicKeyCredential', {
+      isUserVerifyingPlatformAuthenticatorAvailable: vi.fn().mockResolvedValue(true),
+    });
+    Object.defineProperty(navigator, 'credentials', {
+      configurable: true,
+      value: {
+        create: vi.fn().mockResolvedValue({
+          rawId: bytes('cred-1'),
+          response: {
+            clientDataJSON: bytes('{}'),
+            getPublicKey: () => bytes('spki'),
+            getPublicKeyAlgorithm: () => -7,
+          },
+        }),
+        get: vi.fn().mockResolvedValue({
+          rawId: bytes('cred-1'),
+          response: {
+            clientDataJSON: bytes('{}'),
+            authenticatorData: bytes('auth'),
+            signature: bytes('sig'),
+          },
+        }),
+      },
+    });
+
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [
+        {
+          idConsentimiento: 3,
+          versionTexto: '2026.1',
+          fechaOtorgamiento: '2026-12-01',
+          vigenteHasta: '2027-12-01',
+          revocado: false,
+          verificadoBiometria: false,
+        },
+      ],
+      'GET /auth/biometria/credenciales': [],
+      'POST /auth/biometria/registro/opciones': {
+        challenge: 'YWJjZA',
+        rp: { id: 'localhost', name: 'PJL' },
+        user: { id: 'c29jaW8tMQ', name: '******5752', displayName: 'María' },
+        pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+        timeout: 60000,
+        attestation: 'none',
+        authenticatorSelection: { userVerification: 'required' },
+        excludeCredentials: [],
+      },
+      'POST /auth/biometria/registro/verificar': {
+        idCredencial: 1,
+        metodoBiometrico: 'WEBAUTHN_PLATAFORMA',
+        dispositivo: 'Android (BiometricPrompt)',
+      },
+      'POST /auth/biometria/verificar/opciones': {
+        challenge: 'YWJjZA',
+        rpId: 'localhost',
+        timeout: 60000,
+        userVerification: 'required',
+        proposito: 'CONSENTIMIENTO_LOPDP',
+        allowCredentials: [{ id: 'YWJj', type: 'public-key' }],
+      },
+      'POST /auth/biometria/verificar/validar': {
+        verificadoBiometria: true,
+        metodoVerificacion: 'WEBAUTHN_PLATAFORMA',
+      },
+      'DELETE /auth/biometria/credenciales/1': {},
+    });
+
+    await app.ver('Biometría del dispositivo');
+    await app.pulsar('Activar huella o rostro');
+    await app.ver('Ingresa tu clave actual');
+    await app.llenar('Confirma tu clave actual', 'Pjl.2026');
+    app.respuestas['GET /auth/biometria/credenciales'] = [
+      {
+        idCredencial: 1,
+        dispositivo: 'Android (BiometricPrompt)',
+        metodoBiometrico: 'WEBAUTHN_PLATAFORMA',
+      },
+    ];
+    await app.pulsar('Activar huella o rostro');
+    await app.ver('Huella / rostro activado');
+    await app.pulsar('Confirmar');
+    await app.ver('confirmado con biometría');
+    app.respuestas['GET /auth/biometria/credenciales'] = [];
+    await app.pulsar('Dar de baja');
+    await app.ver('dado de baja');
+    vi.unstubAllGlobals();
+  });
+});
