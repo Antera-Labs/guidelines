@@ -529,6 +529,35 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
 
   const firmada = { ...aprobada, contratoFirmado: true, pagareFirmado: true };
 
+  it.each([
+    [
+      { tasa: 0.0123, valor: 61.5, origen: 'OFICIAL v1', debitado: false },
+      '$61.50 (1,23 % del monto)',
+    ],
+    [
+      { tasa: 0.01, valor: 50, origen: 'SINTETICO_UAT v1', debitado: false },
+      '$50.00 (1,00 % del monto, tasa de prueba)',
+    ],
+    [
+      { tasa: null, valor: null, origen: null, debitado: false },
+      'por confirmar, la cooperativa aún no define la tasa',
+    ],
+    [{ tasa: null, valor: 61.5, origen: null, debitado: true }, '$61.50, ya debitado'],
+  ])('la oferta informa el seguro de desgravamen: %o', async (seguroDesgravamen, texto) => {
+    const p = await abrir('OPERACIONES', { ...aprobada, seguroDesgravamen });
+    expect(p.texto).toContain(`Seguro de desgravamen: ${texto}.`);
+  });
+
+  it('al desembolsar anuncia cuánto se descuenta por el seguro', async () => {
+    const seguroDesgravamen = { tasa: 0.01, valor: 50, origen: 'OFICIAL v1', debitado: false };
+    const p = await abrir('OPERACIONES', {
+      ...firmada,
+      garantiasConstituidas: true,
+      seguroDesgravamen,
+    });
+    expect(p.texto).toContain('menos el seguro de desgravamen de $50.00');
+  });
+
   it('sin garantías ni pendientes registrados pide el pendiente y no ofrece desembolsar', async () => {
     const p = await abrir('OPERACIONES', firmada);
     expect(p.texto).toContain('registra qué falta para habilitar el desembolso');

@@ -83,7 +83,7 @@ e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidaci�
 # SD-04
 e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO, ADMIN", "Derivacion", "200", "SD-04")
 e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE, ADMIN", "Fallo", "200", "SD-04")
-e("put", "/decisiones/{id}/condiciones", "CU-04 Decisión crediticia", "CU-4.3 Define tasa, plazo, cupo y garantías", "ANALISTA", "Condiciones", "200", "SD-04")
+e("put", "/decisiones/{id}/condiciones", "CU-04 Decisión crediticia", "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen", "ANALISTA", "Condiciones", "200", "SD-04")
 # SD-05
 e("post", "/formalizaciones/validar", "CU-05 Formalización y desembolso", "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS", "OPERACIONES, ADMIN", "Desembolso", "200", "SD-05")
 e("post", "/formalizaciones", "CU-05 Formalización y desembolso", "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación", "OPERACIONES, ADMIN", "Formalizacion", "200", "SD-05")

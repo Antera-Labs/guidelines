@@ -1184,7 +1184,7 @@ paths:
     put:
       tags:
         - "CU-04 Decisión crediticia"
-      summary: "CU-4.3 Define tasa, plazo, cupo y garantías"
+      summary: "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen"
       description: "Roles: ANALISTA. Diagrama: SD-04."
       parameters:
         - name: "id"

@@ -10,7 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
-import { Avisos, FORMATOS, dinero } from '../nucleo/formato';
+import { Avisos, FORMATOS, dinero, porcentaje } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -386,6 +386,15 @@ export class Expediente {
     if (tipo === 'GARANTE_PERSONAL' && ['', UN_GARANTE, DOS_GARANTES].includes(ofertado))
       return montoAprobado > MONTO_DOS_GARANTES ? DOS_GARANTES : UN_GARANTE;
     return ofertado || DETALLE_GARANTIA[tipo] || '';
+  }
+
+  /** Seguro de la oferta. Sin tasa vigente (A-02) se dice que está por confirmar: no se muestra como $0. */
+  protected seguro(): string {
+    const s = this.exp()?.['seguroDesgravamen'];
+    if (s?.valor == null) return 'por confirmar, la cooperativa aún no define la tasa';
+    if (s.debitado) return `${dinero(s.valor)}, ya debitado`;
+    const prueba = s.origen?.startsWith('SINTETICO') ? ', tasa de prueba' : '';
+    return `${dinero(s.valor)} (${porcentaje(s.tasa, 2, true)} del monto${prueba})`;
   }
 
   /** La garantía ya no es la de la oferta ni la que propone el sistema. */

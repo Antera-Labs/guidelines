@@ -246,6 +246,9 @@ def main() -> int:
             e = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1]
             return tuple(e.get(k) for k in ("montoAprobado", "plazoAprobado", "cuotaMensual", "tipoGarantia"))
 
+        seguro = (api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1] or {}).get("seguroDesgravamen")
+        comprobar("CU-4.3 la oferta informa el seguro de desgravamen y, sin tasa de la cooperativa, no inventa un valor",
+                  seguro == {"tasa": None, "valor": None, "origen": None, "debitado": False}, str(seguro))
         antes = oferta()
         st, r = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"plazoMeses": 1})
         comprobar("CU-4.3 cuota sobre la capacidad de pago → 422 con el monto máximo, y conserva la oferta anterior",
