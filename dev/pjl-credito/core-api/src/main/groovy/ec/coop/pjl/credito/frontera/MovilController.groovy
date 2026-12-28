@@ -94,6 +94,7 @@ class MovilController {
         Map egr = (f.egresos ?: [:]) as Map
         Map act = (f.actividad ?: [:]) as Map
         if (!act.condicion) throw ErrorNegocio.regla('Indica tu actividad económica.')
+        if (f.declaraLicitud != true) throw ErrorNegocio.regla('Para continuar, declara el origen lícito de tus fondos.')
         boolean negocio = act.condicion in ['COMERCIANTE', 'NEGOCIO_PROPIO', 'HONORARIOS']
         Map formulario = [
             cedula     : ficha.cedula, idProducto: f.idProducto, monto: f.monto, plazoMeses: f.plazoMeses, destino: f.destino,

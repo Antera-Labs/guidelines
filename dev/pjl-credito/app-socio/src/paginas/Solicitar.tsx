@@ -80,6 +80,7 @@ export function Solicitar() {
   const [ahorros, setAhorros] = useState<number | ''>('');
   const [gastos, setGastos] = useState<Record<string, number | ''>>({});
   const [acepta, setAcepta] = useState(false);
+  const [declaraLicitud, setDeclaraLicitud] = useState(false);
   const [esPep, setEsPep] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -113,6 +114,7 @@ export function Solicitar() {
           plazoMeses: plazo,
           destino,
           esPep,
+          declaraLicitud,
           actividad: {
             condicion,
             empresa: empresa || null,
@@ -162,6 +164,8 @@ export function Solicitar() {
     }
     if (paso === 3) {
       if (!acepta) return setError('Para evaluar tu crédito necesitamos tu autorización.');
+      if (!declaraLicitud)
+        return setError('Para continuar, declara el origen lícito de tus fondos.');
       crear.mutate();
       return;
     }
@@ -442,6 +446,17 @@ export function Solicitar() {
                 onChange={(e) => setAcepta(e.target.checked)}
               />{' '}
               <span>Leí y autorizo. Firmo con mi sesión de PJL Móvil.</span>
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={declaraLicitud}
+                onChange={(e) => setDeclaraLicitud(e.target.checked)}
+              />{' '}
+              <span>
+                Declaro bajo juramento que la información es correcta y que los fondos no provienen
+                de actividades ilícitas (Prevención de Lavado de Activos).
+              </span>
             </label>
             <label className="check">
               <input type="checkbox" checked={esPep} onChange={(e) => setEsPep(e.target.checked)} />{' '}
