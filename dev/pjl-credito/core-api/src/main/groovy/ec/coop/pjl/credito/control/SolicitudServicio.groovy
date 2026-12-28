@@ -416,6 +416,8 @@ class SolicitudServicio {
         Map c = core.socio(cedula)
         if (!c) throw ErrorNegocio.regla('El core bancario no reconoce a este socio.')
         Map h = (c.historial ?: [:]) as Map
+        // Sin créditos anteriores no hay historial; con ellos, el dato que falta se guarda como no informado
+        String comportamiento = h.comportamiento ?: (h.creditosAnteriores ? 'NO_INFORMADO' : 'SIN_HISTORIAL')
         def cuentas = (c.cuentas ?: []) as List<Map>
         def saldo = { String tipo ->
             cuentas.findAll { it.tipo == tipo && it.saldo != null }
@@ -427,13 +429,13 @@ class SolicitudServicio {
             saldo_certificados: saldo('CERTIFICADO_APORTACION'), saldo_plazo_fijo: saldo('PLAZO_FIJO'),
             creditos_anteriores: h.creditosAnteriores ?: 0, creditos_cancelados: h.creditosCancelados ?: 0,
             max_dias_mora_historico: h.maxDiasMoraHistorico ?: 0, promedio_dias_mora: h.promedioDiasMora ?: 0,
-            comportamiento: h.comportamiento ?: 'SIN_HISTORIAL',
+            comportamiento: comportamiento,
         ])
         if (c.estado && c.estado != 'ACTIVO') {
             bd.ejecutar("UPDATE tb_socio SET estado = 'INACTIVO' WHERE id_socio = :s AND estado = 'ACTIVO'", [s: s.idSocio])
         }
         bd.avanzarEtapa(id, '2.2', 'Datos internos consultados',
-                "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${((h.comportamiento ?: 'sin historial') as String).replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
+                "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${comportamiento.replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
     }
 
     private Map consolidar(Long id, Map s) {

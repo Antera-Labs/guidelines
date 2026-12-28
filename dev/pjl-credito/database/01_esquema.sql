@@ -390,7 +390,7 @@ CREATE TABLE tb_datos_internos (
   creditos_cancelados   NUMBER(3)     DEFAULT 0 NOT NULL,
   max_dias_mora_historico NUMBER(4)   DEFAULT 0 NOT NULL,
   promedio_dias_mora    NUMBER(6,2)   DEFAULT 0 NOT NULL,
-  comportamiento        VARCHAR2(15)  NOT NULL CONSTRAINT ck_dint_comp CHECK (comportamiento IN ('EXCELENTE','BUENO','REGULAR','DEFICIENTE','SIN_HISTORIAL')),
+  comportamiento        VARCHAR2(15)  NOT NULL CONSTRAINT ck_dint_comp CHECK (comportamiento IN ('EXCELENTE','BUENO','REGULAR','DEFICIENTE','SIN_HISTORIAL','NO_INFORMADO')),
   fecha_consulta        TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL
 );
 

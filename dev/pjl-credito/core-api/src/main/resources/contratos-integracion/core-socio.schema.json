@@ -97,7 +97,8 @@
             "BUENO",
             "REGULAR",
             "DEFICIENTE",
-            "SIN_HISTORIAL"
+            "SIN_HISTORIAL",
+            null
           ]
         }
       }

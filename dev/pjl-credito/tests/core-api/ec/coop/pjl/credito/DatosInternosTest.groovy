@@ -1,7 +1,7 @@
 package ec.coop.pjl.credito
 
 import static org.junit.jupiter.api.Assertions.assertEquals
-import static org.junit.jupiter.api.Assertions.assertFalse
+import static org.junit.jupiter.api.Assertions.assertNotEquals
 import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertTrue
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -14,6 +14,7 @@ import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.frontera.SolicitudController
+import ec.coop.pjl.credito.integracion.ContratosIntegracion
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import groovy.json.JsonOutput
@@ -39,6 +40,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.regex.Pattern
 
 /**
  * US-04 · CU-2.1 (AL-39): POST /api/v1/solicitudes/{id}/datos-internos.
@@ -284,7 +286,7 @@ class DatosInternosTest {
         def (int sinSesion, Map cuerpoSinSesion) = consultar(null)
         assertEquals([403, 'PROHIBIDO'], [sinSesion, cuerpoSinSesion.codigo])
         assertEquals(0, llamadasCore.get(), 'Ningún intento sin permiso debe contactar al core bancario')
-        assertTrue(bd.datosInternosPorSolicitud.isEmpty())
+        assertEquals([:], bd.datosInternosPorSolicitud)
         assertEquals([], bd.efectos)
     }
 
@@ -308,7 +310,7 @@ class DatosInternosTest {
         assertTrue((cDocs.detail as String).contains('respaldo de ingresos'))
 
         assertEquals(0, llamadasCore.get(), 'Sin KYC aprobado o sin expediente completo no se consulta al core')
-        assertTrue(bd.datosInternosPorSolicitud.isEmpty())
+        assertEquals([:], bd.datosInternosPorSolicitud)
     }
 
     @Test
@@ -346,25 +348,68 @@ class DatosInternosTest {
         assertEquals([502, 'INTEGRACION'], [eContrato, cContrato.codigo])
     }
 
+    /** Un core que omite el comportamiento de un socio con créditos no lo convierte en un socio sin historial. */
+    @Test
+    void comportamientoNoInformadoSeDistingueDeUnSocioSinHistorial() {
+        Map conCreditos = [creditosAnteriores: 2, creditosCancelados: 1, maxDiasMoraHistorico: 45]
+        Map sinCreditos = [creditosAnteriores: 0, creditosCancelados: 0, maxDiasMoraHistorico: 0]
+        [
+            [conCreditos, 'NO_INFORMADO'], [conCreditos + [comportamiento: null], 'NO_INFORMADO'],
+            [sinCreditos, 'SIN_HISTORIAL'], [sinCreditos + [comportamiento: null], 'SIN_HISTORIAL'],
+            [conCreditos + [comportamiento: 'DEFICIENTE'], 'DEFICIENTE'],
+        ].each { Map historial, String esperado ->
+            bd.subetapa = '1.3'
+            cuerpoCore = JsonOutput.toJson(respuestaCoreValida(historial: historial))
+            def (int estado, Map cuerpo) = consultar('ANALISTA')
+            assertEquals([200, esperado], [estado, cuerpo.datosInternos.comportamiento], "${historial}")
+        }
+    }
+
+    /** El contrato admite null también para un validador estándar: `enum` se comprueba aparte de `type`. */
+    @Test
+    void elContratoDelCoreDeclaraNullEnElEnumDeComportamiento() {
+        Map contrato = ContratosIntegracion.esquema('core-socio')
+        // Con get(): en Groovy, mapa['properties'] devuelve las propiedades del objeto y no la clave
+        Map historial = (contrato.get('properties') as Map).historial as Map
+        Map comportamiento = (historial.get('properties') as Map).comportamiento as Map
+        assertTrue('null' in (comportamiento['type'] as List))
+        assertTrue((comportamiento['enum'] as List).contains(null))
+    }
+
+    /** Únicas direcciones absolutas que usan los demás componentes: el espacio de nombres de SVG y la propia core-api. */
+    static final List<String> DIRECCIONES_PERMITIDAS = ['http://www.w3.org/', 'https://${cfg.dominios[0]}/api/v1']
+    static final Pattern DIRECCION = ~/(?i)\b(?:https?|wss?):\/\/[^\s"'`<>]*/
+    static final Pattern AJUSTE_DEL_CORE = ~/(?i)\/sim\/core|core[\w.-]*ur[il]\b/
+    static final Pattern CLIENTE_HTTP_PYTHON = ~/(?m)^\s*(?:import|from)\s+(?:requests|httpx|aiohttp|urllib3?|http\.client|socket)\b/
+
+    /** Lo que permitiría a un componente salir hacia el core sin pasar por core-api. */
+    private static List<String> salidasNoPermitidas(String contenido) {
+        contenido.findAll(DIRECCION).findAll { String url -> !DIRECCIONES_PERMITIDAS.any { url.startsWith(it) } } +
+                contenido.findAll(AJUSTE_DEL_CORE) + contenido.findAll(CLIENTE_HTTP_PYTHON)
+    }
+
     @Test
     void soloCoreApiConsultaDirectamenteAlCoreBancario() {
+        // El detector reconoce otras direcciones y otras variables, no solo las que existen hoy
+        ["fetch('https://core.pjl.coop/socios/1')", 'process.env.CORE_BANCARIO_URL', "leer('core-url')", 'http://localhost:8080/sim/core',
+         'import httpx', 'from urllib.request import urlopen'].each { assertNotEquals([], salidasNoPermitidas(it), it) }
+        ["api('/core/socios/1')", 'xmlns="http://www.w3.org/2000/svg"', 'import json'].each { assertEquals([], salidasNoPermitidas(it), it) }
+
         List<Path> otrosComponentes = ['../web-trx/src', '../app-socio/src', '../app-nativa/src', '../scoring-ml']
                 .collect { Path.of(it) }
                 .findAll { Files.exists(it) }
-        assertFalse(otrosComponentes.isEmpty(), 'Deben existir los directorios de los demás componentes del monorepo')
-        List<String> violaciones = []
+        assertNotEquals([], otrosComponentes, 'Deben existir los directorios de los demás componentes del monorepo')
+        Map<String, List<String>> violaciones = [:]
         otrosComponentes.each { Path raiz ->
             Files.walk(raiz).withCloseable { stream ->
                 stream.filter { Files.isRegularFile(it) }.forEach { Path archivo ->
-                    String nombre = archivo.fileName.toString()
-                    if (!(nombre.endsWith('.ts') || nombre.endsWith('.tsx') || nombre.endsWith('.py') || nombre.endsWith('.html'))) return
-                    String contenido = Files.readString(archivo, StandardCharsets.UTF_8)
-                    if (contenido.contains('/sim/core') || contenido.contains('PJL_CORE_URL') || contenido.contains('pjl.integraciones.core-url')) {
-                        violaciones << archivo.toString()
-                    }
+                    String nombre = archivo.fileName
+                    if (!(nombre ==~ /.*\.(ts|tsx|js|mjs|py|html)/) || nombre ==~ /.*\.(spec|test)\.tsx?/) return
+                    List<String> salidas = salidasNoPermitidas(Files.readString(archivo, StandardCharsets.UTF_8))
+                    if (salidas) violaciones[archivo as String] = salidas
                 }
             }
         }
-        assertEquals([], violaciones, 'Solo core-api puede conectarse al core bancario')
+        assertEquals([:], violaciones, 'Solo core-api puede conectarse al core bancario')
     }
 }
