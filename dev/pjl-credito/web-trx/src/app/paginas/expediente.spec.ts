@@ -305,6 +305,67 @@ describe('expediente: decisión (etapa 4)', () => {
     expect(p.texto).toContain('Validar expediente e instrumentar');
   });
 
+  const PUT = 'PUT /decisiones/9/condiciones';
+  const ofertada = {
+    idEtapa: 5,
+    idSubetapa: '5.1',
+    estado: 'APROBADA',
+    montoAprobado: 5000,
+    plazoAprobado: 36,
+    tipoGarantia: 'GARANTE_PERSONAL',
+    detalleGarantia: 'Un garante personal con ingresos demostrables',
+  };
+
+  it('avisa cuando el sistema baja el monto porque la cuota supera la capacidad', async () => {
+    const rebajada = { ...ofertada, montoAprobado: 3200, plazoAprobado: 6 };
+    const p = await abrir('ANALISTA', ofertada, { [PUT]: expediente(rebajada) });
+    await p.pulsar('Ajustar condiciones');
+    await p.llenar('ap', 6);
+    p.respuestas['GET /solicitudes/9'] = expediente(rebajada);
+    await p.pulsar('Definir condiciones');
+    expect(p.texto).toContain('El monto bajó de $5,000.00 a $3,200.00');
+
+    // Al definir un monto que sí cabe, el aviso desaparece
+    await p.pulsar('Ajustar condiciones');
+    await p.pulsar('Definir condiciones');
+    expect(p.enviada(PUT).cuerpo).toMatchObject({ montoAprobado: 3200, plazoMeses: 6 });
+    expect(p.texto).not.toContain('El monto bajó');
+  });
+
+  it('el detalle de la garantía sigue al tipo elegido', async () => {
+    const p = await abrir('ANALISTA', ofertada, { [PUT]: expediente(ofertada) });
+    await p.pulsar('Ajustar condiciones');
+    const detalle = () => p.raiz.querySelector<HTMLInputElement>('#ad')!.value;
+    await p.llenar('ag', 'HIPOTECARIA');
+    expect(detalle()).toBe('Hipoteca abierta sobre el inmueble declarado');
+    await p.llenar('ag', 'GARANTE_PERSONAL');
+    expect(detalle()).toBe(ofertada.detalleGarantia);
+
+    // Sin un texto propio para el tipo, lo escribe el analista: vacío, la API pondría el de otra garantía
+    await p.llenar('ag', 'AHORRO_ENCAJE');
+    expect(detalle()).toBe('');
+    await p.pulsar('Definir condiciones');
+    expect(p.texto).toContain('Escribe el detalle de la garantía.');
+    expect(p.veces(PUT)).toBe(0);
+
+    await p.llenar('ag', 'Según el monto y los bienes');
+    await p.pulsar('Definir condiciones');
+    expect(p.enviada(PUT).cuerpo).toMatchObject({ tipoGarantia: null, detalleGarantia: null });
+  });
+
+  it('un error al definir las condiciones conserva lo que escribió el analista', async () => {
+    const p = await abrir('ANALISTA', ofertada, {
+      [PUT]: fallo(422, 'El monto supera el aprobado en el dictamen final.'),
+    });
+    await p.pulsar('Ajustar condiciones');
+    await p.llenar('am', 5600);
+    await p.llenar('ap', 48);
+    await p.pulsar('Definir condiciones');
+    expect(p.texto).toContain('El monto supera el aprobado en el dictamen final.');
+    const valor = (id: string) => p.raiz.querySelector<HTMLInputElement>(`#${id}`)!.value;
+    expect([valor('am'), valor('ap')]).toEqual(['5600', '48']);
+  });
+
   it('una solicitud rechazada muestra el motivo y la etapa en que cerró', async () => {
     const p = await abrir('ASESOR', {
       idEtapa: 4,

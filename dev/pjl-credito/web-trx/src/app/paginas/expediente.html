@@ -282,7 +282,13 @@
                 </div>
                 <div class="campo c3">
                   <label for="ag">Garantía</label>
-                  <select id="ag" class="entrada" name="ag" [(ngModel)]="ajuste.tipoGarantia">
+                  <select
+                    id="ag"
+                    class="entrada"
+                    name="ag"
+                    [ngModel]="ajuste.tipoGarantia"
+                    (ngModelChange)="elegirGarantia($event)"
+                  >
                     <option value="">Según el monto y los bienes</option>
                     <option value="SOBRE_FIRMAS">Sobre firmas</option>
                     <option value="GARANTE_PERSONAL">Garante personal</option>
