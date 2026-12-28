@@ -35,19 +35,19 @@ class "OficialCumplimientoPLAFT\nrol CUMPLIMIENTO" as R_CUMPLIMIENTO <<rol>>
 
 class MovilController <<boundary>> {
   + crear(f: Map): Map
-  + identidad(id: Long): ResponseEntity<Map>
+  + identidad(id: Long, datos: Map): ResponseEntity<Map>
   + documento(id: Long, tipo: String, archivo: MultipartFile): List<Map>
   + enviar(id: Long): Map
 }
 class SolicitudController <<boundary>> {
   + crear(f: Map): Map
-  + kyc(id: Long): ResponseEntity<Map>
+  + kyc(id: Long, datos: Map): ResponseEntity<Map>
   + documento(id, tipo, archivo, garantia, valorGarantia): List<Map>
 }
 
 class SolicitudServicio <<control>> {
   + crear(f: Map, canal: String): Map
-  + validarIdentidad(id: Long): Map
+  + validarIdentidad(id: Long, datos: Map): Map
   + registrarDocumento(id, tipo, archivo, garantia, valorGarantia): List<Map>
 }
 class ConsentimientoServicio <<control>> {

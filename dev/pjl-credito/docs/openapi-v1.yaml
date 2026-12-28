@@ -220,6 +220,220 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/auth/biometria/credenciales":
+    get:
+      tags:
+        - "Autenticación"
+      summary: "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/credenciales/{id}":
+    delete:
+      tags:
+        - "Autenticación"
+      summary: "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "204":
+          description: "Correcto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/registro/opciones":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/registro/verificar":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/verificar/opciones":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/verificar/validar":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Valida firma criptográfica WebAuthn/FIDO2; emite JWT RS256 (LOGIN) o marca LOPDP verificado"
+      description: "Roles: público."
+      security: []
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/info/productos":
     get:
       tags:
@@ -634,7 +848,7 @@ paths:
     post:
       tags:
         - "CU-01 Solicitud y captación"
-      summary: "CU-1.2 KYC: cédula y datos contra el Registro Civil (sin biometría) y listas PLA/FT; 422 si queda bloqueada"
+      summary: "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)"
       description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
       parameters:
         - name: "id"
@@ -642,6 +856,12 @@ paths:
           required: true
           schema:
             type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
       responses:
         "200":
           description: "Correcto"
@@ -668,7 +888,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Coincidencia PLA/FT: solicitud BLOQUEADA y derivada a Cumplimiento"
+          description: "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"
           content:
             "application/problem+json":
               schema:
@@ -2101,7 +2321,7 @@ paths:
     post:
       tags:
         - "Canal móvil (socio)"
-      summary: "CU-1.2 KYC desde la app"
+      summary: "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -2109,6 +2329,12 @@ paths:
           required: true
           schema:
             type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Objeto"
       responses:
         "200":
           description: "Correcto"
@@ -2135,7 +2361,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Regla de negocio"
+          description: "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"
           content:
             "application/problem+json":
               schema:

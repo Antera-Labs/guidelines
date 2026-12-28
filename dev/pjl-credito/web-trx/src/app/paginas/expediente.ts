@@ -112,6 +112,7 @@ export class Expediente {
   };
   protected motivoDerivacion = '';
   protected motivoDesistimiento = '';
+  protected codigoDactilarKyc = '';
   protected readonly desistiendo = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
   protected formal: {
@@ -250,9 +251,11 @@ export class Expediente {
   }
 
   protected validarIdentidad() {
+    const cod = this.codigoDactilarKyc.trim().toUpperCase();
     return this.accion(
       'kyc',
-      () => this.api.post(`/solicitudes/${this.id()}/kyc`),
+      () =>
+        this.api.post(`/solicitudes/${this.id()}/kyc`, cod ? { codigoDactilar: cod } : undefined),
       'Identidad validada en el Registro Civil y en las listas restrictivas.',
     );
   }

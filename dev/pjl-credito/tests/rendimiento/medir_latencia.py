@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "e2e"))
-from flujo_sad import RAIZ, Api, formulario, subir_documentos  # noqa: E402
+from flujo_sad import RAIZ, Api, codigo_dactilar, formulario, subir_documentos  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -126,7 +126,7 @@ def main() -> int:
         if st != 201:
             continue
         sid = s["idSolicitud"]
-        api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+        api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(api, t["ASESOR"], sid)
         api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
         t0 = time.perf_counter()

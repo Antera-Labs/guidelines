@@ -103,6 +103,7 @@ Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). 
 | `scoring-ml/requirements.lock` | `scoring-ml/requirements.txt` | `scoring-ml/Dockerfile`, imagen que se despliega |
 | `scoring-ml/requirements-dev.lock` | `scoring-ml/requirements-dev.txt` | `ci-cd.yml`, job de servicios Python |
 | `tests/scripts/requirements.lock` | `tests/scripts/requirements.txt` | `ci-cd.yml`, pruebas de los generadores |
+| `iac/ansible/requirements.lock` | `iac/ansible/requirements.txt` | `ci-cd.yml`, sintaxis de Ansible y `ansible-lint` |
 | `tests/cobertura-python.lock` | `requirements-dev.txt` y `tests/scripts/requirements.txt` juntas | `sonarqube.yml`, cobertura de Python (un solo entorno) |
 
 **Al cambiar un `requirements*.txt`, regenera su lock** (`scoring-ml/requirements.txt` alimenta tres: el de la imagen, el de desarrollo y el combinado). El comando exacto está en la cabecera de cada `.lock`; desde `dev/pjl-credito`:
@@ -111,7 +112,9 @@ Cada `requirements*.txt` del producto es la entrada (lo que se pide, con `==`). 
 uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --only-binary :all: scoring-ml/requirements-dev.txt -o scoring-ml/requirements-dev.lock
 ```
 
-`pip` no detecta un lock desactualizado, porque solo lee el `.lock`. Lo detecta `scripts/run-tests.sh contrato`, que corre en el CI: compara cada `.txt` con su lock, y el lock de la imagen con el de desarrollo. Las dependencias transitivas quedan fijas y Dependabot no cubre Python: para recibir sus parches, regenera los locks con `--upgrade`. Los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
+`pip` no detecta un lock desactualizado, porque solo lee el `.lock`. Lo detecta `scripts/run-tests.sh contrato`, que corre en el CI: compara cada `.txt` con su lock, y el lock de la imagen con el de desarrollo. Las dependencias transitivas quedan fijas y Dependabot solo cubre `iac/ansible/requirements.txt`: para recibir los demás parches, regenera los locks con `--upgrade`. Los scripts locales (`run-tests.sh`) siguen instalando desde los `.txt`.
+
+**PR de Dependabot para Ansible.** Solo cambia el `.txt`, así que el contrato falla hasta regenerar `iac/ansible/requirements.lock` en esa rama. Si sube `ansible`, pon en `iac/ansible/requirements.yml` las versiones de `ansible.posix` y `ansible.utils` que trae el paquete (`ansible-galaxy collection list`): con otra versión, el CI vuelve a depender de galaxy.ansible.com.
 
 ## Hallazgos al montar el pipeline
 
