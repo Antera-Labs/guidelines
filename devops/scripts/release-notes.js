@@ -5,7 +5,7 @@
 // cambiaron. Las usan release.js (GitHub Release en main y resumen de
 // staging) y pr-policy.js (vista previa en el resumen del PR de promoción).
 
-const { parseRama, parseTitulo, issueEnCuerpo } = require('./rules.js');
+const { ROLES, RAMA_ACTUALIZACION, parseRama, parseTitulo, issueEnCuerpo } = require('./rules.js');
 
 // Lo que ve quien usa el proyecto va primero; lo interno (docs, CI, pruebas,
 // dependencias…) se agrupa al final en Mantenimiento.
@@ -15,9 +15,11 @@ const SECCIONES = [
   { titulo: 'Revertido', tipos: ['revert'] },
   { titulo: 'Mantenimiento', tipos: null }, // el resto de tipos y los bots
 ];
-// Promociones (head staging) y sincronizaciones (head main) solo mueven
-// trabajo entre ramas: no son aporte nuevo y no van en las notas.
-const HEADS_EXCLUIDOS = new Set(['staging', 'main']);
+// Promociones, sincronizaciones, integraciones de un rol y actualizaciones de
+// su rama solo mueven trabajo entre ramas: no son aporte nuevo y no van en las notas.
+const RAMAS_DE_ROL = ROLES.map((rol) => `rol/${rol}`);
+const HEADS_EXCLUIDOS = new Set(['staging', 'main', ...RAMAS_DE_ROL]);
+const soloMueveTrabajo = (rama) => HEADS_EXCLUIDOS.has(rama) || RAMA_ACTUALIZACION.test(rama);
 const POR_PAGINA = 100;
 const MAX_PAGINAS_COMPARE = 20;
 const MARGEN_MS = 2 * 24 * 60 * 60 * 1000;
@@ -92,11 +94,12 @@ async function prFusionadoEn({ github, owner, repo, base, sha }) {
   return data.find((pr) => pr.merged_at && pr.merge_commit_sha === sha) || null;
 }
 
-// PRs fusionados cuyo commit de merge (squash en staging, merge commit en
-// main) está en base...head. Se recorren los PRs cerrados de las dos ramas en
+// PRs fusionados cuyo commit de merge (squash en la rama de un rol, merge commit
+// en staging y main) está en base...head. El squash conserva su SHA porque los
+// roles se integran con merge commit. Se recorren los PRs cerrados de esas ramas en
 // vez de la API «PRs asociados a un commit», que para commits fuera de la
-// rama por defecto (main) solo devuelve PRs abiertos: el trabajo vive en
-// staging hasta la promoción.
+// rama por defecto (main) solo devuelve PRs abiertos: el trabajo vive en las
+// ramas de rol y en staging hasta la promoción.
 async function recolectarPRs({ github, owner, repo, base, head }) {
   const commits = await commitsEntre({ github, owner, repo, base, head });
   if (commits.length === 0) return [];
@@ -104,7 +107,7 @@ async function recolectarPRs({ github, owner, repo, base, head }) {
   const desde = Math.min(...commits.map((c) => Date.parse(c.commit.committer.date))) - MARGEN_MS;
 
   const prs = new Map();
-  for (const rama of ['staging', 'main']) {
+  for (const rama of ['staging', 'main', ...RAMAS_DE_ROL]) {
     const paginas = github.paginate.iterator(github.rest.pulls.list, {
       owner,
       repo,
@@ -118,7 +121,7 @@ async function recolectarPRs({ github, owner, repo, base, head }) {
       for (const pr of data) {
         // updated_at ≥ merged_at: pasado el límite ya no quedan PRs del rango.
         if (Date.parse(pr.updated_at) < desde) break recorrido;
-        if (pr.merged_at && shas.has(pr.merge_commit_sha) && !HEADS_EXCLUIDOS.has(pr.head.ref)) prs.set(pr.number, pr);
+        if (pr.merged_at && shas.has(pr.merge_commit_sha) && !soloMueveTrabajo(pr.head.ref)) prs.set(pr.number, pr);
       }
     }
   }

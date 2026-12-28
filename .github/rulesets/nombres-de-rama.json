@@ -8,6 +8,12 @@
       "exclude": [
         "refs/heads/main",
         "refs/heads/staging",
+        "refs/heads/rol/arquitecto",
+        "refs/heads/rol/seguridad",
+        "refs/heads/rol/frontend",
+        "refs/heads/rol/backend",
+        "refs/heads/rol/ux-ui",
+        "refs/heads/rol/base-datos",
         "refs/heads/feat/*",
         "refs/heads/fix/*",
         "refs/heads/docs/*",

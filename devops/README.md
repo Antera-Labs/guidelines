@@ -7,7 +7,7 @@ Pipelines CI/CD DevSecOps del repositorio (SAD § 8.2, capa 7: `/.github` y `/de
 | Ruta | Contenido |
 |---|---|
 | `.github/workflows/` | Los 8 workflows (abajo) |
-| `.github/rulesets/` | Protección de `main`, `staging` y los tags `v*`, y nombres de rama permitidos |
+| `.github/rulesets/` | Protección de `main`, `staging`, las ramas `rol/*` y los tags `v*`, y nombres de rama permitidos |
 | `.github/labeler.yml` | Etiquetas por carpeta, incluida `docs` |
 | `.github/codeql/codeql-config.yml` | Consultas `security-extended` y rutas ignoradas |
 | `devops/scripts/` | Lógica del pipeline, con pruebas: `node --test "devops/scripts/**/*.test.js"` |
@@ -17,6 +17,8 @@ Pipelines CI/CD DevSecOps del repositorio (SAD § 8.2, capa 7: `/.github` y `/de
 
 ```mermaid
 flowchart LR
+  PRR["PR a rol/*"] --> POL
+  PRR --> CI
   PR[PR a staging o main] --> POL[pr-policy.yml<br/>check pr-policy]
   PR --> CI[ci-cd.yml<br/>check ci-ok]
   PR --> SAST[sast.yml<br/>CodeQL · CodeNarc · SpotBugs]
@@ -31,9 +33,9 @@ flowchart LR
 
 | Workflow | Cuándo | Qué hace |
 |---|---|---|
-| `pr-policy.yml` | PR a `staging`/`main` | Rama, título, issue opcional y vista previa de la promoción. Sin comentarios en el PR |
-| `ci-cd.yml` | PR y push a `staging`/`main` | CI por proyecto afectado, con cobertura y FindSecBugs bloqueante. En `main`, encadena el release; en `staging`, el análisis de Sonar |
-| `sast.yml` | PR, push y semanal | CodeQL; para Groovy, CodeNarc y SpotBugs + FindSecBugs (SARIF a *Security*) |
+| `pr-policy.yml` | PR a `rol/*`/`staging`/`main` | Rama, título, issue opcional y vista previa de la promoción. Sin comentarios en el PR |
+| `ci-cd.yml` | PR a `rol/*`/`staging`/`main` y push a `staging`/`main` | CI por proyecto afectado, con cobertura y FindSecBugs bloqueante. En `main`, encadena el release; en `staging`, el análisis de Sonar |
+| `sast.yml` | PR y push a `staging`/`main`, y semanal | CodeQL; para Groovy, CodeNarc y SpotBugs + FindSecBugs (SARIF a *Security*) |
 | `sonarqube.yml` | PR a `staging`, y push a `staging` desde `ci-cd.yml` | SonarQube Cloud con cobertura, Quality Gate y la próxima versión como `sonar.projectVersion` |
 | `sonar-reporte.yml` | Lunes 08:00 (Guayaquil) y manual | Reporte de SonarQube Cloud con la Web API: issues nuevos, Quality Gate y métricas. PDF como artefacto e issue `reporte:sonar` |
 | `release.yml` | Desde `ci-cd.yml` | Tag, GitHub Release con notas y sección Documentación |
@@ -73,7 +75,10 @@ Los jobs de `ci-cd.yml` llevan en el nombre su etapa: **1** detectar proyectos, 
 
 ## Decisiones
 
-- **`main` es la rama por defecto** y el trabajo entra por `staging`.
+- **`main` es la rama por defecto** y el trabajo entra por la rama de cada rol (`rol/<rol>`), que se integra en `staging`.
+- **Los roles se integran con merge commit.** Las ramas `rol/*` son permanentes: con squash, Git no reconocería lo ya integrado y repetiría los conflictos. Además, el commit de cada PR conserva su SHA y las notas de versión lo encuentran. El ruleset de `staging` solo permite ese método, también para Dependabot.
+- **Las ramas de rol no piden aprobación.** Cada integrante responde por la suya; la revisión está en el PR hacia `staging`. CodeQL y SonarQube Cloud tampoco corren ahí: el plan Free de Sonar solo analiza `staging` y los PRs hacia ella.
+- **La lista de roles vive en `devops/scripts/rules.js`** (`ROLES`). Al cambiarla, actualiza `ramas-de-rol.json` y `nombres-de-rama.json` (una prueba falla si no coinciden) y corre `setup-repo.sh`.
 - **SonarQube Cloud analiza `staging`.** El plan Free analiza una sola rama y los PRs hacia ella. En Sonar, la rama principal se renombró a `staging`, donde se integra el trabajo. `main` no se analiza: la promoción ya pasó el Quality Gate en `staging`, y un hotfix entra a Sonar con la sincronización `main → staging`.
 - **«Código nuevo» por versión.** Definición *Previous version*. Cada análisis de `staging` envía la próxima versión (`version-sonar.js`, la misma del resumen de staging): el código nuevo es lo acumulado desde el último release y vuelve a cero con cada promoción. Las notas de cada release enlazan a las versiones en Sonar.
 - **Reporte semanal sin correo.** El PDF queda como artefacto (90 días) y el resumen en un issue `reporte:sonar`; cada issue nuevo cierra el anterior. No publica el autor de los issues (correo del commit): el repo es público.

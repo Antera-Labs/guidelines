@@ -9,12 +9,15 @@
 // resumen del job. En la promoción, el resumen trae la versión y las notas
 // que se publicarán al fusionar.
 
-const { clasificarPR, parseTitulo, issuesEnCuerpo } = require('./rules.js');
+const { ROLES, clasificarPR, parseTitulo, issuesEnCuerpo } = require('./rules.js');
 const { ultimaEstable, siguiente, formatear } = require('./version.js');
 const { listarTags, commitsEntre, documentosEntre, recolectarPRs, renderizarNotas } = require('./release-notes.js');
 
 const DESCRIPCION_CLASE = {
-  trabajo: 'aporte a staging',
+  trabajo: 'aporte a la rama de un rol',
+  integracion: 'integración de un rol en staging',
+  actualizacion: 'actualización de un rol desde staging',
+  transicion: 'aporte directo a staging (aún no existen las ramas de rol)',
   dependencias: 'actualización de dependencias',
   sincronizacion: 'sincronización main → staging',
   promocion: 'promoción staging → main',
@@ -65,7 +68,7 @@ async function asegurarReferencia({ github, core, owner, repo, pr, numero, ok })
     return;
   }
   // main es la rama por defecto: un hotfix cierra el issue al fusionarse. En
-  // un aporte a staging, la línea viaja en el mensaje del squash y el issue
+  // un aporte a un rol, la línea viaja en el mensaje del squash y el issue
   // se cierra cuando la promoción lleva ese commit a main (= producción).
   const linea = `Closes #${numero}`;
   const body = `${(pr.body || '').trimEnd()}\n\n${linea}\n`.trimStart();
@@ -155,12 +158,15 @@ async function validarPR({ github, context, core }) {
   // caso en que la respuesta cambia la clase (arranque o inválida).
   const haciaMainDesdeTrabajo = pr.base.ref === 'main' && pr.head.ref !== 'staging' && !pr.head.ref.startsWith('hotfix/');
   const stagingExiste = haciaMainDesdeTrabajo ? await existeRama({ github, owner, repo, rama: 'staging' }) : true;
-  const r = clasificarPR({ base: pr.base.ref, head: pr.head.ref, titulo: pr.title, stagingExiste });
+  // Igual con los PRs a staging que no salen de una rama permanente ni de un bot.
+  const haciaStagingDesdeTrabajo = pr.base.ref === 'staging' && !/^(main$|rol\/|hotfix\/|dependabot\/)/.test(pr.head.ref);
+  const rolesExisten = haciaStagingDesdeTrabajo ? await existeRama({ github, owner, repo, rama: `rol/${ROLES[0]}` }) : true;
+  const r = clasificarPR({ base: pr.base.ref, head: pr.head.ref, titulo: pr.title, stagingExiste, rolesExisten });
   const { errores, avisos } = r;
   const ok = [`\`${pr.head.ref}\` → \`${pr.base.ref}\`: ${DESCRIPCION_CLASE[r.clase]}.`];
   let detalle = '';
 
-  if (r.clase === 'trabajo' || r.clase === 'hotfix' || r.clase === 'arranque') {
+  if (['trabajo', 'transicion', 'hotfix', 'arranque'].includes(r.clase)) {
     if (r.errores.length === 0 && parseTitulo(pr.title)) ok.push(`Título Conventional Commits con el tipo de la rama (\`${r.tipo}\`).`);
     // El issue es opcional: solo se valida y referencia si la rama lo lleva.
     if (r.issue) {
@@ -170,6 +176,12 @@ async function validarPR({ github, context, core }) {
       ok.push('Sin issue enlazado (opcional).');
     }
     if (r.clase === 'hotfix') await verificarOrigenHotfix({ github, owner, repo, pr, ok, errores });
+    if (r.clase === 'transicion') {
+      avisos.push(
+        'Excepción de transición: se acepta porque aún no existen las ramas de rol. Cuando `devops/setup-repo.sh` las cree, ' +
+          'las ramas de cambios irán a `rol/<rol>`.'
+      );
+    }
     if (r.clase === 'arranque') {
       avisos.push(
         'Excepción de arranque: se acepta porque aún no existe `staging`. Tras fusionar, corre `devops/setup-repo.sh` ' +
@@ -178,6 +190,12 @@ async function validarPR({ github, context, core }) {
     }
   } else if (r.clase === 'promocion') {
     detalle = await prepararPromocion({ github, core, owner, repo, pr, ok, errores });
+  } else if (r.clase === 'integracion') {
+    await fijarTitulo({ github, core, owner, repo, pr, titulo: `chore(rol): integra ${r.rol} en staging`, ok });
+    ok.push('Revisa Seguridad o la contraparte del rol. Se fusiona con **Create a merge commit**.');
+  } else if (r.clase === 'actualizacion') {
+    await fijarTitulo({ github, core, owner, repo, pr, titulo: `chore(rol): actualiza ${r.rol} desde staging`, ok });
+    avisos.push('Fusiona con **Create a merge commit**, no con squash: así Git reconoce lo que el rol ya tiene de staging.');
   } else if (r.clase === 'sincronizacion') {
     await fijarTitulo({ github, core, owner, repo, pr, titulo: 'chore(sync): main → staging', ok });
   }
