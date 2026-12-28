@@ -27,6 +27,7 @@ const DOCS = [
   { tipo: 'RUC_RISE', texto: 'RUC o RISE' },
   { tipo: 'DECLARACION_SRI', texto: 'Declaración de impuestos' },
   { tipo: 'RESPALDO_GARANTIA', texto: 'Respaldo de garantía' },
+  { tipo: 'PAGARE', texto: 'Pagaré' },
   { tipo: 'OTRO', texto: 'Otro documento' },
 ];
 const GARANTIAS = [
@@ -100,7 +101,10 @@ export class Expediente {
     { id: 'linea', texto: 'Línea de tiempo' },
   ]);
   protected readonly etapas = ETAPAS;
-  protected readonly docs = DOCS;
+  /** El pagaré se firma con la oferta aprobada (CU-5.2): antes no se ofrece como tipo de documento. */
+  protected readonly docs = computed(() =>
+    DOCS.filter((d) => d.tipo !== 'PAGARE' || this.exp()?.['estado'] === 'APROBADA'),
+  );
   protected readonly garantias = GARANTIAS;
   protected readonly filtros = FILTROS;
   protected readonly cortes = CORTES;
@@ -467,7 +471,7 @@ export class Expediente {
     else this.formal = f; // tras un error se recarga el expediente: se conserva lo escrito
   }
 
-  /** SD-05 · CU-5.3: el Jefe de Agencia legaliza y carga el pagaré al cierre del día. */
+  /** SD-05 · CU-5.3: el Jefe de Agencia legaliza el pagaré al cierre del día; la API no recibe el archivo. */
   protected legalizar() {
     return this.accion(
       'legalizar',
@@ -514,6 +518,7 @@ export class Expediente {
         this.archivo = null;
         this.garantiaDoc = { codigo: '', valor: null };
         form.reset();
+        this.tipoDoc = 'CEDULA'; // reset() lo deja en null, y la lista muestra la primera opción
       },
       'Documento guardado en el expediente digital.',
     );

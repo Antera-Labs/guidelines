@@ -101,6 +101,12 @@
             <p>
               Operación {{ e['numeroOperacion'] }}: el seguimiento continúa en cartera (etapa 6).
             </p>
+            @if (!e['legalizadoPor'] && sesion.puede('JEFE_AGENCIA') && !tieneDoc('PAGARE')) {
+              <p>
+                Falta el archivo del pagaré en el expediente. Puedes legalizarlo, pero no quedará
+                ninguna copia cargada.
+              </p>
+            }
           </div>
           @if (veCartera) {
             <a class="btn btn-primario" [routerLink]="['/cartera', e['idCredito']]"
@@ -114,7 +120,7 @@
               @if (trabajando() === 'legalizar') {
                 <span class="giro"></span>
               }
-              Legalizar y cargar el pagaré (cierre del día)
+              Legalizar el pagaré (cierre del día)
             </button>
           } @else {
             <p class="suave">Pendiente: el Jefe de Agencia legaliza el pagaré al cierre del día.</p>
@@ -1539,11 +1545,17 @@
               (e['estado'] === 'EN_PROCESO' || e['estado'] === 'APROBADA') &&
               sesion.puede('ASESOR', 'ANALISTA')
             ) {
+              @if (e['estado'] === 'APROBADA' && !tieneDoc('PAGARE')) {
+                <p class="suave">
+                  Sube el pagaré firmado antes del desembolso: después el expediente ya no admite
+                  documentos.
+                </p>
+              }
               <form #f class="subida" (ngSubmit)="subir(f)">
                 <div class="campo">
                   <label for="tipo-doc">Tipo de documento</label>
                   <select id="tipo-doc" class="entrada" name="tipo" [(ngModel)]="tipoDoc">
-                    @for (d of docs; track d.tipo) {
+                    @for (d of docs(); track d.tipo) {
                       <option [value]="d.tipo">{{ d.texto }}</option>
                     }
                   </select>

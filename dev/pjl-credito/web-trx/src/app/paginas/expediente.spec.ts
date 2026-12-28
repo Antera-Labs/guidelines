@@ -588,8 +588,53 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       { 'PUT /desembolsos/9/legalizacion': {} },
     );
     expect(p.raiz.querySelectorAll('a[href="/cartera/1"]').length).toBeGreaterThan(0);
-    await p.pulsar('Legalizar y cargar el pagaré');
+    expect(p.texto).toContain('Falta el archivo del pagaré');
+    await p.pulsar('Legalizar el pagaré');
     expect(p.texto).toContain('Pagaré legalizado.');
+  });
+
+  it('con el pagaré en el expediente, el jefe de agencia no ve el aviso', async () => {
+    const p = await abrir('JEFE_AGENCIA', {
+      ...aprobada,
+      idEtapa: 6,
+      estado: 'DESEMBOLSADA',
+      documentos: [{ ...DOCUMENTOS[0], tipo: 'PAGARE', nombreArchivo: 'pagare.pdf' }],
+    });
+    expect(p.boton('Legalizar el pagaré').disabled).toBe(false);
+    expect(p.texto).not.toContain('Falta el archivo del pagaré');
+    await p.pulsar('Documentos');
+    expect(p.uno('ul.documentos strong').textContent).toBe('Pagaré');
+  });
+
+  it('una solicitud en proceso todavía no admite el pagaré', async () => {
+    const p = await abrir('ANALISTA', { idSubetapa: '1.3' });
+    await p.pulsar('Documentos');
+    expect(p.uno('#tipo-doc').textContent).not.toContain('Pagaré');
+    expect(p.texto).not.toContain('Sube el pagaré firmado');
+  });
+
+  it('el pagaré se carga con la solicitud aprobada, y la siguiente carga conserva un tipo válido', async () => {
+    const p = await abrir('ANALISTA', aprobada, { 'POST /solicitudes/9/documentos': {} });
+    await p.pulsar('Documentos');
+    expect(p.uno('#tipo-doc').textContent).toContain('Pagaré');
+    expect(p.texto).toContain('Sube el pagaré firmado antes del desembolso');
+    const subir = async () => {
+      const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+      const archivo = new File(['x'], 'pagare.pdf', { type: 'application/pdf' });
+      Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+      campo.dispatchEvent(new Event('change'));
+      p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+      await p.reposo();
+      return (p.enviada('POST /solicitudes/9/documentos').cuerpo as FormData).get('tipo');
+    };
+    await p.llenar('tipo', 'PAGARE');
+    p.respuestas['GET /solicitudes/9'] = expediente({
+      ...aprobada,
+      documentos: [{ ...DOCUMENTOS[0], tipo: 'PAGARE' }],
+    });
+    expect(await subir()).toBe('PAGARE');
+    expect(p.texto).not.toContain('Sube el pagaré firmado antes del desembolso');
+    expect(await subir()).toBe('CEDULA');
   });
 
   it('sin permiso para leer la cartera no se ofrece abrir el crédito', async () => {
