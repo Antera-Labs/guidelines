@@ -353,16 +353,84 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       montoEsperado: null,
     });
 
+    // Con el pendiente registrado la API permite desembolsar: la pantalla no espera a que la garantía se constituya
     p.respuestas['GET /solicitudes/9'] = expediente({
       ...aprobada,
       contratoFirmado: true,
       pagareFirmado: true,
-      garantiasConstituidas: true,
+      garantiasConstituidas: false,
+      tipoOperacion: 'NOVACION',
+      idCreditoOrigen: 33,
+      pendientesGarantia: 'Inscripción en el Registro',
     });
     await p.pulsar('Validar expediente y registrar firmas');
-    await p.pulsar('Desembolsar $5,000.00');
+    expect(p.texto).toContain('Listo para desembolso');
+    expect(p.texto).toContain('Inscripción en el Registro');
+    // Se acredita el neto: no se anuncia el monto aprobado como si llegara completo a la cuenta
+    expect(p.texto).toContain('saldo de la operación de origen 33');
+    expect(p.texto).not.toContain('Se acreditarán $5,000.00');
+    await p.pulsar('Desembolsar');
     expect(p.texto).toContain('El desembolso ya existe.');
     expect(p.veces('POST /desembolsos')).toBe(1); // un desembolso nunca se reintenta
+  });
+
+  const firmada = { ...aprobada, contratoFirmado: true, pagareFirmado: true };
+
+  it('sin garantías ni pendientes registrados pide el pendiente y no ofrece desembolsar', async () => {
+    const p = await abrir('OPERACIONES', firmada);
+    expect(p.texto).toContain('registra qué falta para habilitar el desembolso');
+    expect(p.texto).not.toContain('Listo para desembolso');
+  });
+
+  it('Operaciones actualiza la garantía pendiente antes de desembolsar', async () => {
+    const pendiente = { ...firmada, pendientesGarantia: 'Inscripción' };
+    const p = await abrir('OPERACIONES', pendiente, { 'POST /formalizaciones': {} });
+    await p.pulsar('Actualizar garantías');
+    await p.llenar('g', true);
+    p.respuestas['GET /solicitudes/9'] = expediente({ ...firmada, garantiasConstituidas: true });
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({
+      garantiasConstituidas: true,
+      pendientesGarantia: null,
+    });
+    expect(p.texto).toContain('Listo para desembolso');
+    expect(p.texto).not.toContain('Actualizar garantías');
+  });
+
+  it('el Monto Esperado se envía aunque sea 0 y es el que se anuncia y se acredita', async () => {
+    const p = await abrir('OPERACIONES', aprobada, {
+      'POST /formalizaciones': {},
+      'POST /desembolsos': { montoAcreditado: 1200.5 },
+    });
+    await p.llenar('esperado', 0);
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({ montoEsperado: 0 });
+
+    const lista = { ...firmada, garantiasConstituidas: true, montoEsperado: 1200.5 };
+    p.respuestas['GET /solicitudes/9'] = expediente(lista);
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.texto).toContain('Se acreditarán $1,200.50');
+    await p.pulsar('Desembolsar');
+    expect(p.texto).toContain('Desembolso registrado: se acreditaron $1,200.50');
+  });
+
+  it('un error al registrar las firmas conserva lo que escribió Operaciones', async () => {
+    const p = await abrir('OPERACIONES', aprobada, {
+      'POST /formalizaciones': fallo(422, 'La operación de origen no pertenece al socio.'),
+    });
+    await p.llenar('tipoOp', 'REFINANCIAMIENTO');
+    await p.llenar('origen', 7);
+    await p.llenar('c', true);
+    await p.llenar('p', true);
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.texto).toContain('La operación de origen no pertenece al socio.');
+    const valor = (n: string) => p.raiz.querySelector<HTMLInputElement>(`[name="${n}"]`)!;
+    expect([valor('tipoOp').value, valor('origen').value]).toEqual(['REFINANCIAMIENTO', '7']);
+    expect([valor('c').checked, valor('p').checked, valor('g').checked]).toEqual([
+      true,
+      true,
+      false,
+    ]);
   });
 
   it('el socio puede rechazar las condiciones', async () => {

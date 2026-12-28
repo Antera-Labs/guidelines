@@ -10,7 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
-import { Avisos, FORMATOS } from '../nucleo/formato';
+import { Avisos, FORMATOS, dinero } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -109,6 +109,7 @@ export class Expediente {
   protected motivoDerivacion = '';
   protected motivoDesistimiento = '';
   protected readonly desistiendo = signal(false);
+  protected readonly actualizando = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
   protected formal: {
     contratoFirmado: boolean;
@@ -186,9 +187,14 @@ export class Expediente {
     const d: Exp[] = this.exp()?.['decisiones'] ?? [];
     return d.length ? d[d.length - 1] : null;
   });
+  /** Listo para desembolso: firmado y con la garantía constituida o su pendiente registrado (CU-5.2). */
   protected readonly formalizado = computed(() => {
     const e = this.exp();
-    return !!e && e['contratoFirmado'] && e['pagareFirmado'] && e['garantiasConstituidas'];
+    return (
+      !!e?.['contratoFirmado'] &&
+      !!e['pagareFirmado'] &&
+      (!!e['garantiasConstituidas'] || !!e['pendientesGarantia'])
+    );
   });
 
   constructor() {
@@ -229,17 +235,23 @@ export class Expediente {
     }
   }
 
-  private async accion(nombre: string, fn: () => Promise<unknown>, exito: string): Promise<void> {
+  private async accion<T>(
+    nombre: string,
+    fn: () => Promise<T>,
+    exito: string | ((r: T) => string),
+  ): Promise<boolean> {
     this.trabajando.set(nombre);
     this.errorAccion.set(null);
     try {
       const r = await fn();
       await this.cargar();
-      this.avisos.mostrar(typeof exito === 'function' ? (exito as any)(r) : exito);
+      this.avisos.mostrar(typeof exito === 'function' ? exito(r) : exito);
+      return true;
     } catch (err) {
       this.errorAccion.set(mensajeError(err));
       // Algunas respuestas de error dejan cambios confirmados (p. ej. KYC 422: solicitud BLOQUEADA)
       await this.cargar().catch(() => undefined);
+      return false;
     } finally {
       this.trabajando.set(null);
     }
@@ -358,9 +370,9 @@ export class Expediente {
   }
 
   /** SD-05 · CU-5.2: instrumentar y firmar según el tipo de operación. */
-  protected formalizar() {
+  protected async formalizar() {
     const f = this.formal;
-    return this.accion(
+    const guardada = await this.accion(
       'formal',
       () =>
         this.api.post('/formalizaciones', {
@@ -371,10 +383,12 @@ export class Expediente {
           tipoOperacion: f.tipoOperacion,
           idCreditoOrigen: f.tipoOperacion === 'NUEVA' ? null : f.idCreditoOrigen,
           pendientesGarantia: f.garantiasConstituidas ? null : f.pendientesGarantia.trim() || null,
-          montoEsperado: f.montoEsperado || null,
+          montoEsperado: f.montoEsperado ?? null, // 0 es válido: la novación solo cancela el origen
         }),
       'Formalización guardada.',
     );
+    if (guardada) this.actualizando.set(false);
+    else this.formal = f; // tras un error se recarga el expediente: se conserva lo escrito
   }
 
   /** SD-05 · CU-5.3: el Jefe de Agencia legaliza y carga el pagaré al cierre del día. */
@@ -389,8 +403,11 @@ export class Expediente {
   protected desembolsar() {
     return this.accion(
       'desembolso',
-      () => this.api.post('/desembolsos', { idSolicitud: this.id() }),
-      'Desembolso acreditado en la cuenta del socio.',
+      () => this.api.post<{ montoAcreditado?: number }>('/desembolsos', { idSolicitud: this.id() }),
+      (r) =>
+        r?.montoAcreditado == null
+          ? 'Desembolso registrado.'
+          : `Desembolso registrado: se acreditaron ${dinero(r.montoAcreditado)} en la cuenta del socio.`,
     );
   }
 
