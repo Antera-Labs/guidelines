@@ -1,6 +1,6 @@
 name: PR Policy
 
-# Valida cada PR hacia staging o main: nombre de rama, título Conventional
+# Valida cada PR hacia la rama de un rol, staging o main: nombre de rama, título Conventional
 # Commits, issue (opcional) y, en la promoción, la versión y las notas que se
 # publicarán. Reglas en devops/scripts/rules.js (documentadas en CONTRIBUTING.md).
 #
@@ -19,7 +19,7 @@ on:
     # labeled/unlabeled: poner o quitar `version:mayor` cambia la versión de
     # la promoción. Las etiquetas que pone el bot no re-disparan (GITHUB_TOKEN).
     types: [opened, edited, reopened, synchronize, ready_for_review, labeled, unlabeled]
-    branches: [staging, main]
+    branches: ["rol/*", staging, main]
 
 permissions: {}
 
@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Check requerido por los rulesets de staging y main: no renombrar el job.
+  # Check requerido por los rulesets de las ramas de rol, staging y main: no renombrar el job.
   pr-policy:
     runs-on: ubuntu-24.04
     timeout-minutes: 5

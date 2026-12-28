@@ -5,22 +5,46 @@ Flujo de ramas, versiones, CI y releases del repositorio. GitHub lo aplica con r
 ## Flujo en una imagen
 
 ```
-(issue #42, opcional) ─► feat/42-login-oauth ──PR (squash)──► staging ──(cuando se quiera publicar)──► PR de promoción (merge commit) ──► main ─► v1.1.0
+feat/login-oauth ──PR (squash)──► rol/frontend ──PR (merge commit)──► staging ──(cuando se quiera publicar)──► PR de promoción (merge commit) ──► main ─► v1.1.0
+                                       ▲                                 │
+                                       └── PR de actualización (merge) ◄─┘
 hotfix/57-crash (desde main) ──PR (merge commit)──► main ─► v1.1.1 ─► PR de sincronización main → staging (merge commit)
 ```
 
-| Rama | Papel | Cómo llega el código |
-|---|---|---|
-| `main` | Producción y **rama por defecto**. Nadie hace push directo. | PR de promoción o de hotfix, con **merge commit** |
-| `staging` | Desarrollo: aquí aportamos todos. | PR con **squash** desde `<tipo>/<descripcion>` |
+| Rama | Papel | Cómo llega el código | Aprobación |
+|---|---|---|---|
+| `main` | Producción y **rama por defecto** | PR de promoción o de hotfix, con **merge commit** | 1 |
+| `staging` | Integración del trabajo de todos los roles | PR desde `rol/<rol>`, de Dependabot o de sincronización desde `main`, con **merge commit** | 1 |
+| `rol/<rol>` | Trabajo consolidado de cada rol. Es permanente | PR desde `<tipo>/<descripcion>`, con **squash** | Ninguna: cada uno responde por su rama |
+| `<tipo>/<descripcion>` | Un cambio. Se borra al fusionarse | Commits y push normales | — |
 
-> `main` es la rama por defecto, pero el trabajo **no** va contra `main`: al abrir el PR, cambia la base a `staging`. El check `pr-policy` lo rechaza si no.
+Nadie hace push directo a `main`, `staging` ni `rol/*`.
 
-## 1. Crea la rama desde staging
+> `main` es la rama por defecto: al abrir un PR, cambia la base a la rama de tu rol. El check `pr-policy` lo rechaza si no.
+
+### Ramas de rol
+
+| Rama | Responsable | Área principal | Revisa hacia staging |
+|---|---|---|---|
+| `rol/arquitecto` | Andrés Cárdenas | SAD y vistas (`docs/`), arquitectura y ADR del producto, `k8s/`, `iac/`, `deployments/` | Seguridad |
+| `rol/seguridad` | Alberto Herrera | `.github/`, `devops/`, cumplimiento, CodeNarc y SpotBugs, `nginx/` (WAF), evidencias de SonarQube | Arquitecto |
+| `rol/frontend` | Josue Pardo | `web-trx/`, `app-socio/`, `app-nativa/`, `shared/` | Seguridad o UX/UI |
+| `rol/backend` | Anthony Romero | `core-api/`, `scoring-ml/`, `tests/`, OpenAPI | Seguridad o Base de datos |
+| `rol/ux-ui` | Ronald Calderón | `assets/`, `DESIGN.md`, `PRODUCT.md` | Seguridad o Front-End |
+| `rol/base-datos` | Martin Ruiz | `database/`, datos de prueba, linaje de datos | Seguridad o Back-End |
+
+- El área orienta, no bloquea. Un cambio que toca varias áreas va a la rama del rol que lo lidera, o se separa en un PR por rol.
+- GitHub exige una aprobación de otro integrante, pero no comprueba su rol: pide la revisión a quien indica la tabla.
+- El **Arquitecto** coordina el orden de las integraciones y cuida la coherencia del conjunto.
+- Cada rol documenta su aporte en `docs/roles/<rol>/`: ver [`docs/roles/README.md`](docs/roles/README.md).
+
+## 1. Crea la rama desde la de tu rol
+
+Primero trae a tu rama de rol lo que haya nuevo en staging (§ 2, «Actualiza tu rama de rol»). Después:
 
 ```bash
 git fetch origin
-git switch -c feat/login-oauth origin/staging
+git switch --no-track -c feat/login-oauth origin/rol/frontend
 ```
 
 Formato: `<tipo>/<descripcion-en-kebab>`, en minúsculas, con números y guiones, sin subcarpetas.
@@ -43,18 +67,50 @@ Formato: `<tipo>/<descripcion-en-kebab>`, en minúsculas, con números y guiones
 - GitHub rechaza crear ramas con otro prefijo (ruleset `nombres-de-rama`). El botón «Revert» de un PR crea ramas `revert-…` que el ruleset bloquea: usa `git revert` en una rama `revert/…`.
 - ¿Te equivocaste de nombre? GitHub → Branches → Rename. El PR se mantiene.
 
-## 2. Abre el PR hacia staging
+## 2. Del cambio a staging
 
-- **Base:** `staging`.
+### Abre el PR hacia la rama de tu rol
+
+- **Base:** `rol/<rol>`.
 - **Título:** un Conventional Commit con el **mismo tipo de la rama**, por ejemplo `feat(web): login con OAuth`. El scope es opcional (`web`, `movil`, `core-api`, `docs`, `ci`…).
 - **Check `pr-policy`:** valida rama y título. **No comenta en el PR**: si falla, el motivo está en el check (pestaña *Checks* → `pr-policy` → resumen y anotaciones).
 - **Etiquetas automáticas** según las carpetas: `area:ui`, `area:servicios`, `area:datos`, `area:infra`, `area:devsecops` y **`docs`** cuando cambian los documentos (`docs/`, `dev/*/docs/`).
-- **Para fusionar:** `pr-policy` y `ci-ok` en verde, sin alertas nuevas graves de SAST (ver § 4), 1 aprobación de otro integrante y conversaciones resueltas.
-- **Método:** **Squash and merge**. El commit en staging lleva el título del PR, que es lo que leen las notas de versión.
+- **Para fusionar:** `pr-policy` y `ci-ok` en verde y conversaciones resueltas. No necesitas aprobación.
+- **Método:** **Squash and merge**. El commit lleva el título del PR, que es lo que leen las notas de versión.
+
+### Integra tu rol en staging
+
+Cuando lo de tu rama esté listo para el resto del equipo:
+
+1. Actualiza tu rama de rol (abajo).
+2. Abre el PR con base `staging` y compare `rol/<rol>`. El check fija el título.
+3. Pide la revisión a Seguridad o a la contraparte de tu rol, según la tabla.
+4. **Para fusionar:** `pr-policy`, `ci-ok` y `SonarQube Quality Gate` en verde, sin alertas nuevas graves de SAST (ver § 4), 1 aprobación de otro integrante y conversaciones resueltas.
+5. Fusiona con **Create a merge commit**, el único método permitido en staging. Con squash, Git no reconocería lo ya integrado y repetiría los conflictos en la siguiente integración.
+
+La rama `rol/<rol>` no se borra al fusionar.
+
+### Actualiza tu rama de rol
+
+Hazlo antes de empezar un cambio y antes de integrar:
+
+1. Abre el PR con base `rol/<rol>` y compare `staging`. El check fija el título.
+2. Con los checks en verde, fusiona con **Create a merge commit**. En las ramas de rol GitHub también ofrece squash: aquí no lo uses.
+
+Si hay conflictos, resuélvelos en una rama `chore/actualiza-<rol>`. Ese nombre queda reservado para esto, porque sus PRs no salen en las notas de versión:
+
+```bash
+git fetch origin
+git switch --no-track -c chore/actualiza-frontend origin/rol/frontend
+git merge origin/staging   # resuelve los conflictos y haz el commit
+git push -u origin chore/actualiza-frontend
+```
+
+Abre el PR hacia `rol/frontend` y fusiónalo también con **Create a merge commit**.
 
 ## 3. CI por proyecto (`ci-cd.yml`)
 
-Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado según la Tabla 8.1b del SAD v2.1.0: `web-trx/`, `app-socio/`, `core-api/`, `scoring-ml/`, `database/`, `k8s/`, `nginx/`, `tests/`). Las versiones de JDK y Node salen del `mise.toml` del producto, las mismas que usa `make prepare`.
+Corre en los PRs hacia `rol/*`, `staging` y `main`. Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado según la Tabla 8.1b del SAD v2.1.0: `web-trx/`, `app-socio/`, `core-api/`, `scoring-ml/`, `database/`, `k8s/`, `nginx/`, `tests/`). Las versiones de JDK y Node salen del `mise.toml` del producto, las mismas que usa `make prepare`.
 
 | Qué | Qué corre |
 |---|---|
@@ -75,12 +131,13 @@ Verifica solo lo que cambió de cada producto (`dev/<producto>/`, organizado seg
 
 | Workflow | Cuándo | Qué revisa |
 |---|---|---|
-| `sast.yml` | Cada PR y push, y los lunes | **CodeQL** (Angular, React, Python, workflows) y, para Groovy, **CodeNarc** y **SpotBugs + FindSecBugs**. Todo queda en la pestaña *Security* |
+| `sast.yml` | PRs y push a `staging` y `main`, y los lunes | **CodeQL** (Angular, React, Python, workflows) y, para Groovy, **CodeNarc** y **SpotBugs + FindSecBugs**. Todo queda en la pestaña *Security* |
 | `sonarqube.yml` | PRs hacia `staging` y push a `staging` | **SonarQube Cloud**: Quality Gate (check `SonarQube Quality Gate`), seguridad y cobertura |
 | `sonar-reporte.yml` | Los lunes | Reporte de SonarQube Cloud: PDF en el run y resumen en un issue `reporte:sonar` |
 
-- Un PR no se puede fusionar si introduce alertas de CodeQL de severidad alta o crítica, o errores de CodeNarc (prioridad 1).
-- Un hallazgo de FindSecBugs en core-api bloquea el PR (check `ci-ok`). Corrígelo; si es un falso positivo, exclúyelo en `core-api/config/spotbugs/spotbugs-exclude.xml`, acotado a su método y patrón y con el motivo.
+- CodeQL y SonarQube Cloud no corren en los PRs hacia `rol/*`: sus hallazgos aparecen al integrar en `staging`. Corrígelos con otro PR a la rama de tu rol; el PR de integración se actualiza solo.
+- Un PR hacia `staging` o `main` no se puede fusionar si introduce alertas de CodeQL de severidad alta o crítica, o errores de CodeNarc (prioridad 1).
+- Un hallazgo de FindSecBugs en core-api bloquea el PR, también hacia `rol/*` (check `ci-ok`). Corrígelo; si es un falso positivo, exclúyelo en `core-api/config/spotbugs/spotbugs-exclude.xml`, acotado a su método y patrón y con el motivo.
 - Un PR hacia `staging` no se puede fusionar si no pasa el Quality Gate de SonarQube Cloud.
 - SonarQube Cloud gratuito analiza una sola rama: `staging`, donde se integra el trabajo. El «código nuevo» es lo que entró desde el último release. `main` no pasa por Sonar: la promoción ya lo pasó en `staging` y un hotfix entra con la sincronización `main → staging`.
 
@@ -115,7 +172,7 @@ Cada `vX.Y.Z` es un GitHub Release con sus notas y, adjuntos, los artefactos fí
 1. Crea una rama desde main: `git switch -c hotfix/crash-al-cargar origin/main`.
 2. Abre el PR hacia `main` con título `fix(...): ...` y fusiónalo con merge commit.
 3. Se publica `v1.X.1`.
-4. **Sincroniza:** abre el PR `main → staging` (el resumen del run trae el enlace) y fusiónalo con **Create a merge commit**. La siguiente promoción queda bloqueada hasta hacerlo.
+4. **Sincroniza:** abre el PR `main → staging` (el resumen del run trae el enlace) y fusiónalo con **Create a merge commit**. La siguiente promoción queda bloqueada hasta hacerlo. Cada rol recibe el hotfix al actualizar su rama (§ 2).
 
 ## 8. Rollback a una versión anterior
 
@@ -139,7 +196,7 @@ La próxima promoción o hotfix publica una versión nueva, que vuelve a ser la 
 
 ## 10. Notas de versión
 
-Se generan a partir de los títulos de los PRs, una línea por PR, más la lista de documentos que cambiaron:
+Se generan a partir de los títulos de los PRs, una línea por PR de cambios, más la lista de documentos que cambiaron. Las integraciones y actualizaciones de los roles no se listan:
 
 ```markdown
 ### Agregado o cambiado
@@ -171,6 +228,6 @@ Antes de promover: Actions → CI/CD → último run en `staging` → job `relea
 ## 11. Configuración inicial (admins, una vez)
 
 1. Fusiona el PR que trae este pipeline a `main`: mientras no exista `staging`, el check lo acepta como **arranque**.
-2. Ejecuta `gh auth login` y luego `devops/setup-repo.sh Antera-Labs/guidelines`: crea `staging`, etiquetas, variables, rulesets y la línea base `v1.0.0`, y ajusta la seguridad del repo.
+2. Ejecuta `gh auth login` y luego `devops/setup-repo.sh Antera-Labs/guidelines`: crea `staging`, las seis ramas `rol/*`, etiquetas, variables, rulesets y la línea base `v1.0.0`, y ajusta la seguridad del repo.
 3. Configura SonarQube Cloud: ver [`devops/README.md`](devops/README.md) § Puesta en marcha.
-4. Comprueba: Settings → Rules muestra 4 rulesets, Releases muestra `v1.0.0` y la rama por defecto sigue siendo `main`.
+4. Comprueba: Settings → Rules muestra 5 rulesets, Releases muestra `v1.0.0` y la rama por defecto sigue siendo `main`.

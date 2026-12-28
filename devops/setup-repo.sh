@@ -39,9 +39,23 @@ else
   echo "  staging creada en ${MAIN_SHA:0:7}"
 fi
 
+paso "Ramas de rol (desde staging)"
+# La lista sale de devops/scripts/rules.js. No se tocan las que ya existen.
+STAGING_SHA="$(gh api "repos/$REPO/git/ref/heads/staging" --jq .object.sha)"
+ROLES="$(cd "$RAIZ" && node -p 'require("./devops/scripts/rules.js").ROLES.join("\n")')"
+while read -r rol; do
+  if gh api "repos/$REPO/git/ref/heads/rol/$rol" >/dev/null 2>&1; then
+    echo "  rol/$rol ya existe"
+  else
+    gh api "repos/$REPO/git/refs" -f "ref=refs/heads/rol/$rol" -f sha="$STAGING_SHA" >/dev/null
+    echo "  rol/$rol creada en ${STAGING_SHA:0:7}"
+  fi
+done <<<"$ROLES"
+
 paso "Ajustes de merge"
-# Squash para el trabajo hacia staging (un PR = un commit con el título del
-# PR); merge commit para la promoción y la sincronización. Rebase desactivado:
+# Squash para el trabajo hacia la rama de un rol (un PR = un commit con el título
+# del PR); merge commit para integrar en staging, actualizar un rol, la promoción
+# y la sincronización. Rebase desactivado:
 # reescribe commits y rompe la comparación entre ramas. main es la rama por
 # defecto (la principal de SonarQube Cloud y donde cierran los issues).
 gh api -X PATCH "repos/$REPO" \
@@ -134,15 +148,15 @@ for archivo in "$RAIZ"/.github/rulesets/*.json; do
 done
 
 paso "Borrado automático de ramas fusionadas"
-# Solo con rulesets: ellos impiden que se borren main y staging cuando son la
-# rama de origen de un PR (sincronización y promoción). Sin ellos, fusionar
+# Solo con rulesets: ellos impiden que se borren main, staging y las ramas de rol
+# cuando son la rama de origen de un PR (sincronización, promoción e integración). Sin ellos, fusionar
 # la sincronización borraría main.
 if [[ "$reglas_ok" == true ]]; then
   gh api -X PATCH "repos/$REPO" -F delete_branch_on_merge=true >/dev/null
   echo "  activado"
 else
   gh api -X PATCH "repos/$REPO" -F delete_branch_on_merge=false >/dev/null
-  aviso "Desactivado: sin rulesets, main y staging no están protegidas."
+  aviso "Desactivado: sin rulesets, main, staging y las ramas de rol no están protegidas."
   if [[ "$VISIBILIDAD" != "PUBLIC" ]]; then
     aviso "En el plan Free los rulesets solo funcionan en repos públicos (o con GitHub Team/Pro)."
   fi
@@ -151,5 +165,5 @@ fi
 printf '\nListo. Falta, a mano (devops/README.md § Puesta en marcha):\n'
 echo "  1. SonarQube Cloud: importar el repo en la organización $SONAR_ORG, APAGAR el Automatic Analysis"
 echo "     y cargar el token: gh secret set SONAR_TOKEN --repo $REPO"
-echo "  2. Cada integrante: git fetch && git switch staging (el trabajo sale de staging)."
+echo "  2. Cada integrante: git fetch && git switch rol/<rol> (el trabajo sale de la rama de tu rol)."
 echo "  3. Para publicar: PR staging → main («Create a merge commit») → Release."

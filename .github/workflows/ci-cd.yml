@@ -11,7 +11,7 @@ name: CI/CD · Verificación, release y calidad
 #   push staging  además, el análisis de SonarQube Cloud con la próxima
 #               versión (sonarqube.yml): staging es la rama principal en Sonar.
 #
-# Check requerido: `ci-ok` (rulesets de staging y main). Resume a los demás
+# Check requerido: `ci-ok` (rulesets de rol/*, staging y main). Resume a los demás
 # jobs: un proyecto sin cambios (job omitido) no bloquea. No renombrarlo: su
 # nombre es el contexto del check (es el único job sin `name:` descriptivo).
 #
@@ -19,8 +19,9 @@ name: CI/CD · Verificación, release y calidad
 #   1 detectar · 2 verificar (en paralelo) · 3 ci-ok · 4 release y Sonar.
 
 on:
+  # A las ramas de rol solo se entra por PR: el push no repite la verificación.
   pull_request:
-    branches: [staging, main]
+    branches: ["rol/*", staging, main]
   push:
     branches: [staging, main]
   workflow_dispatch:

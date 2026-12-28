@@ -1,4 +1,6 @@
 <!--
+Base del PR: la rama de tu rol (rol/<rol>), no main ni staging.
+Para integrar un rol en staging o actualizarlo, el check fija el título.
 Título del PR = Conventional Commit con el mismo tipo de la rama:
   rama feat/login-oauth  →  título "feat(web): login con OAuth"
 El check «pr-policy» valida rama y título; el detalle queda en el resumen del check.

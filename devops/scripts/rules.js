@@ -18,9 +18,15 @@ const RAMA_TRABAJO = new RegExp(`^(${TIPOS.join('|')})/(?:${SLUG_CON_ISSUE}|${SL
 // hotfix/[<issue>-]<descripcion>: sale de main y vuelve a main (sube patch).
 const RAMA_HOTFIX = new RegExp(`^hotfix/(?:${SLUG_CON_ISSUE}|${SLUG_SIN_ISSUE})$`);
 const RAMA_DEPENDABOT = /^dependabot\//;
+// Ramas permanentes de cada rol (rol/<rol>). setup-repo.sh las crea a partir de
+// esta lista; los rulesets las nombran una por una (lo comprueba rules.test.js).
+const ROLES = ['arquitecto', 'seguridad', 'frontend', 'backend', 'ux-ui', 'base-datos'];
+const RAMA_ROL = new RegExp(`^rol/(${ROLES.join('|')})$`);
+// Lleva staging a una rama de rol cuando hay conflictos que resolver.
+const RAMA_ACTUALIZACION = new RegExp(`^chore/actualiza-(${ROLES.join('|')})$`);
 
 // tipo(scope opcional)!: descripción — el título del PR es el mensaje del
-// commit squash en staging, así que tiene que ser un Conventional Commit.
+// commit squash en la rama del rol, así que tiene que ser un Conventional Commit.
 const TITULO = new RegExp(`^(${TIPOS.join('|')})(?:\\(([a-z0-9][a-z0-9._/-]*)\\))?(!)?: (\\S.*)$`);
 const LARGO_MAX_TITULO = 100;
 
@@ -34,7 +40,9 @@ function parseRama(nombre) {
   const rama = String(nombre || '');
   if (rama === 'main' || rama === 'staging') return { clase: rama };
   if (RAMA_DEPENDABOT.test(rama)) return { clase: 'dependabot' };
-  let m = RAMA_TRABAJO.exec(rama);
+  let m = RAMA_ROL.exec(rama);
+  if (m) return { clase: 'rol', rol: m[1] };
+  m = RAMA_TRABAJO.exec(rama);
   if (m) return { clase: 'trabajo', tipo: m[1], issue: m[2] ? Number(m[2]) : null, descripcion: m[3] || m[4] };
   m = RAMA_HOTFIX.exec(rama);
   if (m) return { clase: 'hotfix', tipo: 'fix', issue: m[1] ? Number(m[1]) : null, descripcion: m[2] || m[3] };
@@ -76,14 +84,18 @@ function validarTitulo(titulo, tipoEsperado, errores, avisos) {
     );
   }
   if (String(titulo).length > LARGO_MAX_TITULO) {
-    avisos.push(`El título tiene ${String(titulo).length} caracteres; mejor ≤ ${LARGO_MAX_TITULO} (será el commit en staging).`);
+    avisos.push(`El título tiene ${String(titulo).length} caracteres; mejor ≤ ${LARGO_MAX_TITULO} (será el commit en la rama de destino).`);
   }
   return t;
 }
 
 // Clasifica un PR según su origen y destino. Las clases son:
-//   trabajo        <tipo>/[<issue>-]… → staging (squash)
-//   dependencias   dependabot/…     → staging
+//   trabajo        <tipo>/[<issue>-]… → rol/<rol> (squash)
+//   integracion    rol/<rol>        → staging (merge commit)
+//   actualizacion  staging          → rol/<rol> (merge commit); con conflictos,
+//                  desde chore/actualiza-<rol>
+//   transicion     <tipo>/…         → staging (solo mientras no existan las ramas de rol)
+//   dependencias   dependabot/…     → staging (merge commit)
 //   sincronizacion main             → staging (merge commit, tras un hotfix)
 //   promocion      staging          → main    (merge commit, sube minor)
 //   hotfix         hotfix/[<issue>-]… → main  (merge commit, sube patch)
@@ -93,10 +105,32 @@ function validarTitulo(titulo, tipoEsperado, errores, avisos) {
 // `stagingExiste` lo averigua pr-policy.js: en un repo recién adoptado (main
 // es la rama por defecto y aún no hay staging) el PR que trae este pipeline
 // tiene que poder llegar a main; devops/setup-repo.sh crea staging después.
-function clasificarPR({ base, head, titulo, stagingExiste = true }) {
+// `rolesExisten` hace lo mismo con el PR que trae las ramas de rol.
+function clasificarPR({ base, head, titulo, stagingExiste = true, rolesExisten = true }) {
   const errores = [];
   const avisos = [];
   const rama = parseRama(head);
+  const destino = parseRama(base);
+
+  if (destino.clase === 'rol') {
+    const { rol } = destino;
+    const actualizacion = RAMA_ACTUALIZACION.exec(head);
+    if (rama.clase === 'staging' || (actualizacion && actualizacion[1] === rol)) return { clase: 'actualizacion', rol, errores, avisos };
+    if (actualizacion) {
+      errores.push(`\`${head}\` actualiza \`rol/${actualizacion[1]}\`, no \`${base}\`. Cambia la rama base del PR.`);
+      return { clase: 'invalida', errores, avisos };
+    }
+    if (rama.clase === 'trabajo') {
+      validarTitulo(titulo, rama.tipo, errores, avisos);
+      return { clase: 'trabajo', rol, tipo: rama.tipo, issue: rama.issue, errores, avisos };
+    }
+    errores.push(
+      rama.clase === null
+        ? errorNombreRama(head)
+        : `A \`${base}\` solo llegan ramas de cambios (\`<tipo>/<descripcion>\`) y la actualización desde \`staging\`.`
+    );
+    return { clase: 'invalida', errores, avisos };
+  }
 
   if (base === 'staging') {
     if (rama.clase === 'main') return { clase: 'sincronizacion', errores, avisos };
@@ -108,12 +142,20 @@ function clasificarPR({ base, head, titulo, stagingExiste = true }) {
       errores.push('Las ramas `hotfix/*` se abren contra `main`, no contra `staging`. Cambia la rama base del PR.');
       return { clase: 'invalida', errores, avisos };
     }
+    if (rama.clase === 'rol') return { clase: 'integracion', rol: rama.rol, errores, avisos };
     if (rama.clase !== 'trabajo') {
       errores.push(errorNombreRama(head));
       return { clase: 'invalida', errores, avisos };
     }
+    if (rolesExisten) {
+      errores.push(
+        'Las ramas de cambios van a la rama de tu rol, no a `staging`. Cambia la base del PR a una de estas: ' +
+          `${ROLES.map((r) => `\`rol/${r}\``).join(', ')}.`
+      );
+      return { clase: 'invalida', errores, avisos };
+    }
     validarTitulo(titulo, rama.tipo, errores, avisos);
-    return { clase: 'trabajo', tipo: rama.tipo, issue: rama.issue, errores, avisos };
+    return { clase: 'transicion', tipo: rama.tipo, issue: rama.issue, errores, avisos };
   }
 
   if (base === 'main') {
@@ -128,17 +170,19 @@ function clasificarPR({ base, head, titulo, stagingExiste = true }) {
     }
     errores.push(
       'A `main` solo llegan la promoción (desde `staging`) y los hotfix ' +
-        '(`hotfix/<descripcion>`). El trabajo normal va contra `staging`.'
+        '(`hotfix/<descripcion>`). El trabajo normal va contra la rama de tu rol (`rol/<rol>`).'
     );
     return { clase: 'invalida', errores, avisos };
   }
 
-  errores.push(`Esta política solo cubre PRs hacia \`staging\` o \`main\` (base: \`${base}\`).`);
+  errores.push(`Esta política solo cubre PRs hacia \`rol/<rol>\`, \`staging\` o \`main\` (base: \`${base}\`).`);
   return { clase: 'invalida', errores, avisos };
 }
 
 module.exports = {
   TIPOS,
+  ROLES,
+  RAMA_ACTUALIZACION,
   RAMA_TRABAJO,
   RAMA_HOTFIX,
   TITULO,
