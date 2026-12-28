@@ -339,10 +339,13 @@ jobs:
           tf validate
           tf test -test-directory=pruebas
 
+      # El paquete `ansible` trae las colecciones de requirements.yml: con ellas
+      # instaladas, `ansible-galaxy` solo comprueba las versiones y el CI no
+      # depende de que galaxy.ansible.com responda.
       - name: Ansible (sintaxis y ansible-lint perfil production)
         run: |
           [[ -d iac/ansible ]] || exit 0
-          python3 -m pip install --disable-pip-version-check --only-binary :all: -q "ansible-core==2.19.15" "ansible-lint==26.11.1"
+          python3 -m pip install --disable-pip-version-check --only-binary :all: -q "ansible==12.3.0" "ansible-core==2.19.15" "ansible-lint==26.11.1"
           cd iac/ansible
           ansible-galaxy collection install -r requirements.yml
           ansible-playbook --syntax-check -i inventarios/uat.example.yml oracle-institucional.yml
