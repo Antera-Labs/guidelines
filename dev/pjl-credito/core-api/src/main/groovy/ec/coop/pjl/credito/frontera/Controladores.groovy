@@ -80,6 +80,7 @@ class AuthController {
     Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
 
     @GetMapping('/yo')
+    @PreAuthorize(Acceso.SESION)
     Map yo() {
         def j = UsuarioActual.jwt()
         [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio')]
