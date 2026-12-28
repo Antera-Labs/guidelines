@@ -399,7 +399,9 @@ class SolicitudServicio {
 
     private void recolectarInternos(Long id, Map s) {
         String sub = s.idSubetapa
-        if (idx(sub) < idx('1.3')) throw ErrorNegocio.regla('Primero valida la identidad del socio (KYC).')
+        if (idx(sub) < idx('1.3') || repo.kyc(id)?.resultado != 'APROBADO') {
+            throw ErrorNegocio.regla('Primero valida la identidad del socio (KYC).')
+        }
         String cedula = socios.porId(s.idSocio as Long).cedula
         if (idx(sub) <= idx('1.3')) {
             def docs = repo.documentos(id)*.tipo
@@ -414,21 +416,26 @@ class SolicitudServicio {
         Map c = core.socio(cedula)
         if (!c) throw ErrorNegocio.regla('El core bancario no reconoce a este socio.')
         Map h = (c.historial ?: [:]) as Map
+        // Sin créditos anteriores no hay historial; con ellos, el dato que falta se guarda como no informado
+        String comportamiento = h.comportamiento ?: (h.creditosAnteriores ? 'NO_INFORMADO' : 'SIN_HISTORIAL')
         def cuentas = (c.cuentas ?: []) as List<Map>
-        def saldo = { String tipo -> (cuentas.findAll { it.tipo == tipo }*.saldo.sum() ?: 0) as BigDecimal }
+        def saldo = { String tipo ->
+            cuentas.findAll { it.tipo == tipo && it.saldo != null }
+                    .inject(0.0G) { BigDecimal total, Map cta -> total + new BigDecimal(cta.saldo.toString()) }
+        }
         bd.ejecutar('DELETE FROM tb_datos_internos WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_datos_internos', [
             id_solicitud: id, antiguedad_meses: c.antiguedadMeses ?: 0, saldo_ahorros: saldo('AHORRO_VISTA'),
             saldo_certificados: saldo('CERTIFICADO_APORTACION'), saldo_plazo_fijo: saldo('PLAZO_FIJO'),
             creditos_anteriores: h.creditosAnteriores ?: 0, creditos_cancelados: h.creditosCancelados ?: 0,
             max_dias_mora_historico: h.maxDiasMoraHistorico ?: 0, promedio_dias_mora: h.promedioDiasMora ?: 0,
-            comportamiento: h.comportamiento ?: 'SIN_HISTORIAL',
+            comportamiento: comportamiento,
         ])
         if (c.estado && c.estado != 'ACTIVO') {
             bd.ejecutar("UPDATE tb_socio SET estado = 'INACTIVO' WHERE id_socio = :s AND estado = 'ACTIVO'", [s: s.idSocio])
         }
         bd.avanzarEtapa(id, '2.2', 'Datos internos consultados',
-                "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${((h.comportamiento ?: 'sin historial') as String).replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
+                "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${comportamiento.replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
     }
 
     private Map consolidar(Long id, Map s) {
