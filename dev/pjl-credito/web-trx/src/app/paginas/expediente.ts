@@ -372,6 +372,12 @@ export class Expediente {
   /** SD-05 · CU-5.2: instrumentar y firmar según el tipo de operación. */
   protected async formalizar() {
     const f = this.formal;
+    if (f.tipoOperacion === 'NUEVA' && f.montoEsperado === 0) {
+      this.errorAccion.set(
+        'En una operación original el Monto Esperado no puede ser 0: déjalo vacío para acreditar el neto.',
+      );
+      return;
+    }
     const guardada = await this.accion(
       'formal',
       () =>
@@ -383,7 +389,7 @@ export class Expediente {
           tipoOperacion: f.tipoOperacion,
           idCreditoOrigen: f.tipoOperacion === 'NUEVA' ? null : f.idCreditoOrigen,
           pendientesGarantia: f.garantiasConstituidas ? null : f.pendientesGarantia.trim() || null,
-          montoEsperado: f.montoEsperado ?? null, // 0 es válido: la novación solo cancela el origen
+          montoEsperado: f.montoEsperado ?? null, // 0 solo vale si la operación cancela otra
         }),
       'Formalización guardada.',
     );

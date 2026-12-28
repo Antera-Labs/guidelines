@@ -397,11 +397,13 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     expect(p.texto).not.toContain('Actualizar garantías');
   });
 
-  it('el Monto Esperado se envía aunque sea 0 y es el que se anuncia y se acredita', async () => {
+  it('en una novación el Monto Esperado se envía aunque sea 0 y es el que se anuncia y se acredita', async () => {
     const p = await abrir('OPERACIONES', aprobada, {
       'POST /formalizaciones': {},
       'POST /desembolsos': { montoAcreditado: 1200.5 },
     });
+    await p.llenar('tipoOp', 'NOVACION');
+    await p.llenar('origen', 33);
     await p.llenar('esperado', 0);
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({ montoEsperado: 0 });
@@ -412,6 +414,17 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     expect(p.texto).toContain('Se acreditarán $1,200.50');
     await p.pulsar('Desembolsar');
     expect(p.texto).toContain('Desembolso registrado: se acreditaron $1,200.50');
+  });
+
+  it('una operación original no admite Monto Esperado 0: el socio recibiría $0 y debería todo', async () => {
+    const p = await abrir('OPERACIONES', aprobada, { 'POST /formalizaciones': {} });
+    await p.llenar('esperado', 0);
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.texto).toContain('En una operación original el Monto Esperado no puede ser 0');
+    expect(p.veces('POST /formalizaciones')).toBe(0);
+    await p.llenar('esperado', '');
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({ montoEsperado: null });
   });
 
   it('un error al registrar las firmas conserva lo que escribió Operaciones', async () => {
