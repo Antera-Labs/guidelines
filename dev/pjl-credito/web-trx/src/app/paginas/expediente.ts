@@ -10,7 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
-import { Avisos, FORMATOS } from '../nucleo/formato';
+import { Avisos, FORMATOS, dinero } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -34,6 +34,16 @@ const GARANTIAS = [
   { codigo: 'A12', texto: 'Prenda' },
   { codigo: 'A13', texto: 'Hipoteca' },
 ];
+/** Detalle que lee el socio según la garantía que elige el analista. El encaje no tiene uno fijo: se escribe. */
+const DETALLE_GARANTIA: Record<string, string | undefined> = {
+  SOBRE_FIRMAS: 'Firma del deudor y cónyuge',
+  HIPOTECARIA: 'Hipoteca abierta sobre el inmueble declarado',
+  PRENDARIA: 'Prenda sobre el vehículo declarado',
+};
+/** Misma regla que la oferta del sistema (MotorScoring): dos garantes sobre el umbral del comité. */
+const UN_GARANTE = 'Un garante personal con ingresos demostrables';
+const DOS_GARANTES = 'Dos garantes personales';
+const MONTO_DOS_GARANTES = 20000;
 const FILTROS = [
   {
     clave: 'filtroEdad',
@@ -95,6 +105,7 @@ export class Expediente {
   protected readonly filtros = FILTROS;
   protected readonly cortes = CORTES;
   protected readonly ajustando = signal(false);
+  protected justificacionGarantia = '';
 
   // Formularios
   protected comite = {
@@ -336,19 +347,75 @@ export class Expediente {
     );
   }
 
-  protected guardarAjuste() {
-    return this.accion(
+  /** El detalle sigue al tipo: si quedara el anterior, el socio leería una garantía que no es. */
+  protected elegirGarantia(tipo: string) {
+    this.ajuste.tipoGarantia = tipo;
+    this.ajuste.detalleGarantia = this.detallePropuesto();
+  }
+
+  protected cambiarMonto(monto: number) {
+    const sinEditar = this.ajuste.detalleGarantia === this.detallePropuesto();
+    this.ajuste.montoAprobado = monto;
+    if (sinEditar) this.ajuste.detalleGarantia = this.detallePropuesto();
+  }
+
+  /** Texto que corresponde al tipo y al monto del formulario; vacío si lo pone la API o debe escribirlo el analista. */
+  private detallePropuesto(): string {
+    const { tipoGarantia: tipo, montoAprobado } = this.ajuste;
+    const e = this.exp();
+    const ofertado: string = (tipo && tipo === e?.['tipoGarantia'] && e['detalleGarantia']) || '';
+    if (tipo === 'GARANTE_PERSONAL' && ['', UN_GARANTE, DOS_GARANTES].includes(ofertado))
+      return montoAprobado > MONTO_DOS_GARANTES ? DOS_GARANTES : UN_GARANTE;
+    return ofertado || DETALLE_GARANTIA[tipo] || '';
+  }
+
+  /** La garantía ya no es la de la oferta ni la que propone el sistema. */
+  protected cambiaGarantia(): boolean {
+    const { tipoGarantia: tipo, detalleGarantia } = this.ajuste;
+    return (
+      (!!tipo && tipo !== this.exp()?.['tipoGarantia']) ||
+      detalleGarantia.trim() !== this.detallePropuesto()
+    );
+  }
+
+  /** SD-04 · CU-4.3: si la cuota pasa la máxima permisible, la API baja el monto y responde 200. */
+  protected async guardarAjuste() {
+    const a = this.ajuste;
+    if (a.tipoGarantia && !a.detalleGarantia.trim()) {
+      this.errorAccion.set('Escribe el detalle de la garantía.');
+      return;
+    }
+    const justificar = this.cambiaGarantia();
+    const justificacion = this.justificacionGarantia.trim();
+    if (justificar && justificacion.length < 10) {
+      this.errorAccion.set('Justifica el cambio de garantía (mínimo 10 caracteres).');
+      return;
+    }
+    await this.accion(
       'ajuste',
       async () => {
         await this.api.put(`/decisiones/${this.id()}/condiciones`, {
-          ...this.ajuste,
-          tipoGarantia: this.ajuste.tipoGarantia || null,
-          detalleGarantia: this.ajuste.detalleGarantia || null,
+          ...a,
+          tipoGarantia: a.tipoGarantia || null,
+          detalleGarantia: a.detalleGarantia || null,
+          ...(justificar && { justificacion }),
         });
         this.ajustando.set(false);
+        this.justificacionGarantia = '';
       },
       'Condiciones definidas y enviadas al socio.',
     );
+    if (this.errorAccion()) {
+      this.ajuste = a; // tras un error se recarga el expediente: se conserva lo escrito
+      return;
+    }
+    const monto = this.exp()?.['montoAprobado'];
+    if (monto < a.montoAprobado) {
+      this.errorAccion.set(
+        `El monto bajó de ${dinero(a.montoAprobado)} a ${dinero(monto)} porque la cuota superaba la capacidad de pago. ` +
+          'El socio ya recibió esta oferta: si no es la que querías, ajusta las condiciones.',
+      );
+    }
   }
 
   /** SD-05 · CU-5.1: aprobación, ficha del socio en el core y declaraciones PEPS. */
