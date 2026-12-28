@@ -1,4 +1,4 @@
-# Mantiene al día las GitHub Actions y las dependencias npm y Gradle.
+# Mantiene al día las GitHub Actions y las dependencias npm, Gradle y de Ansible.
 # Las Actions de terceros van fijadas por SHA en los workflows: Dependabot
 # actualiza el SHA y el comentario de versión.
 # GitHub lee este archivo solo de la rama por defecto (main): un cambio aquí
@@ -82,3 +82,21 @@ updates:
     groups:
       gradle-menores:
         update-types: [minor, patch]
+
+  # Ansible del CI, en un solo PR: `ansible` exige una versión de ansible-core. Dependabot solo cambia
+  # requirements.txt: en esa rama se regenera requirements.lock y se revisan las colecciones de
+  # requirements.yml (devops/README.md § Dependencias de Python).
+  - package-ecosystem: pip
+    directory: /dev/pjl-credito/iac/ansible
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: ci
+      include: scope
+    labels: [dependencias]
+    groups:
+      ansible:
+        patterns: ["*"]

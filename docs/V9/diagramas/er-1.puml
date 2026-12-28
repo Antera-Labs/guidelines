@@ -53,6 +53,14 @@ class tb_socio <<entity>> {
   {field} nombres_completos: VARCHAR2(150 CHAR)
   {field} estado: VARCHAR2(10)
 }
+class tb_credencial_webauthn <<entity>> {
+  {field} id_credencial: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} credential_id: VARCHAR2(255)
+  {field} algoritmo: VARCHAR2(20)
+  {field} metodo_biometrico: VARCHAR2(40)
+  {field} activa: CHAR(1)
+}
 class tb_etapa <<entity>> {
   {field} id_etapa: NUMBER(1) «PK»
   {field} nombre: VARCHAR2(60)
@@ -103,6 +111,7 @@ class tb_producto_credito <<entity>> {
 }
 tb_recuperacion_clave -[hidden]right- tb_usuario
 tb_usuario -[hidden]right- tb_socio
+tb_socio -[hidden]right- tb_credencial_webauthn
 tb_etapa -[hidden]right- tb_solicitud_credito
 tb_solicitud_credito -[hidden]right- tb_consentimiento_lopdp
 tb_recuperacion_clave -[hidden]down- tb_etapa
@@ -115,6 +124,7 @@ tb_solicitud_credito -[hidden]down- tb_historial_solicitud
 tb_consentimiento_lopdp -[hidden]down- tb_producto_credito
 tb_usuario "1" -[norank]- "0..*" tb_recuperacion_clave
 tb_socio "0..1" -[norank]- "0..*" tb_usuario
+tb_socio "1" -[norank]- "0..*" tb_credencial_webauthn
 tb_socio "1" -[norank]- "0..*" tb_solicitud_credito
 tb_producto_credito "1" -[norank]- "0..*" tb_solicitud_credito
 tb_consentimiento_lopdp "0..1" -[norank]- "0..*" tb_solicitud_credito

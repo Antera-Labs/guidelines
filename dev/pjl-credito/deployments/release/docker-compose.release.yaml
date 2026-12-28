@@ -26,6 +26,8 @@ services:
       PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
       PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
       PJL_CORS: ${PJL_CORS:?Falta PJL_CORS (orígenes de la web y la app)}
+      PJL_BIOMETRIA_RP_ID: ${PJL_BIOMETRIA_RP_ID:?Falta PJL_BIOMETRIA_RP_ID (dominio HTTPS de app-socio para WebAuthn)}
+      PJL_BIOMETRIA_ORIGENES: ${PJL_BIOMETRIA_ORIGENES:-${PJL_CORS}}
       PJL_CORE_URL: ${PJL_CORE_URL:?Falta PJL_CORE_URL (core bancario)}
       PJL_EXTERNOS_URL: ${PJL_EXTERNOS_URL:?Falta PJL_EXTERNOS_URL (buró, SB/SEPS, Registro Civil)}
       PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}

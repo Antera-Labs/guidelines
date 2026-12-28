@@ -116,7 +116,10 @@ class SimuladorController {
 
     // ------------------------------------------------------------ servicios externos
     @GetMapping('/externos/{cedula}/registro-civil')
-    Map registroCivil(@PathVariable String cedula) { externo(cedula).registroCivil as Map }
+    Map registroCivil(@PathVariable String cedula) {
+        Map base = (externo(cedula).registroCivil ?: [:]) as Map
+        base.codigoDactilar ? base : base + [codigoDactilar: ec.coop.pjl.credito.control.BiometriaWebAuthnServicio.codigoDactilarSimulado(cedula)]
+    }
 
     @GetMapping('/externos/{cedula}/listas')
     Map listas(@PathVariable String cedula) { coincidenciasUat[cedula] ?: externo(cedula).listas as Map }

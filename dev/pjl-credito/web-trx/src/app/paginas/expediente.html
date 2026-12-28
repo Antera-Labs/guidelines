@@ -548,6 +548,18 @@
               </p>
             </div>
             @if (sesion.puede('ASESOR', 'ANALISTA')) {
+              <div class="campo" style="max-width: 240px; margin-bottom: 8px">
+                <label for="codigoDactilarKyc">Código dactilar (10 caracteres)</label>
+                <input
+                  id="codigoDactilarKyc"
+                  class="entrada"
+                  type="text"
+                  name="codigoDactilarKyc"
+                  maxlength="10"
+                  placeholder="Ej. V1234E5678"
+                  [(ngModel)]="codigoDactilarKyc"
+                />
+              </div>
               <button
                 class="btn btn-primario"
                 type="button"

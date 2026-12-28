@@ -106,6 +106,13 @@ def formulario(cedula: str, producto: int, monto: float, plazo: int, firma: bool
     return f
 
 
+def codigo_dactilar(cedula: str) -> str:
+    import hashlib, struct
+    d = hashlib.sha256(f"PJL-SIM-RC|{cedula}".encode()).digest()
+    b0, b1, i1, i2 = struct.unpack(">bbii", d[:10])
+    return f"{chr(65 + abs(b0) % 26)}{abs(i1) % 10000:04d}{chr(65 + abs(b1) % 26)}{abs(i2) % 10000:04d}"
+
+
 def subir_documentos(api: Api, token: str, id_sol: int) -> list[int]:
     codigos = []
     for tipo in ("CEDULA", "ROL_PAGOS", "PLANILLA_SERVICIO"):
@@ -191,7 +198,7 @@ def main() -> int:
                                                                   activos={"bienesInmuebles": 95000, "vehiculos": 18000}))
     comprobar("CU-1.1 POST /solicitudes con LOPDP → 201 con idSolicitud", st == 201 and sol.get("idSolicitud"), str(st))
     sid = sol["idSolicitud"]
-    st, k = api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"])
+    st, k = api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_principal)})
     comprobar("CU-1.2 KYC sin coincidencias → 200", st == 200 and k["resultado"] in ("APROBADO", "OBSERVADO"), f"{st} {k.get('resultado')}")
     codigos = subir_documentos(api, t["ASESOR"], sid)
     comprobar("CU-1.3 documentos → 201", all(c == 201 for c in codigos), str(codigos))
@@ -259,7 +266,7 @@ def main() -> int:
     sid2 = s2["idSolicitud"]
     api.llamar("PUT", f"{sim}/sim/externos/{socio_plaft}/listas", cuerpo={"uafe": "NO_SATISFACTORIO"})
     try:
-        st, r = api.llamar("POST", f"/solicitudes/{sid2}/kyc", t["ASESOR"])
+        st, r = api.llamar("POST", f"/solicitudes/{sid2}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_plaft)})
         estado = api.llamar("GET", f"/solicitudes/{sid2}", t["ASESOR"])[1].get("estado")
         comprobar("CU-1.2 coincidencia PLA/FT → 422, BLOQUEADA y derivada a Cumplimiento",
                   st == 422 and estado == "BLOQUEADA" and (r or {}).get("derivadaA") == "CUMPLIMIENTO", f"{st} estado={estado}")
@@ -298,7 +305,7 @@ def main() -> int:
         if st == 201:
             api.llamar("PUT", f"{sim}/sim/externos/{cedula_socia}/listas", cuerpo={"uafe": "NO_SATISFACTORIO"})
             try:
-                st, r = api.llamar("POST", f"/movil/solicitudes/{sm['idSolicitud']}/kyc", t_socio)
+                st, r = api.llamar("POST", f"/movil/solicitudes/{sm['idSolicitud']}/kyc", t_socio, {"codigoDactilar": codigo_dactilar(cedula_socia)})
                 r = r or {}
                 comprobar("App del socio: PLA/FT → 422 REVISION_CUMPLIMIENTO, sin detalle de listas",
                           st == 422 and r.get("codigo") == "REVISION_CUMPLIMIENTO" and "listas" not in r and "derivadaA" not in r,
@@ -317,7 +324,7 @@ def main() -> int:
     # ---------------------------------------------------------------- Nanocrédito (Producto 25, parámetros de Oracle)
     st, s4 = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(socio_nano, 25, 300, 4, firma=True, sueldo=900))
     sid4 = s4["idSolicitud"]
-    api.llamar("POST", f"/solicitudes/{sid4}/kyc", t["ASESOR"])
+    api.llamar("POST", f"/solicitudes/{sid4}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_nano)})
     subir_documentos(api, t["ASESOR"], sid4)
     api.llamar("POST", f"/solicitudes/{sid4}/datos-internos", t["ANALISTA"])
     st, r = api.llamar("POST", f"/solicitudes/{sid4}/datos-externos", t["ANALISTA"])
