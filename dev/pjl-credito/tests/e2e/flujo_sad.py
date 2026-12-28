@@ -245,9 +245,13 @@ def main() -> int:
         # -------------------------------------------------------- CU-05
         st, _ = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
         comprobar("CU-5.1 POST /formalizaciones/validar → 200", st == 200, str(st))
-        st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"],
-                           {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
-                            "pendientesGarantia": "Inscripción de la prenda en el registro mercantil", "tipoOperacion": "NUEVA"})
+        firma = {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
+                 "pendientesGarantia": "Inscripción de la prenda en el registro mercantil", "tipoOperacion": "NUEVA"}
+        st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma)
+        st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid})
+        comprobar("CU-5.2 firmas sin confirmar contra la cédula → 422, y no se puede desembolsar",
+                  st == 422 and "cédula" in str(r) and st_d in (409, 422), f"{st} {st_d}")
+        st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma | {"firmasValidadas": True})
         comprobar("CU-5.2 instrumentar con pendientes de garantía registrados → 200", st == 200, str(st))
         with cf.ThreadPoolExecutor(2) as ex:
             codigos = sorted(f.result()[0] for f in [ex.submit(api.llamar, "POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid}) for _ in range(2)])

@@ -437,6 +437,10 @@
                   firmado</label
                 >
                 <label class="casilla"
+                  ><input type="checkbox" name="fc" [(ngModel)]="formal.firmasValidadas" /> Comparé
+                  las firmas con la cédula del socio</label
+                >
+                <label class="casilla"
                   ><input type="checkbox" name="g" [(ngModel)]="formal.garantiasConstituidas" />
                   Garantías constituidas ({{ e['detalleGarantia'] }})</label
                 >

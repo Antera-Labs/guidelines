@@ -130,6 +130,7 @@ export class Expediente {
   protected formal: {
     contratoFirmado: boolean;
     pagareFirmado: boolean;
+    firmasValidadas: boolean;
     garantiasConstituidas: boolean;
     tipoOperacion: 'NUEVA' | 'NOVACION' | 'REFINANCIAMIENTO' | 'REESTRUCTURACION';
     idCreditoOrigen: number | null;
@@ -138,6 +139,7 @@ export class Expediente {
   } = {
     contratoFirmado: false,
     pagareFirmado: false,
+    firmasValidadas: false,
     garantiasConstituidas: false,
     tipoOperacion: 'NUEVA',
     idCreditoOrigen: null,
@@ -227,6 +229,7 @@ export class Expediente {
       this.formal = {
         contratoFirmado: !!e['contratoFirmado'],
         pagareFirmado: !!e['pagareFirmado'],
+        firmasValidadas: false, // se confirma en cada registro
         garantiasConstituidas: !!e['garantiasConstituidas'],
         tipoOperacion: e['tipoOperacion'] ?? 'NUEVA',
         idCreditoOrigen: e['idCreditoOrigen'] ?? null,
@@ -459,6 +462,7 @@ export class Expediente {
           idSolicitud: this.id(),
           contratoFirmado: f.contratoFirmado,
           pagareFirmado: f.pagareFirmado,
+          firmasValidadas: f.firmasValidadas,
           garantiasConstituidas: f.garantiasConstituidas,
           tipoOperacion: f.tipoOperacion,
           idCreditoOrigen: f.tipoOperacion === 'NUEVA' ? null : f.idCreditoOrigen,

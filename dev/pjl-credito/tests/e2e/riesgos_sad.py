@@ -471,7 +471,7 @@ def main() -> int:
             api.llamar("PATCH", f"/solicitudes/{sid_o}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: sin aprobación"})
             continue
         api.llamar("PUT", f"/decisiones/{sid_o}/condiciones", t["ANALISTA"], {"justificacion": "Operación de origen E2E"})
-        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "contratoFirmado": True, "pagareFirmado": True,
+        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True,
                                                                  "garantiasConstituidas": True, "tipoOperacion": "NUEVA"})
         st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_o})
         id_cred = bd.valor(f"SELECT id_credito FROM tb_credito WHERE id_solicitud = {sid_o}")
@@ -494,7 +494,7 @@ def main() -> int:
         api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
         ajeno = bd.valor(f"""SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE'
                              AND id_socio <> (SELECT id_socio FROM tb_credito WHERE id_credito = {origen})""")
-        base = {"idSolicitud": sid_n, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": True}
+        base = {"idSolicitud": sid_n, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True}
         st1, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REFINANCIAMIENTO"})
         st2, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REESTRUCTURACION", "idCreditoOrigen": int(ajeno)})
         st3, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "PERDON"})
@@ -502,6 +502,9 @@ def main() -> int:
                   (st1, st2, st3) == (422, 422, 422), f"{st1} {st2} {st3}")
         st, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "NOVACION", "idCreditoOrigen": int(origen)})
         comprobar("CU-5.2 novación instrumentada con la operación de origen → 200", st == 200, str(st))
+        firmas = bd.filas(f"SELECT usuario FROM tb_auditoria WHERE accion = 'VALIDACION_FIRMAS' AND id_entidad = '{sid_n}'")
+        comprobar("CU-5.2 la auditoría guarda una sola confirmación de las firmas contra la cédula, con su usuario",
+                  len(firmas) == 1 and firmas[0][0] not in ("", "sistema"), str(firmas))
         saldo_dia = float(bd.valor(f"SELECT ROUND(pkg_credito.total_adeudado({origen}, TRUNC(SYSDATE)), 2) FROM dual"))
         st, r = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_n})
         comprobar("CU-5.3 desembolso de la novación → 201", st == 201, str(st))
@@ -584,7 +587,7 @@ def main() -> int:
                   ev and ev[0][0] == "RAROC_COMPLETO" and ev[0][1] and ev[0][2] == "false", str(ev))
         api.llamar("PUT", f"/decisiones/{sid_p}/condiciones", t["ANALISTA"], {"justificacion": "Parámetros E2E"})
         # L. Monto Esperado: nunca más de lo aprobado (422 al formalizar) ni más del neto tras el desgravamen (422 al desembolsar)
-        firma_op = {"idSolicitud": sid_p, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
+        firma_op = {"idSolicitud": sid_p, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
         aprobado_p = float(bd.valor(f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud = {sid_p}"))
         st_x, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p + 1000})
         st_n, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": -1})
