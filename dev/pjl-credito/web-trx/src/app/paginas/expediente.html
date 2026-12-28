@@ -347,7 +347,7 @@
                 </button>
               </div>
             }
-          } @else if (!formalizado()) {
+          } @else if (!formalizado() || actualizando()) {
             <div class="sig-texto">
               <h2 id="sig-titulo">Validar expediente e instrumentar la operación</h2>
               <p>
@@ -444,7 +444,12 @@
                       maxlength="400"
                       [(ngModel)]="formal.pendientesGarantia"
                       placeholder="Inscripción de la hipoteca en el Registro de la Propiedad"
+                      aria-describedby="pend-ayuda"
                     />
+                    <p id="pend-ayuda" class="suave">
+                      Si la garantía aún no está constituida, registra qué falta para habilitar el
+                      desembolso.
+                    </p>
                   </div>
                 }
                 <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
@@ -453,6 +458,11 @@
                   }
                   Validar expediente y registrar firmas
                 </button>
+                @if (actualizando()) {
+                  <button class="btn btn-fantasma" type="button" (click)="actualizando.set(false)">
+                    Cancelar
+                  </button>
+                }
               </form>
             } @else {
               <p class="suave">Operaciones registra la formalización.</p>
@@ -500,11 +510,33 @@
             <div class="sig-texto">
               <h2 id="sig-titulo">Listo para desembolso</h2>
               <p>
-                Se acreditarán {{ e['montoAprobado'] | dinero }} en la cuenta de ahorros del socio
-                en el core y se generará la tabla de amortización.
+                @if (e['montoEsperado'] != null) {
+                  Se acreditarán {{ e['montoEsperado'] | dinero }}
+                } @else {
+                  Se acreditará el monto aprobado de {{ e['montoAprobado'] | dinero }} menos el
+                  desgravamen que corresponda
+                  @if (e['idCreditoOrigen']) {
+                    y el saldo de la operación de origen {{ e['idCreditoOrigen'] }}, que quedará
+                    cancelada,
+                  }
+                }
+                en la cuenta de ahorros del socio en el core y se generará la tabla de amortización.
               </p>
+              @if (!e['garantiasConstituidas']) {
+                <p class="suave">Garantía pendiente: {{ e['pendientesGarantia'] }}</p>
+              }
             </div>
             @if (sesion.puede('OPERACIONES')) {
+              @if (!e['garantiasConstituidas']) {
+                <button
+                  class="btn"
+                  type="button"
+                  (click)="actualizando.set(true)"
+                  [disabled]="!!trabajando()"
+                >
+                  Actualizar garantías
+                </button>
+              }
               <button
                 class="btn btn-primario btn-grande"
                 type="button"
@@ -516,7 +548,7 @@
                 } @else {
                   <pjl-icono nombre="banknote" />
                 }
-                Desembolsar {{ e['montoAprobado'] | dinero }}
+                Desembolsar
               </button>
             } @else {
               <p class="suave">Operaciones ejecuta el desembolso.</p>
