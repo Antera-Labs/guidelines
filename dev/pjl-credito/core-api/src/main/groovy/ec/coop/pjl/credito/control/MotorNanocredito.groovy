@@ -11,12 +11,14 @@ import ec.coop.pjl.credito.comun.ErrorNegocio
 import org.springframework.stereotype.Component
 
 /**
- * Producto 25 · Nanocrédito Digital v2 (SAD v2.1.0 §4.4), originación 100 % digital sin biometría.
+ * Producto 25 · Nanocrédito Digital v2 (SAD v2.3.0 §4.4 / ADR 0009), originación digital con validación
+ * de cédula + código dactilar (Filtro 4 — Knock-Out) y biometría local WebAuthn/FIDO2 en dispositivo.
  *
- *  Elegibilidad (knock-out, §4.4)  socio activo, cédula validada en el Registro Civil, sin mora vigente (buró y
- *                                   operaciones propias), sin alertas PLA/FT, consentimiento LOPDP vigente y
- *                                   antigüedad mínima cumplida; más los filtros duros del módulo v2 (edad, capacidad,
- *                                   carga financiera)
+ *  Elegibilidad (knock-out, §4.4)  socio activo, cédula y código dactilar validados en el Registro Civil,
+ *                                   sin mora vigente (buró y operaciones propias), sin alertas PLA/FT,
+ *                                   consentimiento LOPDP vigente (verificado con biometría local o fallback OTP)
+ *                                   y antigüedad mínima cumplida; más los filtros duros del módulo v2 (edad,
+ *                                   capacidad, carga financiera)
  *  Puntaje y niveles               puntaje 0-100 del módulo «Scoring Nanocrédito Digital v2» → Oro / Plata / Bronce
  *  Score híbrido                   PD maestra = 0,60 · PD interna (PD del nivel) + 0,40 · PD del buró (SAD §4.3)
  *  Condiciones automáticas         monto máximo, plazo y tasa por nivel, parametrizados en Oracle

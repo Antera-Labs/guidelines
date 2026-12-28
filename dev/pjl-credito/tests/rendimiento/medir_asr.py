@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "e2e"))
-from flujo_sad import RAIZ, Api, formulario, subir_documentos  # noqa: E402
+from flujo_sad import RAIZ, Api, codigo_dactilar, formulario, subir_documentos  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -91,7 +91,7 @@ class Flujo:
         if st != 201:
             return None, st, None
         sid = s["idSolicitud"]
-        self.api.llamar("POST", f"/solicitudes/{sid}/kyc", self.t["ASESOR"])
+        self.api.llamar("POST", f"/solicitudes/{sid}/kyc", self.t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(self.api, self.t["ASESOR"], sid)
         self.api.llamar("POST", f"/solicitudes/{sid}/datos-internos", self.t["ANALISTA"])
         st, r = self.api.llamar("POST", f"/solicitudes/{sid}/datos-externos", self.t["ANALISTA"])
