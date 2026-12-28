@@ -399,7 +399,9 @@ class SolicitudServicio {
 
     private void recolectarInternos(Long id, Map s) {
         String sub = s.idSubetapa
-        if (idx(sub) < idx('1.3')) throw ErrorNegocio.regla('Primero valida la identidad del socio (KYC).')
+        if (idx(sub) < idx('1.3') || repo.kyc(id)?.resultado != 'APROBADO') {
+            throw ErrorNegocio.regla('Primero valida la identidad del socio (KYC).')
+        }
         String cedula = socios.porId(s.idSocio as Long).cedula
         if (idx(sub) <= idx('1.3')) {
             def docs = repo.documentos(id)*.tipo
@@ -415,7 +417,10 @@ class SolicitudServicio {
         if (!c) throw ErrorNegocio.regla('El core bancario no reconoce a este socio.')
         Map h = (c.historial ?: [:]) as Map
         def cuentas = (c.cuentas ?: []) as List<Map>
-        def saldo = { String tipo -> (cuentas.findAll { it.tipo == tipo }*.saldo.sum() ?: 0) as BigDecimal }
+        def saldo = { String tipo ->
+            cuentas.findAll { it.tipo == tipo && it.saldo != null }
+                    .inject(0.0G) { BigDecimal total, Map cta -> total + new BigDecimal(cta.saldo.toString()) }
+        }
         bd.ejecutar('DELETE FROM tb_datos_internos WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_datos_internos', [
             id_solicitud: id, antiguedad_meses: c.antiguedadMeses ?: 0, saldo_ahorros: saldo('AHORRO_VISTA'),
