@@ -113,6 +113,14 @@ echo '== Migración desde esquema anterior, validación y segunda ejecución'
 run_sql "@${M}.sql
 @${M}_validacion.sql
 @${M}.sql
-@${M}_validacion.sql"
+@${M}_validacion.sql
+ALTER VIEW v_expediente_solicitud COMPILE;
+DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM user_objects
+    WHERE object_name = 'V_EXPEDIENTE_SOLICITUD' AND object_type = 'VIEW' AND status = 'VALID';
+  IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20915, 'V_EXPEDIENTE_SOLICITUD no se restauró correctamente'); END IF;
+  SELECT COUNT(*) INTO n FROM v_expediente_solicitud;
+END;
+/"
 test "$antes" = "$(conteos)"
 echo 'AL-69 biometría: OK (conteos iguales)'

@@ -88,11 +88,15 @@ function main() {
     }
     return result.stdout || '';
   };
-  const label = call('docker', ['inspect', '-f', '{{index .Config.Labels "antera.dba.test"}}', container]).trim();
+  // JSON evita las diferencias de tratamiento de comillas de las plantillas
+  // Go de Docker entre PowerShell, Git Bash y Linux.
+  const [inspect] = JSON.parse(call('docker', ['inspect', container]));
+  const label = inspect?.Config?.Labels?.['antera.dba.test'];
   if (!['AL-68-AL-69', 'AL-69-COBERTURA'].includes(label)) {
     throw new Error('Contenedor sin etiqueta DBA de pruebas autorizada');
   }
-  const ports = JSON.parse(call('docker', ['inspect', '-f', '{{json .HostConfig.PortBindings}}', container]));
+  if (!inspect?.State?.Running) throw new Error('El Oracle desechable no está activo');
+  const ports = inspect.HostConfig?.PortBindings;
   if (ports && Object.keys(ports).length) throw new Error('No se permite un Oracle con puertos publicados');
   const sql = (body, { setup = false } = {}) => {
     const result = call('docker', ['exec', '-i', '-w', '/opt/pjl/sql', container, 'sqlplus', '-S', '/nolog'],
@@ -108,14 +112,19 @@ function main() {
   });
   const resume = process.env.PJL_COBERTURA_REANUDAR === 'SI';
   const allowedUnits = units.map(u => "'" + u.name + "'").join(',');
+  const sessionId = randomBytes(6).toString('hex');
+  const runPrefix = `PJL_AL69_COV:${sessionId}:`;
   if (resume) {
-    // Solo se reanuda un intento interrumpido antes de registrar cobertura,
-    // sin reinicializar tablas ni borrar datos. En otro caso se exige Oracle nuevo.
+    // Reutilización explícita de una base desechable ya perfilada. Se conserva
+    // toda evidencia anterior: se admite solo el historial de nuestro propio
+    // perfilador y el informe nuevo filtra exclusivamente esta sesión.
+    const previousNames = units.map(u => "'PJL_AL69_COV:" + u.name + "'").join(',');
+    const knownPattern = `^PJL_AL69_COV:[0-9a-f]{12}:(${units.map(u => u.name).join('|')})$`;
     sql(`DECLARE n NUMBER; BEGIN
-  SELECT COUNT(*) INTO n FROM plsql_profiler_runs;
-  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Ya hay ejecuciones del perfilador: use una base nueva'); END IF;
-  SELECT (SELECT COUNT(*) FROM plsql_profiler_units) + (SELECT COUNT(*) FROM plsql_profiler_data) INTO n FROM dual;
-  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Ya hay datos del perfilador: use una base nueva'); END IF;
+  SELECT COUNT(*) INTO n FROM plsql_profiler_runs
+   WHERE run_comment IS NULL OR (run_comment NOT IN (${previousNames})
+     AND NOT REGEXP_LIKE(run_comment, '${knownPattern}', 'c'));
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Hay ejecuciones de perfilado ajenas a AL-69'); END IF;
   SELECT COUNT(*) INTO n FROM user_objects
    WHERE object_name LIKE 'PJL_COV_%' AND (object_name NOT IN (${allowedUnits}) OR object_type <> 'PROCEDURE');
   IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Hay objetos de perfilado desconocidos'); END IF;
@@ -160,13 +169,13 @@ SELECT 'SRC|' || line || '|' || RTRIM(text,CHR(13)||CHR(10)) FROM user_source
  WHERE name = '${unit.name}' AND type = 'PROCEDURE' ORDER BY line;`);
     verifySourceOutput(unit, src);
   }
-  const temp = `/tmp/pjl-al69-cov-${randomBytes(6).toString('hex')}`;
+  const temp = `/tmp/pjl-al69-cov-${sessionId}`;
   call('docker', ['exec', container, 'mkdir', '-p', temp]);
   function profiled(unit) {
     return `WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE estado BINARY_INTEGER;
 BEGIN
- estado := DBMS_PROFILER.START_PROFILER(run_comment => 'PJL_AL69_COV:${unit.name}');
+ estado := DBMS_PROFILER.START_PROFILER(run_comment => '${runPrefix}${unit.name}');
  IF estado <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'No inició DBMS_PROFILER'); END IF;
  BEGIN
    ${unit.name};
@@ -201,7 +210,7 @@ SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0
   JOIN plsql_profiler_units u ON u.runid = d.runid AND u.unit_number = d.unit_number
   JOIN plsql_profiler_runs r ON r.runid = d.runid
  WHERE u.unit_owner = USER AND u.unit_type = 'PROCEDURE'
-   AND u.unit_name IN (${names}) AND r.run_comment = 'PJL_AL69_COV:' || u.unit_name
+   AND u.unit_name IN (${names}) AND r.run_comment = '${runPrefix}' || u.unit_name
  GROUP BY u.unit_name,d.line# ORDER BY u.unit_name,d.line#;`);
     const records = [...raw.matchAll(/^\s*COV\|([A-Z0-9_]+)\|(\d+)\|(\d+)\s*$/gm)]
       .map(m => [m[1], Number(m[2]), Number(m[3])]);
@@ -209,7 +218,7 @@ SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0
     const target = resolve(output);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, report);
-    console.log(`Cobertura PL/SQL registrada: ${target} (${records.length} registros de Oracle)`);
+    console.log(`Cobertura PL/SQL registrada: ${target} (${records.length} registros de Oracle, sesión ${sessionId})`);
   } finally {
     // Solo se retiran los tres archivos temporales creados por este proceso.
     call('docker', ['exec', container, 'rm', '-f', ...['', '_rollback', '_validacion'].map(s => `${temp}/biometria${s}.sql`)]);
@@ -218,5 +227,9 @@ SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+  try { main(); } catch (error) {
+    // PowerShell 5 puede interrumpir una canalización al recibir stderr y
+    // truncar el diagnóstico. Publicar el texto completo y conservar exit 1.
+    console.log('FALLO: ' + error.message); process.exitCode = 1;
+  }
 }
