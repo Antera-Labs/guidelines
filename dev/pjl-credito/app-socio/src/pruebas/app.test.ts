@@ -558,6 +558,35 @@ describe('seguimiento de la solicitud', () => {
     await app.ver(texto);
   });
 
+  it('bloquea ambas decisiones mientras se procesa el rechazo de la oferta', async () => {
+    const app = await abrir({
+      idEtapa: 5,
+      idSubetapa: '5.1',
+      estado: 'APROBADA',
+      condicion: CONDICION,
+    });
+    await app.pulsar('Revisar y aceptar');
+    await app.ver('Acepto la oferta');
+    let responder!: (respuesta: Response) => void;
+    const pendiente = new Promise<Response>((resolve) => {
+      responder = resolve;
+    });
+    const red = vi.fn(() => pendiente);
+    vi.stubGlobal('fetch', red);
+    await app.pulsar('No me interesa');
+    await app.ver('Cerrando…');
+    const botones = [...app.raiz.querySelectorAll('button')];
+    const aceptar = botones.find((b) => b.textContent?.includes('Acepto la oferta'));
+    const rechazar = botones.find((b) => b.textContent?.includes('Cerrando…'));
+    expect(aceptar?.disabled).toBe(true);
+    expect(rechazar?.disabled).toBe(true);
+    aceptar?.click();
+    expect(red).toHaveBeenCalledOnce();
+    responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
+    await app.ver('Reintenta el rechazo.');
+    expect(aceptar?.disabled).toBe(false);
+    expect(rechazar?.disabled).toBe(false);
+  });
   it.each([
     [
       { tasa: 0.0123, valor: 9.84, debitado: false },
