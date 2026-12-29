@@ -326,7 +326,7 @@ class CarteraController {
     @GetMapping('/cartera')
     @PreAuthorize(Acceso.CARTERA)
     List<Map> cartera(@RequestParam Map<String, String> f) {
-        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
+        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, asesor: f.asesor, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
     @PreAuthorize(Acceso.CARTERA)

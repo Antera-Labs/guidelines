@@ -118,6 +118,13 @@ class CarteraRepositorio {
         String fuente = (f.incluirCancelados || f.estado == 'CANCELADO') ? 'v_cartera' : 'lst_cartera_activa'
         if (f.fase) { where << 'fase_cobranza = :fase'; p.fase = f.fase }
         if (f.categoria) { where << 'categoria_riesgo = :cat'; p.cat = f.categoria }
+        String asesor = f.asesor?.toString()?.trim()
+        if (asesor) {
+            where << (fuente == 'lst_cartera_activa'
+                    ? 'UPPER(asesor) LIKE :asesor'
+                    : 'id_solicitud IN (SELECT s.id_solicitud FROM tb_solicitud_credito s JOIN tb_usuario u ON u.id_usuario = s.id_asesor WHERE UPPER(u.nombre_completo) LIKE :asesor)')
+            p.asesor = '%' + asesor.toUpperCase() + '%'
+        }
         if (f.enMora) where << 'dias_mora > 0'
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'

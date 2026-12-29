@@ -167,24 +167,32 @@ class MonitoreoCarteraTest {
         def servicio = new CarteraServicio(bd, repo, new CatalogoRepositorio(bd), null, null)
         def controlador = new CarteraController(servicio, repo)
 
-        // Cartera activa con todos los filtros aplicados en CarteraRepositorio real
+        // Cartera activa con todos los filtros aplicados en CarteraRepositorio real (incluido filtro por asesor)
         List<Map> res = controlador.cartera([
-            estado: 'VIGENTE', fase: 'TEMPRANA', categoria: 'C', q: ' 1145525752 ', enMora: 'true', incluirCancelados: 'false',
+            estado: 'VIGENTE', fase: 'TEMPRANA', categoria: 'C', asesor: ' luis ', q: ' 1145525752 ', enMora: 'true', incluirCancelados: 'false',
         ])
         assertEquals(1, res.size())
         assertTrue(bd.ultimoSqlCartera.contains('FROM lst_cartera_activa'))
         assertTrue(bd.ultimoSqlCartera.contains('estado = :estado'))
         assertTrue(bd.ultimoSqlCartera.contains('fase_cobranza = :fase'))
         assertTrue(bd.ultimoSqlCartera.contains('categoria_riesgo = :cat'))
+        assertTrue(bd.ultimoSqlCartera.contains('UPPER(asesor) LIKE :asesor'))
         assertTrue(bd.ultimoSqlCartera.contains('dias_mora > 0'))
         assertTrue(bd.ultimoSqlCartera.contains('(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'))
-        assertEquals([estado: 'VIGENTE', fase: 'TEMPRANA', cat: 'C', q: '%1145525752%'], bd.ultimosParamsCartera)
+        assertEquals([estado: 'VIGENTE', fase: 'TEMPRANA', cat: 'C', asesor: '%LUIS%', q: '%1145525752%'], bd.ultimosParamsCartera)
 
-        // Con incluirCancelados = true consulta v_cartera y omite filtros opcionales vacíos
+        // Con incluirCancelados = true y filtro por asesor consulta v_cartera con subconsulta sobre tb_solicitud_credito/tb_usuario
+        controlador.cartera([incluirCancelados: 'true', asesor: ' luis '])
+        assertTrue(bd.ultimoSqlCartera.contains('FROM v_cartera'))
+        assertTrue(bd.ultimoSqlCartera.contains('tb_solicitud_credito s JOIN tb_usuario u'))
+        assertEquals([asesor: '%LUIS%'], bd.ultimosParamsCartera)
+
+        // Con incluirCancelados = true sin filtros opcionales consulta v_cartera y omite filtros vacíos
         controlador.cartera([incluirCancelados: 'true'])
         assertTrue(bd.ultimoSqlCartera.contains('FROM v_cartera'))
         assertFalse(bd.ultimoSqlCartera.contains('dias_mora > 0'))
         assertFalse(bd.ultimoSqlCartera.contains('fase_cobranza'))
+        assertFalse(bd.ultimoSqlCartera.contains('LIKE :asesor'))
         assertFalse(bd.ultimoSqlCartera.contains('LIKE :q'))
         assertEquals([:], bd.ultimosParamsCartera)
 
