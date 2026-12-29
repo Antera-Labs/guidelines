@@ -89,7 +89,7 @@ class FiltrosPoliticaTest {
                          detalle: [:]]]
             }
             if (sql.contains('FROM tb_socio')) {
-                return [[idSocio: 10L, cedula: '1104680135', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1988, 3, 10),
+                return [[idSocio: 10L, cedula: '1145525752', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1988, 3, 10),
                          estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']]
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 5L]]

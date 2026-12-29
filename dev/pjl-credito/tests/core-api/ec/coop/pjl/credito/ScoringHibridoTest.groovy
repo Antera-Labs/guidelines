@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertNull
 import static org.junit.jupiter.api.Assertions.assertTrue
 
+import com.sun.net.httpserver.HttpServer
 import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.control.EvaluacionServicio
 import ec.coop.pjl.credito.control.MotorNanocredito
@@ -24,6 +25,9 @@ import org.springframework.transaction.TransactionStatus
 import org.springframework.transaction.support.SimpleTransactionStatus
 
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -80,7 +84,7 @@ class ScoringHibridoTest {
                          detalle: [:]]]
             }
             if (sql.contains('FROM tb_socio')) {
-                return [[idSocio: 12L, cedula: '1104680135', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1987, 4, 20),
+                return [[idSocio: 12L, cedula: '1145525752', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1987, 4, 20),
                          estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']]
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 7L]]
@@ -197,11 +201,40 @@ class ScoringHibridoTest {
         def bd = new BdScoring()
         Map prod = [idProducto: 1L, segmento: 'CONSUMO', subsegmento: 'Consumo']
 
-        // 1) scoring-ml caído / no configurado → GLM v15
+        // 1a) scoring-ml no configurado → GLM v15
         def sinMl = crearServicio(bd, 'produccion', new ScoringMlCliente(''))
         Map evCaido = sinMl.evaluarMotor(kissBase(), prod, true)
         assertEquals(MotorScoring.MODELO_GLM, evCaido.modelo)
         assertEquals('GLM', ((evCaido.detalle as Map).riesgo as Map).fuentePdInterna)
+
+        // 1b) scoring-ml excede el límite de 3 s → corta por readTimeout y respalda con GLM v15
+        def liberar = new CountDownLatch(1)
+        def pool = Executors.newSingleThreadExecutor()
+        HttpServer srv = HttpServer.create(new InetSocketAddress('127.0.0.1', 0), 0)
+        srv.executor = pool
+        srv.createContext('/v1/pd') { ex ->
+            try {
+                liberar.await(6, TimeUnit.SECONDS)
+            } finally {
+                ex.close()
+            }
+        }
+        srv.start()
+        try {
+            def mlLento = new ScoringMlCliente("http://127.0.0.1:${srv.address.port}")
+            def servicioTimeout = crearServicio(bd, 'produccion', mlLento)
+            long inicioNs = System.nanoTime()
+            Map evTimeout = servicioTimeout.evaluarMotor(kissBase(), prod, true)
+            long transcurridoMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - inicioNs)
+            assertEquals(MotorScoring.MODELO_GLM, evTimeout.modelo)
+            assertEquals('GLM', ((evTimeout.detalle as Map).riesgo as Map).fuentePdInterna)
+            assertTrue(transcurridoMs >= 2500L && transcurridoMs < 5500L,
+                    "El respaldo por timeout debe ejecutarse cerca de 3 s, pero tardó ${transcurridoMs} ms")
+        } finally {
+            liberar.countDown()
+            srv.stop(0)
+            pool.shutdownNow()
+        }
 
         // 2) En producción con aptoProduccion = false → ignora XGBoost y usa GLM v15
         def mlCandidato = new ScoringMlCliente('') {

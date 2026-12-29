@@ -52,6 +52,8 @@ class MonitoreoCarteraTest {
         LocalDate ultimaEjecucion
         String ejecutadoPor
         String sqlCandado
+        String ultimoSqlCartera
+        Map<String, Object> ultimosParamsCartera
         int llamadasActualizarCartera
         final List<Map<String, Object>> auditorias = []
         final Map<Long, Boolean> alertasAtendidas = [10L: false]
@@ -63,6 +65,11 @@ class MonitoreoCarteraTest {
             if (sql.contains('FROM tb_subetapa')) {
                 sqlCandado = sql
                 return bloqueadaPorOtraReplica ? [] : [[idSubetapa: p.s, ultimaEjecucion: ultimaEjecucion]]
+            }
+            if (sql.contains('FROM lst_cartera_activa') || sql.contains('FROM v_cartera')) {
+                ultimoSqlCartera = sql
+                ultimosParamsCartera = new LinkedHashMap<String, Object>(p)
+                return [[idCredito: 1L, estado: 'VIGENTE', faseCobranza: 'TEMPRANA', categoriaRiesgo: 'C', diasMora: 95]]
             }
             if (sql.contains('v_indicadores_cartera')) {
                 return [[creditosActivos: 5, saldoTotal: 25000.0G]]
@@ -151,23 +158,30 @@ class MonitoreoCarteraTest {
     @Test
     void filtrosDeCarteraYAtencionDeAlertasFuncionanCorrectamente() {
         def bd = new BdMonitoreo()
-        Map filtrosRecibidos = null
-        def repo = new CarteraRepositorio(bd) {
-            @Override
-            List<Map> cartera(Map f = [:]) {
-                filtrosRecibidos = f
-                [[idCredito: 1L, estado: 'VIGENTE', faseCobranza: 'TEMPRANA', categoriaRiesgo: 'C', diasMora: 95]]
-            }
-        }
+        def repo = new CarteraRepositorio(bd)
         def servicio = new CarteraServicio(bd, repo, new CatalogoRepositorio(bd), null, null)
         def controlador = new CarteraController(servicio, repo)
 
+        // Cartera activa con todos los filtros aplicados en CarteraRepositorio real
         List<Map> res = controlador.cartera([
-            estado: 'VIGENTE', fase: 'TEMPRANA', categoria: 'C', q: 'asesor1', enMora: 'true', incluirCancelados: 'false',
+            estado: 'VIGENTE', fase: 'TEMPRANA', categoria: 'C', q: ' 1145525752 ', enMora: 'true', incluirCancelados: 'false',
         ])
         assertEquals(1, res.size())
-        assertEquals([estado: 'VIGENTE', fase: 'TEMPRANA', categoria: 'C', q: 'asesor1', enMora: true, incluirCancelados: false],
-                filtrosRecibidos)
+        assertTrue(bd.ultimoSqlCartera.contains('FROM lst_cartera_activa'))
+        assertTrue(bd.ultimoSqlCartera.contains('estado = :estado'))
+        assertTrue(bd.ultimoSqlCartera.contains('fase_cobranza = :fase'))
+        assertTrue(bd.ultimoSqlCartera.contains('categoria_riesgo = :cat'))
+        assertTrue(bd.ultimoSqlCartera.contains('dias_mora > 0'))
+        assertTrue(bd.ultimoSqlCartera.contains('(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'))
+        assertEquals([estado: 'VIGENTE', fase: 'TEMPRANA', cat: 'C', q: '%1145525752%'], bd.ultimosParamsCartera)
+
+        // Con incluirCancelados = true consulta v_cartera y omite filtros opcionales vacíos
+        controlador.cartera([incluirCancelados: 'true'])
+        assertTrue(bd.ultimoSqlCartera.contains('FROM v_cartera'))
+        assertFalse(bd.ultimoSqlCartera.contains('dias_mora > 0'))
+        assertFalse(bd.ultimoSqlCartera.contains('fase_cobranza'))
+        assertFalse(bd.ultimoSqlCartera.contains('LIKE :q'))
+        assertEquals([:], bd.ultimosParamsCartera)
 
         // Atender alerta existente la marca atendida; inexistente responde 404
         servicio.atenderAlerta(10L)
