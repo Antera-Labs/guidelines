@@ -135,7 +135,8 @@ describe('nueva solicitud', () => {
     expect(p.uno<HTMLInputElement>('[name=lat]').value).toBe('-3.993131');
     await p.llenar('lic', true);
     await p.pulsar('Registrar solicitud');
-    expect(p.texto).toContain('Falta un dato.');
+    // En la barra fija: debajo de ella el aviso queda tapado
+    expect(p.uno('.pie .aviso-error').textContent).toContain('Falta un dato.');
 
     p.respuestas['POST /solicitudes'] = { idSolicitud: 77, numero: 'SC-77' };
     await p.pulsar('Registrar solicitud');
