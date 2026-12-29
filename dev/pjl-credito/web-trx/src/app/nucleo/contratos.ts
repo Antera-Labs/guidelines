@@ -136,7 +136,7 @@ export const OPERACIONES = {
   "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)",
   "POST /decisiones/{id}/comite": "CU-4.2 Deriva el caso al comité",
   "PUT /decisiones/{id}/comite/fallo": "CU-4.2 Fallo del comité",
-  "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías",
+  "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen",
   "POST /formalizaciones/validar": "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS",
   "POST /formalizaciones": "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación",
   "POST /desembolsos": "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización",

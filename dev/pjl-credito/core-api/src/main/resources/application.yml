@@ -85,9 +85,9 @@ pjl:
     scoring-ml-url: ${PJL_SCORING_ML_URL:}
     # Tiempos y reintentos de core, servicios externos y nube (vía ESB en la arquitectura objetivo).
     # Solo se reintentan consultas GET; las operaciones que cambian estado no (ver ClienteHttp).
-    tiempo-conexion-ms: ${PJL_INTEGRACIONES_TIEMPO_CONEXION_MS:3000}
-    tiempo-lectura-ms: ${PJL_INTEGRACIONES_TIEMPO_LECTURA_MS:8000}
-    reintentos: ${PJL_INTEGRACIONES_REINTENTOS:2}
+    tiempo-conexion-ms: ${PJL_INTEGRACIONES_TIEMPO_CONEXION_MS:2000}
+    tiempo-lectura-ms: ${PJL_INTEGRACIONES_TIEMPO_LECTURA_MS:5000}
+    reintentos: ${PJL_INTEGRACIONES_REINTENTOS:1}
     espera-ms: ${PJL_INTEGRACIONES_ESPERA_MS:200}
     expediente-dir: ${PJL_EXPEDIENTE_DIR:${java.io.tmpdir}/pjl-expediente}
   acceso:

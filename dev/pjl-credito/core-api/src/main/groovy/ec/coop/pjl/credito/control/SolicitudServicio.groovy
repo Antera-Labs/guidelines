@@ -19,7 +19,9 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 
 import java.security.MessageDigest
@@ -67,6 +69,7 @@ class SolicitudServicio {
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
+    @Autowired(required = false) PlatformTransactionManager txManager
     static final int MAX_INTENTOS_DACTILAR = 5
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
@@ -87,7 +90,14 @@ class SolicitudServicio {
     }
 
     Map expedienteCompleto(Long id) {
-        repo.expediente(id) + repo.detalle(id)
+        Map e = repo.expediente(id) + repo.detalle(id)
+        e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
+    }
+
+    /** Oferta que el socio revisa en la app antes de aceptarla, con su seguro de desgravamen (CU-4.3). */
+    Map ofertaSocio(Long id) {
+        Map c = repo.condicion(id)
+        c == null ? null : c + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id).subMap(['tasa', 'valor', 'debitado'])]
     }
 
     // ================================================================ 1.1 Recepción de solicitud
@@ -151,19 +161,41 @@ class SolicitudServicio {
     }
 
     /**
-     * Los datos obligatorios que faltan responden 422 (contrato de POST /solicitudes) y se informan juntos, antes de leer
-     * o escribir en Oracle. También exige los que Oracle no admite vacíos en las secciones que sí se llenaron.
+     * Los datos obligatorios que faltan y los valores que Oracle no admite responden 422 (contrato de POST /solicitudes) y
+     * se informan juntos, antes de leer o escribir en Oracle. Solo se revisan las secciones y filas que se van a guardar.
      */
     private static void exigirDatos(Map f) {
         List<String> faltan = OBLIGATORIOS.findAll { campo, nombre -> vacio(f[campo]) }.values().toList()
-        Map conyuge = (f.conyuge ?: [:]) as Map
-        if (((f.actividades ?: []) as List<Map>).take(2).any { vacio(it.condicion) }) faltan << 'condición laboral'
-        if (conyuge.nombres && vacio(conyuge.apellidos)) faltan << 'apellidos del cónyuge'
-        if (((f.referencias ?: []) as List<Map>).any { it.nombre && vacio(it.tipo) }) faltan << 'tipo de referencia'
-        if (((f.bienes ?: []) as List<Map>).any { it.tipo && it.descripcion && vacio(it.valorComercial) }) faltan << 'valor comercial de los bienes'
+        Map socio = (f.socio ?: [:]) as Map
+        Map conyuge = (f.conyuge as Map)?.nombres ? f.conyuge as Map : [:]
+        List<Map> actividades = ((f.actividades ?: []) as List<Map>).take(2)
+        List<Map> referencias = ((f.referencias ?: []) as List<Map>).findAll { it.nombre }
+        List<Map> bienes = ((f.bienes ?: []) as List<Map>).findAll { it.tipo && it.descripcion }
+        if (actividades.any { vacio(it.condicion) }) faltan << 'condición laboral'
+        if (conyuge && vacio(conyuge.apellidos)) faltan << 'apellidos del cónyuge'
+        if (referencias.any { vacio(it.tipo) }) faltan << 'tipo de referencia'
+        if (bienes.any { vacio(it.valorComercial) }) faltan << 'valor comercial de los bienes'
+        // Con valor por defecto en Oracle: pueden no enviarse, pero no ir vacíos
+        if (socio.containsKey('cargasFamiliares') && vacio(socio.cargasFamiliares)) faltan << 'cargas familiares'
+        if (socio.containsKey('separacionBienes') && vacio(socio.separacionBienes)) faltan << 'separación de bienes'
+        if (bienes.any { it.containsKey('hipotecado') && vacio(it.hipotecado) }) faltan << 'si el bien está hipotecado'
         if (faltan) throw ErrorNegocio.regla("Faltan datos obligatorios: ${faltan.join(', ')}.")
 
-        [(f.socio as Map)?.fechaNacimiento, conyuge.fechaNacimiento].findAll { !vacio(it) }.each {
+        Map<String, List<Map>> filas = [
+            solicitud: [f], socio: [socio], conyuge: [conyuge], actividad: actividades, referencia: referencias, bien: bienes,
+            situacion: [(f.situacion ?: [:]) as Map], croquis: [(f.croquis ?: [:]) as Map], autorizacion: [(f.autorizacion ?: [:]) as Map],
+        ]
+        Set<String> noValidos = VALORES.collectMany { seccion, campos ->
+            campos.findAll { campo, regla -> filas[seccion].any { !vacio(it[campo]) && !admitido(it[campo], regla[1]) } }.collect { campo, regla -> regla[0] as String }
+        } as LinkedHashSet<String>
+        TEXTOS.each { seccion, texto ->
+            (texto[1] as Set<String>).findAll { campo -> LARGOS[campo] && filas[seccion].any { !vacio(it[campo]) && it[campo].toString().trim().length() > (LARGOS[campo][1] as int) } }
+                    .each { noValidos << "${LARGOS[it][0]}${texto[0]} (máximo ${LARGOS[it][1]} caracteres)".toString() }
+        }
+        if (bienes.any { it.valorComercial.toString().trim().startsWith('-') }) noValidos << 'valor comercial de los bienes'
+        if (noValidos) throw ErrorNegocio.regla("Revisa estos datos, su valor no es válido: ${noValidos.join(', ')}.")
+
+        [socio.fechaNacimiento, conyuge.fechaNacimiento].findAll { !vacio(it) }.each {
             try {
                 LocalDate.parse(it as String)
             } catch (DateTimeParseException ignored) {
@@ -173,6 +205,17 @@ class SolicitudServicio {
     }
 
     private static boolean vacio(Object valor) { !valor?.toString()?.trim() }
+
+    /** Lista: el valor es uno de sus elementos. Número: el valor es numérico y no pasa de esas cifras enteras. */
+    private static boolean admitido(Object valor, Object regla) {
+        String texto = valor instanceof Boolean ? (valor ? 'S' : 'N') : valor.toString().trim()
+        if (regla instanceof List) return texto in regla
+        try {
+            new BigDecimal(texto).abs() < BigDecimal.TEN.pow(regla as int)
+        } catch (NumberFormatException ignored) {
+            false
+        }
+    }
 
     private static BigDecimal numero(Object valor, String nombre) {
         try {
@@ -373,28 +416,49 @@ class SolicitudServicio {
 
     /**
      * SD-02 · CU-2.2 y CU-2.3 (POST …/datos-externos): re-verifica el consentimiento LOPDP, consulta el buró y la
-     * central de riesgos SB/SEPS en paralelo, espera ambas respuestas, integra, limpia, imputa y normaliza los datos,
-     * guarda el vector consolidado y, al confirmar la transacción, publica DatosConsolidados, que dispara SD-03 y CU-4.1.
+     * central de riesgos SB/SEPS en paralelo fuera de toda transacción de BD (para no retener conexiones del pool
+     * Hikari mientras esperan las llamadas HTTP y sus auditorías REQUIRES_NEW), integra, limpia, imputa y normaliza
+     * los datos, guarda el vector consolidado y, al confirmar la transacción, publica DatosConsolidados, que dispara
+     * SD-03 y CU-4.1.
      * Idempotente: si los datos ya están consolidados (3.1) solo vuelve a publicar el evento (recuperación).
      */
-    @Transactional
     Map validarDatosExternos(Long id) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) < idx('2.2')) throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
-        consolidar(id, s)
+        Map prep = enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
+            }
+            if (idx(s.idSubetapa as String) > idx('2.2')) return [necesitaExternos: false]
+            // Guardián LOPDP (SD-02): se re-verifica el consentimiento antes de cualquier consulta externa
+            if (!socios.consentimientoVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
+            [necesitaExternos: true, cedula: socios.porId(s.idSocio as Long).cedula]
+        }
+        Map<String, Map> externo = prep.necesitaExternos ? consultarExternosEnParalelo(prep.cedula as String) : null
+        enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
+            }
+            consolidar(id, s, externo)
+        }
     }
 
     /** Canal móvil: el socio envía su solicitud; se ejecutan CU-2.1 a CU-2.3 y el evento dispara SD-03. */
-    @Transactional
     Map procesar(Long id) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) < idx('2.2')) {
-            recolectarInternos(id, s)
-            s = repo.bloquear(id)
+        enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                recolectarInternos(id, s)
+            }
         }
-        consolidar(id, s)
+        validarDatosExternos(id)
+    }
+
+    private <T> T enTransaccion(Closure<T> accion) {
+        txManager ? new TransactionTemplate(txManager).execute { accion.call() } : accion.call()
     }
 
     private void recolectarInternos(Long id, Map s) {
@@ -438,15 +502,13 @@ class SolicitudServicio {
                 "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${comportamiento.replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
     }
 
-    private Map consolidar(Long id, Map s) {
+    private Map consolidar(Long id, Map s, Map<String, Map> externo) {
         Map socio = socios.porId(s.idSocio as Long)
-        String cedula = socio.cedula
-        if (idx(s.idSubetapa as String) <= idx('2.2')) {
-            // Guardián LOPDP (SD-02): se re-verifica el consentimiento antes de cualquier consulta externa
+        if (externo != null && idx(s.idSubetapa as String) <= idx('2.2')) {
+            // Re-verifica el consentimiento LOPDP al persistir tras las consultas externas
             Map consentimiento = socios.consentimientoVigente(s.idSocio as Long)
             if (!consentimiento) throw ErrorNegocio.sinConsentimiento()
             Long idCons = consentimiento.idConsentimiento as Long
-            Map<String, Map> externo = consultarExternosEnParalelo(cedula)
             bd.ejecutar('DELETE FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
             [[fuente: 'BURO_CREDITO', d: externo.buro], [fuente: 'CENTRAL_RIESGOS_SEPS', d: externo.sbSeps]].each { Map x ->
                 Map d = x.d as Map
@@ -826,6 +888,54 @@ class SolicitudServicio {
         'sueldo', 'sueldo_conyuge', 'arriendos', 'pension_jubilacion', 'comisiones', 'remesas_intereses', 'ingreso_ventas', 'ingreso_ventas_conyuge', 'otros_ingresos',
         'alimentacion', 'arriendo', 'servicios_basicos', 'gastos_financieros', 'transporte', 'educacion', 'salud', 'vestimenta', 'otros_egresos',
     ].collectEntries { [(it.split('_').toList().withIndex().collect { p, i -> i ? p.capitalize() : p }.join('')): it] }
+
+    /** Por sección, campo: [nombre para el usuario, valores del CHECK de 01_esquema.sql o cifras enteras de la columna]. */
+    static final Map<String, Map<String, List>> VALORES = [
+        solicitud : [tipoPago: ['tipo de pago', ['FIJO', 'VARIABLE']], calidad: ['calidad (deudor o garante)', ['DEUDOR', 'GARANTE']]],
+        socio     : [
+            sexo: ['sexo', ['F', 'M']], estadoCivil: ['estado civil', ['SOLTERO', 'CASADO', 'DIVORCIADO', 'VIUDO', 'UNION_LIBRE']],
+            cargasFamiliares: ['cargas familiares', 2], separacionBienes: ['separación de bienes', ['S', 'N']],
+            instruccion: ['instrucción', ['PRIMARIA', 'SECUNDARIA', 'TECNICO', 'UNIVERSITARIO', 'CUARTO_NIVEL', 'NINGUNA']],
+            tipoVivienda: ['tipo de vivienda', ['PROPIA', 'ARRENDADA', 'FAMILIAR', 'HIPOTECADA', 'PRESTADA']],
+            tiempoResidenciaMeses: ['tiempo de residencia', 4],
+        ],
+        actividad : [
+            condicion: ['condición laboral', ['EMPLEADO_PUBLICO', 'EMPLEADO_PRIVADO', 'NEGOCIO_PROPIO', 'HONORARIOS', 'COMERCIANTE', 'JUBILADO', 'QUEHACERES_DOMESTICOS', 'OTROS']],
+            sector: ['sector', ['SERVICIO', 'PRODUCCION', 'COMERCIO', 'AGRICULTURA', 'OTROS']],
+            tipoContratacion: ['tipo de contratación', ['CONTRATO', 'NOMBRAMIENTO']], tipoIngresos: ['tipo de ingresos', ['FIJO', 'VARIABLE']],
+            afiliacion: ['afiliación', ['IESS', 'ISSFA', 'ISSPOL', 'NINGUNO']], tiempoTrabajoMeses: ['tiempo de trabajo', 4],
+            numeroTrabajadores: ['número de trabajadores', 4], horasTrabajo: ['horas de trabajo', 2], tiempoMercadoMeses: ['tiempo en el mercado', 4],
+            localPropio: ['local propio', ['S', 'N']], ventasAnuales: ['ventas anuales', 12],
+        ],
+        conyuge   : [tiempoTrabajoMeses: ['tiempo de trabajo del cónyuge', 4]],
+        referencia: [
+            tipo: ['tipo de referencia', ['CUENTA_BANCARIA', 'TARJETA_CREDITO', 'COMERCIAL', 'PERSONAL']], tipoCuenta: ['tipo de cuenta', ['CORRIENTE', 'AHORROS']],
+        ],
+        bien      : [
+            tipo: ['tipo de bien', ['CASA', 'DEPARTAMENTO', 'LOTE', 'LOCAL', 'VEHICULO', 'OTRO']],
+            valorComercial: ['valor comercial de los bienes', 10], hipotecado: ['si el bien está hipotecado', ['S', 'N']],
+        ],
+        situacion : SITUACION.collectEntries { campo, columna -> [campo, [columna.replace('_', ' ').replace(' sfn ', ' SFN '), 10]] },
+        croquis   : [casaLat: ['latitud de la casa', 3], casaLng: ['longitud de la casa', 3], negocioLat: ['latitud del negocio', 3], negocioLng: ['longitud del negocio', 3]],
+    ]
+    /** Texto libre, campo: [nombre para el usuario, largo de la columna en 01_esquema.sql, igual en todas las tablas]. */
+    static final Map<String, List> LARGOS = [
+        actividad: ['actividad', 150], actividadEmpresa: ['actividad de la empresa', 120], apellidos: ['apellidos', 80], barrio: ['barrio', 60],
+        callePrincipal: ['calle principal', 80], calleTransversal: ['calle transversal', 80], canton: ['cantón', 40], cargo: ['cargo', 80],
+        cedula: ['cédula', 13], celular: ['celular', 15], condicionLaboral: ['condición laboral', 25], correo: ['correo', 120],
+        descripcion: ['descripción', 250], direccion: ['dirección', 250], empresa: ['empresa', 120], empresaTrabajo: ['empresa donde trabaja', 120],
+        institucion: ['institución', 120], instruccion: ['instrucción', 15], nacionalidad: ['nacionalidad', 30], nombre: ['nombre', 150],
+        nombres: ['nombres', 60], numeroCasa: ['número de casa', 10], numeroCuenta: ['número de cuenta', 30], parentesco: ['parentesco', 40],
+        parroquia: ['parroquia', 40], pasaporte: ['pasaporte', 20], productos: ['productos', 300], profesion: ['profesión', 80],
+        provincia: ['provincia', 40], referenciaUbicacion: ['referencia de ubicación', 200], telefono: ['teléfono', 15],
+        telefonoEmpresa: ['teléfono de la empresa', 15], telefonoTrabajo: ['teléfono del trabajo', 15],
+    ]
+    /** Por sección con texto libre: [cómo se nombra en el mensaje, campos que se guardan]. */
+    static final Map<String, List> TEXTOS = [
+        socio     : [' del socio', SOCIO_EDITABLE.keySet()], actividad: [' de la actividad económica', ACTIVIDAD.keySet()],
+        conyuge   : [' del cónyuge', CONYUGE.keySet()], referencia: [' de la referencia', REFERENCIA.keySet()], bien: [' del bien', BIEN.keySet()],
+        autorizacion: [' de la autorización', ['celular', 'correo'] as Set],
+    ]
 
     static Map<String, Object> columnas(Map datos, Map<String, String> mapa, boolean numeros = false) {
         Map<String, Object> r = [:]

@@ -6,6 +6,7 @@
 |---|---|---|
 | JWT RS256 | `SeguridadConfig` + `ClavesRsa` (shared-core-security, ≥ 2048 bits); `DecodificadorJwt` | Prueba unitaria + E2E 401; token manipulado y `alg=none` → 401 (`riesgos_sad.py` A) |
 | BCrypt | `DelegatingPasswordEncoder`; recifra PBKDF2 → BCrypt al iniciar sesión | Consulta de `tb_usuario` |
+| Recuperación de la clave (personal) | Token de 256 bits, 30 min y un uso, guardado como SHA-256; respuesta igual exista o no la cuenta; 3 enlaces por cuenta (con la fila bloqueada) y 10 pedidos por IP cada 15 min entre réplicas | `RecuperacionClaveTest` (10) y `riesgos_sad.py` A con el enlace leído de Mailpit: [evidencia](evidencias/us-02-recuperacion-clave-2026-12-28.log) |
 | RBAC | `@PreAuthorize` por endpoint; roles `JEFE_AGENCIA`, `CUMPLIMIENTO`; guardas de ruta en web-trx | E2E 403; matriz vertical de 10 casos (`riesgos_sad.py` A); guardas en navegador real (Playwright) |
 | Autorización por recurso | `/movil/**` filtra por `idSocio` del token; lo ajeno responde **404** (no revela que existe) | IDOR horizontal: 5 casos 404, sin pago insertado ni desistimiento ajeno en Oracle (`riesgos_sad.py` B) |
 | LOPDP | Consentimiento obligatorio (403) y FK en `tb_consulta_externa`; revocación desde la app | E2E |

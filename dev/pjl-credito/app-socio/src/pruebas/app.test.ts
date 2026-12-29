@@ -587,6 +587,28 @@ describe('seguimiento de la solicitud', () => {
     expect(aceptar?.disabled).toBe(false);
     expect(rechazar?.disabled).toBe(false);
   });
+  it.each([
+    [
+      { tasa: 0.0123, valor: 9.84, debitado: false },
+      '$9.84 (1,23 % del monto)',
+      'Se descuenta del monto',
+    ],
+    [{ tasa: null, valor: null, debitado: false }, 'Por confirmar', 'aún no define la tasa'],
+  ])(
+    'la oferta muestra el seguro antes de aceptarla: %o',
+    async (seguroDesgravamen, valor, nota) => {
+      const app = await abrir({
+        idEtapa: 5,
+        idSubetapa: '5.1',
+        estado: 'APROBADA',
+        condicion: { ...CONDICION, seguroDesgravamen },
+      });
+      await app.pulsar('Revisar y aceptar');
+      await app.ver('Seguro de desgravamen');
+      await app.ver(valor);
+      await app.ver(nota);
+    },
+  );
 
   it('el socio acepta o rechaza su oferta', async () => {
     const app = await abrir(
