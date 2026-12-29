@@ -541,6 +541,9 @@ describe('seguimiento de la solicitud', () => {
     };
     await subir();
     await app.ver('El archivo supera 10 MB.');
+    const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
+    expect(reintentar.disabled).toBe(false);
+    expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
