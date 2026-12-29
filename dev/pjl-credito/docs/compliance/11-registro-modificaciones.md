@@ -134,3 +134,14 @@ No cambian el esquema, los endpoints ni el contrato. Pendientes en el [checklist
 | Webs | No envían el código vacío; `web-trx` distingue la identidad observada de la validada |
 
 Evidencias y pendientes en el [checklist de US-02 (KYC)](../../../../docs/roles/seguridad/us-02-kyc.md).
+
+## Aprobación del modelo de PD (2026-12-29, US-72)
+
+| Área | Cambio |
+|---|---|
+| scoring-ml | `aptoProduccion` exige la marca, los cinco criterios, el acta y la huella SHA-256 del archivo. Antes bastaba la marca |
+| `validar.py` | Escribe `criterios_cumplidos` y `sha256_modelo` en los metadatos del candidato. Los criterios no cambian |
+| `GET /v1/modelo` | Devuelve la aprobación efectiva y lo que falta (`impedimentos_produccion`) |
+| core-api | La evaluación guarda la versión del modelo ignorado (`detalle.riesgo.modeloIgnorado`). Antes solo iba al log |
+
+Pendientes en el [checklist de US-72](../../../../docs/roles/seguridad/us-72-modelo-aprobado.md).

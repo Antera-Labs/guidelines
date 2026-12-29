@@ -14,6 +14,7 @@ from entrenamiento import calibrar as C
 from entrenamiento import entrenar as E
 from entrenamiento import validar as VAL
 from pjl_scoring import variables as V
+from pjl_scoring.modelo import huella
 
 CABECERA = ["Nro Prestamo", "Saldo", "Teléfono 2", "Correo Electrónico", *E.COLUMNAS.values()]
 FILAS = 4000
@@ -130,6 +131,8 @@ def test_validar_publica_solo_agregados_y_un_candidato(consolidado, tmp_path, mo
     assert informe["separacion"]["prueba"] == 800
     assert informe["resultados"]["sin_cuota"]["roc_auc"] > 0.6           # aprendió la relación sembrada
     assert meta["estado"] == "CANDIDATO" and meta["apto_produccion"] is False
+    assert meta["criterios_cumplidos"] == informe["cumple"] and meta["acta_aprobacion"] is None
+    assert meta["sha256_modelo"] == huella(tmp_path / VAL.ARCHIVO_MODELO)
     assert not any(c.startswith("cuota") for c in meta["variables"])
     assert "Teléfono" not in texto and "Nro Prestamo" not in texto and "@" not in texto
 

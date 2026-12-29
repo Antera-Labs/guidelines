@@ -34,7 +34,7 @@ from sklearn.metrics import average_precision_score, brier_score_loss, confusion
 from sklearn.model_selection import GroupKFold
 
 from pjl_scoring import variables as V
-from pjl_scoring.modelo import ARCHIVO_METADATOS, ARCHIVO_MODELO
+from pjl_scoring.modelo import ARCHIVO_METADATOS, ARCHIVO_MODELO, huella
 
 from .entrenar import COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO
 
@@ -235,6 +235,18 @@ def por_grupo(X: list[dict], y: np.ndarray, p: np.ndarray, umbral: float) -> dic
     return r
 
 
+def evaluar_criterios(m: dict, ic: dict, sesgo: dict) -> dict:
+    """Criterio por criterio (doc 24). El candidato es apto solo si cumple todos."""
+    lo, hi = CRITERIOS["pendiente_calibracion"]
+    return {
+        "auc_minima": m["roc_auc"] >= CRITERIOS["auc_minima"],
+        "mejora_auc_sobre_glm": ic["diferencia_auc_ic95"][0] > CRITERIOS["mejora_auc_sobre_glm"],
+        "error_calibracion_max": m["error_calibracion"] <= CRITERIOS["error_calibracion_max"],
+        "pendiente_calibracion": lo <= m["pendiente_calibracion"] <= hi,
+        "auc_minima_por_grupo": min(v["auc"] for gr in sesgo.values() for v in gr.values()) >= CRITERIOS["auc_minima_por_grupo"],
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--excel", required=True)
@@ -272,13 +284,7 @@ def main() -> None:
     ic = bootstrap(y[pru], grupos[pru], pp, sigmoide(zp))
     sesgo = por_grupo(Xp, y[pru], pp, u)
     m = res["sin_cuota"]
-    cumple = {
-        "auc_minima": m["roc_auc"] >= CRITERIOS["auc_minima"],
-        "mejora_auc_sobre_glm": ic["diferencia_auc_ic95"][0] > CRITERIOS["mejora_auc_sobre_glm"],
-        "error_calibracion_max": m["error_calibracion"] <= CRITERIOS["error_calibracion_max"],
-        "pendiente_calibracion": CRITERIOS["pendiente_calibracion"][0] <= m["pendiente_calibracion"] <= CRITERIOS["pendiente_calibracion"][1],
-        "auc_minima_por_grupo": min(v["auc"] for gr in sesgo.values() for v in gr.values()) >= CRITERIOS["auc_minima_por_grupo"],
-    }
+    cumple = evaluar_criterios(m, ic, sesgo)
     informe = {
         "fecha": dt.date.today().isoformat(), "definicion_impago": f"mora máxima >= {DIAS_IMPAGO} días o {', '.join(sorted(ESTADOS_IMPAGO))}",
         "muestra": {"usadas": len(y), "impagos": int(y.sum()), "excluidas": fuera, "socios_aproximados": int(len(np.unique(grupos)))},
@@ -293,7 +299,8 @@ def main() -> None:
     salida.mkdir(parents=True, exist_ok=True)
     c.get_booster().feature_names = base
     c.get_booster().save_model(str(salida / ARCHIVO_MODELO))
-    meta = {"version": f"xgb-pjl-cand-{dt.date.today():%Y%m%d}", "estado": "CANDIDATO", "apto_produccion": False, "vector": V.VERSION, "variables": base,
+    meta = {"version": f"xgb-pjl-cand-{dt.date.today():%Y%m%d}", "estado": "CANDIDATO", "apto_produccion": False, "acta_aprobacion": None,
+            "criterios_cumplidos": redondo(cumple), "sha256_modelo": huella(salida / ARCHIVO_MODELO), "vector": V.VERSION, "variables": base,
             "calibracion": {"pendiente": k, "intercepto": b}, "definicion_impago": informe["definicion_impago"],
             "operaciones": len(y), "impagos": int(y.sum()), "metricas_validacion": redondo({q: v for q, v in m.items() if q != "deciles"})}
     (salida / ARCHIVO_METADATOS).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
