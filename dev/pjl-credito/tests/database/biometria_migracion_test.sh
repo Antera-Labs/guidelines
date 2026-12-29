@@ -9,7 +9,16 @@ if [[ "${PJL_DB_DESECHABLE:-}" != SI ]]; then
   echo "Confirme PJL_DB_DESECHABLE=SI solo para un Oracle desechable"; exit 2
 fi
 : "${PJL_E2E_ORACLE_CONEXION:?falta la conexión de pruebas}"
-M=migraciones/2026-12-26_biometria_webauthn_dactilar
+# El perfilador genera copias temporales de estos mismos bloques en Oracle
+# desechable. Sin la variable se ejecutan los scripts versionados originales.
+M=${PJL_BIOMETRIA_SCRIPT_PREFIX:-migraciones/2026-12-26_biometria_webauthn_dactilar}
+if [[ -n "${PJL_BIOMETRIA_SCRIPT_PREFIX:-}" ]]; then
+  etiqueta=$(docker inspect -f '{{index .Config.Labels "antera.dba.test"}}' "$C")
+  if [[ ! "$M" =~ ^/tmp/pjl-al69-cov-[a-f0-9]{12}/biometria$ ]] ||
+     [[ "$etiqueta" != AL-68-AL-69 && "$etiqueta" != AL-69-COBERTURA ]]; then
+    echo 'Prefijo de perfilado o contenedor de pruebas no autorizado'; exit 2
+  fi
+fi
 run_sql() {
   printf 'WHENEVER OSERROR EXIT FAILURE\nWHENEVER SQLERROR EXIT SQL.SQLCODE\nCONNECT %s\n%s\nEXIT\n' "$PJL_E2E_ORACLE_CONEXION" "$1" |
     docker exec -i -w /opt/pjl/sql "$C" sqlplus -S /nolog
@@ -104,6 +113,14 @@ echo '== Migración desde esquema anterior, validación y segunda ejecución'
 run_sql "@${M}.sql
 @${M}_validacion.sql
 @${M}.sql
-@${M}_validacion.sql"
+@${M}_validacion.sql
+ALTER VIEW v_expediente_solicitud COMPILE;
+DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM user_objects
+    WHERE object_name = 'V_EXPEDIENTE_SOLICITUD' AND object_type = 'VIEW' AND status = 'VALID';
+  IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20915, 'V_EXPEDIENTE_SOLICITUD no se restauró correctamente'); END IF;
+  SELECT COUNT(*) INTO n FROM v_expediente_solicitud;
+END;
+/"
 test "$antes" = "$(conteos)"
 echo 'AL-69 biometría: OK (conteos iguales)'
