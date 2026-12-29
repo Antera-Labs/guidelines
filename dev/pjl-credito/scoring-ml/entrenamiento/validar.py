@@ -300,7 +300,7 @@ def main() -> None:
     c.get_booster().feature_names = base
     c.get_booster().save_model(str(salida / ARCHIVO_MODELO))
     meta = {"version": f"xgb-pjl-cand-{dt.date.today():%Y%m%d}", "estado": "CANDIDATO", "apto_produccion": False, "acta_aprobacion": None,
-            "criterios_cumplidos": redondo(cumple), "sha256_modelo": huella(salida / ARCHIVO_MODELO), "vector": V.VERSION, "variables": base,
+            "criterios_cumplidos": redondo(cumple), "sha256_modelo": huella(c.get_booster().save_raw(raw_format="json")), "vector": V.VERSION, "variables": base,
             "calibracion": {"pendiente": k, "intercepto": b}, "definicion_impago": informe["definicion_impago"],
             "operaciones": len(y), "impagos": int(y.sum()), "metricas_validacion": redondo({q: v for q, v in m.items() if q != "deciles"})}
     (salida / ARCHIVO_METADATOS).write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")

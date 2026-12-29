@@ -18,8 +18,8 @@ CRITERIOS_VALIDACION = {"auc_minima", "mejora_auc_sobre_glm", "error_calibracion
 log = logging.getLogger("uvicorn.error")
 
 
-def huella(archivo: str | Path) -> str:
-    return hashlib.sha256(Path(archivo).read_bytes()).hexdigest()
+def huella(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
 
 
 class ModeloPD:
@@ -65,7 +65,7 @@ class ModeloPD:
         acta = m.get("acta_aprobacion")
         if not isinstance(acta, str) or not acta.strip():
             faltan.append("sin acta de aprobación")
-        if m.get("sha256_modelo") != huella(self.directorio / ARCHIVO_MODELO):
+        if m.get("sha256_modelo") != huella((self.directorio / ARCHIVO_MODELO).read_bytes()):
             faltan.append("el archivo no es el que se validó")
         return faltan
 

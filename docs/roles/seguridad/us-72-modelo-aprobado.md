@@ -24,6 +24,8 @@ Jira: AL-98. Revisión del 2026-12-29 sobre `rol/seguridad` (`05fb208`). Casi to
 
 ## Pendiente
 
-- [ ] **Modelo del Colab `xgb-pjl-real-20261227`** (AUC 0,8220 y KS 0,4852 según el ticket): no se puede verificar sin el cuaderno, los metadatos y el reporte. El prefijo `xgb-pjl-real-` es el que escribe `entrenar.py`, que separa la muestra al azar; `validar.py` escribe `xgb-pjl-cand-`. Hay que confirmar cuál se usó. También falta su error de calibración, que es el criterio que no pasó el candidato anterior.
+- [ ] **Modelo del Colab `xgb-pjl-real-20261227`:** Arquitectura adjuntó el 28/12 en AL-98 el cuaderno y la ubicación de los artefactos. Seguridad aún no tiene acceso a la carpeta. Falta leer `validacion.json`: el campo `apto`, los cinco criterios y, sobre todo, el error de calibración, que es el que no pasó el candidato anterior.
+  - El AUC publicado (0,8220) no sirve para aprobarlo. El prefijo `xgb-pjl-real-` es el de `entrenar.py`, que separa la muestra al azar e incluye la cuota; los criterios se miden con `validar.py`, que separa por tiempo y por socio.
+  - Sus metadatos son anteriores a este cambio y no traen `criterios_cumplidos` ni `sha256_modelo`: para aprobarlo habrá que repetir `validar.py`. El modelo que se aprueba es el que ese script genera (`xgb-pjl-cand-`).
 - [ ] **Acta y umbrales:** los aprueba Riesgos. Este cambio no aprueba ningún modelo.
 - [ ] **Acceso a la carpeta del modelo en producción:** los metadatos no van firmados. Quien escriba en ella puede falsificar la aprobación.
