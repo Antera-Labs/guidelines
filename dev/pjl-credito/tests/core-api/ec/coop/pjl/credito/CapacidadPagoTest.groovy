@@ -79,7 +79,7 @@ class CapacidadPagoTest {
                          detalle: [:]]]
             }
             if (sql.contains('FROM tb_socio')) {
-                return [[idSocio: 11L, cedula: '1104680135', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1989, 7, 15),
+                return [[idSocio: 11L, cedula: '1145525752', estado: 'ACTIVO', fechaNacimiento: LocalDate.of(1989, 7, 15),
                          estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 3, provincia: 'LOJA']]
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 6L]]

@@ -35,8 +35,9 @@ class GestionCobranzaTest {
 
     static class BdCobranza extends Bd {
         Map<Long, Map<String, Object>> creditos = [
-            1L: [idCredito: 1L, estado: 'VIGENTE', faseCobranza: 'TEMPRANA'],
-            2L: [idCredito: 2L, estado: 'CANCELADO', faseCobranza: 'PREVENTIVA'],
+            1L: [idCredito: 1L, estado: 'VIGENTE', faseCobranza: 'TEMPRANA', diasMora: 25],
+            2L: [idCredito: 2L, estado: 'CANCELADO', faseCobranza: 'PREVENTIVA', diasMora: 0],
+            3L: [idCredito: 3L, estado: 'VENCIDO', faseCobranza: 'JUDICIAL', diasMora: 120],
         ]
         Map<Long, Map<String, Object>> gestiones = [:]
         Map<Long, Map<String, Object>> alertas = [
@@ -162,7 +163,7 @@ class GestionCobranzaTest {
 
         autenticar('analista.cartera', 'CARTERA', 10L)
         Map g1 = servicio.asignarCobranza([idCredito: 1L, idGestor: 20L, idAlerta: 50L])
-        Map g2 = servicio.asignarCobranza([idCredito: 1L, idGestor: 20L])
+        Map g2 = servicio.asignarCobranza([idCredito: 3L, idGestor: 20L])
 
         // Gestor ajeno (21L intentando gestionar caso de 20L) → 403
         autenticar('otro.gestor', 'COBRANZA', 21L)
@@ -193,10 +194,11 @@ class GestionCobranzaTest {
             servicio.ejecutarCobranza(g1.idGestion as Long, [accion: 'LLAMADA', resultado: 'CONTACTADO'])
         }.estado.value())
 
-        // DEMANDA pasa fase y estado del crédito a JUDICIAL
+        // DEMANDA sobre crédito vencido en fase JUDICIAL pasa el estado del crédito a JUDICIAL (sin afectar al de fase temprana)
         Map judicial = servicio.ejecutarCobranza(g2.idGestion as Long, [accion: 'DEMANDA', resultado: 'RENUENTE'])
         assertEquals('JUDICIAL', judicial.fase)
-        assertEquals('JUDICIAL', bd.creditos[1L].estado)
+        assertEquals('JUDICIAL', bd.creditos[3L].estado)
+        assertEquals('VIGENTE', bd.creditos[1L].estado)
     }
 
     @Test
