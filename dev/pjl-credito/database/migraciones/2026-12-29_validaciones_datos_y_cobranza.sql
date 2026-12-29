@@ -1,6 +1,7 @@
 -- =====================================================================
 --  2026-12-29 · Validaciones de importes, versión de oferta y seguimiento de alertas
---  1) Normaliza importes negativos en tb_situacion_financiera y agrega ck_sit_no_negativo.
+--  1) Respalda en BK_SIT_NEGATIVOS eventuales filas con importes negativos en tb_situacion_financiera,
+--     las normaliza a 0 y agrega ck_sit_no_negativo.
 --  2) Agrega columna version (DEFAULT 1) en tb_condicion_credito.
 --  3) Agrega columnas atendida_por y fecha_atencion en tb_alerta_cartera.
 --  Idempotente. Después: 2026-12-29_validaciones_datos_y_cobranza_validacion.sql
@@ -10,6 +11,44 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE
   n NUMBER;
 BEGIN
+  SELECT COUNT(*) INTO n FROM user_tables WHERE table_name = 'BK_SIT_NEGATIVOS';
+  IF n = 0 THEN
+    EXECUTE IMMEDIATE 'CREATE TABLE bk_sit_negativos AS
+      SELECT id_solicitud, efectivo, bancos, mobiliario, vehiculos, bienes_inmuebles, cuentas_por_cobrar, otros_activos,
+             cuentas_por_pagar, deudas_sfn_microcredito, deudas_sfn_consumo, deudas_sfn_comercial, deudas_sfn_vivienda,
+             deudas_sector_comercial, otros_pasivos, sueldo, sueldo_conyuge, arriendos, pension_jubilacion, comisiones,
+             remesas_intereses, ingreso_ventas, ingreso_ventas_conyuge, otros_ingresos, alimentacion, arriendo,
+             servicios_basicos, gastos_financieros, transporte, educacion, salud, vestimenta, otros_egresos
+        FROM tb_situacion_financiera
+       WHERE 1 = 0';
+  END IF;
+
+  INSERT INTO bk_sit_negativos (
+    id_solicitud, efectivo, bancos, mobiliario, vehiculos, bienes_inmuebles, cuentas_por_cobrar, otros_activos,
+    cuentas_por_pagar, deudas_sfn_microcredito, deudas_sfn_consumo, deudas_sfn_comercial, deudas_sfn_vivienda,
+    deudas_sector_comercial, otros_pasivos, sueldo, sueldo_conyuge, arriendos, pension_jubilacion, comisiones,
+    remesas_intereses, ingreso_ventas, ingreso_ventas_conyuge, otros_ingresos, alimentacion, arriendo,
+    servicios_basicos, gastos_financieros, transporte, educacion, salud, vestimenta, otros_egresos
+  )
+  SELECT sf.id_solicitud, sf.efectivo, sf.bancos, sf.mobiliario, sf.vehiculos, sf.bienes_inmuebles,
+         sf.cuentas_por_cobrar, sf.otros_activos, sf.cuentas_por_pagar, sf.deudas_sfn_microcredito,
+         sf.deudas_sfn_consumo, sf.deudas_sfn_comercial, sf.deudas_sfn_vivienda, sf.deudas_sector_comercial,
+         sf.otros_pasivos, sf.sueldo, sf.sueldo_conyuge, sf.arriendos, sf.pension_jubilacion, sf.comisiones,
+         sf.remesas_intereses, sf.ingreso_ventas, sf.ingreso_ventas_conyuge, sf.otros_ingresos, sf.alimentacion,
+         sf.arriendo, sf.servicios_basicos, sf.gastos_financieros, sf.transporte, sf.educacion, sf.salud,
+         sf.vestimenta, sf.otros_egresos
+    FROM tb_situacion_financiera sf
+   WHERE (sf.efectivo < 0 OR sf.bancos < 0 OR sf.mobiliario < 0 OR sf.vehiculos < 0 OR sf.bienes_inmuebles < 0
+      OR sf.cuentas_por_cobrar < 0 OR sf.otros_activos < 0 OR sf.cuentas_por_pagar < 0
+      OR sf.deudas_sfn_microcredito < 0 OR sf.deudas_sfn_consumo < 0 OR sf.deudas_sfn_comercial < 0
+      OR sf.deudas_sfn_vivienda < 0 OR sf.deudas_sector_comercial < 0 OR sf.otros_pasivos < 0
+      OR sf.sueldo < 0 OR sf.sueldo_conyuge < 0 OR sf.arriendos < 0 OR sf.pension_jubilacion < 0
+      OR sf.comisiones < 0 OR sf.remesas_intereses < 0 OR sf.ingreso_ventas < 0 OR sf.ingreso_ventas_conyuge < 0
+      OR sf.otros_ingresos < 0 OR sf.alimentacion < 0 OR sf.arriendo < 0 OR sf.servicios_basicos < 0
+      OR sf.gastos_financieros < 0 OR sf.transporte < 0 OR sf.educacion < 0 OR sf.salud < 0
+      OR sf.vestimenta < 0 OR sf.otros_egresos < 0)
+     AND NOT EXISTS (SELECT 1 FROM bk_sit_negativos b WHERE b.id_solicitud = sf.id_solicitud);
+
   UPDATE tb_situacion_financiera
      SET efectivo                = GREATEST(efectivo, 0),
          bancos                  = GREATEST(bancos, 0),

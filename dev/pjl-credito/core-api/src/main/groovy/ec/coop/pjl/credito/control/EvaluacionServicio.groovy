@@ -334,9 +334,11 @@ class EvaluacionServicio {
     }
 
     /** Cuotas mensuales vigentes del socio en la cooperativa (créditos activos y ofertas aceptadas pendientes de desembolso). */
-    BigDecimal cuotasComprometidas(Long idSocio, Long excluirSolicitud = null) {
-        BigDecimal creditos = (bd.valor("SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito WHERE id_socio = :s AND estado <> 'CANCELADO'",
-                [s: idSocio]) ?: 0.0G) as BigDecimal
+    BigDecimal cuotasComprometidas(Long idSocio, Long excluirSolicitud = null, Long excluirCredito = null) {
+        BigDecimal creditos = (bd.valor('''SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito
+                                            WHERE id_socio = :s AND estado <> 'CANCELADO'
+                                              AND (:exCr IS NULL OR id_credito <> :exCr)''',
+                [s: idSocio, exCr: excluirCredito]) ?: 0.0G) as BigDecimal
         BigDecimal ofertas = (bd.valor('''SELECT NVL(SUM(c.cuota_mensual), 0) FROM tb_condicion_credito c
                                            JOIN tb_solicitud_credito s ON s.id_solicitud = c.id_solicitud
                                           WHERE s.id_socio = :s AND s.estado = 'APROBADA' AND c.aceptada_socio = 'S'
@@ -346,10 +348,15 @@ class EvaluacionServicio {
     }
 
     /** Revalida capacidad y cupo conjunto al aceptar una oferta (considera obligaciones ya comprometidas del socio). */
-    void validarCapacidadAlAceptar(Long id, Map s, Map condicion) {
+    void validarCapacidadAlAceptar(Long id, Map s, Map condicion, Long excluirCredito = null) {
         Map socio = socios.porId(s.idSocio as Long)
         Map datos = armarEntrada(id, s, socio)
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        if (excluirCredito != null) {
+            BigDecimal cuotaExcluida = (bd.valor("SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito WHERE id_credito = :c AND id_socio = :s AND estado <> 'CANCELADO'",
+                    [c: excluirCredito, s: s.idSocio]) ?: 0.0G) as BigDecimal
+            e.cuotaSfn = (e.cuotaSfn - cuotaExcluida).max(0.0G)
+        }
         Map producto = datos.producto as Map
         e.monto = condicion.montoAprobado as BigDecimal
         e.plazo = (condicion.plazoMeses as Number).intValue()
@@ -360,8 +367,10 @@ class EvaluacionServicio {
                                                            WHERE s.id_socio = :s AND s.id_producto = :p AND s.estado = 'APROBADA'
                                                              AND c.aceptada_socio = 'S' AND s.id_solicitud <> :ex''',
                     [s: s.idSocio, p: s.idProducto, ex: id]) ?: 0.0G) as BigDecimal) +
-                    ((bd.valor("SELECT NVL(SUM(saldo_capital), 0) FROM tb_credito WHERE id_socio = :s AND id_producto = :p AND estado <> 'CANCELADO'",
-                            [s: s.idSocio, p: s.idProducto]) ?: 0.0G) as BigDecimal)
+                    ((bd.valor('''SELECT NVL(SUM(saldo_capital), 0) FROM tb_credito
+                                   WHERE id_socio = :s AND id_producto = :p AND estado <> 'CANCELADO'
+                                     AND (:exCr IS NULL OR id_credito <> :exCr)''',
+                            [s: s.idSocio, p: s.idProducto, exCr: excluirCredito]) ?: 0.0G) as BigDecimal)
             BigDecimal montoMax = producto.montoMaximo as BigDecimal
             if (montoMax != null && capitalComprometido + e.monto > montoMax) {
                 throw ErrorNegocio.conflicto('El cupo conjunto de Nanocrédito del socio supera el límite permitido.')

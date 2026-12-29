@@ -70,4 +70,18 @@ paso "18. Comportamiento no informado: migración, repetición y validación" "@
 paso "19. Comportamiento no informado: con una fila guardada la reversión se detiene" "UPDATE tb_datos_internos SET comportamiento='NO_INFORMADO' WHERE id_solicitud=(SELECT MAX(id_solicitud) FROM tb_datos_internos);
 COMMIT;
 @migraciones/2026-12-28_comportamiento_no_informado_rollback.sql" $((20908 % 256))
+paso "20. Validaciones 2026-12-29: reversión y la validación falla" "@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
+@migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql" $((20911 % 256))
+paso "21. Validaciones 2026-12-29: respalda negativo, normaliza, repite sin cambios y valida" "UPDATE tb_situacion_financiera SET otros_pasivos = -0.01 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;
+@migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
+@migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
+@migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
+SELECT COUNT(*) respaldo FROM bk_sit_negativos;
+SELECT COUNT(*) negativos FROM tb_situacion_financiera WHERE otros_pasivos < 0;" 0
+paso "22. Validaciones 2026-12-29: reversión restaura importe original y limpia respaldo" "@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
+SELECT COUNT(*) restaurados FROM tb_situacion_financiera WHERE otros_pasivos = -0.01;
+@migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
+@migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
+DROP TABLE bk_sit_negativos PURGE;" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

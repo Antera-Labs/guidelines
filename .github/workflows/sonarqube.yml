@@ -57,7 +57,7 @@ jobs:
       # analizan, pero no cuentan como código duplicado.
       SONAR_SIN_DUPLICACION: "**/shared/contracts/src/index.ts,**/web-trx/src/app/nucleo/contratos.ts,**/app-socio/src/contratos.ts"
       # Los scripts SQL/PLSQL de Oracle se analizan, pero no generan reporte de cobertura.
-      SONAR_SIN_COBERTURA: "**/database/**"
+      SONAR_SIN_COBERTURA: "**/database/**/*.sql"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
