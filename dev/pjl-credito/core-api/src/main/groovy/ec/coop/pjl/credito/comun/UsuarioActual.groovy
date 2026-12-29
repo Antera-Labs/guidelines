@@ -10,7 +10,15 @@ import org.springframework.web.context.request.ServletRequestAttributes
 @CompileStatic
 final class UsuarioActual {
 
+    private static final ThreadLocal<String> IP_PROPAGADA = new ThreadLocal<>()
+
     private UsuarioActual() {}
+
+    static void fijarIp(String ip) {
+        if (ip != null) IP_PROPAGADA.set(ip) else IP_PROPAGADA.remove()
+    }
+
+    static void limpiarIp() { IP_PROPAGADA.remove() }
 
     static Jwt jwt() {
         def auth = SecurityContextHolder.context.authentication
@@ -37,6 +45,8 @@ final class UsuarioActual {
      * remoteAddr la IP real del cliente.
      */
     static String ip() {
+        String propagada = IP_PROPAGADA.get()
+        if (propagada != null) return propagada
         def attrs = RequestContextHolder.requestAttributes
         if (!(attrs instanceof ServletRequestAttributes)) return null
         ((ServletRequestAttributes) attrs).request.remoteAddr
