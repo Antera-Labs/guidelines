@@ -95,7 +95,7 @@ class SolicitudRepositorio {
 
     /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
     Map bloquear(Long id) {
-        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
+        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses, tipo_operacion, id_credito_origen FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
         if (!s) throw ErrorNegocio.noEncontrado('La solicitud')
         s
     }
