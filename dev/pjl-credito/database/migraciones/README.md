@@ -1,6 +1,6 @@
 # Migraciones del esquema `SCORE_PJL`
 
-Una base **nueva** no necesita migraciones: `01_esquema.sql` … `04_vistas.sql` ya traen la versión vigente (SAD v2.1.0).
+Una base **nueva** no necesita migraciones: `01_esquema.sql` … `04_vistas.sql` ya traen la versión vigente del esquema, incluyendo el delta de SAD v12 / ADR 0009.
 Estos scripts llevan una base **existente** de una versión a la siguiente sin perder datos.
 
 | Fecha | Script | Para bases creadas antes de… | Después ejecutar |
@@ -18,7 +18,21 @@ Estos scripts llevan una base **existente** de una versión a la siguiente sin p
 | 2026-12-15 | `2026-12-15_campos_obligatorios.sql` | los campos que el SAD §10 declara obligatorios (`tb_socio.actividad_economica`; `tb_evaluacion.pd_interna`, `pd_buro`, `tasa_raroc`, `factores_json`) | `2026-12-15_campos_obligatorios_validacion.sql` · reversión: `…_rollback.sql` |
 | 2026-12-16 | `2026-12-16_pd_no_determinada.sql` (ejecuta `04_vistas.sql`) | las evaluaciones del Nanocrédito sin PD determinada (ADR 0008): las vistas `V_*` devuelven NULL en lugar del relleno de las columnas obligatorias. Antes del `core-api` nuevo | `2026-12-16_pd_no_determinada_validacion.sql` · reversión: `…_rollback.sql` (se detiene si ya hay evaluaciones sin PD) y el `04_vistas.sql` anterior |
 | 2026-12-19 | `2026-12-19_bloqueo_acceso.sql` | el bloqueo del ingreso tras 3 intentos fallidos (`tb_usuario.intentos_fallidos` y `bloqueado_hasta`). Antes del `core-api` nuevo | `2026-12-19_bloqueo_acceso_validacion.sql` · reversión: `…_rollback.sql` (con el `core-api` anterior ya desplegado) |
+| 2026-12-26 | `2026-12-26_biometria_webauthn_dactilar.sql` | WebAuthn, consentimiento y validación KYC (ADR 0009) | `2026-12-26_biometria_webauthn_dactilar_validacion.sql`; reversión: `…_rollback.sql` (se detiene si hay datos nuevos) |
 | 2026-12-28 | `2026-12-28_comportamiento_no_informado.sql` | el valor `NO_INFORMADO` de `tb_datos_internos.comportamiento`, para un socio con créditos cuyo comportamiento no informa el core (AL-39). Antes del `core-api` nuevo | `2026-12-28_comportamiento_no_informado_validacion.sql` · reversión: `…_rollback.sql` (se detiene si ya hay filas con ese valor) |
+
+## Biometría WebAuthn (SAD v12 / ADR 0009)
+
+En una instalación nueva no se reaplica el delta: se valida. En una instalación antigua, detener el core-api, respaldar y ejecutar, como SCORE_PJL desde database/:
+
+```sql
+@migraciones/2026-12-26_biometria_webauthn_dactilar.sql
+@migraciones/2026-12-26_biometria_webauthn_dactilar_validacion.sql
+```
+
+La reejecución omite las tablas y columnas ya existentes y mantiene variantes del catálogo sin sobrescribirlas (la validación señalará una divergencia). Los flags creados originalmente como VARCHAR2(1) son compatibles con CHAR(1): no se modifica su tipo en bases ya desplegadas. La columna histórica de hash debe quedar nula; no se elimina ni se muestran sus valores.
+
+La reversión exige copia de seguridad, versión anterior del core-api y una ventana sin escrituras. `2026-12-26_biometria_webauthn_dactilar_rollback.sql` se detiene antes de ejecutar DDL si existe cualquier credencial, reto o información de verificación no predeterminada. No debe utilizarse para borrar datos. Ante una falla parcial, revise el diccionario y repita la operación solo después de resolver la causa. Para probar ida, vuelta, repetición y rechazo de reversión con datos, utilice `tests/database/biometria_migracion_test.sh` en una base desechable recién inicializada y sin core-api activo. Oracle confirma DDL de forma implícita; no hay rollback transaccional del esquema.
 
 ## Procedimiento para el SAD v2.1.0 (con respaldo y reversión)
 
@@ -33,7 +47,7 @@ Conectado como `SCORE_PJL` en SQL*Plus o SQLcl, desde `database/`. En Compose, e
 @migraciones/2026-12-14_sad_v2_1_0_validacion.sql -- 3. debe terminar con «Validación SAD v2.1.0: OK»
 ```
 
-**Integridad.** La validación comprueba las 29 tablas, las 12 vistas `V_*`, las 3 `LST_*`, `PKG_CREDITO` válido, las columnas y los tipos exigidos por el SAD (`identificacion` VARCHAR2(13) UNIQUE, `pd_*` NUMBER(6,5), `categoria` VARCHAR2(2), FK `tb_decision.id_evaluacion`…), las identidades `BY DEFAULT` y que no quedan objetos inválidos. Si algo falla, termina con error (`WHENEVER SQLERROR EXIT`).
+**Integridad.** La validación comprueba las 30 tablas, las 12 vistas `V_*`, las 3 `LST_*`, `PKG_CREDITO` válido, las columnas y los tipos exigidos por el SAD (`identificacion` VARCHAR2(13) UNIQUE, `pd_*` NUMBER(6,5), `categoria` VARCHAR2(2), FK `tb_decision.id_evaluacion`…), las identidades `BY DEFAULT` y que no quedan objetos inválidos. Si algo falla, termina con error (`WHENEVER SQLERROR EXIT`).
 
 **Idempotencia.** Cada paso consulta el diccionario antes de actuar. Volver a ejecutar la migración sobre una base ya migrada no aplica ningún DDL.
 
