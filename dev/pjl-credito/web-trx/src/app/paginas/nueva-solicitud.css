@@ -316,9 +316,6 @@ section.lopdp p {
   font-size: var(--t-12);
 }
 .pie {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   border-top: 1px solid var(--linea);
   position: sticky;
   bottom: 0;
@@ -326,6 +323,15 @@ section.lopdp p {
   margin: 0 calc(-1 * var(--relleno-panel)) calc(-1 * var(--relleno-panel));
   padding: 14px var(--relleno-panel);
   border-radius: 0 0 var(--r-16) var(--r-16);
+}
+/* Va dentro de la barra fija: debajo de ella, el asesor no lo vería */
+.pie .aviso-error {
+  margin-bottom: 12px;
+}
+.botones {
+  display: flex;
+  align-items: center;
+  gap: 12px;
 }
 .espacio {
   flex: 1;

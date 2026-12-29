@@ -106,3 +106,14 @@ Detalle en [35](35-tercera-revision-contraofertas.md). No cambian los umbrales, 
 | Traslado | [operacion-waf](../operacion-waf.md): posición (D-24), ajustes, pruebas institucionales y reversión |
 
 SEC-11 sigue bloqueado: falta el WAF institucional.
+
+## Recuperación de la clave (2026-12-28, US-02)
+
+| Área | Cambios |
+|---|---|
+| Auditoría | Abrir el enlace y los intentos con uno vencido, usado o desconocido quedan en `tb_auditoria`, con el motivo y sin el token. Antes solo quedaban el pedido y el cambio |
+| Límite por cuenta | El pedido bloquea la fila de la cuenta antes de contar: varios pedidos simultáneos ya no pasan de 3 enlaces |
+| Límite por IP | Se cuenta en `tb_auditoria` y vale entre réplicas y tras un reinicio. El contador en memoria queda para las ráfagas |
+| Pruebas | `RecuperacionClaveTest` (10) y 10 comprobaciones en la sección A de `riesgos_sad.py`, con Oracle y Mailpit |
+
+No cambian el esquema, los endpoints ni el contrato. Pendientes en el [checklist de US-02](../../../../docs/roles/seguridad/us-02-recuperacion-clave.md).

@@ -446,8 +446,9 @@ class MotorScoring {
     }
 
     /**
-     * 4.3 Condiciones: tasa del pricing (tarifario como piso, techo legal como tope), cupo ajustado a la cuota máxima
-     * permisible (alternativa A del módulo v15) y garantía según la evaluada.
+     * 4.3 Condiciones: tasa del pricing (tarifario como piso, techo legal como tope) y garantía según la evaluada. Si la
+     * cuota pasa la máxima permisible responde 422 con el monto que sí cabe (alternativa A del módulo v15): no baja el
+     * monto por su cuenta, porque la oferta le llega al socio en cuanto se guarda.
      */
     Map condiciones(Map ev, Entrada e, Map producto, List<String> tiposBien) {
         Map det = ev.detalle as Map ?: [:]
@@ -461,10 +462,13 @@ class MotorScoring {
         boolean exento = det.riesgo?.dictamenEstadistico == 'BACK_TO_BACK' && !sinHistorialBuro(e)
         if (!nano && !exento && cuotaMax == null) throw ErrorNegocio.regla('No consta la cuota máxima de la evaluación.')
         if (!nano && !exento && cuotaFrancesa(monto, tasa, e.plazo) > cuotaMax) {
-            monto = [(producto.montoMinimo as BigDecimal), truncarCentenas(valorPresente(cuotaMax, tasa, e.plazo))].max()
+            BigDecimal maximo = [(producto.montoMinimo as BigDecimal), truncarCentenas(valorPresente(cuotaMax, tasa, e.plazo))].max()
+            boolean cabe = cuotaFrancesa(maximo, tasa, e.plazo) <= cuotaMax
+            throw ErrorNegocio.regla(String.format('La cuota de $%,.2f supera la capacidad de pago ($%,.2f). ', cuotaFrancesa(monto, tasa, e.plazo), cuotaMax) +
+                    "A ${e.plazo} ${e.plazo == 1 ? 'mes' : 'meses'}" +
+                    (cabe ? String.format(', el monto máximo es $%,.2f.', maximo) : ' no cabe ni con el monto mínimo del producto.'))
         }
         BigDecimal cuota = cuotaFrancesa(monto, tasa, e.plazo)
-        if (!nano && !exento && cuota > cuotaMax) throw ErrorNegocio.regla('La cuota mínima supera la capacidad de pago.')
         String garantia
         String detalle
         BigDecimal encaje = 0.0G

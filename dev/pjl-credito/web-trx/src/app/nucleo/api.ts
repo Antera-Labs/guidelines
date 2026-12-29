@@ -126,6 +126,11 @@ export class Sesion {
     const r = this.usuario()?.rol;
     return !!r && (r === 'ADMIN' || roles.includes(r));
   }
+
+  /** Acciones que la API no abre a ADMIN: separan a quien aprueba de quien fija la oferta. */
+  es(rol: Rol): boolean {
+    return this.usuario()?.rol === rol;
+  }
 }
 
 function leer() {
