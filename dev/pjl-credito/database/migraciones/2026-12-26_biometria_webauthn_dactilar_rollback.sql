@@ -18,50 +18,61 @@ DECLARE
      WHERE table_name = p_tabla AND column_name = p_columna;
     RETURN k = 1;
   END;
-  PROCEDURE exige_sin_datos(p_sql VARCHAR2, p_objeto VARCHAR2) IS
+  PROCEDURE exige_sin_datos(p_cantidad NUMBER, p_objeto VARCHAR2) IS
   BEGIN
-    EXECUTE IMMEDIATE p_sql INTO n;
-    IF n > 0 THEN
+    IF p_cantidad > 0 THEN
       RAISE_APPLICATION_ERROR(-20910, 'Reversión detenida: existen datos en ' || p_objeto);
-    END IF;
-  END;
-  PROCEDURE quita_columna(p_tabla VARCHAR2, p_columna VARCHAR2) IS
-  BEGIN
-    IF hay_columna(p_tabla, p_columna) THEN
-      EXECUTE IMMEDIATE 'ALTER TABLE ' || p_tabla || ' DROP COLUMN ' || p_columna;
     END IF;
   END;
 BEGIN
   -- Comprobar TODOS los datos antes de ejecutar DDL (que confirma implícitamente).
+  -- SQL literal y condicional: compila aunque el delta aún no exista.
   IF hay_tabla('TB_CREDENCIAL_WEBAUTHN') THEN
-    exige_sin_datos('SELECT COUNT(*) FROM tb_credencial_webauthn', 'TB_CREDENCIAL_WEBAUTHN');
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_credencial_webauthn' INTO n;
+    exige_sin_datos(n, 'TB_CREDENCIAL_WEBAUTHN');
   END IF;
   IF hay_tabla('INT_RETO_WEBAUTHN') THEN
-    exige_sin_datos('SELECT COUNT(*) FROM int_reto_webauthn', 'INT_RETO_WEBAUTHN');
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM int_reto_webauthn' INTO n;
+    exige_sin_datos(n, 'INT_RETO_WEBAUTHN');
   END IF;
   IF hay_columna('TB_CONSENTIMIENTO_LOPDP','VERIFICADO_BIOMETRIA') THEN
-    exige_sin_datos(q'~SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE verificado_biometria <> 'N' OR verificado_biometria IS NULL~', 'VERIFICADO_BIOMETRIA');
+    EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE verificado_biometria <> 'N' OR verificado_biometria IS NULL~' INTO n;
+    exige_sin_datos(n, 'VERIFICADO_BIOMETRIA');
   END IF;
   IF hay_columna('TB_CONSENTIMIENTO_LOPDP','METODO_VERIFICACION') THEN
-    exige_sin_datos('SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE metodo_verificacion IS NOT NULL', 'METODO_VERIFICACION');
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE metodo_verificacion IS NOT NULL' INTO n;
+    exige_sin_datos(n, 'METODO_VERIFICACION');
   END IF;
   IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_VALIDADO') THEN
-    exige_sin_datos(q'~SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_validado <> 'N' OR codigo_dactilar_validado IS NULL~', 'CODIGO_DACTILAR_VALIDADO');
+    EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_validado <> 'N' OR codigo_dactilar_validado IS NULL~' INTO n;
+    exige_sin_datos(n, 'CODIGO_DACTILAR_VALIDADO');
   END IF;
   IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_HASH') THEN
-    exige_sin_datos('SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL', 'CODIGO_DACTILAR_HASH');
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL' INTO n;
+    exige_sin_datos(n, 'CODIGO_DACTILAR_HASH');
   END IF;
   IF hay_columna('TB_VALIDACION_KYC','METODO_BIOMETRICO_DISPOSITIVO') THEN
-    exige_sin_datos('SELECT COUNT(*) FROM tb_validacion_kyc WHERE metodo_biometrico_dispositivo IS NOT NULL', 'METODO_BIOMETRICO_DISPOSITIVO');
+    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE metodo_biometrico_dispositivo IS NOT NULL' INTO n;
+    exige_sin_datos(n, 'METODO_BIOMETRICO_DISPOSITIVO');
   END IF;
 
   IF hay_tabla('INT_RETO_WEBAUTHN') THEN EXECUTE IMMEDIATE 'DROP TABLE int_reto_webauthn'; END IF;
   IF hay_tabla('TB_CREDENCIAL_WEBAUTHN') THEN EXECUTE IMMEDIATE 'DROP TABLE tb_credencial_webauthn'; END IF;
-  quita_columna('TB_CONSENTIMIENTO_LOPDP','VERIFICADO_BIOMETRIA');
-  quita_columna('TB_CONSENTIMIENTO_LOPDP','METODO_VERIFICACION');
-  quita_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_VALIDADO');
-  quita_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_HASH');
-  quita_columna('TB_VALIDACION_KYC','METODO_BIOMETRICO_DISPOSITIVO');
+  IF hay_columna('TB_CONSENTIMIENTO_LOPDP','VERIFICADO_BIOMETRIA') THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_consentimiento_lopdp DROP COLUMN verificado_biometria';
+  END IF;
+  IF hay_columna('TB_CONSENTIMIENTO_LOPDP','METODO_VERIFICACION') THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_consentimiento_lopdp DROP COLUMN metodo_verificacion';
+  END IF;
+  IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_VALIDADO') THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc DROP COLUMN codigo_dactilar_validado';
+  END IF;
+  IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_HASH') THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc DROP COLUMN codigo_dactilar_hash';
+  END IF;
+  IF hay_columna('TB_VALIDACION_KYC','METODO_BIOMETRICO_DISPOSITIVO') THEN
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc DROP COLUMN metodo_biometrico_dispositivo';
+  END IF;
   UPDATE tb_subetapa SET capacidades = 'Verificación de cédula y datos contra el Registro Civil; consulta en listas restrictivas (PLA/FT)'
    WHERE id_subetapa = '1.2' AND capacidades = 'Verificación de cédula, datos civiles y código dactilar (filtro knock-out) contra Registro Civil; consulta en listas restrictivas (PLA/FT)';
   COMMIT;
