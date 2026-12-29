@@ -83,7 +83,7 @@ class ValidacionIdentidadTest {
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
             if (sql.contains('FROM tb_auditoria')) {
                 int ultimo = auditoria.findLastIndexOf { it.accion == p.desbloqueo && it.id_entidad == p.id }
-                return [[n: auditoria.drop(ultimo + 1).count { it.accion == p.fallo && it.id_entidad == p.id }]] as List<Map<String, Object>>
+                return [[n: auditoria.drop(ultimo + 1).count { it.accion == p.fallo && it.id_entidad == p.id }]]
             }
             if (sql.contains('FROM tb_validacion_kyc')) return kyc ? [[resultado: kyc.resultado, codigoDactilarValidado: kyc.codigo_dactilar_validado]] : []
             if (sql.contains('FROM v_linea_tiempo')) {
@@ -373,7 +373,7 @@ class ValidacionIdentidadTest {
         externos.rc.codigoDactilar = CODIGO
         kyc(CODIGO)
         assertFalse(bd.kyc.keySet().any { it.contains('hash') })
-        String guardado = [bd.kyc, bd.auditoria, bd.eventos, registro.list*.formattedMessage].toString()
+        String guardado = [bd.kyc, bd.auditoria, bd.eventos, registro.list*.formattedMessage]
         [CODIGO, ERRADO].each { assertFalse(guardado.toUpperCase().contains(it)) }
     }
 
