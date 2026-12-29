@@ -505,6 +505,17 @@ describe('seguimiento de la solicitud', () => {
     expect(app.texto).not.toContain('Verificar mis datos'); // bloqueada: no puede reintentar
   });
 
+  it('distingue los botones de carga por el nombre de cada documento pendiente', async () => {
+    const app = await abrir({ idSubetapa: '1.3', documentos: [] });
+    await app.ver('Sube tus documentos');
+    const nombres = [...app.raiz.querySelectorAll('.docs li button')].map((boton) =>
+      boton.getAttribute('aria-label'),
+    );
+    expect(nombres).toContain('Subir Foto de tu cédula (ambos lados)');
+    expect(nombres).toContain('Subir Planilla de luz o agua');
+    expect(nombres).toContain('Subir RUC o RISE, o tu rol de pagos');
+  });
+
   it('sube los documentos y solo entonces permite enviar a evaluación', async () => {
     const app = await abrir(
       { idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }, { tipo: 'ROL_PAGOS' }] },
@@ -530,6 +541,9 @@ describe('seguimiento de la solicitud', () => {
     };
     await subir();
     await app.ver('El archivo supera 10 MB.');
+    const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
+    expect(reintentar.disabled).toBe(false);
+    expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
