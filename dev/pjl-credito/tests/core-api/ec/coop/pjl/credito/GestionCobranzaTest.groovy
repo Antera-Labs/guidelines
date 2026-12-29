@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.ResponseStatus
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * US-18 · CU-6.2 (AL-61): verifica asignación de cobranzas (201/404/409/422), ejecución de gestiones
@@ -51,6 +53,10 @@ class GestionCobranzaTest {
 
         @Override
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
+            if (sql.contains('FROM tb_credito WHERE id_credito = :id FOR UPDATE')) {
+                Map cr = creditos[p.id as Long]
+                return cr ? [[idCredito: cr.idCredito]] : []
+            }
             if (sql.contains('FROM v_cartera') && p.id) {
                 Map cr = creditos[p.id as Long]
                 return cr ? [cr] : []
@@ -180,9 +186,10 @@ class GestionCobranzaTest {
             servicio.ejecutarCobranza(g1.idGestion as Long, [accion: 'INVALIDA', resultado: 'CONTACTADO'])
         }.estado.value())
 
-        // Con fechaCompromiso ejecuta, atiende alertas del crédito y audita con usuario
+        // Con fechaCompromiso futura y monto positivo ejecuta, atiende alertas del crédito y audita con usuario
+        String fechaFutura = "${LocalDate.now(ZoneId.of('America/Guayaquil')).plusDays(15)}"
         Map ejecutada = servicio.ejecutarCobranza(g1.idGestion as Long, [
-            accion: 'ACUERDO_PAGO', resultado: 'PROMESA_PAGO', fechaCompromiso: '2026-12-31', montoCompromiso: 250.0G,
+            accion: 'ACUERDO_PAGO', resultado: 'PROMESA_PAGO', fechaCompromiso: fechaFutura, montoCompromiso: 250.0G,
         ])
         assertEquals('EJECUTADA', ejecutada.estado)
         assertEquals('S', bd.alertas[50L].atendida)

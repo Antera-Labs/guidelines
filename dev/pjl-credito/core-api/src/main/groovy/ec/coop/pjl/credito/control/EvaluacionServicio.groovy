@@ -258,9 +258,10 @@ class EvaluacionServicio {
         int imputados = 0
         def n = { Object v -> (v ?: 0) as BigDecimal }
         BigDecimal ingresos = n(sf.totalIngresos)
-        if (ingresos <= 0) { imputados++; ingresos = 460.0G }       // imputación: salario básico unificado de referencia
+        if (ingresos <= 0.0G) { imputados++; ingresos = 0.0G }
         // Gasto familiar declarado sin las cuotas de deudas (las cuotas se restan aparte, como en el módulo v15)
         BigDecimal egresos = sf.totalEgresos != null ? n(sf.totalEgresos) - n(sf.gastosFinancieros) : 0.0G
+        BigDecimal cuotasOtras = cuotasComprometidas(s.idSocio as Long, id)
         Integer tiempo = repo.tiempoTrabajo(id)
         if (!tiempo) { imputados++; tiempo = 12 }
         List<String> calificaciones = [buro.peorCalificacion, central.peorCalificacion]
@@ -288,7 +289,7 @@ class EvaluacionServicio {
             edad: edad, provincia: socio.provincia ?: '',
             ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
             ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
-            egresos: egresos, cuotaSfn: (cuotaExterna > 0 ? cuotaExterna : (sf.gastosFinancieros ?: 0)) as BigDecimal,
+            egresos: egresos, cuotaSfn: ((cuotaExterna > 0 ? cuotaExterna : (sf.gastosFinancieros ?: 0)) as BigDecimal) + cuotasOtras,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
             scoreBuro: puntajeBuro(buro),
@@ -324,7 +325,59 @@ class EvaluacionServicio {
 
     /** Motor que corresponde al producto; el KISS GLM v15 pide la PD interna a scoring-ml (respaldo: GLM v15). */
     Map evaluarMotor(MotorScoring.Entrada e, Map producto, boolean explicar) {
-        aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+        Map ev = aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+        if (e.ingresos <= 0.0G && ev.dictamen == 'APROBADO') {
+            ev.dictamen = 'SUJETO_VERIFICACION'
+            ev.motivo = "Ingreso mensual no declarado o en cero: requiere verificación manual. ${ev.motivo}".toString()
+        }
+        ev
+    }
+
+    /** Cuotas mensuales vigentes del socio en la cooperativa (créditos activos y ofertas aceptadas pendientes de desembolso). */
+    BigDecimal cuotasComprometidas(Long idSocio, Long excluirSolicitud = null) {
+        BigDecimal creditos = (bd.valor("SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito WHERE id_socio = :s AND estado <> 'CANCELADO'",
+                [s: idSocio]) ?: 0.0G) as BigDecimal
+        BigDecimal ofertas = (bd.valor('''SELECT NVL(SUM(c.cuota_mensual), 0) FROM tb_condicion_credito c
+                                           JOIN tb_solicitud_credito s ON s.id_solicitud = c.id_solicitud
+                                          WHERE s.id_socio = :s AND s.estado = 'APROBADA' AND c.aceptada_socio = 'S'
+                                            AND (:ex IS NULL OR s.id_solicitud <> :ex)''',
+                [s: idSocio, ex: excluirSolicitud]) ?: 0.0G) as BigDecimal
+        creditos + ofertas
+    }
+
+    /** Revalida capacidad y cupo conjunto al aceptar una oferta (considera obligaciones ya comprometidas del socio). */
+    void validarCapacidadAlAceptar(Long id, Map s, Map condicion) {
+        Map socio = socios.porId(s.idSocio as Long)
+        Map datos = armarEntrada(id, s, socio)
+        MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        Map producto = datos.producto as Map
+        e.monto = condicion.montoAprobado as BigDecimal
+        e.plazo = (condicion.plazoMeses as Number).intValue()
+        boolean esNano = MotorNanocredito.esNanocredito(producto)
+        if (esNano) {
+            BigDecimal capitalComprometido = ((bd.valor('''SELECT NVL(SUM(c.monto_aprobado), 0) FROM tb_condicion_credito c
+                                                            JOIN tb_solicitud_credito s ON s.id_solicitud = c.id_solicitud
+                                                           WHERE s.id_socio = :s AND s.id_producto = :p AND s.estado = 'APROBADA'
+                                                             AND c.aceptada_socio = 'S' AND s.id_solicitud <> :ex''',
+                    [s: s.idSocio, p: s.idProducto, ex: id]) ?: 0.0G) as BigDecimal) +
+                    ((bd.valor("SELECT NVL(SUM(saldo_capital), 0) FROM tb_credito WHERE id_socio = :s AND id_producto = :p AND estado <> 'CANCELADO'",
+                            [s: s.idSocio, p: s.idProducto]) ?: 0.0G) as BigDecimal)
+            BigDecimal montoMax = producto.montoMaximo as BigDecimal
+            if (montoMax != null && capitalComprometido + e.monto > montoMax) {
+                throw ErrorNegocio.conflicto('El cupo conjunto de Nanocrédito del socio supera el límite permitido.')
+            }
+            Map evNano = nano.evaluar(e, producto)
+            Map filtros = (evNano.filtros ?: [:]) as Map
+            if (!filtros.capacidad || !filtros.sobreendeudamiento) {
+                throw ErrorNegocio.conflicto('Las obligaciones vigentes del socio superan el límite de cuota para aceptar esta oferta.')
+            }
+            return
+        }
+        Map ev = motor.evaluar(e)
+        Map filtros = (ev.filtros ?: [:]) as Map
+        if (!filtros.capacidad || !filtros.sobreendeudamiento) {
+            throw ErrorNegocio.conflicto('Las obligaciones vigentes del socio superan la capacidad de pago para aceptar esta oferta.')
+        }
     }
 
     /**
@@ -422,12 +475,14 @@ class EvaluacionServicio {
         if (ajuste.montoAprobado != null) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
         if (ajuste.plazoMeses != null) e.plazo = ajuste.plazoMeses as Integer
         Map c = calcularCondiciones(id, ev, e, s)
+        Number previa = bd.valor('SELECT version FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id]) as Number
+        int version = (previa ? previa.intValue() : 0) + 1
         bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_condicion_credito', [
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,
             cuota_mensual: c.cuota, tipo_garantia: ajuste?.tipoGarantia ?: c.garantia,
             detalle_garantia: (ajuste?.detalleGarantia as String)?.take(250) ?: c.detalle, encaje_ahorro_pct: c.encaje,
-            definido_por: actor ? null : UsuarioActual.idUsuario(),
+            definido_por: actor ? null : UsuarioActual.idUsuario(), version: version,
         ])
         String justificacion = (ajuste?.justificacion as String)?.trim()
         bd.avanzarEtapa(id, '4.3', 'Condiciones definidas',

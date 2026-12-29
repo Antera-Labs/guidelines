@@ -71,6 +71,11 @@ class MonitoreoCarteraTest {
                 ultimosParamsCartera = new LinkedHashMap<String, Object>(p)
                 return [[idCredito: 1L, estado: 'VIGENTE', faseCobranza: 'TEMPRANA', categoriaRiesgo: 'C', diasMora: 95]]
             }
+            if (sql.contains('FROM tb_alerta_cartera')) {
+                Long id = p.id as Long
+                if (!alertasAtendidas.containsKey(id)) return []
+                return [[idAlerta: id, idCredito: 1L, atendida: alertasAtendidas[id] ? 'S' : 'N']]
+            }
             if (sql.contains('v_indicadores_cartera')) {
                 return [[creditosActivos: 5, saldoTotal: 25000.0G]]
             }
@@ -86,7 +91,7 @@ class MonitoreoCarteraTest {
             }
             if (sql.contains('UPDATE tb_alerta_cartera')) {
                 Long id = p.id as Long
-                if (!alertasAtendidas.containsKey(id)) return 0
+                if (!alertasAtendidas.containsKey(id) || alertasAtendidas[id]) return 0
                 alertasAtendidas[id] = true
                 return 1
             }

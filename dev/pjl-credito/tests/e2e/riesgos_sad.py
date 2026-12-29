@@ -494,6 +494,11 @@ def main() -> int:
               st == 201 and st2 == 200 and bd.valor(f"SELECT fase FROM tb_gestion_cobranza WHERE id_gestion = {gp['idGestion']}") == "PREVENTIVA",
               f"{st} {st2}")
     st, gj = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana), "fase": "TEMPRANA"})
+    dias_temprana = int(bd.valor(f"SELECT dias_mora FROM tb_credito WHERE id_credito = {temprana}") or "0")
+    if dias_temprana <= 90:
+        st_prem, _ = api.llamar("PUT", f"/cobranzas/{(gj or {}).get('idGestion')}", t["COBRANZA"], {"accion": "DEMANDA", "resultado": "RENUENTE"})
+        comprobar("CU-6.2 demanda con mora <= 90 días → 422", st_prem == 422, f"{st_prem} dias_mora={dias_temprana}")
+        bd.ejecutar(f"UPDATE tb_credito SET dias_mora = 95 WHERE id_credito = {temprana};")
     st2, _ = api.llamar("PUT", f"/cobranzas/{(gj or {}).get('idGestion')}", t["COBRANZA"], {"accion": "DEMANDA", "resultado": "RENUENTE"})
     est = bd.filas(f"""SELECT c.estado, g.fase FROM tb_credito c JOIN tb_gestion_cobranza g ON g.id_credito = c.id_credito
                        WHERE g.id_gestion = {(gj or {}).get('idGestion')}""")

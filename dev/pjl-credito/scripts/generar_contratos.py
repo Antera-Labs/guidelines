@@ -119,7 +119,7 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)", "Objeto", "200"),
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
     ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
-    ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", None, "200"),
+    ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "Pago", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
@@ -170,6 +170,7 @@ ESQUEMAS = {
         "montoEsperado": {"type": "number"}}},
     "Desembolso": {"type": "object", "required": ["idSolicitud"], "properties": {"idSolicitud": {"type": "integer"}}},
     "Pago": {"type": "object", "properties": {"monto": {"type": "number"}}},
+    "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},
     "Asignacion": {"type": "object", "required": ["idCredito"], "properties": {
         "idCredito": {"type": "integer"}, "idGestor": {"type": "integer"}, "idAlerta": {"type": "integer"},
         "fase": {"type": "string", "enum": ["PREVENTIVA", "TEMPRANA", "JUDICIAL"]}, "observacion": {"type": "string"}}},
