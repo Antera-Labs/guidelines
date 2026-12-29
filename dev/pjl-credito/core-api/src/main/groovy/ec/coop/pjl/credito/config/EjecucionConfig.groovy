@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.config
 
+import ec.coop.pjl.credito.comun.UsuarioActual
 import org.slf4j.MDC
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -8,8 +9,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.security.core.Authentication
 import org.springframework.security.core.context.SecurityContext
 import org.springframework.security.core.context.SecurityContextHolder
-import org.springframework.web.context.request.RequestAttributes
-import org.springframework.web.context.request.RequestContextHolder
 
 import java.util.concurrent.Executor
 
@@ -17,23 +16,26 @@ import java.util.concurrent.Executor
 @Configuration
 class EjecucionConfig {
 
-    /** Propaga usuario JWT, IP de la petición y X-Correlation-Id (MDC) a los hilos paralelos de integración. */
+    /**
+     * Propaga usuario JWT, IP del cliente (copiada como texto inmutable antes de lanzar la tarea para evitar
+     * leer un HttpServletRequest reciclado por Tomcat) y X-Correlation-Id (MDC) a los hilos paralelos.
+     */
     static TaskDecorator propagarContexto() {
         { Runnable tarea ->
             Authentication auth = SecurityContextHolder.context.authentication
-            RequestAttributes req = RequestContextHolder.requestAttributes
+            String ip = UsuarioActual.ip()
             Map<String, String> mdc = MDC.copyOfContextMap
             Runnable envuelta = {
                 SecurityContext previo = SecurityContextHolder.createEmptyContext()
                 previo.authentication = auth
                 SecurityContextHolder.context = previo
-                RequestContextHolder.requestAttributes = req
+                UsuarioActual.fijarIp(ip)
                 if (mdc) MDC.setContextMap(mdc) else MDC.clear()
                 try {
                     tarea.run()
                 } finally {
                     SecurityContextHolder.clearContext()
-                    RequestContextHolder.resetRequestAttributes()
+                    UsuarioActual.limpiarIp()
                     MDC.clear()
                 }
             }
@@ -43,15 +45,16 @@ class EjecucionConfig {
 
     @Bean(name = 'integraciones')
     Executor integraciones() {
-        def e = new ThreadPoolTaskExecutor()
-        e.corePoolSize = 4
-        e.maxPoolSize = 16
-        e.queueCapacity = 100
-        e.threadNamePrefix = 'integracion-'
-        e.taskDecorator = propagarContexto()
-        e.waitForTasksToCompleteOnShutdown = true
-        e.awaitTerminationSeconds = 10
-        e.initialize()
-        e
+        new ThreadPoolTaskExecutor().tap {
+            corePoolSize = 20
+            maxPoolSize = 32
+            queueCapacity = 100
+            allowCoreThreadTimeOut = true
+            threadNamePrefix = 'integracion-'
+            taskDecorator = propagarContexto()
+            waitForTasksToCompleteOnShutdown = true
+            awaitTerminationSeconds = 10
+            initialize()
+        }
     }
 }

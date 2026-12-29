@@ -43,9 +43,9 @@ class PoliticaIntegracion {
     }
 
     @Autowired
-    PoliticaIntegracion(@Value('${pjl.integraciones.tiempo-conexion-ms:3000}') int tiempoConexionMs,
-                        @Value('${pjl.integraciones.tiempo-lectura-ms:8000}') int tiempoLecturaMs,
-                        @Value('${pjl.integraciones.reintentos:2}') int reintentos,
+    PoliticaIntegracion(@Value('${pjl.integraciones.tiempo-conexion-ms:2000}') int tiempoConexionMs,
+                        @Value('${pjl.integraciones.tiempo-lectura-ms:5000}') int tiempoLecturaMs,
+                        @Value('${pjl.integraciones.reintentos:1}') int reintentos,
                         @Value('${pjl.integraciones.espera-ms:200}') long esperaMs,
                         @Value('${pjl.integraciones.fallas-apertura:5}') int fallasApertura,
                         @Value('${pjl.integraciones.apertura-ms:30000}') long aperturaMs) {
@@ -59,6 +59,13 @@ class PoliticaIntegracion {
         this.esperaMs = esperaMs
         this.fallasApertura = fallasApertura
         this.aperturaMs = aperturaMs
+    }
+
+    /** Duración máxima (ms) de una consulta GET incluyendo todos sus reintentos y esperas exponenciales. */
+    long duracionMaximaMs() {
+        long intentos = reintentos + 1L
+        long esperas = reintentos > 0 ? esperaMs * ((1L << reintentos) - 1L) : 0L
+        intentos * (tiempoConexionMs + tiempoLecturaMs) + esperas
     }
 }
 

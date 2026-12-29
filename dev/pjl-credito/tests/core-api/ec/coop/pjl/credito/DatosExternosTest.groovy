@@ -5,11 +5,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertNotEquals
 import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertNull
+import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 
 import com.sun.net.httpserver.HttpServer
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
 import ec.coop.pjl.credito.comun.Entorno
+import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.config.EjecucionConfig
 import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.config.SeguridadConfig
@@ -38,7 +42,9 @@ import org.junit.jupiter.api.Test
 import org.slf4j.MDC
 import org.springframework.aop.framework.ProxyFactory
 import org.springframework.context.ApplicationEventPublisher
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.mock.env.MockEnvironment
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor
 import org.springframework.security.authentication.AnonymousAuthenticationToken
 import org.springframework.security.authorization.AuthorizationDeniedException
@@ -52,14 +58,23 @@ import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.TransactionStatus
 import org.springframework.transaction.support.SimpleTransactionStatus
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 
+import javax.sql.DataSource
+import java.lang.reflect.Proxy
 import java.nio.charset.StandardCharsets
+import java.sql.Connection
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -209,6 +224,7 @@ class DatosExternosTest {
     volatile String cuerpoCentral
 
     BdDatosExternos bd
+    ServiciosExternosCliente externos
     List<DatosConsolidados> eventosPublicados
     MockMvc mvc
 
@@ -282,7 +298,7 @@ class DatosExternosTest {
                 new MotorScoring(new MotorScoring.Parametros()), new MotorNanocredito(),
                 null, null, gestorTx, parametros, entorno)
 
-        def externos = new ServiciosExternosCliente("http://127.0.0.1:${servidorExternos.address.port}",
+        externos = new ServiciosExternosCliente("http://127.0.0.1:${servidorExternos.address.port}",
                 new PoliticaIntegracion(1000, 450, 0, 10))
         externos.auditoria = new AuditoriaIntegracion(bd, gestorTx)
 
@@ -484,5 +500,188 @@ class DatosExternosTest {
         assertEquals('2.2', bd.subetapa)
         assertTrue(bd.consultasExternas.empty)
         assertNull(bd.vectorGuardado)
+    }
+
+    private static DataSource fuenteSimulada() {
+        (DataSource) Proxy.newProxyInstance(DataSource.classLoader, [DataSource] as Class[]) { Object p, method, Object[] args ->
+            if (method.name == 'getConnection') {
+                AtomicBoolean cerrada = new AtomicBoolean(false)
+                AtomicBoolean autoCommit = new AtomicBoolean(true)
+                return Proxy.newProxyInstance(Connection.classLoader, [Connection] as Class[]) { Object c, cm, Object[] ca ->
+                    switch (cm.name) {
+                        case 'isValid': return !cerrada.get()
+                        case 'isClosed': return cerrada.get()
+                        case 'close': cerrada.set(true); return null
+                        case 'getAutoCommit': return autoCommit.get()
+                        case 'setAutoCommit': autoCommit.set(ca[0] as boolean); return null
+                        case 'getTransactionIsolation': return Connection.TRANSACTION_READ_COMMITTED
+                        case 'isReadOnly': return false
+                        case 'isWrapperFor': return false
+                        case 'toString': return 'ConexionSimulada'
+                        case 'hashCode': return System.identityHashCode(c)
+                        case 'equals': return c.is(ca[0])
+                        default: return null
+                    }
+                }
+            }
+            if (method.name == 'getLoginTimeout') return 0
+            if (method.name == 'isWrapperFor') return false
+            if (method.name == 'toString') return 'DataSourceSimulado'
+            null
+        }
+    }
+
+    @Test
+    void diezConsultasSimultaneasNoAgotanPoolHikariYGuardanTodasLasAuditorias() {
+        HikariConfig cfg = new HikariConfig()
+        cfg.dataSource = fuenteSimulada()
+        cfg.maximumPoolSize = 10
+        cfg.connectionTimeout = 3000L
+        HikariDataSource hikari = new HikariDataSource(cfg)
+        ExecutorService clientes = Executors.newFixedThreadPool(10)
+        try {
+            def txManager = new DataSourceTransactionManager(hikari)
+            Map<Long, String> subetapas = new ConcurrentHashMap<>()
+            (101L..110L).each { Long id -> subetapas[id] = '2.2' }
+
+            def bdMulti = new BdDatosExternos() {
+                @Override
+                List<Map<String, Object>> lista(String sql, Map p = [:]) {
+                    if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
+                        Long id = p.id as Long
+                        String sub = subetapas[id]
+                        return sub ? [[
+                            idSolicitud: id, idSocio: 7L, idProducto: 1L, idEtapa: 2,
+                            idSubetapa: sub, estado: 'EN_PROCESO', dictamen: null,
+                            idConsentimiento: 9L, montoSolicitado: 4000.0G, plazoMeses: 24,
+                        ]] : []
+                    }
+                    if (sql.contains('FROM v_bandeja_solicitudes')) {
+                        Long id = p.id as Long
+                        return [[idSolicitud: id, idSubetapa: subetapas[id] ?: '2.2', estado: 'EN_PROCESO']]
+                    }
+                    super.lista(sql, p)
+                }
+
+                @Override
+                void avanzarEtapa(Long idSolicitud, String sub, String titulo, String detalle = null, String actor = 'Sistema', boolean visibleSocio = true) {
+                    subetapas[idSolicitud] = sub
+                }
+            }
+
+            def repo = new SolicitudRepositorio(bdMulti)
+            def socios = new SocioRepositorio(bdMulti)
+            def catalogo = new CatalogoRepositorio(bdMulti)
+            def entorno = new Entorno(new MockEnvironment().withProperty('pjl.entorno', 'uat'))
+            def parametros = new ParametroServicio(bdMulti, entorno) {
+                @Override
+                Map<String, Object> paraEvaluacion(Long idProducto, boolean esNano) { [:] }
+
+                @Override
+                List<String> faltantesOficiales(Long idProducto, boolean esNano, boolean exigirRaroc) { [] }
+            }
+            def evaluaciones = new EvaluacionServicio(bdMulti, repo, socios, catalogo,
+                    new MotorScoring(new MotorScoring.Parametros()), new MotorNanocredito(),
+                    null, null, txManager, parametros, entorno)
+            def extMulti = new ServiciosExternosCliente("http://127.0.0.1:${servidorExternos.address.port}",
+                    new PoliticaIntegracion(1000, 1500, 0, 10))
+            extMulti.auditoria = new AuditoriaIntegracion(bdMulti, txManager)
+            def srvMulti = new SolicitudServicio(bdMulti, repo, socios, catalogo, evaluaciones, null, extMulti, null, null,
+                    new ApplicationEventPublisher() {
+                        @Override
+                        void publishEvent(Object ev) {}
+                    }, ejecutorIntegraciones)
+            srvMulti.txManager = txManager
+
+            demoraBuroMs = 250L
+            demoraCentralMs = 250L
+            CountDownLatch salida = new CountDownLatch(1)
+            long t0 = System.nanoTime()
+            List<CompletableFuture<Map>> futuros = (101L..110L).collect { Long id ->
+                CompletableFuture.supplyAsync({
+                    salida.await(5, TimeUnit.SECONDS)
+                    srvMulti.validarDatosExternos(id)
+                }, clientes)
+            }
+            salida.countDown()
+            List<Map> respuestas = futuros*.get(5, TimeUnit.SECONDS)
+            long transcurridoMs = (System.nanoTime() - t0).intdiv(1_000_000L)
+
+            assertEquals(10, respuestas.size())
+            assertTrue((101L..110L).every { subetapas[it] == '3.1' }, "Todas deben avanzar a 3.1: ${subetapas}")
+            assertTrue(transcurridoMs < 4000L, "10 solicitudes paralelas no deben bloquearse por el pool Hikari: ${transcurridoMs} ms")
+            List<Map> auditInt = bdMulti.auditorias.findAll { it.entidad == 'INTEGRACION' }
+            assertEquals(20, auditInt.size(), 'Deben guardarse las 20 auditorías de integración sin agotar el pool')
+            assertEquals(10, auditInt.count { it.accion == 'CONSULTA_BURO_AVAL' })
+            assertEquals(10, auditInt.count { it.accion == 'CONSULTA_CENTRAL_RIESGOS' })
+        } finally {
+            clientes.shutdownNow()
+            hikari.close()
+        }
+    }
+
+    @Test
+    void auditoriaConservaIpCuandoPeticionHttpEsRecicladaYReintentosCabenEn20Segundos() {
+        // 1) Reintentos por defecto caben dentro del límite TIEMPO_EXTERNOS_S (20 s)
+        def politicaDefecto = new PoliticaIntegracion(2000, 5000, 1, 200)
+        assertTrue(politicaDefecto.duracionMaximaMs() <= SolicitudServicio.TIEMPO_EXTERNOS_S * 1000L,
+                "Los reintentos deben caber en 20 s: ${politicaDefecto.duracionMaximaMs()} ms")
+        String yaml = new File('src/main/resources/application.yml').getText('UTF-8')
+        assertTrue(yaml.contains('PJL_INTEGRACIONES_TIEMPO_CONEXION_MS:2000'))
+        assertTrue(yaml.contains('PJL_INTEGRACIONES_TIEMPO_LECTURA_MS:5000'))
+        assertTrue(yaml.contains('PJL_INTEGRACIONES_REINTENTOS:1'))
+
+        // 2) Si Tomcat recicla el HttpServletRequest antes de terminar el hilo paralelo, la auditoría conserva la IP
+        AtomicBoolean reciclada = new AtomicBoolean(false)
+        MockHttpServletRequest reqSimulada = new MockHttpServletRequest() {
+            @Override
+            String getRemoteAddr() {
+                if (reciclada.get()) {
+                    throw new IllegalStateException('The request object has been recycled and is no longer associated with this facade')
+                }
+                '198.51.100.42'
+            }
+        }
+
+        RequestContextHolder.requestAttributes = new ServletRequestAttributes(reqSimulada)
+        CountDownLatch requestReciclada = new CountDownLatch(1)
+        try {
+            // Caso A: respuesta exitosa tras reciclar el request
+            estadoBuro = 200
+            CompletableFuture<Map> tareaOk = CompletableFuture.supplyAsync({
+                requestReciclada.await(5, TimeUnit.SECONDS)
+                externos.buro(CEDULA)
+            }, ejecutorIntegraciones)
+
+            // La petición HTTP termina y Tomcat recicla el objeto antes de que el hilo audite
+            reciclada.set(true)
+            RequestContextHolder.resetRequestAttributes()
+            requestReciclada.countDown()
+
+            assertNotNull(tareaOk.get(5, TimeUnit.SECONDS))
+
+            // Caso B: fallo 503 tras reciclar el request
+            reciclada.set(false)
+            RequestContextHolder.requestAttributes = new ServletRequestAttributes(reqSimulada)
+            CountDownLatch recicladaFallo = new CountDownLatch(1)
+            estadoBuro = 503
+            CompletableFuture<Throwable> tareaError = CompletableFuture.supplyAsync({
+                recicladaFallo.await(5, TimeUnit.SECONDS)
+                assertThrows(ErrorIntegracion) { externos.buro(CEDULA) }
+            }, ejecutorIntegraciones)
+            reciclada.set(true)
+            RequestContextHolder.resetRequestAttributes()
+            recicladaFallo.countDown()
+            assertNotNull(tareaError.get(5, TimeUnit.SECONDS))
+
+            Map audOk = bd.auditorias.find { it.accion == 'CONSULTA_BURO_AVAL' }
+            Map audFallo = bd.auditorias.find { it.accion == 'INTEGRACION_FALLA' }
+            assertNotNull(audOk, 'Debe guardarse la auditoría de consulta exitosa aunque el request se haya reciclado')
+            assertNotNull(audFallo, 'Debe guardarse la auditoría de fallo aunque el request se haya reciclado')
+            assertEquals('198.51.100.42', audOk.ip_origen)
+            assertEquals('198.51.100.42', audFallo.ip_origen)
+        } finally {
+            RequestContextHolder.resetRequestAttributes()
+        }
     }
 }
