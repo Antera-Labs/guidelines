@@ -23,7 +23,7 @@ class EjecucionConfig {
             Authentication auth = SecurityContextHolder.context.authentication
             RequestAttributes req = RequestContextHolder.requestAttributes
             Map<String, String> mdc = MDC.copyOfContextMap
-            return {
+            Runnable envuelta = {
                 SecurityContext previo = SecurityContextHolder.createEmptyContext()
                 previo.authentication = auth
                 SecurityContextHolder.context = previo
@@ -36,7 +36,8 @@ class EjecucionConfig {
                     RequestContextHolder.resetRequestAttributes()
                     MDC.clear()
                 }
-            } as Runnable
+            }
+            envuelta
         } as TaskDecorator
     }
 

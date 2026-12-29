@@ -396,7 +396,7 @@ class DatosExternosTest {
         def (int eRevocado, Map cRevocado) = consultarExternos('ANALISTA')
         assertEquals([403, 'SIN_CONSENTIMIENTO_LOPDP'], [eRevocado, cRevocado.codigo])
         assertEquals([0, 0], [llamadasBuro.get(), llamadasCentral.get()])
-        assertTrue(bd.consultasExternas.isEmpty())
+        assertTrue(bd.consultasExternas.empty)
 
         bd.consentimientoVigente = true
         ['ASESOR', 'OPERACIONES', 'CARTERA', 'COBRANZA', 'SOCIO'].each { String rol ->
@@ -413,9 +413,9 @@ class DatosExternosTest {
         def (int eTimeout, Map cTimeout) = consultarExternos('ANALISTA')
         assertEquals([502, 'INTEGRACION'], [eTimeout, cTimeout.codigo])
         assertEquals('2.2', bd.subetapa, 'Una falla externa no cambia la etapa de la solicitud')
-        assertTrue(bd.consultasExternas.isEmpty())
+        assertTrue(bd.consultasExternas.empty)
         assertNull(bd.vectorGuardado)
-        assertTrue(eventosPublicados.isEmpty())
+        assertTrue(eventosPublicados.empty)
 
         Map fallaAuditada = bd.auditorias.find { it.accion == 'INTEGRACION_FALLA' }
         assertNotNull(fallaAuditada)
@@ -482,7 +482,7 @@ class DatosExternosTest {
         def (int e503, Map c503) = consultarExternos('ANALISTA')
         assertEquals([502, 'INTEGRACION'], [e503, c503.codigo])
         assertEquals('2.2', bd.subetapa)
-        assertTrue(bd.consultasExternas.isEmpty())
+        assertTrue(bd.consultasExternas.empty)
         assertNull(bd.vectorGuardado)
     }
 }

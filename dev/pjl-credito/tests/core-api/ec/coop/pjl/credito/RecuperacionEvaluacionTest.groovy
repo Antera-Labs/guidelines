@@ -77,7 +77,7 @@ class RecuperacionEvaluacionTest {
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
             if (sql.contains('SELECT s.id_solicitud FROM tb_solicitud_credito s')) {
                 boolean pendiente = estado == 'EN_PROCESO' && subetapa == '3.1' &&
-                        decisiones.isEmpty() && fallosDesdeConsolidacion < EvaluacionServicio.MAX_FALLOS
+                        decisiones.empty && fallosDesdeConsolidacion < EvaluacionServicio.MAX_FALLOS
                 return pendiente ? [[idSolicitud: ID]] : []
             }
             if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
@@ -251,7 +251,7 @@ class RecuperacionEvaluacionTest {
         List<Map> avisos = bd.eventosHistorial.findAll { it.titulo == 'Evaluación detenida' }
         assertEquals(1, avisos.size(), 'El expediente debe mostrar el aviso de evaluación detenida al tercer fallo')
         assertEquals(false, avisos[0].visibleSocio, 'El aviso técnico de detención es interno del expediente')
-        assertTrue(evaluaciones.pendientes(2).isEmpty(), 'Al llegar a 3 fallos el programador deja de reintentarla')
+        assertTrue(evaluaciones.pendientes(2).empty, 'Al llegar a 3 fallos el programador deja de reintentarla')
 
         // Intento 4 concurrente: no añade otro EVALUACION_FALLA ni duplica el aviso
         evaluaciones.alConsolidar(new DatosConsolidados(ID))
