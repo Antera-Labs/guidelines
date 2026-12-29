@@ -2470,6 +2470,12 @@ paths:
           required: true
           schema:
             type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AceptacionOferta"
       responses:
         "200":
           description: "Correcto"
@@ -2968,6 +2974,14 @@ components:
       properties:
         monto:
           type: "number"
+    AceptacionOferta:
+      type: "object"
+      required:
+        - "version"
+      properties:
+        version:
+          type: "integer"
+          minimum: 1
     Asignacion:
       type: "object"
       required:

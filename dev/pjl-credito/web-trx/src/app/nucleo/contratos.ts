@@ -83,6 +83,9 @@ export interface Desembolso {
 export interface Pago {
   monto?: number;
 }
+export interface AceptacionOferta {
+  version: number;
+}
 export interface Asignacion {
   idCredito: number;
   idGestor?: number;

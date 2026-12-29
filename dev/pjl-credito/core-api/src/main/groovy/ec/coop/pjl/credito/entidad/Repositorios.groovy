@@ -127,7 +127,15 @@ class CarteraRepositorio {
     }
 
     /** LST_MORA_4M: deudores con más de 90 días de mora y su domicilio, para la visita del gestor (CU-6.2). */
-    List<Map> moraCuatroMeses() { bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:]) }
+    List<Map> moraCuatroMeses(Long idGestor = null) {
+        if (idGestor != null) {
+            return bd.lista('''SELECT v.* FROM lst_mora_4m v
+                                WHERE EXISTS (SELECT 1 FROM tb_gestion_cobranza g
+                                               WHERE g.id_credito = v.id_credito AND g.id_usuario = :u)
+                                ORDER BY v.dias_mora DESC, v.saldo_capital DESC''', [u: idGestor])
+        }
+        bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:])
+    }
 
     Map credito(Long id) {
         def c = bd.uno('SELECT * FROM v_cartera WHERE id_credito = :id', [id: id])
@@ -229,6 +237,11 @@ class SocioRepositorio {
     Map porId(Long id) { bd.uno('SELECT s.*, s.identificacion AS cedula FROM tb_socio s WHERE s.id_socio = :id', [id: id]) }
 
     Map porCedula(String cedula) { bd.uno('SELECT s.*, s.identificacion AS cedula FROM tb_socio s WHERE s.identificacion = :c', [c: cedula]) }
+
+    /** Bloquea la fila del socio para serializar solicitudes y aceptaciones concurrentes. */
+    Map bloquear(Long idSocio) {
+        bd.uno('SELECT id_socio FROM tb_socio WHERE id_socio = :id FOR UPDATE', [id: idSocio])
+    }
 
     Map usuario(String usuario) {
         bd.uno('SELECT * FROM tb_usuario WHERE usuario = :u AND activo = \'S\'', [u: usuario])

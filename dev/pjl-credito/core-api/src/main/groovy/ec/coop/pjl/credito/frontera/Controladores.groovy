@@ -354,7 +354,7 @@ class CarteraController {
 
     /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
     @PreAuthorize(Acceso.COBRANZA)
-    @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
+    @GetMapping('/cobranzas/visitas') List<Map> visitas() { servicio.visitasCobranza() }
 
     // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
 
