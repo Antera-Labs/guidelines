@@ -241,7 +241,7 @@ export function Solicitud() {
                   <button
                     type="button"
                     className="btn btn-primario btn-bloque btn-grande"
-                    disabled={aceptar.isPending}
+                    disabled={rechazar.isPending || aceptar.isPending}
                     onClick={() => aceptar.mutate()}
                   >
                     {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
@@ -489,6 +489,7 @@ function Documentos({
               <button
                 type="button"
                 className="btn btn-chico"
+                aria-label={`${subiendo === d.tipo ? 'Subiendo' : 'Subir'} ${d.texto}`}
                 disabled={!!subiendo}
                 onClick={() => entradas.current[d.tipo]?.click()}
               >

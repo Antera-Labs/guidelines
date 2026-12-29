@@ -751,6 +751,16 @@ def main() -> int:
             and abs(float(f[0][2]) - (float(f[0][0]) - float(f[0][1]))) < 0.01 and f[0][3] == "1"
         comprobar("Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen "
                   "y el historial lo marca como no institucional", ok_desg, f"{st} {f}")
+        # AL-57: conciliar las cuotas de la operación NUEVA recién creada, sin depender de datos históricos.
+        amortizacion = bd.filas(f"""SELECT c.plazo_meses, COUNT(q.id_cuota), COUNT(DISTINCT q.numero),
+                                         MIN(q.numero), MAX(q.numero), c.monto, NVL(SUM(q.capital), 0),
+                                         MAX(CASE WHEN q.numero = c.plazo_meses THEN q.saldo_capital END)
+                                    FROM tb_credito c LEFT JOIN tb_cuota q ON q.id_credito = c.id_credito
+                                   WHERE c.id_solicitud = {sid_p} GROUP BY c.id_credito, c.plazo_meses, c.monto""")
+        comprobar("AL-57: un crédito, una cuota por mes y capital conciliado con saldo final cero",
+                  len(amortizacion) == 1 and amortizacion[0][0] == amortizacion[0][1] == amortizacion[0][2] == amortizacion[0][4]
+                  and amortizacion[0][3] == "1" and abs(float(amortizacion[0][5]) - float(amortizacion[0][6])) < 0.01
+                  and amortizacion[0][7] != "" and float(amortizacion[0][7]) == 0, str(amortizacion))
         final = (api.llamar("GET", f"/solicitudes/{sid_p}", t["OPERACIONES"])[1] or {}).get("seguroDesgravamen") or {}
         comprobar("CU-4.3 el seguro que anuncia la oferta es el que se debita al desembolsar",
                   bool(f) and seguro.get("debitado") is False and final.get("debitado") is True
@@ -1280,6 +1290,31 @@ END;
                   and str(pe.get("creditos")) == prov[0] and abs(float(pe.get("total") or -1) - float(prov[1])) < 0.01
                   and str((c.get("cartera") or {}).get("creditos")) == prov[3] and bool(c.get("gestion")),
                   f"HTTP {st} {pe} cartera={c.get('cartera')}")
+        # AL-63: contrastar la fórmula por crédito, no solo el total que devuelve la API.
+        filas_invalidas = bd.valor(f"""SELECT COUNT(*) FROM tb_provision WHERE periodo = '{periodo}'
+                                        AND (pd NOT BETWEEN 0 AND 1 OR lgd NOT BETWEEN 0 AND 1 OR ead < 0
+                                             OR perdida_esperada <> ROUND(pd * lgd * ead, 2))""")
+        comprobar("AL-63: PD, LGD y EAD válidos y pérdida esperada calculada por crédito", filas_invalidas == "0", str(filas_invalidas))
+        # GET debe consultar la foto persistida, no regenerarla ni recalcular previsiones.
+        foto = f"SELECT TO_CHAR(generado, 'YYYY-MM-DD HH24:MI:SS.FF6') FROM rep_diario WHERE fecha = DATE '{cierre}'"
+        firma_provision = f"""SELECT COUNT(*), MAX(TO_CHAR(fecha_calculo, 'YYYY-MM-DD HH24:MI:SS.FF6')),
+                                     NVL(SUM(perdida_esperada), 0) FROM tb_provision WHERE periodo = '{periodo}'"""
+        marca = bd.valor(foto)
+        provision_antes = bd.filas(firma_provision)
+        token_cartera = api.login(usuarios["CARTERA"], clave)
+        st_lista, _ = api.llamar("GET", "/reportes/diarios", token_cartera)
+        st_rep, rep2 = api.llamar("GET", f"/reportes/diarios/{cierre}", token_cartera)
+        st_prov, _ = api.llamar("GET", f"/provisiones?periodo={periodo}", token_cartera)
+        marca_despues = bd.valor(foto)
+        provision_despues = bd.filas(firma_provision)
+        comprobar("AL-63: consultas GET conservan la foto diaria almacenada",
+                  st == st_lista == st_rep == st_prov == 200 and bool(marca) and marca == marca_despues
+                  and (rep2 or {}).get("contenido") == c and provision_antes == provision_despues,
+                  f"{st_lista}/{st_rep}/{st_prov}, reporte sin cambios={marca == marca_despues}, provisiones sin cambios={provision_antes == provision_despues}")
+        # Ejecuta el validador SQL histórico en el Oracle desechable de E2E. Su SAVEPOINT revierte la foto de prueba.
+        validador_reporte = Path(__file__).resolve().parents[2] / "database/migraciones/2026-12-15_reporte_diario_validacion.sql"
+        bd.ejecutar(validador_reporte.read_text(encoding="utf-8"))
+        comprobar("AL-63: validador SQL de reporte diario compatible con WebAuthn", True, "validación y rollback completados")
         st_r, _ = api.llamar("GET", "/reportes/diarios", api.login(usuarios["ASESOR"], clave))
         st_n, _ = api.llamar("GET", "/reportes/diarios/2000-01-01", api.login(usuarios["CARTERA"], clave))
         comprobar("CU-6.3 reportes: el asesor no accede (403) y un día sin reporte responde 404", (st_r, st_n) == (403, 404), f"{st_r}/{st_n}")

@@ -12,7 +12,7 @@ INSERT INTO tb_etapa VALUES (6, 'Seguimiento y cobranza',             'Monitoreo
 
 -- Subetapas y capacidades ---------------------------------------------
 INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('1.1', 1, 'Recepción de solicitud',            'Registro de datos del cliente; definición de monto y plazo; registro del destino del crédito', 'N', 1);
-INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('1.2', 1, 'Validación de identidad (KYC)',     'Verificación de cédula y datos contra el Registro Civil; consulta en listas restrictivas (PLA/FT)', 'N', 2);
+INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('1.2', 1, 'Validación de identidad (KYC)',     'Verificación de cédula, datos civiles y código dactilar (filtro knock-out) contra Registro Civil; consulta en listas restrictivas (PLA/FT)', 'N', 2);
 INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('1.3', 1, 'Recolección documental',            'Ingresos y roles de pago; declaraciones tributarias; respaldos y garantías', 'N', 3);
 INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('2.1', 2, 'Validación de datos internos',      'Historial con la entidad; saldos y ahorros; comportamiento de pago interno', 'S', 4);
 INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('2.2', 2, 'Validación de datos externos',      'Consulta a buró de crédito; consulta a central de riesgos (SB/SEPS)', 'S', 5);

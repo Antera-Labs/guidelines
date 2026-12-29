@@ -56,9 +56,6 @@ jobs:
       # generar_contratos.py escribe el mismo archivo en shared y en cada app: se
       # analizan, pero no cuentan como código duplicado.
       SONAR_SIN_DUPLICACION: "**/shared/contracts/src/index.ts,**/web-trx/src/app/nucleo/contratos.ts,**/app-socio/src/contratos.ts"
-      # El CI no genera cobertura de SQL: sin esto, cada migración cuenta como 0 % y
-      # el Quality Gate falla. Se analizan igual en todo lo demás.
-      SONAR_SIN_COBERTURA: "**/database/**/*.sql"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
@@ -136,6 +133,15 @@ jobs:
           python -m pip install -q --disable-pip-version-check --require-hashes --only-binary :all: -r tests/cobertura-python.lock
           bash scripts/cobertura_python.sh "$GITHUB_WORKSPACE/coverage/python.xml"
 
+      # SQL: ejecuta migraciones en un Oracle desechable y recoge hits por línea
+      # con DBMS_PROFILER. No excluye SQL del análisis ni modifica el Quality Gate.
+      - name: Cobertura real de PL/SQL
+        if: env.SONAR_TOKEN != ''
+        working-directory: dev/pjl-credito
+        run: |
+          node --test tests/database/cobertura_plsql.test.mjs
+          bash tests/database/cobertura_plsql_ci.sh "$GITHUB_WORKSPACE/coverage/oracle.xml"
+
       - name: Proyecto en SonarQube Cloud
         id: sonar
         if: env.SONAR_TOKEN != ''
@@ -188,10 +194,10 @@ jobs:
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
             -Dsonar.exclusions=${{ env.SONAR_EXCLUSIONES }}
             -Dsonar.cpd.exclusions=${{ env.SONAR_SIN_DUPLICACION }}
-            -Dsonar.coverage.exclusions=${{ env.SONAR_SIN_COBERTURA }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=coverage/python.xml
+            -Dsonar.coverageReportPaths=coverage/oracle.xml
             -Dsonar.qualitygate.wait=true
             -Dsonar.qualitygate.timeout=300
             ${{ steps.args.outputs.extra }}
@@ -221,4 +227,5 @@ jobs:
           path: |
             **/coverage/**/lcov.info
             coverage/python.xml
+            coverage/oracle.xml
           if-no-files-found: ignore
