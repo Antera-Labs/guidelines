@@ -61,6 +61,16 @@ export function xmlCoverage(units, records) {
     }), '</coverage>', ''].join('\n');
 }
 
+export function verifySourceOutput(unit, output) {
+  // SQL*Plus debe tener SET TAB OFF; la sangría real sigue siendo significativa.
+  const actual = new Map([...output.matchAll(/^\s*SRC\|(\d+)\|(.*)$/gm)]
+    .map(m => [Number(m[1]), m[2].trimEnd()]));
+  if (actual.size !== unit.body.length + 1 ||
+      unit.body.some((line, i) => actual.get(i + 2) !== line.trimEnd())) {
+    throw new Error(`No coincide USER_SOURCE con el archivo original: ${unit.path}`);
+  }
+}
+
 function main() {
   const [container, output, bash = 'bash'] = process.argv.slice(2);
   const connection = process.env.PJL_E2E_ORACLE_CONEXION;
@@ -96,16 +106,32 @@ function main() {
     const file = `${migrationDir}/${filename}.sql`;
     return describeBlock(name, `dev/pjl-credito/${file}`, readFileSync(resolve(project, file), 'utf8'));
   });
-  // Proftab.sql borra tablas de perfilado existentes: se exige un Oracle nuevo
-  // y se comprueba que esos objetos no existen antes de ejecutarlo.
-  sql(`DECLARE n NUMBER; BEGIN
+  const resume = process.env.PJL_COBERTURA_REANUDAR === 'SI';
+  const allowedUnits = units.map(u => "'" + u.name + "'").join(',');
+  if (resume) {
+    // Solo se reanuda un intento interrumpido antes de registrar cobertura,
+    // sin reinicializar tablas ni borrar datos. En otro caso se exige Oracle nuevo.
+    sql(`DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM plsql_profiler_runs;
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Ya hay ejecuciones del perfilador: use una base nueva'); END IF;
+  SELECT (SELECT COUNT(*) FROM plsql_profiler_units) + (SELECT COUNT(*) FROM plsql_profiler_data) INTO n FROM dual;
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Ya hay datos del perfilador: use una base nueva'); END IF;
+  SELECT COUNT(*) INTO n FROM user_objects
+   WHERE object_name LIKE 'PJL_COV_%' AND (object_name NOT IN (${allowedUnits}) OR object_type <> 'PROCEDURE');
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'Hay objetos de perfilado desconocidos'); END IF;
+END;
+/`);
+  } else {
+    // Proftab.sql borra tablas de perfilado existentes: se exige un Oracle nuevo
+    // y se comprueba que esos objetos no existen antes de ejecutarlo.
+    sql(`DECLARE n NUMBER; BEGIN
   SELECT COUNT(*) INTO n FROM user_objects
    WHERE object_name LIKE 'PJL_COV_%' OR object_name LIKE 'PLSQL_PROFILER%';
   IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20914, 'El perfilador requiere una base de pruebas nueva'); END IF;
 END;
 /`);
-  call('docker', ['exec', container, 'sh', '-c', 'test -r "$ORACLE_HOME/rdbms/admin/proftab.sql"']);
-  sql(`WHENEVER SQLERROR CONTINUE
+    call('docker', ['exec', container, 'sh', '-c', 'test -r "$ORACLE_HOME/rdbms/admin/proftab.sql"']);
+    sql(`WHENEVER SQLERROR CONTINUE
 @?/rdbms/admin/proftab.sql
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE n NUMBER; BEGIN
@@ -114,25 +140,25 @@ DECLARE n NUMBER; BEGIN
  IF n <> 3 THEN RAISE_APPLICATION_ERROR(-20914, 'No se instalaron las tablas de DBMS_PROFILER'); END IF;
 END;
 /`, { setup: true });
+  }
   for (const unit of units) {
+    const ddl = resume ? unit.ddl.replace(/^CREATE PROCEDURE /, 'CREATE OR REPLACE PROCEDURE ') : unit.ddl;
     sql(`ALTER SESSION SET PLSQL_CODE_TYPE=INTERPRETED;
 ALTER SESSION SET PLSQL_OPTIMIZE_LEVEL=0;
-${unit.ddl}
+${ddl}
 DECLARE n NUMBER; BEGIN
  SELECT COUNT(*) INTO n FROM user_objects WHERE object_name = '${unit.name}'
    AND object_type = 'PROCEDURE' AND status = 'VALID';
  IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20914, 'No compila ${unit.name}'); END IF;
 END;
 /`);
-    // Verificar la correspondencia, no inferir líneas por el resultado del test.
-    const src = sql(`SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON
+    // SET TAB OFF impide que SQL*Plus sustituya espacios de USER_SOURCE por
+    // tabulaciones en la salida. No se relaja la comparación de la sangría.
+    const src = sql(`SET TAB OFF
+SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON
 SELECT 'SRC|' || line || '|' || RTRIM(text,CHR(13)||CHR(10)) FROM user_source
  WHERE name = '${unit.name}' AND type = 'PROCEDURE' ORDER BY line;`);
-    const actual = new Map([...src.matchAll(/^\s*SRC\|(\d+)\|(.*)$/gm)].map(m => [Number(m[1]), m[2].trimEnd()]));
-    if (actual.size !== unit.body.length + 1 ||
-        unit.body.some((line, i) => actual.get(i + 2) !== line.trimEnd())) {
-      throw new Error(`No coincide USER_SOURCE con el archivo original: ${unit.path}`);
-    }
+    verifySourceOutput(unit, src);
   }
   const temp = `/tmp/pjl-al69-cov-${randomBytes(6).toString('hex')}`;
   call('docker', ['exec', container, 'mkdir', '-p', temp]);

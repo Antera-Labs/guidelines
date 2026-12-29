@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describeBlock, xmlCoverage } from './cobertura_plsql.mjs';
+import { describeBlock, xmlCoverage, verifySourceOutput } from './cobertura_plsql.mjs';
 
 const sql = '-- comentario\r\nWHENEVER SQLERROR EXIT SQL.SQLCODE\r\nDECLARE\r\n  n NUMBER;\r\nBEGIN\r\n  n := 1;\r\nEND;\r\n/\r\nPROMPT OK\r\n';
 const unit = describeBlock('PJL_COV_TEST', 'dev/producto/a.sql', sql);
@@ -32,6 +32,13 @@ test('no genera evidencia cuando la unidad no se ejecutó o el mapeo no coincide
   assert.throws(() => describeBlock('PJL_COV_TEST', 'a.sql', sql + 'DELETE FROM tb_socio;'), /no reconocido/);
 });
 
+test('USER_SOURCE con SET TAB OFF conserva la sangría, y rechaza cambios de formato o código', () => {
+  const salida = ['SRC|1|PROCEDURE PJL_COV_TEST AUTHID CURRENT_USER AS',
+    ...unit.body.map((line, i) => `SRC|${i + 2}|${line}`)].join('\n');
+  assert.doesNotThrow(() => verifySourceOutput(unit, salida));
+  assert.throws(() => verifySourceOutput(unit, salida.replace('  n := 1;', '\tn := 1;')), /No coincide/);
+  assert.throws(() => verifySourceOutput(unit, salida.replace('n := 1;', 'n := 2;')), /No coincide/);
+});
 test('los seis archivos reales son bloques únicos que se pueden mapear sin cambiar su cuerpo', () => {
   const nombres = [
     '2026-12-26_biometria_webauthn_dactilar',
