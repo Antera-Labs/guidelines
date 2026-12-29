@@ -720,9 +720,17 @@ class SolicitudServicio {
     @Transactional
     Map formalizar(Long id, Map f) {
         Map s = repo.bloquear(id)
+        socios?.bloquear(s.idSocio as Long)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
+        int versionActual = ((c.version ?: 1) as Number).intValue()
+        if (f.version != null) {
+            int versionEnviada = entero(f.version, 'versión')
+            if (versionActual != versionEnviada) {
+                throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de formalizar.')
+            }
+        }
         boolean firmado = f.contratoFirmado || f.pagareFirmado
         if (firmado && f.firmasValidadas != true) {
             throw ErrorNegocio.regla('Confirma que comparaste las firmas del contrato y del pagaré con la cédula del socio.')
@@ -739,6 +747,9 @@ class SolicitudServicio {
         } else {
             origen = null
         }
+        if (!c.aceptadaSocio) {
+            evaluaciones?.validarCapacidadAlAceptar(id, s, c, origen)
+        }
         // El neto exacto (desgravamen y saldo de origen del día) lo controla PKG_CREDITO al desembolsar
         BigDecimal esperado = f.montoEsperado != null ? new BigDecimal(f.montoEsperado.toString()) : null
         if (esperado != null && (esperado < 0.0G || esperado > (c.montoAprobado as BigDecimal))) {
@@ -754,6 +765,9 @@ class SolicitudServicio {
                  esperado: esperado, id: id])
         if (!c.aceptadaSocio) {
             bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio', 'El socio aceptó las condiciones en agencia.', UsuarioActual.nombre())
+            bd.auditar(UsuarioActual.usuario(), 'ACEPTAR_OFERTA', 'SOLICITUD', id,
+                    "v${versionActual} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
+                    UsuarioActual.ip())
         }
         if (f.contratoFirmado && f.pagareFirmado) {
             String garantias = f.garantiasConstituidas ? 'garantías constituidas' :

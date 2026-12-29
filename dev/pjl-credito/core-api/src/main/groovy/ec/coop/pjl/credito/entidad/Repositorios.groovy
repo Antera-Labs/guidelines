@@ -138,7 +138,8 @@ class CarteraRepositorio {
         if (idGestor != null) {
             return bd.lista('''SELECT v.* FROM lst_mora_4m v
                                 WHERE EXISTS (SELECT 1 FROM tb_gestion_cobranza g
-                                               WHERE g.id_credito = v.id_credito AND g.id_usuario = :u)
+                                               WHERE g.id_credito = v.id_credito AND g.id_usuario = :u
+                                                 AND g.estado = 'ASIGNADA')
                                 ORDER BY v.dias_mora DESC, v.saldo_capital DESC''', [u: idGestor])
         }
         bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:])

@@ -278,12 +278,15 @@ class ValidacionesServidorTest {
                              estado: 'APROBADA', dictamen: 'APROBADO', idConsentimiento: 3L,
                              montoSolicitado: 300.0G, plazoMeses: 4]]
                 }
-                if (sql.contains('FROM v_bandeja_solicitudes')) {
+                if (sql.contains('FROM v_bandeja_solicitudes') || sql.contains('FROM v_expediente_solicitud')) {
                     return [[idSolicitud: 91L, estado: 'APROBADA', idSubetapa: '5.1']]
                 }
                 if (sql.contains('FROM tb_condicion_credito')) {
                     return [[idSolicitud: 91L, montoAprobado: 300.0G, plazoMeses: 4, tasaNominal: 15.60G,
                              cuotaMensual: 77.45G, aceptadaSocio: false, contratoFirmado: false, version: versionCondicion]]
+                }
+                if (sql.contains("evento = 'Expediente validado'")) {
+                    return [[n: 1]]
                 }
                 if (sql.contains('FROM tb_decision')) {
                     return [[instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'APROBADO', montoAprobado: 300.0G, plazo: 4]]
@@ -311,6 +314,7 @@ class ValidacionesServidorTest {
 
             @Override
             Object valor(String sql, Map p = [:]) {
+                if (sql.contains("evento = 'Expediente validado'")) return 1
                 if (sql.contains('FROM tb_solicitud_credito') && sql.contains("estado IN ('EN_PROCESO'")) return activasNano
                 if (sql.contains('SUM(c.cuota_mensual)')) return cuotaOtrasAceptadas
                 if (sql.contains('SUM(c.monto_aprobado)')) return capitalOtrasNano
@@ -378,6 +382,24 @@ class ValidacionesServidorTest {
         String det = auditAceptar.detalle as String
         assertTrue(det.contains('v2') && det.contains('monto=300.0') && det.contains('plazo=4')
                 && det.contains('tasa=15.60') && det.contains('cuota=77.45'), det)
+
+        // Formalización alineada: versión obsoleta → 409; si cupo conjunto excede al formalizar sin aceptación previa → 409
+        auditorias.clear()
+        bloqueadoSocio = false
+        assertEquals(409, assertThrows(ErrorNegocio) {
+            serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false, version: 1])
+        }.estado.value())
+        capitalOtrasNano = 300.0G
+        assertEquals(409, assertThrows(ErrorNegocio) {
+            serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false, version: 2])
+        }.estado.value())
+        assertTrue(bloqueadoSocio)
+        capitalOtrasNano = 0.0G
+        serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false, version: 2])
+        Map auditFormAceptar = auditorias.find { it.accion == 'ACEPTAR_OFERTA' }
+        assertNotNull(auditFormAceptar)
+        assertTrue((auditFormAceptar.detalle as String).contains('v2')
+                && (auditFormAceptar.detalle as String).contains('monto=300.0'))
     }
 
     // =========================================================================
@@ -512,11 +534,12 @@ class ValidacionesServidorTest {
         assertEquals(1, auditorias.count { it.accion == 'ATENDER_ALERTA' && it.usuario == 'gestor.uno' })
         assertEquals(409, assertThrows(ErrorNegocio) { serv.atenderAlerta(50L) }.estado.value())
 
-        // Punto 9: visitas acota por gestor (COBRANZA), enmascara cédula y audita CONSULTA_VISITAS
+        // Punto 9: visitas acota por gestiones vigentes (ASIGNADA) del gestor (COBRANZA), enmascara cédula y audita CONSULTA_VISITAS
         List<Map> visitas = serv.visitasCobranza()
         assertEquals(1, visitas.size())
         assertEquals(CEDULA_MASCARA, visitas[0].cedula)
         assertTrue(sqlVisitas.contains('EXISTS (SELECT 1 FROM tb_gestion_cobranza g'))
+        assertTrue(sqlVisitas.contains("g.estado = 'ASIGNADA'"))
         assertEquals([u: 20L], paramsVisitas)
         assertEquals(1, auditorias.count { it.accion == 'CONSULTA_VISITAS' && it.usuario == 'gestor.uno' })
     }
