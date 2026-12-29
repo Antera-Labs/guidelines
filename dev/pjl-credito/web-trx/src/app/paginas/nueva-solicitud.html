@@ -1118,37 +1118,38 @@
         }
       }
 
-      @if (errorGeneral()) {
-        <div class="aviso-error" role="alert">
-          <pjl-icono nombre="alerta" /> {{ errorGeneral() }}
-        </div>
-      }
-
       <div class="pie">
-        @if (paso() > 1) {
-          <button
-            class="btn"
-            type="button"
-            (click)="irA(paso() - (paso() === 5 && !conConyuge() ? 2 : 1))"
-          >
-            <pjl-icono nombre="arrow-left" [tam]="17" /> Anterior
-          </button>
+        @if (errorGeneral()) {
+          <div class="aviso-error" role="alert">
+            <pjl-icono nombre="alerta" /> {{ errorGeneral() }}
+          </div>
         }
-        <span class="espacio"></span>
-        <span class="muted">Paso {{ paso() }} de 8</span>
-        @if (paso() < 8) {
-          <button class="btn btn-primario" type="submit">
-            Siguiente <pjl-icono nombre="chevron-right" [tam]="17" />
-          </button>
-        } @else {
-          <button class="btn btn-primario btn-grande" type="submit" [disabled]="enviando()">
-            @if (enviando()) {
-              <span class="giro"></span> Registrando…
-            } @else {
-              <pjl-icono nombre="enviar" /> Registrar solicitud
-            }
-          </button>
-        }
+        <div class="botones">
+          @if (paso() > 1) {
+            <button
+              class="btn"
+              type="button"
+              (click)="irA(paso() - (paso() === 5 && !conConyuge() ? 2 : 1))"
+            >
+              <pjl-icono nombre="arrow-left" [tam]="17" /> Anterior
+            </button>
+          }
+          <span class="espacio"></span>
+          <span class="muted">Paso {{ paso() }} de 8</span>
+          @if (paso() < 8) {
+            <button class="btn btn-primario" type="submit">
+              Siguiente <pjl-icono nombre="chevron-right" [tam]="17" />
+            </button>
+          } @else {
+            <button class="btn btn-primario btn-grande" type="submit" [disabled]="enviando()">
+              @if (enviando()) {
+                <span class="giro"></span> Registrando…
+              } @else {
+                <pjl-icono nombre="enviar" /> Registrar solicitud
+              }
+            </button>
+          }
+        </div>
       </div>
     </form>
   </div>

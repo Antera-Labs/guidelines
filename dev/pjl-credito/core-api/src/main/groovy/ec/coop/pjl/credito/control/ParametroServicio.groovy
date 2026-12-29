@@ -7,6 +7,7 @@ import ec.coop.pjl.credito.entidad.Bd
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
+import java.math.RoundingMode
 import java.time.LocalDate
 
 /**
@@ -66,6 +67,30 @@ class ParametroServicio {
             Long p = c in [ANTIGUEDAD, DESGRAVAMEN] ? idProducto : null
             bd.valor("SELECT pkg_credito.parametro(:c, :p, TRUNC(SYSDATE), 'N') FROM dual", [c: c, p: p]) == null
         }
+    }
+
+    /**
+     * CU-4.3: seguro de desgravamen de la oferta, con la misma tasa que aplica PKG_CREDITO.DESEMBOLSAR. Mientras la
+     * cooperativa no la defina (A-02), tasa y valor quedan en null. Tras el desembolso, valor es lo que se debitó.
+     */
+    Map<String, Object> seguroDesgravamen(Long idSolicitud) {
+        Map o = bd.uno('''SELECT cc.monto_aprobado, s.id_producto, p.tasa_desgravamen AS tasa_producto, c.valor_desgravamen AS debitado
+                            FROM tb_condicion_credito cc
+                            JOIN tb_solicitud_credito s ON s.id_solicitud = cc.id_solicitud
+                            JOIN tb_producto_credito p ON p.id_producto = s.id_producto
+                            LEFT JOIN tb_credito c ON c.id_solicitud = cc.id_solicitud
+                           WHERE cc.id_solicitud = :id''', [id: idSolicitud])
+        if (!o) return null
+        if (o.debitado != null) return [tasa: null, valor: o.debitado, origen: null, debitado: true]
+        Long idProducto = o.idProducto as Long
+        BigDecimal tasa = valor(DESGRAVAMEN, idProducto)
+        String fuente = origen(DESGRAVAMEN, idProducto)
+        if (tasa == null && o.tasaProducto != null) {
+            tasa = o.tasaProducto as BigDecimal
+            fuente = 'tasa del producto'
+        }
+        [tasa  : tasa, valor: tasa == null ? null : ((o.montoAprobado as BigDecimal) * tasa).setScale(2, RoundingMode.HALF_UP),
+         origen: tasa == null ? null : fuente, debitado: false]
     }
 
     /** GET /parametros: definiciones, valor vigente, origen e historial de versiones. */

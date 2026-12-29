@@ -245,6 +245,7 @@ class EvaluacionServicio {
         Map di = repo.datosInternos(id) ?: [:]
         List<Map> ext = bd.lista('SELECT * FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
         Map buro = ext.find { it.fuente == 'BURO_CREDITO' } ?: [:]
+        Map central = ext.find { it.fuente == 'CENTRAL_RIESGOS_SEPS' } ?: [:]
         Map kyc = repo.kyc(id) ?: [:]
         Map producto = catalogo.producto(s.idProducto as Long)
         boolean esNano = MotorNanocredito.esNanocredito(producto)
@@ -262,7 +263,11 @@ class EvaluacionServicio {
         BigDecimal egresos = sf.totalEgresos != null ? n(sf.totalEgresos) - n(sf.gastosFinancieros) : 0.0G
         Integer tiempo = repo.tiempoTrabajo(id)
         if (!tiempo) { imputados++; tiempo = 12 }
-        def peor = (buro.peorCalificacion as String)?.take(1)
+        List<String> calificaciones = [buro.peorCalificacion, central.peorCalificacion]
+                .findAll { it != null && it.toString().trim() }
+                .collect { it.toString().trim().take(1) }
+        def peor = calificaciones ? calificaciones.max() : null
+        BigDecimal cuotaExterna = [n(buro.cuotaMensualSfn), n(central.cuotaMensualSfn)].max()
         LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
         int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
         int perfil = perfilLaboral(actividades)
@@ -283,12 +288,14 @@ class EvaluacionServicio {
             edad: edad, provincia: socio.provincia ?: '',
             ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
             ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
-            egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
+            egresos: egresos, cuotaSfn: (cuotaExterna > 0 ? cuotaExterna : (sf.gastosFinancieros ?: 0)) as BigDecimal,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
             scoreBuro: puntajeBuro(buro),
-            deudaVencida: n(buro.deudaVencida),
-            moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
+            deudaVencida: [n(buro.deudaVencida), n(central.deudaVencida)].max(),
+            moraBuro24m: [(buro.maxDiasMora24m ?: 0) as Integer, (central.maxDiasMora24m ?: 0) as Integer].max(),
+            consultasBuro30d: buro.consultas30d as Integer,
+            demandaJudicial: (buro.enDemandaJudicial in ['S', true]) || (central.enDemandaJudicial in ['S', true]),
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
             tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
             listasOk: kyc ? (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO') : true,
@@ -399,8 +406,7 @@ class EvaluacionServicio {
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
         e.monto = monto
         e.plazo = plazo
-        Map c = calcularCondiciones(id, resultado(id), e, s)
-        if (c.monto < monto) throw ErrorNegocio.regla("El monto supera la capacidad de pago. Máximo USD ${c.monto} al plazo indicado.")
+        calcularCondiciones(id, resultado(id), e, s)
     }
 
     private Map calcularCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s) {

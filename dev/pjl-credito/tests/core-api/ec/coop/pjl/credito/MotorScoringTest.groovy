@@ -165,14 +165,31 @@ class MotorScoringTest {
     }
 
     @Test
-    void condicionesUsanElPricingYAjustanElCupo() {
+    void condicionesUsanElPricingYRechazanLoQueExcedeLaCapacidad() {
+        Map producto = [montoMinimo: 100.0G, requiereAhorro: false]
         def e = consumo(monto: 9000.0G, plazo: 12)
         def ev = motor.evaluar(e)
-        def c = motor.condiciones(ev, e, [montoMinimo: 100.0G, requiereAhorro: false], [])
+        BigDecimal cuotaMaxima = (ev.detalle as Map).capacidad.cuotaMaxima as BigDecimal
+
+        // El monto no baja solo: el error dice el máximo y lo confirma el analista (AL-53)
+        def error = assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+        assertEquals(422, error.estado.value())
+        def maximo = new BigDecimal((error.message =~ /A 12 meses, el monto máximo es \$([\d,]+\.\d{2})/)[0][1].replace(',', ''))
+        assertTrue(maximo > 0G && maximo < 9000.0G)
+
+        e.monto = maximo
+        def c = motor.condiciones(ev, e, producto, [])
+        assertEquals(maximo, c.monto)
         assertTrue((c.tasa as BigDecimal) >= 14.90G)
-        assertTrue((c.cuota as BigDecimal) <= (ev.detalle as Map).capacidad.cuotaMaxima as BigDecimal)
-        assertTrue((c.monto as BigDecimal) < 9000.0G)
+        assertTrue((c.cuota as BigDecimal) <= cuotaMaxima)
         assertEquals('GARANTE_PERSONAL', c.garantia)
+        e.monto = maximo + 100.0G
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto, []) }
+
+        // Si ni el mínimo del producto cabe, no propone un monto que el producto no admite
+        e.monto = 9000.0G
+        def sinMinimo = assertThrows(ErrorNegocio) { motor.condiciones(ev, e, producto + [montoMinimo: maximo + 100.0G], []) }
+        assertTrue(sinMinimo.message.contains('ni con el monto mínimo'))
     }
 
     @Test
