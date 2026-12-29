@@ -15,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional
 @CompileStatic
 class AuditoriaSeguridad {
 
+    static final String DACTILAR_NO_COINCIDE = 'KYC_DACTILAR_NO_COINCIDE'
+    static final String DACTILAR_DESBLOQUEO = 'KYC_DACTILAR_DESBLOQUEO'
+
     final Bd bd
     final BloqueoAcceso bloqueo
 
@@ -47,9 +50,12 @@ class AuditoriaSeguridad {
         bloqueo.aceptar(idUsuario)
     }
 
+    /** Fallos desde el último desbloqueo autorizado (o desde el inicio): la bitácora es de solo inserción. */
     int contarFallosDactilar(Long idSolicitud) {
         ((bd.valor('''SELECT COUNT(*) FROM tb_auditoria
-                       WHERE accion = 'KYC_DACTILAR_NO_COINCIDE' AND entidad = 'SOLICITUD' AND id_entidad = :id''',
-                [id: idSolicitud.toString()]) ?: 0) as Number).intValue()
+                       WHERE accion = :fallo AND entidad = 'SOLICITUD' AND id_entidad = :id
+                         AND id_auditoria > (SELECT NVL(MAX(id_auditoria), 0) FROM tb_auditoria
+                                              WHERE accion = :desbloqueo AND entidad = 'SOLICITUD' AND id_entidad = :id)''',
+                [id: idSolicitud.toString(), fallo: DACTILAR_NO_COINCIDE, desbloqueo: DACTILAR_DESBLOQUEO]) ?: 0) as Number).intValue()
     }
 }

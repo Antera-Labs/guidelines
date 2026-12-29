@@ -46,20 +46,18 @@ function segmento(r: number, t0: number, t1: number): string {
  */
 export function ArcoEtapas({ etapa, subetapa, estado, tam = 220, claro = false }: Props) {
   const desembolsada = estado === 'DESEMBOLSADA';
-  const cerrada =
-    estado === 'RECHAZADA' ||
-    estado === 'BLOQUEADA' ||
-    estado === 'DESISTIDA' ||
-    estado === 'ANULADA';
+  // BLOQUEADA no se muestra como cerrada: el socio solo sabe que está en revisión (CU-1.2, PLA/FT)
+  const enRevision = estado === 'BLOQUEADA';
+  const cerrada = estado === 'RECHAZADA' || estado === 'DESISTIDA' || estado === 'ANULADA';
   const actual = desembolsada ? 6 : etapa;
   const avance = desembolsada
     ? 1
     : Math.max(0.04, (SUBETAPAS.indexOf(subetapa) + 1) / SUBETAPAS.length);
   const hueco = 0.012;
-  const nombre = ETAPAS[actual - 1]?.paraSocio ?? '';
+  const nombre = enRevision ? 'En revisión' : (ETAPAS[actual - 1]?.paraSocio ?? '');
   const etiqueta = cerrada
     ? `Solicitud cerrada en la etapa ${etapa} de 6`
-    : `Etapa ${actual} de 6: ${ETAPAS[actual - 1]?.nombre}`;
+    : `Etapa ${actual} de 6: ${enRevision ? nombre : ETAPAS[actual - 1]?.nombre}`;
 
   return (
     <figure

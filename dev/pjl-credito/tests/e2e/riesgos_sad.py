@@ -254,6 +254,61 @@ def probar_recuperacion(api: Api, bd: Oracle, buzon: str | None, usuario: str, o
     comprobar("Recuperar: el pedido 11 de la misma IP se descarta con la misma respuesta", (sts, n, n_ip) == ([202] * 3, 10, 1), f"{sts} {n} {n_ip}")
 
 
+def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
+    """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                 ORDER BY s.identificacion DESC FETCH FIRST 2 ROWS ONLY""")]
+    cedula, listada = libres
+    bueno, malo = codigo_dactilar(cedula), "X9999Z0000"
+    sid = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, producto, 2500, 18, firma=True))[1]["idSolicitud"]
+
+    def kyc(codigo: str, solicitud: int = sid) -> tuple[int, str | None]:
+        st, r = api.llamar("POST", f"/solicitudes/{solicitud}/kyc", t["ASESOR"], {"codigoDactilar": codigo})
+        return st, (r or {}).get("codigo") or (r or {}).get("resultado")
+
+    def desbloquear(rol: str, motivo: str = "Cédula revisada en ventanilla") -> int:
+        return api.llamar("POST", f"/solicitudes/{sid}/kyc/desbloqueo", t[rol], {"motivo": motivo})[0]
+
+    def bitacora(accion: str) -> str:
+        return bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = '{accion}' AND entidad = 'SOLICITUD' AND id_entidad = '{sid}'")
+
+    pdf = {"tipo": "CEDULA", "archivo": ("cedula.pdf", PDF, "application/pdf")}
+    st, _ = api.llamar("POST", f"/solicitudes/{sid}/documentos", t["ASESOR"], multipart=pdf)
+    comprobar("CU-1.2 sin KYC válido no se suben documentos → 409", st == 409, str(st))
+    with cf.ThreadPoolExecutor(8) as ex:
+        codigos = [f.result() for f in [ex.submit(kyc, malo) for _ in range(8)]]
+    fallos = bitacora("KYC_DACTILAR_NO_COINCIDE")
+    comprobar("CU-1.2 ocho códigos erróneos simultáneos → 422 y solo 5 intentos en la bitácora",
+              set(codigos) == {(422, "CODIGO_DACTILAR_INVALIDO")} and fallos == "5", f"{sorted(set(codigos))} fallos={fallos}")
+    estado = bd.valor(f"SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = {sid}")
+    r = kyc(bueno)
+    comprobar("CU-1.2 agotados los intentos, el código correcto tampoco pasa y la solicitud no se bloquea",
+              r == (422, "CODIGO_DACTILAR_INVALIDO") and estado == "EN_PROCESO", f"{r} estado={estado}")
+    r = [desbloquear("ASESOR"), desbloquear("ADMIN"), desbloquear("JEFE_AGENCIA", "corto"), desbloquear("JEFE_AGENCIA"), desbloquear("JEFE_AGENCIA")]
+    comprobar("CU-1.2 desbloqueo: solo el Jefe de Agencia, con motivo y una vez → 403, 403, 422, 200, 409",
+              r == [403, 403, 422, 200, 409] and bitacora("KYC_DACTILAR_DESBLOQUEO") == "1", str(r))
+    r = [kyc(malo), kyc(bueno), kyc(bueno)]
+    comprobar("CU-1.2 tras el desbloqueo se puede fallar, acertar y ya no repetir el KYC → 422, 200, 409",
+              r == [(422, "CODIGO_DACTILAR_INVALIDO"), (200, "APROBADO"), (409, "ESTADO_INVALIDO")], str(r))
+    validado = bd.valor(f"SELECT codigo_dactilar_validado FROM tb_validacion_kyc WHERE id_solicitud = {sid}")
+    hashes = bd.valor("SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'TB_VALIDACION_KYC' AND column_name LIKE '%HASH%'")
+    con_codigo = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE UPPER(detalle) LIKE '%{bueno}%' OR UPPER(detalle) LIKE '%{malo}%'")
+    comprobar("CU-1.2 Oracle guarda solo S/N, sin hash, y la bitácora no contiene el código",
+              (validado, hashes, con_codigo) == ("S", "0", "0"), f"{validado} hash={hashes} bitácora={con_codigo}")
+
+    sid_l = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(listada, producto, 2500, 18, firma=True))[1]["idSolicitud"]
+    api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={"ofac": "NO_SATISFACTORIO"})
+    try:
+        r = kyc(malo, sid_l)
+        fila = bd.filas(f"""SELECT s.estado, k.resultado, k.codigo_dactilar_validado FROM tb_solicitud_credito s
+                            JOIN tb_validacion_kyc k ON k.id_solicitud = s.id_solicitud WHERE s.id_solicitud = {sid_l}""")
+        comprobar("CU-1.2 coincidencia PLA/FT con código erróneo → 422 BLOQUEADA_PLA_FT, BLOQUEADA y código en N",
+                  r == (422, "BLOQUEADA_PLA_FT") and fila == [["BLOQUEADA", "RECHAZADO", "N"]], f"{r} {fila}")
+    finally:
+        api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={})
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
@@ -506,6 +561,9 @@ def main() -> int:
                             (SELECT id_usuario FROM tb_usuario WHERE usuario = 'e2e_gestor2')""")
     comprobar("CU-6.2 el intento del gestor ajeno no reasignó el caso", rechazos == "0", rechazos)
     bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
+
+    # =========================================================== US-02. KYC: intentos, desbloqueo y PLA/FT
+    probar_kyc(api, bd, t, consumo)
 
     # =========================================================== G. concurrencia e idempotencia de SD-02/SD-03
     cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
