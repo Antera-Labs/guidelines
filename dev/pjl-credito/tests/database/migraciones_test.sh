@@ -70,4 +70,15 @@ paso "18. Comportamiento no informado: migración, repetición y validación" "@
 paso "19. Comportamiento no informado: con una fila guardada la reversión se detiene" "UPDATE tb_datos_internos SET comportamiento='NO_INFORMADO' WHERE id_solicitud=(SELECT MAX(id_solicitud) FROM tb_datos_internos);
 COMMIT;
 @migraciones/2026-12-28_comportamiento_no_informado_rollback.sql" $((20908 % 256))
+paso "20. Sin hash dactilar: reversión y la validación falla" "@migraciones/2026-12-28_sin_hash_dactilar_rollback.sql
+@migraciones/2026-12-28_sin_hash_dactilar_validacion.sql" $((20910 % 256))
+paso "21. Sin hash dactilar: con un valor guardado la migración se detiene" "UPDATE tb_validacion_kyc SET codigo_dactilar_hash='prueba' WHERE id_kyc=(SELECT MIN(id_kyc) FROM tb_validacion_kyc);
+COMMIT;
+@migraciones/2026-12-28_sin_hash_dactilar.sql" $((20909 % 256))
+paso "22. Sin hash dactilar: vacía la columna, migra, repite y valida" "UPDATE tb_validacion_kyc SET codigo_dactilar_hash=NULL;
+COMMIT;
+@migraciones/2026-12-28_sin_hash_dactilar.sql
+@migraciones/2026-12-28_sin_hash_dactilar.sql
+@migraciones/2026-12-28_sin_hash_dactilar_validacion.sql
+$CONTEO" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

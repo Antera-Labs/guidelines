@@ -344,7 +344,6 @@ CREATE TABLE tb_validacion_kyc (
   fecha_nacimiento_rc   DATE,
   datos_validados       CHAR(1)       NOT NULL CONSTRAINT ck_kyc_datos CHECK (datos_validados IN ('S','N')),
   codigo_dactilar_validado CHAR(1)    DEFAULT 'N' NOT NULL CONSTRAINT ck_kyc_dactilar CHECK (codigo_dactilar_validado IN ('S','N')),
-  codigo_dactilar_hash  VARCHAR2(128), -- SHA-256 con salt por solicitud (Art. 25 LOPDP: nunca en texto plano)
   metodo_biometrico_dispositivo VARCHAR2(40),
   lista_uafe            VARCHAR2(16)  NOT NULL CONSTRAINT ck_kyc_uafe CHECK (lista_uafe IN ('SATISFACTORIO','NO_SATISFACTORIO')),
   lista_ofac            VARCHAR2(16)  NOT NULL CONSTRAINT ck_kyc_ofac CHECK (lista_ofac IN ('SATISFACTORIO','NO_SATISFACTORIO')),

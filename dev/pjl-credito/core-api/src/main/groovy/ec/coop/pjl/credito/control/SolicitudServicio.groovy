@@ -314,7 +314,7 @@ class SolicitudServicio {
         bd.insertar('tb_validacion_kyc', [
             id_solicitud : id, cedula_verificada: cedulaOk, nombre_registro_civil: rc.nombre, fecha_nacimiento_rc: nacimientoRc,
             datos_validados: datosOk, codigo_dactilar_validado: true,
-            codigo_dactilar_hash: null, metodo_biometrico_dispositivo: null,
+            metodo_biometrico_dispositivo: null,
             lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
             lista_onu    : listas.onu ?: 'NO_SATISFACTORIO', resultado: resultado, id_usuario: UsuarioActual.idUsuario(),
             observaciones: obs,
