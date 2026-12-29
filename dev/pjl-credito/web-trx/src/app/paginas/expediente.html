@@ -261,7 +261,7 @@
                 y la garantía dentro de la capacidad y el monto aprobado.
               </p>
             </div>
-            @if (sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
+            @if (sesion.es('ANALISTA')) {
               <form class="formulario sig-form" (ngSubmit)="guardarAjuste()">
                 <div class="campo c3">
                   <label for="am">Monto aprobado</label>
@@ -358,7 +358,8 @@
               <h2 id="sig-titulo">Validar expediente e instrumentar la operación</h2>
               <p>
                 {{ e['montoAprobado'] | dinero }} a {{ e['plazoAprobado'] }} meses, cuota
-                {{ e['cuotaMensual'] | dinero }}. Garantía: {{ e['detalleGarantia'] }}.
+                {{ e['cuotaMensual'] | dinero }}. Garantía: {{ e['detalleGarantia'] }}. Seguro de
+                desgravamen: {{ seguro() }}.
                 {{
                   e['aceptadaSocio']
                     ? 'El socio aceptó la oferta desde la app.'
@@ -478,7 +479,7 @@
               <p class="suave">Operaciones registra la formalización.</p>
             }
             <div class="sig-form acciones">
-              @if (!e['aceptadaSocio'] && sesion.puede('ANALISTA', 'RIESGO', 'COMITE')) {
+              @if (!e['aceptadaSocio'] && sesion.es('ANALISTA')) {
                 <button class="btn" type="button" (click)="ajustando.set(true)">
                   Ajustar condiciones
                 </button>
@@ -524,7 +525,11 @@
                   Se acreditarán {{ e['montoEsperado'] | dinero }}
                 } @else {
                   Se acreditará el monto aprobado de {{ e['montoAprobado'] | dinero }} menos el
-                  desgravamen que corresponda
+                  {{
+                    e['seguroDesgravamen']?.valor
+                      ? 'seguro de desgravamen de ' + (e['seguroDesgravamen'].valor | dinero)
+                      : 'desgravamen que corresponda'
+                  }}
                   @if (e['idCreditoOrigen']) {
                     y el saldo de la operación de origen {{ e['idCreditoOrigen'] }}, que quedará
                     cancelada,
@@ -1046,6 +1051,10 @@
                     <div>
                       <dt>Garantía</dt>
                       <dd>{{ e['tipoGarantia'] | etiqueta }}</dd>
+                    </div>
+                    <div>
+                      <dt>Seguro de desgravamen</dt>
+                      <dd>{{ seguro() }}</dd>
                     </div>
                   </dl>
                 </section>

@@ -328,20 +328,37 @@ describe('expediente: decisión (etapa 4)', () => {
     detalleGarantia: 'Un garante personal con ingresos demostrables',
   };
 
-  it('avisa cuando el sistema baja el monto porque la cuota supera la capacidad', async () => {
-    const rebajada = { ...ofertada, montoAprobado: 3200, plazoAprobado: 6 };
-    const p = await abrir('ANALISTA', ofertada, { [PUT]: expediente(rebajada) });
+  it('si la cuota supera la capacidad, muestra el monto máximo y conserva la oferta y lo escrito', async () => {
+    const maximo =
+      'La cuota de $870.15 supera la capacidad de pago ($558.00). A 6 meses, el monto máximo es $3,200.00.';
+    const p = await abrir('ANALISTA', ofertada, { [PUT]: fallo(422, maximo) });
     await p.pulsar('Ajustar condiciones');
     await p.llenar('ap', 6);
-    p.respuestas['GET /solicitudes/9'] = expediente(rebajada);
     await p.pulsar('Definir condiciones');
-    expect(p.texto).toContain('El monto bajó de $5,000.00 a $3,200.00');
+    expect(p.texto).toContain(maximo);
+    expect(p.raiz.querySelector<HTMLInputElement>('#ap')!.value).toBe('6');
+    expect(p.raiz.querySelector<HTMLInputElement>('#am')!.value).toBe('5000');
 
-    // Al definir un monto que sí cabe, el aviso desaparece
-    await p.pulsar('Ajustar condiciones');
+    // El analista confirma el máximo
+    p.respuestas[PUT] = expediente({ ...ofertada, montoAprobado: 3200, plazoAprobado: 6 });
+    await p.llenar('am', 3200);
     await p.pulsar('Definir condiciones');
     expect(p.enviada(PUT).cuerpo).toMatchObject({ montoAprobado: 3200, plazoMeses: 6 });
-    expect(p.texto).not.toContain('El monto bajó');
+    expect(p.texto).not.toContain('supera la capacidad');
+  });
+
+  describe.each(['RIESGO', 'COMITE', 'ADMIN'] as const)('%s no fija la oferta', (rol) => {
+    it('sin condiciones, ve que las define el analista', async () => {
+      const p = await abrir(rol, { idEtapa: 4, idSubetapa: '4.3', estado: 'APROBADA' });
+      expect(p.texto).toContain('El analista de crédito define las condiciones.');
+      expect(p.raiz.querySelector('#am')).toBeNull();
+    });
+
+    it('con la oferta hecha, no puede ajustarla', async () => {
+      const p = await abrir(rol, ofertada);
+      expect(p.texto).toContain('Validar expediente e instrumentar');
+      expect(p.texto).not.toContain('Ajustar condiciones');
+    });
   });
 
   it('el detalle de la garantía sigue al tipo elegido', async () => {
@@ -511,6 +528,35 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
   });
 
   const firmada = { ...aprobada, contratoFirmado: true, pagareFirmado: true };
+
+  it.each([
+    [
+      { tasa: 0.0123, valor: 61.5, origen: 'OFICIAL v1', debitado: false },
+      '$61.50 (1,23 % del monto)',
+    ],
+    [
+      { tasa: 0.01, valor: 50, origen: 'SINTETICO_UAT v1', debitado: false },
+      '$50.00 (1,00 % del monto, tasa de prueba)',
+    ],
+    [
+      { tasa: null, valor: null, origen: null, debitado: false },
+      'por confirmar, la cooperativa aún no define la tasa',
+    ],
+    [{ tasa: null, valor: 61.5, origen: null, debitado: true }, '$61.50, ya debitado'],
+  ])('la oferta informa el seguro de desgravamen: %o', async (seguroDesgravamen, texto) => {
+    const p = await abrir('OPERACIONES', { ...aprobada, seguroDesgravamen });
+    expect(p.texto).toContain(`Seguro de desgravamen: ${texto}.`);
+  });
+
+  it('al desembolsar anuncia cuánto se descuenta por el seguro', async () => {
+    const seguroDesgravamen = { tasa: 0.01, valor: 50, origen: 'OFICIAL v1', debitado: false };
+    const p = await abrir('OPERACIONES', {
+      ...firmada,
+      garantiasConstituidas: true,
+      seguroDesgravamen,
+    });
+    expect(p.texto).toContain('menos el seguro de desgravamen de $50.00');
+  });
 
   it('sin garantías ni pendientes registrados pide el pendiente y no ofrece desembolsar', async () => {
     const p = await abrir('OPERACIONES', firmada);
