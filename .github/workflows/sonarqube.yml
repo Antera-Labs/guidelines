@@ -56,8 +56,6 @@ jobs:
       # generar_contratos.py escribe el mismo archivo en shared y en cada app: se
       # analizan, pero no cuentan como código duplicado.
       SONAR_SIN_DUPLICACION: "**/shared/contracts/src/index.ts,**/web-trx/src/app/nucleo/contratos.ts,**/app-socio/src/contratos.ts"
-      # Los scripts SQL/PLSQL de Oracle se analizan, pero no generan reporte de cobertura.
-      SONAR_SIN_COBERTURA: "**/database/**/*.sql"
     steps:
       - name: Sin SONAR_TOKEN
         if: env.SONAR_TOKEN == ''
@@ -195,7 +193,6 @@ jobs:
             -Dsonar.organization=${{ steps.sonar.outputs.organizacion }}
             -Dsonar.projectKey=${{ steps.sonar.outputs.clave }}
             -Dsonar.exclusions=${{ env.SONAR_EXCLUSIONES }}
-            -Dsonar.coverage.exclusions=${{ env.SONAR_SIN_COBERTURA }}
             -Dsonar.cpd.exclusions=${{ env.SONAR_SIN_DUPLICACION }}
             -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info,${{ steps.cobertura.outputs.lcov }}
             -Dsonar.python.version=3.12

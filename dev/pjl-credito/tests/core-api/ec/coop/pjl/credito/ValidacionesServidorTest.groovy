@@ -252,6 +252,7 @@ class ValidacionesServidorTest {
         BigDecimal capitalOtrasNano = 0.0G
         int versionCondicion = 2
         boolean bloqueadoSocio = false
+        final List<String> ordenBloqueos = []
         final List<Map<String, Object>> auditorias = []
 
         def bd = new Bd(null) {
@@ -265,6 +266,7 @@ class ValidacionesServidorTest {
                 }
                 if (sql.contains('FROM tb_socio WHERE id_socio = :id FOR UPDATE')) {
                     bloqueadoSocio = true
+                    ordenBloqueos << 'SOCIO'
                     return [[idSocio: 7L]]
                 }
                 if (sql.contains('FROM tb_socio')) {
@@ -274,6 +276,7 @@ class ValidacionesServidorTest {
                 }
                 if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 3L]]
                 if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
+                    if (sql.contains('FOR UPDATE')) ordenBloqueos << 'SOLICITUD'
                     return [[idSolicitud: 91L, idSocio: 7L, idProducto: 25L, idEtapa: 5, idSubetapa: '5.1',
                              estado: 'APROBADA', dictamen: 'APROBADO', idConsentimiento: 3L,
                              montoSolicitado: 300.0G, plazoMeses: 4]]
@@ -376,16 +379,21 @@ class ValidacionesServidorTest {
 
         // Con cupo disponible y versión vigente (2): acepta y audita monto, plazo, tasa y cuota
         capitalOtrasNano = 0.0G
+        ordenBloqueos.clear()
         serv.aceptarOferta(91L, 7L, 2)
+        assertEquals(['SOCIO', 'SOLICITUD'], ordenBloqueos)
         Map auditAceptar = auditorias.find { it.accion == 'ACEPTAR_OFERTA' }
         assertNotNull(auditAceptar)
         String det = auditAceptar.detalle as String
         assertTrue(det.contains('v2') && det.contains('monto=300.0') && det.contains('plazo=4')
                 && det.contains('tasa=15.60') && det.contains('cuota=77.45'), det)
 
-        // Formalización alineada: versión obsoleta → 409; si cupo conjunto excede al formalizar sin aceptación previa → 409
+        // Formalización alineada: sin versión → 422; versión obsoleta → 409; mismo orden de bloqueo (SOCIO -> SOLICITUD)
         auditorias.clear()
         bloqueadoSocio = false
+        assertEquals(422, assertThrows(ErrorNegocio) {
+            serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false])
+        }.estado.value())
         assertEquals(409, assertThrows(ErrorNegocio) {
             serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false, version: 1])
         }.estado.value())
@@ -395,7 +403,9 @@ class ValidacionesServidorTest {
         }.estado.value())
         assertTrue(bloqueadoSocio)
         capitalOtrasNano = 0.0G
+        ordenBloqueos.clear()
         serv.formalizar(91L, [contratoFirmado: false, pagareFirmado: false, version: 2])
+        assertEquals(['SOCIO', 'SOLICITUD'], ordenBloqueos)
         Map auditFormAceptar = auditorias.find { it.accion == 'ACEPTAR_OFERTA' }
         assertNotNull(auditFormAceptar)
         assertTrue((auditFormAceptar.detalle as String).contains('v2')

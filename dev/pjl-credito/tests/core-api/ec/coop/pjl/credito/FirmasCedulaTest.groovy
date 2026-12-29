@@ -60,7 +60,7 @@ class FirmasCedulaTest {
             .setControllerAdvice(new ManejoErrores()).build()
 
     private List enviar(Map cambios) {
-        Map cuerpo = [idSolicitud: 9, contratoFirmado: true, pagareFirmado: true, garantiasConstituidas: true, tipoOperacion: 'NUEVA'] + cambios
+        Map cuerpo = [idSolicitud: 9, version: 1, contratoFirmado: true, pagareFirmado: true, garantiasConstituidas: true, tipoOperacion: 'NUEVA'] + cambios
         def r = mvc.perform(post('/api/v1/formalizaciones').contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(cuerpo))).andReturn().response
         [r.status, new JsonSlurper().parseText(r.getContentAsString(StandardCharsets.UTF_8) ?: '{}')]
     }

@@ -68,6 +68,7 @@ export interface Condiciones {
 }
 export interface Formalizacion {
   idSolicitud: number;
+  version: number;
   contratoFirmado?: boolean;
   pagareFirmado?: boolean;
   firmasValidadas?: boolean;

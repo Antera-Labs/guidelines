@@ -459,6 +459,7 @@ export class Expediente {
       () =>
         this.api.post('/formalizaciones', {
           idSolicitud: this.id(),
+          version: this.exp()?.['versionOferta'],
           contratoFirmado: f.contratoFirmado,
           pagareFirmado: f.pagareFirmado,
           firmasValidadas: f.firmasValidadas,
