@@ -79,3 +79,9 @@ Quitar edad y estado civil cuesta solo 0,005 de AUC: conviene que Riesgos y Lega
 3. Ingresos, deuda y antigüedad al momento de la solicitud.
 4. Una decisión de Riesgos sobre las variables sensibles y el criterio de calibración.
 5. Validación independiente y acta de aprobación. Solo entonces se marca `apto_produccion`.
+
+## Control de la aprobación (2026-12-29, US-72)
+
+Antes bastaba con poner `apto_produccion: true` en los metadatos. Ahora scoring-ml exige además los cinco criterios cumplidos, la referencia del acta y que el archivo del modelo sea el que se validó. Si falta algo, core-api recibe `aptoProduccion = false` y en producción decide el GLM v15.
+
+Los metadatos no van firmados: quien pueda escribir en la carpeta del modelo puede falsificarlos. El control evita errores y sustituciones accidentales; el acceso a esa carpeta debe restringirse en el despliegue.

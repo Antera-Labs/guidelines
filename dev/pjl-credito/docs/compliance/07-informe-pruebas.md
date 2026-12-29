@@ -360,3 +360,15 @@ Pila Docker propia con base nueva, datos sintéticos e integraciones simuladas. 
 Los pasos 3 y 4 de `migraciones_test.sh` fallan por una causa anterior: la validación del 2026-12-15 exige 29 tablas `tb_*` y hay 30 desde que el PR #31 agregó `tb_credencial_webauthn`. Queda para Base de datos.
 
 No se repitieron Kubernetes, WAF ni DAST.
+
+## 30. Aprobación del modelo de PD (2026-12-29)
+
+US-72. Pruebas automáticas con carteras artificiales; ningún dato de la cooperativa. Resultados en [us-72](evidencias/us-72-modelo-aprobado-2026-12-29.log).
+
+| Prueba | Resultado |
+|---|---|
+| scoring-ml | 44/44 (17 nuevas) |
+| core-api, con CodeNarc y SpotBugs | 232/232 (1 nueva) |
+| Contratos y diagramas | Sin cambios |
+
+No se repitieron los E2E ni el navegador. Tampoco se evaluó una solicitud en un despliegue con el perfil de producción: exige las integraciones reales.
