@@ -223,7 +223,7 @@ export function Solicitud() {
                   <button
                     type="button"
                     className="btn btn-primario btn-bloque btn-grande"
-                    disabled={aceptar.isPending}
+                    disabled={rechazar.isPending || aceptar.isPending}
                     onClick={() => aceptar.mutate()}
                   >
                     {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
