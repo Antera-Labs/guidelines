@@ -15,6 +15,11 @@ interface Evento {
   detalle: string | null;
   fecha: string;
 }
+interface Seguro {
+  tasa: number | null;
+  valor: number | null;
+  debitado: boolean;
+}
 interface Condicion {
   montoAprobado: number;
   plazoMeses: number;
@@ -22,6 +27,8 @@ interface Condicion {
   tasaEfectiva: number;
   cuotaMensual: number;
   detalleGarantia: string;
+  /** Sin tasa vigente de la cooperativa, `tasa` y `valor` llegan en null. */
+  seguroDesgravamen?: Seguro;
   aceptadaSocio: boolean;
   contratoFirmado: boolean;
 }
@@ -115,6 +122,7 @@ export function Solicitud() {
   });
 
   const s = q.data;
+  const seguro = s?.condicion?.seguroDesgravamen;
   return (
     <div className="pagina-solicitud">
       <section className="cielo compacto">
@@ -213,10 +221,22 @@ export function Solicitud() {
                       <dd>{s.condicion.detalleGarantia}</dd>
                     </div>
                     <div>
+                      <dt>Seguro de desgravamen</dt>
+                      <dd>
+                        {seguro?.valor == null ? 'Por confirmar' : dinero(seguro.valor)}
+                        {seguro?.tasa != null && ` (${pct(seguro.tasa * 100)} del monto)`}
+                      </dd>
+                    </div>
+                    <div>
                       <dt>Total a pagar</dt>
                       <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
                     </div>
                   </dl>
+                  <p className="muted">
+                    {seguro?.valor == null
+                      ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
+                      : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
+                  </p>
                   {(aceptar.isError || rechazar.isError) && (
                     <ErrorCaja texto={mensaje(aceptar.error ?? rechazar.error)} />
                   )}

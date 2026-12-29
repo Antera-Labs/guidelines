@@ -670,6 +670,8 @@ def main() -> int:
         comprobar("Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno",
                   ev and ev[0][0] == "RAROC_COMPLETO" and ev[0][1] and ev[0][2] == "false", str(ev))
         api.llamar("PUT", f"/decisiones/{sid_p}/condiciones", t["ANALISTA"], {"justificacion": "Parámetros E2E"})
+        # CU-4.3: la oferta anuncia el seguro con la misma tasa que después debita Oracle
+        seguro = (api.llamar("GET", f"/solicitudes/{sid_p}", t["OPERACIONES"])[1] or {}).get("seguroDesgravamen") or {}
         # L. Monto Esperado: nunca más de lo aprobado (422 al formalizar) ni más del neto tras el desgravamen (422 al desembolsar)
         firma_op = {"idSolicitud": sid_p, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
         aprobado_p = float(bd.valor(f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud = {sid_p}"))
@@ -691,6 +693,11 @@ def main() -> int:
             and abs(float(f[0][2]) - (float(f[0][0]) - float(f[0][1]))) < 0.01 and f[0][3] == "1"
         comprobar("Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen "
                   "y el historial lo marca como no institucional", ok_desg, f"{st} {f}")
+        final = (api.llamar("GET", f"/solicitudes/{sid_p}", t["OPERACIONES"])[1] or {}).get("seguroDesgravamen") or {}
+        comprobar("CU-4.3 el seguro que anuncia la oferta es el que se debita al desembolsar",
+                  bool(f) and seguro.get("debitado") is False and final.get("debitado") is True
+                  and abs(float(seguro.get("valor") or -1) - float(f[0][1])) < 0.005
+                  and abs(float(final.get("valor") or -1) - float(f[0][1])) < 0.005, f"oferta {seguro} · final {final}")
     retirados = [api.llamar("PUT", f"/parametros/versiones/{i}/retiro", t["ADMIN"], {"motivo": "Fin del E2E"})[0] for i in creados.values()]
     comprobar("Parámetros: las versiones sintéticas se retiran al terminar (quedan en el historial)", retirados == [200] * len(creados), str(retirados))
     aud = bd.filas(f"""SELECT accion, COUNT(*) FROM tb_auditoria WHERE entidad = 'PAR_VALOR'
