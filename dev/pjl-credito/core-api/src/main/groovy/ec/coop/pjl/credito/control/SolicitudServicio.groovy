@@ -740,9 +740,11 @@ class SolicitudServicio {
             throw ErrorNegocio.regla('Confirma que comparaste las firmas del contrato y del pagaré con la cédula del socio.')
         }
         if (!expedienteValidado(id)) comprobarExpediente(id, s)
-        String tipo = (f.tipoOperacion ?: s.tipoOperacion ?: 'NUEVA') as String
+        String tipoAnterior = (s.tipoOperacion ?: 'NUEVA') as String
+        Long origenAnterior = s.idCreditoOrigen != null ? (s.idCreditoOrigen as Number).longValue() : null
+        String tipo = (f.tipoOperacion ?: tipoAnterior) as String
         if (!(tipo in TIPOS_OPERACION)) throw ErrorNegocio.regla('Tipo de operación no válido.')
-        Long origen = f.idCreditoOrigen != null ? f.idCreditoOrigen as Long : null
+        Long origen = f.idCreditoOrigen != null ? (f.idCreditoOrigen as Number).longValue() : null
         if (tipo != 'NUEVA') {
             if (!origen) throw ErrorNegocio.regla("La ${tipo.toLowerCase()} requiere la operación de origen (idCreditoOrigen).")
             Map cr = bd.uno('SELECT id_socio, estado FROM tb_credito WHERE id_credito = :c', [c: origen])
@@ -751,7 +753,8 @@ class SolicitudServicio {
         } else {
             origen = null
         }
-        if (!c.aceptadaSocio) {
+        boolean cambiaOperacion = tipo != tipoAnterior || origen != origenAnterior
+        if (!c.aceptadaSocio || cambiaOperacion) {
             evaluaciones?.validarCapacidadAlAceptar(id, s, c, origen)
         }
         // El neto exacto (desgravamen y saldo de origen del día) lo controla PKG_CREDITO al desembolsar

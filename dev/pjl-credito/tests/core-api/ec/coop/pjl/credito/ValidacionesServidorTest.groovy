@@ -553,4 +553,125 @@ class ValidacionesServidorTest {
         assertEquals([u: 20L], paramsVisitas)
         assertEquals(1, auditorias.count { it.accion == 'CONSULTA_VISITAS' && it.usuario == 'gestor.uno' })
     }
+
+    @Test
+    void formalizarRevalidaCapacidadSiCambiaTipoOperacionOOrigen() {
+        String tipoActual = 'NUEVA'
+        Long origenActual = null
+        boolean aceptada = false
+
+        def bd = new Bd(null) {
+            @Override
+            List<Map<String, Object>> lista(String sql, Map p = [:]) {
+                if (sql.contains('FROM v_tarifario')) {
+                    return [[idProducto: 25L, nombre: 'Nanocrédito Digital', segmento: 'MICROCREDITO',
+                             subsegmento: MotorNanocredito.SUBSEGMENTO, tasaReferencial: 15.60G,
+                             montoMinimo: 50.0G, montoMaximo: 500.0G, plazoMaximoMeses: 6,
+                             parametrosJson: MotorScoringTest.producto25().parametrosJson]]
+                }
+                if (sql.contains('FROM tb_socio WHERE id_socio = :id FOR UPDATE')) return [[idSocio: 7L]]
+                if (sql.contains('FROM tb_socio')) {
+                    return [[idSocio: 7L, cedula: CEDULA, estado: 'ACTIVO', agencia: 'Loja Centro',
+                             fechaNacimiento: LocalDate.of(1992, 6, 15), estadoCivil: 'CASADO', sexo: 'M',
+                             cargasFamiliares: 0, provincia: 'LOJA']]
+                }
+                if (sql.contains('FROM tb_credito WHERE id_credito = :c')) {
+                    return p.c == 33L ? [[idSocio: 7L, estado: 'VIGENTE']] : []
+                }
+                if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
+                    return [[idSolicitud: 91L, idSocio: 7L, idProducto: 25L, idEtapa: 5, idSubetapa: '5.1',
+                             estado: 'APROBADA', dictamen: 'APROBADO', idConsentimiento: 3L,
+                             montoSolicitado: 300.0G, plazoMeses: 4,
+                             tipoOperacion: tipoActual, idCreditoOrigen: origenActual]]
+                }
+                if (sql.contains('FROM v_bandeja_solicitudes') || sql.contains('FROM v_expediente_solicitud')) {
+                    return [[idSolicitud: 91L, estado: 'APROBADA', idSubetapa: '5.1', tipoOperacion: tipoActual]]
+                }
+                if (sql.contains('FROM tb_condicion_credito')) {
+                    return [[idSolicitud: 91L, montoAprobado: 300.0G, plazoMeses: 4, tasaNominal: 15.60G,
+                             cuotaMensual: 77.45G, aceptadaSocio: aceptada, contratoFirmado: false, version: 2]]
+                }
+                if (sql.contains("evento = 'Expediente validado'")) return [[n: 1]]
+                if (sql.contains('FROM tb_situacion_financiera')) {
+                    return [[totalIngresos: 600.0G, sueldo: 600.0G, totalEgresos: 200.0G, gastosFinancieros: 0.0G,
+                             totalActivos: 5000.0G, totalPasivos: 0.0G]]
+                }
+                if (sql.contains('FROM tb_datos_internos')) {
+                    return [[antiguedadMeses: 12, saldoAhorros: 200.0G, saldoCertificados: 0.0G, saldoPlazoFijo: 0.0G,
+                             creditosCancelados: 1, maxDiasMoraHistorico: 0, comportamiento: 'EXCELENTE']]
+                }
+                if (sql.contains('FROM tb_consulta_externa')) {
+                    return [[fuente: 'BURO_CREDITO', scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                }
+                if (sql.contains('FROM tb_actividad_economica')) {
+                    return [[condicion: 'EMPLEADO_PRIVADO', afiliacion: 'IESS', tiempoTrabajoMeses: 24]]
+                }
+                []
+            }
+
+            @Override
+            Object valor(String sql, Map p = [:]) {
+                if (sql.contains("evento = 'Expediente validado'")) return 1
+                if (sql.contains('FROM tb_credito') && sql.contains('SUM(saldo_capital)')) {
+                    return p.exCr == 33L ? 0.0G : 300.0G
+                }
+                if (sql.contains('FROM tb_credito') && sql.contains('SUM(cuota_mensual)')) {
+                    return p.c == 33L ? 250.0G : 0.0G
+                }
+                if (sql.contains('FROM tb_condicion_credito')) return 0.0G
+                if (sql.contains('MAX(tiempo_trabajo_meses)')) return 24
+                0.0G
+            }
+
+            @Override
+            int ejecutar(String sql, Map p = [:]) {
+                if (sql.contains('UPDATE tb_solicitud_credito SET tipo_operacion')) {
+                    tipoActual = p.t as String
+                    origenActual = p.o as Long
+                }
+                if (sql.contains('UPDATE tb_condicion_credito SET')) {
+                    aceptada = true
+                }
+                1
+            }
+
+            @Override
+            void avanzarEtapa(Long idSolicitud, String sub, String titulo, String detalle = null, String actor = 'Sistema', boolean visibleSocio = true) {}
+
+            @Override
+            void auditar(String usuario, String accion, String entidad, Object idEntidad, String detalle, String ip) {}
+        }
+
+        def entorno = new Entorno(new MockEnvironment().withProperty('pjl.entorno', 'uat'))
+        def parametros = new ParametroServicio(bd, entorno) {
+            @Override Map<String, Object> paraEvaluacion(Long idProducto, boolean esNano) { [:] }
+            @Override List<String> faltantesOficiales(Long idProducto, boolean esNano, boolean exigirRaroc) { [] }
+        }
+        def socios = new SocioRepositorio(bd)
+        def eval = new EvaluacionServicio(bd, new SolicitudRepositorio(bd), socios, new CatalogoRepositorio(bd),
+                new MotorScoring(new MotorScoring.Parametros()), new MotorNanocredito(), new ScoringMlCliente(''), null, new TxSinOp(), parametros, entorno)
+        def serv = new SolicitudServicio(bd, new SolicitudRepositorio(bd), socios, new CatalogoRepositorio(bd),
+                eval, null, null, null, null, null, null)
+
+        autenticar('operaciones.uno', 'OPERACIONES', 15L)
+
+        // 1. Formalizar como NOVACION sin firmar excluye crédito 33L y marca aceptada_socio = 'S'
+        serv.formalizar(91L, [version: 2, tipoOperacion: 'NOVACION', idCreditoOrigen: 33L,
+                              contratoFirmado: false, pagareFirmado: false])
+        assertTrue(aceptada)
+        assertEquals('NOVACION', tipoActual)
+        assertEquals(33L, origenActual)
+
+        // 2. Cambiar luego a NUEVA (sin origen) revalida aunque la oferta ya esté aceptada → 409
+        assertEquals(409, assertThrows(ErrorNegocio) {
+            serv.formalizar(91L, [version: 2, tipoOperacion: 'NUEVA', contratoFirmado: false, pagareFirmado: false])
+        }.estado.value())
+        assertEquals('NOVACION', tipoActual)
+        assertEquals(33L, origenActual)
+
+        // 3. Repetir con el mismo tipo y origen para registrar firmas continúa normalmente
+        serv.formalizar(91L, [version: 2, tipoOperacion: 'NOVACION', idCreditoOrigen: 33L,
+                              contratoFirmado: true, pagareFirmado: true, firmasValidadas: true])
+    }
 }
