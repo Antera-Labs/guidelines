@@ -161,8 +161,9 @@ ESQUEMAS = {
         "montoAprobado": {"type": "number"}, "plazoMeses": {"type": "integer"},
         "tipoGarantia": {"type": "string", "enum": ["SOBRE_FIRMAS", "GARANTE_PERSONAL", "HIPOTECARIA", "PRENDARIA", "AHORRO_ENCAJE"]},
         "detalleGarantia": {"type": "string"}}},
-    "Formalizacion": {"type": "object", "required": ["idSolicitud"], "properties": {
-        "idSolicitud": {"type": "integer"}, "contratoFirmado": {"type": "boolean"}, "pagareFirmado": {"type": "boolean"},
+    "Formalizacion": {"type": "object", "required": ["idSolicitud", "version"], "properties": {
+        "idSolicitud": {"type": "integer"}, "version": {"type": "integer", "minimum": 1},
+        "contratoFirmado": {"type": "boolean"}, "pagareFirmado": {"type": "boolean"},
         "firmasValidadas": {"type": "boolean", "description": "Operaciones comparó las firmas con la cédula. Obligatorio (true) si el contrato o el pagaré están firmados."},
         "garantiasConstituidas": {"type": "boolean"},
         "tipoOperacion": {"type": "string", "enum": ["NUEVA", "NOVACION", "REFINANCIAMIENTO", "REESTRUCTURACION"]},

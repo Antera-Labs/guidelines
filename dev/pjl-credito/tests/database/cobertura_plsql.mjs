@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const project = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const migrationDir = 'database/migraciones';
 const bio = '2026-12-26_biometria_webauthn_dactilar';
+const val = '2026-12-29_validaciones_datos_y_cobranza';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -16,6 +17,9 @@ const specs = [
   ['PJL_COV_SAD_VAL', '2026-12-14_sad_v2_1_0_validacion'],
   ['PJL_COV_PAR_VAL', '2026-12-14_parametros_y_bandeja_validacion'],
   ['PJL_COV_REP_VAL', '2026-12-15_reporte_diario_validacion'],
+  ['PJL_COV_VAL_MIG', val],
+  ['PJL_COV_VAL_REV', val + '_rollback'],
+  ['PJL_COV_VAL_VAL', val + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -34,6 +38,39 @@ export function describeBlock(name, path, source) {
     ddl: [`CREATE PROCEDURE ${name} AUTHID CURRENT_USER AS`, ...body, '/'].join('\n') };
 }
 
+export function describeBlocks(prefix, path, source) {
+  if (!/^[A-Z][A-Z0-9_]+$/.test(prefix)) throw new Error(`Prefijo inválido: ${prefix}`);
+  const lines = source.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
+  const blocks = [];
+  let cursor = 0;
+  while (cursor < lines.length) {
+    const start = lines.findIndex((line, i) => i >= cursor && /^DECLARE\s*$/i.test(line.trim()));
+    if (start < 0) {
+      if (lines.slice(cursor).some(l => l.trim() && !/^--/.test(l.trim()) &&
+          !/^PROMPT\b/i.test(l.trim()) && !/^EXIT$/i.test(l.trim()))) {
+        throw new Error(`Bloque PL/SQL no reconocido: ${path}`);
+      }
+      break;
+    }
+    const between = lines.slice(cursor, start);
+    if (cursor > 0 && between.some(l => l.trim() && !/^--/.test(l.trim()))) {
+      throw new Error(`Sentencia fuera de bloque PL/SQL: ${path}`);
+    }
+    const end = lines.findIndex((line, i) => i > start && line.trim() === '/');
+    if (end <= start || !/^END;\s*$/i.test(lines[end - 1].trim())) {
+      throw new Error(`Bloque PL/SQL no reconocido: ${path}`);
+    }
+    blocks.push({ offset: start, body: lines.slice(start + 1, end), lastLine: end });
+    cursor = end + 1;
+  }
+  if (!blocks.length) throw new Error(`Bloque PL/SQL no reconocido: ${path}`);
+  return blocks.map((b, i) => {
+    const name = blocks.length === 1 ? prefix : `${prefix}_${i + 1}`;
+    return { name, path, offset: b.offset, body: b.body, lastLine: b.lastLine,
+      ddl: [`CREATE PROCEDURE ${name} AUTHID CURRENT_USER AS`, ...b.body, '/'].join('\n') };
+  });
+}
+
 export function xmlCoverage(units, records) {
   const rows = new Map(units.map(u => [u.name, new Map()]));
   for (const [name, relativeLine, hits] of records) {
@@ -48,14 +85,20 @@ export function xmlCoverage(units, records) {
     const map = rows.get(name);
     map.set(line, (map.get(line) || 0) + hits);
   }
+  const byPath = new Map();
+  for (const u of units) {
+    const map = rows.get(u.name);
+    const positive = [...map.values()].filter(hits => hits > 0).length;
+    if (!positive) throw new Error(`No hay líneas ejecutadas por Oracle para ${u.path}`);
+    const merged = byPath.get(u.path) || new Map();
+    for (const [line, hits] of map.entries()) merged.set(line, (merged.get(line) || 0) + hits);
+    byPath.set(u.path, merged);
+  }
   const escape = value => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   return ['<?xml version="1.0" encoding="UTF-8"?>', '<coverage version="1">',
-    ...units.flatMap(u => {
-      const map = rows.get(u.name);
-      const positive = [...map.values()].filter(hits => hits > 0).length;
-      if (!positive) throw new Error(`No hay líneas ejecutadas por Oracle para ${u.path}`);
+    ...[...byPath.entries()].flatMap(([path, map]) => {
       const lines = [...map.entries()].sort(([a], [b]) => a - b);
-      return [`  <file path="${escape(u.path)}">`,
+      return [`  <file path="${escape(path)}">`,
         ...lines.map(([line, hits]) => `    <lineToCover lineNumber="${line}" covered="${hits > 0}"/>`),
         '  </file>'];
     }), '</coverage>', ''].join('\n');
@@ -106,9 +149,9 @@ function main() {
     }
     return result;
   };
-  const units = specs.map(([name, filename]) => {
+  const units = specs.flatMap(([name, filename]) => {
     const file = `${migrationDir}/${filename}.sql`;
-    return describeBlock(name, `dev/pjl-credito/${file}`, readFileSync(resolve(project, file), 'utf8'));
+    return describeBlocks(name, `dev/pjl-credito/${file}`, readFileSync(resolve(project, file), 'utf8'));
   });
   const resume = process.env.PJL_COBERTURA_REANUDAR === 'SI';
   const allowedUnits = units.map(u => "'" + u.name + "'").join(',');
@@ -150,7 +193,7 @@ DECLARE n NUMBER; BEGIN
 END;
 /`, { setup: true });
   }
-  for (const unit of units) {
+  const compileUnit = unit => {
     const ddl = resume ? unit.ddl.replace(/^CREATE PROCEDURE /, 'CREATE OR REPLACE PROCEDURE ') : unit.ddl;
     sql(`ALTER SESSION SET PLSQL_CODE_TYPE=INTERPRETED;
 ALTER SESSION SET PLSQL_OPTIMIZE_LEVEL=0;
@@ -168,6 +211,10 @@ SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767 TRIMSPOOL ON
 SELECT 'SRC|' || line || '|' || RTRIM(text,CHR(13)||CHR(10)) FROM user_source
  WHERE name = '${unit.name}' AND type = 'PROCEDURE' ORDER BY line;`);
     verifySourceOutput(unit, src);
+  };
+  const deferred = new Set(['PJL_COV_VAL_MIG_2']);
+  for (const unit of units) {
+    if (!deferred.has(unit.name)) compileUnit(unit);
   }
   const temp = `/tmp/pjl-al69-cov-${sessionId}`;
   call('docker', ['exec', container, 'mkdir', '-p', temp]);
@@ -193,8 +240,8 @@ END;
 `;
   }
   try {
-    // Ejecutar las seis unidades con la misma regresión funcional; el fallo
-    // previsto ORA-20910 se propaga tras guardar las mediciones de ese caso.
+    // Ejecutar las unidades con su regresión funcional; el fallo previsto
+    // ORA-20910 se propaga tras guardar las mediciones de ese caso.
     for (let i = 0; i < 3; i++) {
       const suffix = ['', '_rollback', '_validacion'][i];
       call('docker', ['exec', '-i', container, 'sh', '-c', 'cat > "$1"', 'sh',
@@ -202,7 +249,28 @@ END;
     }
     console.log(call(bash, ['tests/database/biometria_migracion_test.sh', container], undefined,
       { ...process.env, PJL_BIOMETRIA_SCRIPT_PREFIX: `${temp}/biometria` }));
-    for (const unit of units.slice(3)) console.log(sql(profiled(unit)));
+    const byName = new Map(units.map(u => [u.name, u]));
+    for (const name of ['PJL_COV_SAD_VAL', 'PJL_COV_PAR_VAL', 'PJL_COV_REP_VAL']) {
+      console.log(sql(profiled(byName.get(name))));
+    }
+    // Migración 2026-12-29: primero crea BK_SIT_NEGATIVOS (bloque 1) para poder
+    // compilar y perfilar el bloque 2 sobre una base sin tabla previa.
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_1'))));
+    compileUnit(byName.get('PJL_COV_VAL_MIG_2'));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_REV'))));
+    console.log(sql(`UPDATE tb_situacion_financiera SET otros_pasivos = -0.01 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;`));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_1'))));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_2'))));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_VAL'))));
+    console.log(sql(`UPDATE tb_situacion_financiera SET bancos = bancos + 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;`));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_REV'))));
+    console.log(sql(`UPDATE tb_situacion_financiera SET bancos = bancos - 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;`));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_1'))));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_2'))));
+    console.log(sql(profiled(byName.get('PJL_COV_VAL_VAL'))));
     const names = units.map(u => "'" + u.name + "'").join(',');
     const raw = sql(`SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767
 SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0))

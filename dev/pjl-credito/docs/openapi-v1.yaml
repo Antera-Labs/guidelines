@@ -2936,9 +2936,13 @@ components:
       type: "object"
       required:
         - "idSolicitud"
+        - "version"
       properties:
         idSolicitud:
           type: "integer"
+        version:
+          type: "integer"
+          minimum: 1
         contratoFirmado:
           type: "boolean"
         pagareFirmado:

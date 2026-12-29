@@ -719,17 +719,21 @@ class SolicitudServicio {
      */
     @Transactional
     Map formalizar(Long id, Map f) {
+        if (f.version == null) {
+            throw ErrorNegocio.regla('Indica la versión de la oferta que deseas formalizar.')
+        }
+        int versionEnviada = entero(f.version, 'versión')
+        if (socios) {
+            Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
+            if (idSocio != null) socios.bloquear(idSocio)
+        }
         Map s = repo.bloquear(id)
-        socios?.bloquear(s.idSocio as Long)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
         int versionActual = ((c.version ?: 1) as Number).intValue()
-        if (f.version != null) {
-            int versionEnviada = entero(f.version, 'versión')
-            if (versionActual != versionEnviada) {
-                throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de formalizar.')
-            }
+        if (versionActual != versionEnviada) {
+            throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de formalizar.')
         }
         boolean firmado = f.contratoFirmado || f.pagareFirmado
         if (firmado && f.firmasValidadas != true) {

@@ -88,7 +88,7 @@ SELECT b.*,
        ev.ingreso_mensual, ev.gasto_mensual, ev.cuota_propuesta, ev.cuotas_sfn, ev.nivel_endeudamiento, ev.flujo_disponible,
        ev.modelo, CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.punto_corte END AS punto_corte, ev.factores_json AS factores, ev.detalle AS detalle_evaluacion, ev.fecha_evaluacion,
        -- Condiciones y formalización
-       cc.plazo_meses AS plazo_aprobado, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
+       cc.plazo_meses AS plazo_aprobado, cc.version AS version_oferta, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
        cc.aceptada_socio, cc.fecha_aceptacion, cc.contrato_firmado, cc.pagare_firmado, cc.garantias_constituidas,
        cc.pendientes_garantia, cc.monto_esperado, cc.legalizado_por, cc.fecha_legalizacion, s.id_credito_origen,
        cr.id_credito,

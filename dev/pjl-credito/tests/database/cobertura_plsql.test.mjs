@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { describeBlock, xmlCoverage, verifySourceOutput } from './cobertura_plsql.mjs';
+import { describeBlock, describeBlocks, xmlCoverage, verifySourceOutput } from './cobertura_plsql.mjs';
 
 const sql = '-- comentario\r\nWHENEVER SQLERROR EXIT SQL.SQLCODE\r\nDECLARE\r\n  n NUMBER;\r\nBEGIN\r\n  n := 1;\r\nEND;\r\n/\r\nPROMPT OK\r\n';
 const unit = describeBlock('PJL_COV_TEST', 'dev/producto/a.sql', sql);
@@ -55,4 +55,28 @@ test('los seis archivos reales son bloques únicos que se pueden mapear sin camb
     assert.equal(actual.body.length, actual.lastLine - actual.offset - 1);
     assert.match(actual.body.join('\n'), /END;/);
   }
+});
+
+test('describeBlocks soporta múltiples bloques PL/SQL y fusiona la cobertura por archivo', () => {
+  const multi = '-- encabezado\nWHENEVER SQLERROR EXIT SQL.SQLCODE\nDECLARE\n  a NUMBER;\nBEGIN\n  a := 1;\nEND;\n/\nDECLARE\n  b NUMBER;\nBEGIN\n  b := 2;\nEND;\n/\nPROMPT OK\n';
+  const units = describeBlocks('PJL_COV_MULTI', 'dev/producto/multi.sql', multi);
+  assert.equal(units.length, 2);
+  assert.equal(units[0].name, 'PJL_COV_MULTI_1');
+  assert.equal(units[1].name, 'PJL_COV_MULTI_2');
+  const xml = xmlCoverage(units, [
+    ['PJL_COV_MULTI_1', 4, 1],
+    ['PJL_COV_MULTI_2', 4, 2],
+  ]);
+  assert.equal(xml.match(/<file path="dev\/producto\/multi\.sql">/g)?.length, 1);
+  assert.match(xml, /<lineToCover lineNumber="6" covered="true"\/>/);
+  assert.match(xml, /<lineToCover lineNumber="12" covered="true"\/>/);
+});
+
+test('la migración 2026-12-29 se descompone en dos bloques y sus scripts auxiliares en uno', () => {
+  const mig = readFileSync(new URL('../../database/migraciones/2026-12-29_validaciones_datos_y_cobranza.sql', import.meta.url), 'utf8');
+  const rev = readFileSync(new URL('../../database/migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql', import.meta.url), 'utf8');
+  const val = readFileSync(new URL('../../database/migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql', import.meta.url), 'utf8');
+  assert.equal(describeBlocks('PJL_COV_VAL_MIG', 'mig.sql', mig).length, 2);
+  assert.equal(describeBlocks('PJL_COV_VAL_REV', 'rev.sql', rev).length, 1);
+  assert.equal(describeBlocks('PJL_COV_VAL_VAL', 'val.sql', val).length, 1);
 });

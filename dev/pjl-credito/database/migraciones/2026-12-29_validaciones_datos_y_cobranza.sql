@@ -1,11 +1,13 @@
 -- =====================================================================
 --  2026-12-29 · Validaciones de importes, versión de oferta y seguimiento de alertas
---  1) Respalda en BK_SIT_NEGATIVOS eventuales filas con importes negativos en tb_situacion_financiera,
---     las normaliza a 0 y agrega ck_sit_no_negativo.
+--  1) Crea BK_SIT_NEGATIVOS (bloque previo) para respaldar eventuales filas con importes
+--     negativos en tb_situacion_financiera, normaliza a 0 y agrega ck_sit_no_negativo.
 --  2) Agrega columna version (DEFAULT 1) en tb_condicion_credito.
 --  3) Agrega columnas atendida_por y fecha_atencion en tb_alerta_cartera.
---  Idempotente. Después: 2026-12-29_validaciones_datos_y_cobranza_validacion.sql
+--  Idempotente. Después: 04_vistas.sql y 2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 --  Reversión: 2026-12-29_validaciones_datos_y_cobranza_rollback.sql
+--  Conservación: conservar BK_SIT_NEGATIVOS como máximo 30 días tras validar en producción
+--  y luego eliminarla con DROP TABLE bk_sit_negativos PURGE;
 -- =====================================================================
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE
@@ -22,7 +24,11 @@ BEGIN
         FROM tb_situacion_financiera
        WHERE 1 = 0';
   END IF;
-
+END;
+/
+DECLARE
+  n NUMBER;
+BEGIN
   INSERT INTO bk_sit_negativos (
     id_solicitud, efectivo, bancos, mobiliario, vehiculos, bienes_inmuebles, cuentas_por_cobrar, otros_activos,
     cuentas_por_pagar, deudas_sfn_microcredito, deudas_sfn_consumo, deudas_sfn_comercial, deudas_sfn_vivienda,

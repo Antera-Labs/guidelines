@@ -79,8 +79,24 @@ COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 SELECT COUNT(*) respaldo FROM bk_sit_negativos;
 SELECT COUNT(*) negativos FROM tb_situacion_financiera WHERE otros_pasivos < 0;" 0
-paso "22. Validaciones 2026-12-29: reversión restaura importe original y limpia respaldo" "@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
-SELECT COUNT(*) restaurados FROM tb_situacion_financiera WHERE otros_pasivos = -0.01;
+paso "22. Validaciones 2026-12-29: reversión restaura solo columnas negativas, preserva ediciones posteriores y limpia respaldo" "UPDATE tb_situacion_financiera SET bancos = bancos + 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;
+@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
+DECLARE
+  v_pasivos NUMBER;
+  v_bancos  NUMBER;
+  v_bk      NUMBER;
+BEGIN
+  SELECT sf.otros_pasivos, sf.bancos, b.bancos INTO v_pasivos, v_bancos, v_bk
+    FROM tb_situacion_financiera sf
+    JOIN bk_sit_negativos b ON b.id_solicitud = sf.id_solicitud
+   WHERE sf.id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+  IF v_pasivos <> -0.01 THEN RAISE_APPLICATION_ERROR(-20915, 'No restauró otros_pasivos negativo'); END IF;
+  IF v_bancos <> v_bk + 100 THEN RAISE_APPLICATION_ERROR(-20916, 'La reversión sobrescribió bancos modificado'); END IF;
+END;
+/
+UPDATE tb_situacion_financiera SET bancos = bancos - 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 DROP TABLE bk_sit_negativos PURGE;" 0
