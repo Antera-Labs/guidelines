@@ -471,6 +471,7 @@ function Documentos({
               <button
                 type="button"
                 className="btn btn-chico"
+                aria-label={`${subiendo === d.tipo ? 'Subiendo' : 'Subir'} ${d.texto}`}
                 disabled={!!subiendo}
                 onClick={() => entradas.current[d.tipo]?.click()}
               >
