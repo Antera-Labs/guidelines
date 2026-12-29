@@ -26,35 +26,50 @@ DECLARE
   END;
 BEGIN
   -- Comprobar TODOS los datos antes de ejecutar DDL (que confirma implícitamente).
-  -- SQL literal y condicional: compila aunque el delta aún no exista.
-  IF hay_tabla('TB_CREDENCIAL_WEBAUTHN') THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_credencial_webauthn' INTO n;
-    exige_sin_datos(n, 'TB_CREDENCIAL_WEBAUTHN');
-  END IF;
-  IF hay_tabla('INT_RETO_WEBAUTHN') THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM int_reto_webauthn' INTO n;
-    exige_sin_datos(n, 'INT_RETO_WEBAUTHN');
-  END IF;
-  IF hay_columna('TB_CONSENTIMIENTO_LOPDP','VERIFICADO_BIOMETRIA') THEN
-    EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE verificado_biometria <> 'N' OR verificado_biometria IS NULL~' INTO n;
-    exige_sin_datos(n, 'VERIFICADO_BIOMETRIA');
-  END IF;
-  IF hay_columna('TB_CONSENTIMIENTO_LOPDP','METODO_VERIFICACION') THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE metodo_verificacion IS NOT NULL' INTO n;
-    exige_sin_datos(n, 'METODO_VERIFICACION');
-  END IF;
-  IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_VALIDADO') THEN
-    EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_validado <> 'N' OR codigo_dactilar_validado IS NULL~' INTO n;
-    exige_sin_datos(n, 'CODIGO_DACTILAR_VALIDADO');
-  END IF;
-  IF hay_columna('TB_VALIDACION_KYC','CODIGO_DACTILAR_HASH') THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL' INTO n;
-    exige_sin_datos(n, 'CODIGO_DACTILAR_HASH');
-  END IF;
-  IF hay_columna('TB_VALIDACION_KYC','METODO_BIOMETRICO_DISPOSITIVO') THEN
-    EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE metodo_biometrico_dispositivo IS NOT NULL' INTO n;
-    exige_sin_datos(n, 'METODO_BIOMETRICO_DISPOSITIVO');
-  END IF;
+  -- La lista cerrada del diccionario identifica los objetos presentes; no se
+  -- utiliza para construir SQL. Cada consulta sigue siendo una sentencia literal.
+  FOR objetivo IN (
+    SELECT CASE table_name WHEN 'TB_CREDENCIAL_WEBAUTHN' THEN 1 ELSE 2 END AS orden,
+           table_name AS nombre
+      FROM user_tables
+     WHERE table_name IN ('TB_CREDENCIAL_WEBAUTHN','INT_RETO_WEBAUTHN')
+    UNION ALL
+    SELECT CASE column_name
+             WHEN 'VERIFICADO_BIOMETRIA' THEN 3
+             WHEN 'METODO_VERIFICACION' THEN 4
+             WHEN 'CODIGO_DACTILAR_VALIDADO' THEN 5
+             WHEN 'CODIGO_DACTILAR_HASH' THEN 6
+             ELSE 7
+           END AS orden, column_name AS nombre
+      FROM user_tab_columns
+     WHERE (table_name, column_name) IN (
+       ('TB_CONSENTIMIENTO_LOPDP','VERIFICADO_BIOMETRIA'),
+       ('TB_CONSENTIMIENTO_LOPDP','METODO_VERIFICACION'),
+       ('TB_VALIDACION_KYC','CODIGO_DACTILAR_VALIDADO'),
+       ('TB_VALIDACION_KYC','CODIGO_DACTILAR_HASH'),
+       ('TB_VALIDACION_KYC','METODO_BIOMETRICO_DISPOSITIVO'))
+    ORDER BY orden
+  ) LOOP
+    CASE objetivo.nombre
+      WHEN 'TB_CREDENCIAL_WEBAUTHN' THEN
+        EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_credencial_webauthn' INTO n;
+      WHEN 'INT_RETO_WEBAUTHN' THEN
+        EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM int_reto_webauthn' INTO n;
+      WHEN 'VERIFICADO_BIOMETRIA' THEN
+        EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE verificado_biometria <> 'N' OR verificado_biometria IS NULL~' INTO n;
+      WHEN 'METODO_VERIFICACION' THEN
+        EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE metodo_verificacion IS NOT NULL' INTO n;
+      WHEN 'CODIGO_DACTILAR_VALIDADO' THEN
+        EXECUTE IMMEDIATE q'~SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_validado <> 'N' OR codigo_dactilar_validado IS NULL~' INTO n;
+      WHEN 'CODIGO_DACTILAR_HASH' THEN
+        EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL' INTO n;
+      WHEN 'METODO_BIOMETRICO_DISPOSITIVO' THEN
+        EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE metodo_biometrico_dispositivo IS NOT NULL' INTO n;
+      ELSE
+        RAISE_APPLICATION_ERROR(-20913, 'Objeto inesperado en la protección de reversión');
+    END CASE;
+    exige_sin_datos(n, objetivo.nombre);
+  END LOOP;
 
   IF hay_tabla('INT_RETO_WEBAUTHN') THEN EXECUTE IMMEDIATE 'DROP TABLE int_reto_webauthn'; END IF;
   IF hay_tabla('TB_CREDENCIAL_WEBAUTHN') THEN EXECUTE IMMEDIATE 'DROP TABLE tb_credencial_webauthn'; END IF;
