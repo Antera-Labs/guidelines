@@ -467,7 +467,13 @@ describe('seguimiento de la solicitud', () => {
     ],
     ...cambios,
   });
-  const CONDICION = { montoAprobado: 800, plazoMeses: 10, cuotaMensual: 90, tasaNominal: 15, version: 1 };
+  const CONDICION = {
+    montoAprobado: 800,
+    plazoMeses: 10,
+    cuotaMensual: 90,
+    tasaNominal: 15,
+    version: 1,
+  };
   const abrir = (cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
     App.abrir('/solicitudes/9', { 'GET /movil/solicitudes/9': solicitud(cambios), ...mas });
 
