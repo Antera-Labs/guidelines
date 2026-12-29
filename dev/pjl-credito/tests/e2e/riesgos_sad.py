@@ -4,6 +4,7 @@ Complementa tests/e2e/flujo_sad.py. Además de los códigos HTTP comprueba en Or
 los estados, los efectos laterales y la auditoría:
 
   A. Autorización vertical (rol × endpoint) y tokens manipulados (firma alterada, alg=none) → 401/403
+     Recuperación de la clave (US-02): enlace leído del correo, un solo uso, vencimiento, límites y auditoría
   B. Autorización horizontal: el socio no lee ni paga recursos de otro socio, y no queda pago en tb_pago
   C. CU-6.2 cobranza preventiva, temprana y judicial: asignación, gestor ajeno (403), validaciones (422),
      ejecución, doble ejecución (409), DEMANDA → crédito JUDICIAL, alertas atendidas y tb_auditoria
@@ -43,10 +44,12 @@ import concurrent.futures as cf
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -172,6 +175,85 @@ def eventos_esb(api: Api, base: str, espacio: str | None, subject: int) -> tuple
     return 200, sorted(eventos, key=lambda e: e.get("time") or "")
 
 
+def probar_recuperacion(api: Api, bd: Oracle, buzon: str | None, usuario: str, otro: str) -> None:
+    """US-02 con Oracle y, si hay buzón, con el enlace que llega por correo (el token real no está en ninguna otra parte)."""
+    def pedir(u: str) -> tuple[int, dict]:
+        return api.llamar("POST", "/auth/recuperar", cuerpo={"usuario": u})
+
+    def restablecer(ficha: str, nueva: str) -> int:
+        return api.llamar("POST", "/auth/recuperar/restablecer", cuerpo={"token": ficha, "clave": nueva})[0]
+
+    def correos(asunto: str) -> list[dict]:
+        st, r = api.llamar("GET", f"{buzon}/api/v1/search?query={urllib.parse.quote(f'to:{correo}')}")
+        if st != 200:
+            raise RuntimeError(f"Mailpit no responde en {buzon}: {st}")
+        return [m for m in r["messages"] if asunto in m["Subject"]]
+
+    def desde_marca(condicion: str) -> int:
+        return int(bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE id_auditoria > {marca} AND {condicion}"))
+
+    pedidos = "'RECUPERAR_CLAVE_SOLICITUD','RECUPERAR_CLAVE_SIN_CUENTA','RECUPERAR_CLAVE_LIMITE'"
+    previos = int(bd.valor(f"""SELECT COUNT(*) FROM tb_auditoria WHERE accion IN ({pedidos})
+                                AND fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE')"""))
+    if previos:   # la bitácora no se borra: otra ejecución reciente ya gastó parte de los 10 pedidos de esta IP
+        omitir("Recuperación de la clave", f"hay {previos} pedidos en los últimos 15 minutos; repite más tarde")
+        return
+    marca = bd.valor("SELECT NVL(MAX(id_auditoria), 0) FROM tb_auditoria")
+    correo = bd.valor(f"SELECT correo FROM tb_usuario WHERE usuario = '{usuario}'")
+    original = bd.valor(f"SELECT clave_hash FROM tb_usuario WHERE usuario = '{usuario}'")
+    enlaces = "FROM tb_recuperacion_clave WHERE id_usuario = (SELECT id_usuario FROM tb_usuario WHERE usuario = '{}')"
+    bd.ejecutar(f"DELETE {enlaces.format(usuario)};\nDELETE {enlaces.format(otro)};")
+
+    antes = len(correos("Restablece tu clave")) if buzon else 0
+    real, falsa = pedir(usuario), pedir("no-existe-e2e")
+    comprobar("Recuperar: una cuenta inexistente recibe la misma respuesta que una real", real == falsa and real[0] == 202, f"{real} {falsa}")
+    if buzon:
+        llego = esperar(lambda: len(correos("Restablece tu clave")) > antes, 20, 0.5)
+        texto = api.llamar("GET", f"{buzon}/api/v1/message/{correos('Restablece tu clave')[0]['ID']}")[1]["Text"] if llego else ""
+        hallado = re.search(r"/restablecer#token=([\w-]{43})", texto)
+        ficha = hallado.group(1) if hallado else ""
+        comprobar("Recuperar: el enlace llega al correo registrado", bool(ficha), "sin enlace" if not ficha else "")
+        guardado = bd.filas(f"SELECT hash_token, ROUND((CAST(expira AS DATE) - CAST(fecha_solicitud AS DATE)) * 1440) {enlaces.format(usuario)}")
+        comprobar("Recuperar: Oracle guarda solo el SHA-256 y el enlace vence en 30 minutos",
+                  guardado == [[hashlib.sha256(ficha.encode()).hexdigest(), "30"]], f"{len(guardado)} fila(s)")
+        avisos = len(correos("se cambió"))
+        st_ver, ver = api.llamar("POST", "/auth/recuperar/verificar", cuerpo={"token": ficha})
+        st_debil, st_ok, st_rep = restablecer(ficha, "corta1"), restablecer(ficha, "Otra-clave-2026"), restablecer(ficha, "Otra-mas-2026")
+        st_nueva, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": usuario, "clave": "Otra-clave-2026", "app": "web"})
+        bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{usuario}';")
+        comprobar("Recuperar: clave débil 422, cambio 200, el mismo enlace otra vez 410 y se entra con la nueva",
+                  (st_ver, ver.get("valido"), st_debil, st_ok, st_rep, st_nueva) == (200, True, 422, 200, 410, 200),
+                  f"{st_ver} {st_debil} {st_ok} {st_rep} {st_nueva}")
+        comprobar("Recuperar: llega el aviso de que la clave cambió", esperar(lambda: len(correos("se cambió")) > avisos, 20, 0.5))
+        n = desde_marca(f"usuario = '{usuario}' AND accion IN ('RECUPERAR_CLAVE_SOLICITUD','RECUPERAR_CLAVE_ENLACE_ABIERTO','RESTABLECER_CLAVE')")
+        n_rep = desde_marca(f"usuario = '{usuario}' AND accion = 'RECUPERAR_CLAVE_ENLACE_RECHAZADO' AND detalle LIKE 'Enlace usado%'")
+        comprobar("Recuperar: pedido, apertura, cambio y rechazo del enlace usado quedan en tb_auditoria", (n, n_rep) == (3, 1), f"{n} {n_rep}")
+        n = desde_marca(f"INSTR(detalle, '{ficha}') > 0") if ficha else -1
+        comprobar("Recuperar: la bitácora no contiene el token", n == 0, str(n))
+    else:
+        omitir("Recuperar la clave con el enlace del correo", "el entorno no tiene SMTP (--sin-correo)")
+
+    vencida = b64url(os.urandom(32))
+    bd.ejecutar(f"""INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira, fecha_solicitud)
+                    SELECT id_usuario, '{hashlib.sha256(vencida.encode()).hexdigest()}', LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE'),
+                           LOCALTIMESTAMP - NUMTODSINTERVAL(31, 'MINUTE') FROM tb_usuario WHERE usuario = '{usuario}';""")
+    st = restablecer(vencida, "Otra-clave-2026")
+    n = desde_marca(f"usuario = '{usuario}' AND accion = 'RECUPERAR_CLAVE_ENLACE_RECHAZADO' AND detalle = 'Enlace vencido'")
+    igual = bd.valor(f"SELECT clave_hash FROM tb_usuario WHERE usuario = '{usuario}'") == original
+    comprobar("Recuperar: un enlace vencido no cambia la clave (410) y el rechazo queda registrado", (st, n, igual) == (410, 1, True), f"{st} {n} {igual}")
+
+    with cf.ThreadPoolExecutor(6) as ex:
+        sts = [st for st, _ in ex.map(pedir, [otro] * 6)]
+    total, vivos = bd.filas(f"SELECT COUNT(*), COUNT(CASE WHEN usado IS NULL THEN 1 END) {enlaces.format(otro)}")[0]
+    n = desde_marca(f"usuario = '{otro}' AND accion = 'RECUPERAR_CLAVE_LIMITE'")
+    comprobar("Recuperar: seis pedidos a la vez crean tres enlaces, solo uno vigente, y responden lo mismo",
+              (sts, total, vivos, n) == ([202] * 6, "3", "1", 3), f"{sts} enlaces={total} vigentes={vivos} limitados={n}")
+
+    sts = [pedir("no-existe-e2e")[0] for _ in range(3)]   # 8 pedidos hasta aquí: el tercero es el 11.º de la IP
+    n, n_ip = desde_marca(f"accion IN ({pedidos})"), desde_marca("accion = 'RECUPERAR_CLAVE_LIMITE_IP'")
+    comprobar("Recuperar: el pedido 11 de la misma IP se descarta con la misma respuesta", (sts, n, n_ip) == ([202] * 3, 10, 1), f"{sts} {n} {n_ip}")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
@@ -187,6 +269,7 @@ def main() -> int:
                     help="falla si alguna sección queda OMITIDA (CI y evidencias: ninguna prueba se salta por accidente)")
     ap.add_argument("--sin-correo", action="store_true",
                     help="el entorno no tiene SMTP (kind): el aviso de bloqueo no sale y su enlace debe quedar anulado")
+    ap.add_argument("--correo", default="http://localhost:8025", help="Mailpit: de ahí se lee el enlace para recuperar la clave")
     ap.add_argument("--programador-rapido", action="store_true",
                     help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
     a = ap.parse_args()
@@ -283,6 +366,7 @@ def main() -> int:
     st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": "Otra-clave-2026", "app": "web"})
     bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{victima}';")
     comprobar("Restablecer la clave desbloquea la cuenta: entra con la nueva → 200", (st_res, st) == (200, 200), f"{st_res} {st}")
+    probar_recuperacion(api, bd, None if a.sin_correo else a.correo.rstrip("/"), usuarios["RIESGO"], usuarios["OPERACIONES"])
     # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
     cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
     for _ in range(2):
