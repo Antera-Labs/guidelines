@@ -344,13 +344,13 @@ Pila Docker propia con base nueva, código de `staging` (PR #18 incluido), datos
 
 La prueba anterior (21/21) no veía tres defectos, ya corregidos: el WAF rechazaba claves legítimas con `;`, `$(` o `../`; su log guardaba el JWT de las peticiones registradas y fragmentos de esas claves; y `//actuator` o `/actuator;x=1` esquivaban la regla de rutas internas, aunque el gateway respondía 404. El job de integración del CI repite ahora estas pruebas.
 
-## 29. Validación de identidad, KYC (2026-12-28)
+## 29. Validación de identidad, KYC (2026-12-28 y 29)
 
-Pila Docker propia con base nueva, datos sintéticos e integraciones simuladas. Todo en [us-02-kyc](evidencias/us-02-kyc-2026-12-28.log).
+Pila Docker propia con base nueva, datos sintéticos e integraciones simuladas. Resultados del [29/12](evidencias/us-02-kyc-2026-12-29.log), con staging integrado y el KYC sin transacción durante las consultas externas. El navegador y scoring-ml son del [28/12](evidencias/us-02-kyc-2026-12-28.log).
 
 | Prueba | Resultado |
 |---|---|
-| core-api, con CodeNarc y SpotBugs | 213/213 (12 nuevas) |
+| core-api, con CodeNarc y SpotBugs | 231/231 (16 del KYC) |
 | web-trx · app-socio · scoring-ml | 83/83 · 40/40 · 27/27 |
 | E2E CU-01 a CU-06 | 46/46 |
 | E2E de riesgo | 142/142 (7 nuevas), 0 omitidas |

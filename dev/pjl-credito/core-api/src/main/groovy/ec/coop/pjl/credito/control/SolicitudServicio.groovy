@@ -264,25 +264,40 @@ class SolicitudServicio {
     }
 
     // ================================================================ 1.2 Validación de identidad (KYC)
-    @Transactional
+    /**
+     * CU-1.2: el Registro Civil y las listas se consultan fuera de toda transacción, para no retener una conexión del pool
+     * ni la fila de la solicitud mientras responden. Al guardar se vuelven a revisar el estado y los intentos.
+     */
     Map validarIdentidad(Long id, Map datos = [:]) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        // Solo un KYC aprobado llega a 1.3: repetirlo volvería a consultar y podría degradar el resultado
-        if (idx(s.idSubetapa as String) >= idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
-
-        // OWASP A06 / ADR 0009: el límite y el formato se revisan antes de consultar a los servicios externos
-        if (intentosDactilarAgotados(id)) throw dactilarInvalido(DACTILAR_AGOTADO)
         String codigoEnviado = (datos?.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
-        if (!codigoEnviado || !BiometriaWebAuthnServicio.formatoCodigoDactilarValido(codigoEnviado)) {
-            throw dactilarInvalido('Ingresa el código dactilar válido de 10 caracteres alfanuméricos del reverso de tu cédula.')
+        String cedula = enTransaccion {
+            Map s = bloquearSinKyc(id)
+            // OWASP A06 / ADR 0009: el límite y el formato se revisan antes de consultar a los servicios externos
+            if (intentosDactilarAgotados(id)) throw dactilarInvalido(DACTILAR_AGOTADO)
+            if (!codigoEnviado || !BiometriaWebAuthnServicio.formatoCodigoDactilarValido(codigoEnviado)) {
+                throw dactilarInvalido('Ingresa el código dactilar válido de 10 caracteres alfanuméricos del reverso de tu cédula.')
+            }
+            socios.porId(s.idSocio as Long).cedula
         }
-        Map socio = socios.porId(s.idSocio as Long)
-        String cedula = socio.cedula
-
-        // CU-1.2 (SAD v12 / ADR 0009): cédula vigente, datos civiles y código dactilar (filtro knock-out) contra el Registro Civil
         Map rc = externos.registroCivil(cedula) ?: [:]
         Map listas = externos.listasRestrictivas(cedula) ?: [:]
+        Map r = enTransaccion { guardarIdentidad(id, codigoEnviado, rc, listas) }
+        // El fallo ya quedó confirmado en la bitácora: el error se lanza después para que no lo revierta
+        if (r.error) throw (ErrorNegocio) r.error
+        r
+    }
+
+    /** Solo un KYC aprobado llega a 1.3: repetirlo volvería a consultar y podría degradar el resultado. */
+    private Map bloquearSinKyc(Long id) {
+        Map s = repo.bloquear(id)
+        exigirEstado(s, 'EN_PROCESO')
+        if (idx(s.idSubetapa as String) >= idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
+        s
+    }
+
+    private Map guardarIdentidad(Long id, String codigoEnviado, Map rc, Map listas) {
+        Map socio = socios.porId(bloquearSinKyc(id).idSocio as Long)
+        // CU-1.2 (SAD v12 / ADR 0009): cédula vigente, datos civiles y código dactilar (filtro knock-out) contra el Registro Civil
         boolean cedulaOk = rc.estadoCedula == 'VIGENTE'
         LocalDate nacimientoRc = rc.fechaNacimiento ? LocalDate.parse(rc.fechaNacimiento as String) : null
         boolean nombreOk = Cedula.mismoNombre(rc.nombre as String, "${socio.apellidoPaterno ?: ''} ${socio.apellidoMaterno ?: ''} ${socio.nombres ?: ''}")
@@ -292,16 +307,19 @@ class SolicitudServicio {
         boolean dactilarOk = codigoEsperado && codigoEnviado == codigoEsperado
         boolean listasOk = ['uafe', 'ofac', 'onu'].every { listas[it] == 'SATISFACTORIO' }
         // PLA/FT es independiente del código: con coincidencia se bloquea aunque el código falle o el Registro Civil no lo entregue
+        // Envíos simultáneos: otro pudo agotar los intentos durante la consulta
+        if (listasOk && intentosDactilarAgotados(id)) throw dactilarInvalido(DACTILAR_AGOTADO)
         if (listasOk && !codigoEsperado) {
-            registrarAuditoriaKycFallo('KYC_RC_SIN_DACTILAR', id, 'Registro Civil no devolvió código dactilar')
-            throw new ErrorNegocio(HttpStatus.BAD_GATEWAY, 'SERVICIO_NO_DISPONIBLE',
-                    'El Registro Civil no devolvió el código dactilar del titular. Intenta nuevamente más tarde.')
+            bd.auditar(UsuarioActual.usuario(), 'KYC_RC_SIN_DACTILAR', 'SOLICITUD', id, 'Registro Civil no devolvió código dactilar', UsuarioActual.ip())
+            return [error: new ErrorNegocio(HttpStatus.BAD_GATEWAY, 'SERVICIO_NO_DISPONIBLE',
+                    'El Registro Civil no devolvió el código dactilar del titular. Intenta nuevamente más tarde.')]
         }
         if (listasOk && !dactilarOk) {
-            // Permite reintento sin bloquear la solicitud ni mezclar con BLOQUEADA_PLA_FT; persiste en REQUIRES_NEW
-            registrarAuditoriaKycFallo(AuditoriaSeguridad.DACTILAR_NO_COINCIDE, id, 'Código dactilar no coincide con Registro Civil (reintento permitido)')
-            throw dactilarInvalido(intentosDactilarAgotados(id) ? DACTILAR_AGOTADO :
-                    'El código dactilar no coincide con el Registro Civil. Verifica los 10 caracteres del reverso de tu cédula e intenta nuevamente.')
+            // Permite reintento sin bloquear la solicitud ni mezclar con BLOQUEADA_PLA_FT
+            bd.auditar(UsuarioActual.usuario(), AuditoriaSeguridad.DACTILAR_NO_COINCIDE, 'SOLICITUD', id,
+                    'Código dactilar no coincide con Registro Civil (reintento permitido)', UsuarioActual.ip())
+            return [error: dactilarInvalido(intentosDactilarAgotados(id) ? DACTILAR_AGOTADO :
+                    'El código dactilar no coincide con el Registro Civil. Verifica los 10 caracteres del reverso de tu cédula e intenta nuevamente.')]
         }
         String resultado = !listasOk ? 'RECHAZADO' : (cedulaOk && datosOk ? 'APROBADO' : 'OBSERVADO')
         List<String> diferencias = []
@@ -350,9 +368,7 @@ class SolicitudServicio {
      */
     @Transactional
     Map desbloquearDactilar(Long id, Map d) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) >= idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
+        bloquearSinKyc(id)
         String motivo = (d?.motivo as String)?.trim()
         if (!motivo || motivo.length() < 10) throw ErrorNegocio.regla('Escribe el motivo del desbloqueo (mínimo 10 caracteres).')
         if (!intentosDactilarAgotados(id)) throw ErrorNegocio.conflicto('La solicitud todavía tiene intentos de código dactilar.')
@@ -366,14 +382,6 @@ class SolicitudServicio {
 
     private boolean intentosDactilarAgotados(Long id) {
         auditoriaSeguridad != null && auditoriaSeguridad.contarFallosDactilar(id) >= MAX_INTENTOS_DACTILAR
-    }
-
-    private void registrarAuditoriaKycFallo(String accion, Long idSolicitud, String detalle) {
-        if (auditoriaSeguridad) {
-            auditoriaSeguridad.auditar(UsuarioActual.usuario(), accion, 'SOLICITUD', idSolicitud, detalle, UsuarioActual.ip())
-        } else {
-            bd.auditar(UsuarioActual.usuario(), accion, 'SOLICITUD', idSolicitud, detalle, UsuarioActual.ip())
-        }
     }
 
     // ================================================================ 1.3 Recolección documental

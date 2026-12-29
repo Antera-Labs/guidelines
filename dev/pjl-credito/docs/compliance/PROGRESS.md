@@ -34,7 +34,7 @@ Recursos temporales: la pila y el clúster `pjl-v210-verif` y el SonarQube local
 
 **2026-12-22 · WAF (US-68).** Reglas corregidas y probadas en local ([07 §28](07-informe-pruebas.md)) y guía de traslado ([operacion-waf](../operacion-waf.md)). La conformidad no cambia: SEC-11 sigue bloqueado hasta que TI decida la posición (D-24) y active el WAF institucional.
 
-**2026-12-28 · KYC (US-02, CU-1.2).** Nueve desvíos corregidos ([11](11-registro-modificaciones.md)); pruebas en [07 §29](07-informe-pruebas.md). La conformidad no cambia: el Registro Civil y las listas siguen simulados. Faltan la validación de la migración por Base de datos y que la cooperativa confirme quién autoriza más intentos.
+**2026-12-28 · KYC (US-02, CU-1.2).** Diez desvíos corregidos, el último el 2026-12-29 ([11](11-registro-modificaciones.md)); pruebas en [07 §29](07-informe-pruebas.md). La conformidad no cambia: el Registro Civil y las listas siguen simulados. Faltan la validación de la migración por Base de datos, acordar con ella qué se hace con la columna del hash, que el PR #59 conserva, y que la cooperativa confirme quién autoriza más intentos.
 
 ## Métrica
 

@@ -125,6 +125,7 @@ No cambian el esquema, los endpoints ni el contrato. Pendientes en el [checklist
 | KYC aprobado | Repetirlo responde 409. Antes se podía repetir en 1.3 y el resultado podía degradarse |
 | PLA/FT | La coincidencia bloquea y deriva aunque el código dactilar falle o el Registro Civil no lo entregue. Antes esos casos respondían antes de mirar las listas |
 | Intentos | El límite y el formato se revisan antes de consultar a los servicios externos |
+| Conexiones (2026-12-29) | El Registro Civil y las listas se consultan fuera de la transacción. Al guardar se vuelven a revisar el estado y los intentos, y el fallo se audita en esa misma transacción. Antes cada KYC retenía una conexión durante la consulta y pedía otra para auditar |
 | Desbloqueo | Endpoint nuevo `POST /solicitudes/{id}/kyc/desbloqueo`, solo para el Jefe de Agencia y con motivo; queda en `tb_auditoria` |
 | Documentos | No se suben antes de un KYC aprobado (409) |
 | Privacidad | El socio lee «En revisión» en su historial y en el arco de etapas. Antes decían «bloqueada» y «No aprobada» |

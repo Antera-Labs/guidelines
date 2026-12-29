@@ -11,6 +11,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.zaxxer.hikari.HikariConfig
+import com.zaxxer.hikari.HikariDataSource
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.config.SeguridadConfig
 import ec.coop.pjl.credito.control.AuditoriaSeguridad
@@ -20,6 +23,7 @@ import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.frontera.MovilController
 import ec.coop.pjl.credito.frontera.SolicitudController
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import ec.coop.pjl.credito.integracion.ServiciosExternosCliente
 import groovy.json.JsonOutput
@@ -33,6 +37,7 @@ import org.junit.jupiter.api.Test
 import org.slf4j.LoggerFactory
 import org.springframework.aop.framework.ProxyFactory
 import org.springframework.http.MediaType
+import org.springframework.jdbc.datasource.DataSourceTransactionManager
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.security.authorization.AuthorizationDeniedException
 import org.springframework.security.authorization.method.PreAuthorizeAuthorizationManager
@@ -40,15 +45,24 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.TransactionDefinition
+import org.springframework.transaction.TransactionStatus
+import org.springframework.transaction.support.SimpleTransactionStatus
 
 import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.LocalDate
+import java.util.concurrent.Callable
+import java.util.concurrent.CyclicBarrier
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * US-02 · CU-1.2 · ADR 0009: POST /solicitudes/{id}/kyc y su par en /movil. Código dactilar con 5 intentos, 502 si el Registro
  * Civil no lo entrega, PLA/FT independiente del código y desbloqueo del Jefe de Agencia. Oracle y los servicios externos están
- * simulados; que los fallos sobrevivan a la reversión de la transacción lo comprueba tests/e2e/riesgos_sad.py contra Oracle.
+ * simulados; que los fallos queden en la bitácora con envíos simultáneos lo comprueba tests/e2e/riesgos_sad.py contra Oracle.
  */
 class ValidacionIdentidadTest {
 
@@ -114,6 +128,8 @@ class ValidacionIdentidadTest {
         Map rc = [cedula: '1145525752', nombre: 'JIMENEZ OCHOA MARIA FERNANDA', fechaNacimiento: '1990-05-04', estadoCedula: 'VIGENTE', codigoDactilar: CODIGO]
         Map listas = [uafe: 'SATISFACTORIO', ofac: 'SATISFACTORIO', onu: 'SATISFACTORIO']
         int consultas = 0
+        /** Lo que ocurre mientras responden los servicios externos. */
+        Closure durante = { }
 
         Externos() { super('http://127.0.0.1:1', new PoliticaIntegracion(100, 100, 0, 0)) }
 
@@ -121,11 +137,40 @@ class ValidacionIdentidadTest {
         Map registroCivil(String cedula) { consultas++; rc }
 
         @Override
-        Map listasRestrictivas(String cedula) { consultas++; listas }
+        Map listasRestrictivas(String cedula) { consultas++; durante(); listas }
+    }
+
+    /** Al revertir quita de la bitácora lo escrito en esa transacción, como Oracle. */
+    static class Transacciones implements PlatformTransactionManager {
+        final BdKyc bd
+        final List<String> cierres = []
+        boolean activa = false
+        private int alAbrir = 0
+
+        Transacciones(BdKyc bd) { this.bd = bd }
+
+        @Override
+        TransactionStatus getTransaction(TransactionDefinition definicion) {
+            assertFalse(activa, 'El KYC no abre una transacción dentro de otra')
+            activa = true
+            alAbrir = bd.auditoria.size()
+            new SimpleTransactionStatus()
+        }
+
+        @Override
+        void commit(TransactionStatus estado) { activa = false; cierres << 'commit' }
+
+        @Override
+        void rollback(TransactionStatus estado) {
+            activa = false
+            cierres << 'rollback'
+            while (bd.auditoria.size() > alAbrir) bd.auditoria.removeLast()
+        }
     }
 
     BdKyc bd = new BdKyc()
     Externos externos = new Externos()
+    Transacciones transacciones
     MockMvc mvc
     final ListAppender<ILoggingEvent> registro = new ListAppender<>()
     final Logger raiz = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME)
@@ -134,8 +179,8 @@ class ValidacionIdentidadTest {
     void iniciar() {
         def repo = new SolicitudRepositorio(bd)
         def socios = new SocioRepositorio(bd)
-        def servicio = new SolicitudServicio(bd, repo, socios, null, null, null, externos, null, null, null, null)
-        servicio.auditoriaSeguridad = new AuditoriaSeguridad(bd, null)
+        transacciones = new Transacciones(bd)
+        def servicio = servicio(bd, externos, transacciones)
         def preAuth = new PreAuthorizeAuthorizationManager()
         List controladores = [new SolicitudController(servicio, repo), new MovilController(servicio, repo, null, null, socios, null, null, null)].collect {
             def proxy = new ProxyFactory(it)
@@ -158,6 +203,13 @@ class ValidacionIdentidadTest {
         mvc = MockMvcBuilders.standaloneSetup(controladores as Object[]).setControllerAdvice(new ManejoErrores()).addFilters(sesion).build()
         registro.start()
         raiz.addAppender(registro)
+    }
+
+    private static SolicitudServicio servicio(BdKyc bd, Externos externos, PlatformTransactionManager tx) {
+        def s = new SolicitudServicio(bd, new SolicitudRepositorio(bd), new SocioRepositorio(bd), null, null, null, externos, null, null, null, null)
+        s.auditoriaSeguridad = new AuditoriaSeguridad(bd, null)
+        s.txManager = tx
+        s
     }
 
     @AfterEach
@@ -323,5 +375,68 @@ class ValidacionIdentidadTest {
         assertFalse(bd.kyc.keySet().any { it.contains('hash') })
         String guardado = [bd.kyc, bd.auditoria, bd.eventos, registro.list*.formattedMessage].toString()
         [CODIGO, ERRADO].each { assertFalse(guardado.toUpperCase().contains(it)) }
+    }
+
+    @Test
+    void losServiciosExternosSeConsultanSinTransaccionYElFalloQuedaConfirmado() {
+        externos.durante = { assertFalse(transacciones.activa, 'No se retiene la conexión mientras responden') }
+        assertEquals(422, kyc(ERRADO)[0])
+        externos.rc.codigoDactilar = null
+        assertEquals(502, kyc(CODIGO)[0])
+        externos.rc.codigoDactilar = CODIGO
+        assertEquals(200, kyc(CODIGO)[0])
+        assertEquals(['commit'] * 6, transacciones.cierres)
+        assertEquals(['KYC_DACTILAR_NO_COINCIDE', 'KYC_RC_SIN_DACTILAR', 'KYC'], bd.auditoria*.accion)
+    }
+
+    @Test
+    void siLaSolicitudCambiaDuranteLaConsultaNoSeGuardaElResultado() {
+        [{ bd.subetapa = '1.3' }, { bd.estado = 'DESISTIDA' }].each { Closure cambio ->
+            reiniciar()
+            externos.durante = cambio
+            assertEquals([409, 'ESTADO_INVALIDO'], kyc(CODIGO).with { [it[0], it[1].codigo] })
+            assertNull(bd.kyc)
+            assertEquals([[], []], [bd.eventos, bd.auditoria])
+        }
+    }
+
+    @Test
+    void siOtroEnvioAgotaLosIntentosSoloSeRegistraLaCoincidenciaPlaft() {
+        Closure agotar = { 5.times { bd.auditar('otro', AuditoriaSeguridad.DACTILAR_NO_COINCIDE, 'SOLICITUD', ID, null, null) } }
+        externos.durante = agotar
+        def (int estado, Map r) = kyc(CODIGO)
+        assertEquals([422, SolicitudServicio.DACTILAR_AGOTADO, null, 5], [estado, r.detail, bd.kyc, bd.auditoria.size()])
+
+        reiniciar()
+        externos.durante = agotar
+        externos.listas.ofac = 'NO_SATISFACTORIO'
+        assertEquals('BLOQUEADA_PLA_FT', kyc(CODIGO)[1].codigo)
+        assertEquals('BLOQUEADA', bd.estado)
+    }
+
+    @Test
+    void diezValidacionesSimultaneasNoAgotanElPool() {
+        def hikari = new HikariDataSource(new HikariConfig(dataSource: DatosExternosTest.fuenteSimulada(), maximumPoolSize: 10, connectionTimeout: 1000L))
+        ExecutorService clientes = Executors.newFixedThreadPool(10)
+        try {
+            def tx = new DataSourceTransactionManager(hikari)
+            // Las diez coinciden en la consulta y cada una audita la integración en su propia transacción (REQUIRES_NEW)
+            CyclicBarrier todas = new CyclicBarrier(10)
+            List<BdKyc> bases = (1..10).collect { new BdKyc() }
+            def tareas = bases.collect { BdKyc base ->
+                def ext = new Externos()
+                def auditoria = new AuditoriaIntegracion(base, tx)
+                ext.durante = { todas.await(5, TimeUnit.SECONDS); auditoria.registrar('Externos', 'INTEGRACION_FALLA', '/listas', null, 'Sin respuesta') }
+                def s = servicio(base, ext, tx)
+                clientes.submit({
+                    try { s.validarIdentidad(ID, [codigoDactilar: ERRADO]); null } catch (ErrorNegocio e) { e.codigo }
+                } as Callable)
+            }
+            assertEquals(['CODIGO_DACTILAR_INVALIDO'] * 10, tareas*.get(10, TimeUnit.SECONDS))
+            bases.each { assertEquals(['INTEGRACION_FALLA', 'KYC_DACTILAR_NO_COINCIDE'], it.auditoria*.accion) }
+        } finally {
+            clientes.shutdownNow()
+            hikari.close()
+        }
     }
 }
