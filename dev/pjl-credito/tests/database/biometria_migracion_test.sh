@@ -26,19 +26,64 @@ run_sql "@${M}.sql
 @${M}_validacion.sql"
 test "$antes" = "$(conteos)"
 
-echo '== Reversión protegida: existe un reto sintético'
-run_sql "INSERT INTO int_reto_webauthn (challenge,id_socio,proposito,expira)
-SELECT 'AL69_PRUEBA_REVERSION', MIN(id_socio), 'PRUEBA', LOCALTIMESTAMP + INTERVAL '1' MINUTE FROM tb_socio;
+echo '== Reversión protegida: verificar las siete barreras de preservación de datos'
+prueba_proteccion() {
+  local objeto=$1 prepara=$2 limpia=$3 resultado
+  run_sql "$prepara
 COMMIT;"
-if resultado=$(run_sql "@${M}_rollback.sql" 2>&1); then
-  echo 'FALLA: se permitió revertir con un reto existente'; exit 1
-fi
-if ! grep -q 'ORA-20910' <<< "$resultado"; then
-  echo 'FALLA: el rechazo de reversión no fue el previsto'; exit 1
-fi
-run_sql "@${M}_validacion.sql
-DELETE FROM int_reto_webauthn WHERE challenge = 'AL69_PRUEBA_REVERSION';
-COMMIT;"
+  if resultado=$(run_sql "@${M}_rollback.sql" 2>&1); then
+    echo "FALLA: se permitió revertir con datos en $objeto"; exit 1
+  fi
+  if ! grep -q 'ORA-20910' <<< "$resultado" || ! grep -q "datos en $objeto" <<< "$resultado"; then
+    echo "FALLA: el rechazo de reversión no fue el previsto para $objeto"; exit 1
+  fi
+  run_sql "$limpia
+COMMIT;
+@${M}_validacion.sql"
+  test "$antes" = "$(conteos)"
+  echo "Protección $objeto: OK"
+}
+
+# La carga sintética recién creada no tiene credenciales, retos ni verificaciones
+# del delta. Cada caso agrega un solo valor de prueba y lo limpia antes del siguiente.
+run_sql "DECLARE n NUMBER; BEGIN
+  SELECT (SELECT COUNT(*) FROM tb_credencial_webauthn)
+       + (SELECT COUNT(*) FROM int_reto_webauthn)
+       + (SELECT COUNT(*) FROM tb_consentimiento_lopdp WHERE verificado_biometria <> 'N' OR metodo_verificacion IS NOT NULL)
+       + (SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_validado <> 'N' OR codigo_dactilar_hash IS NOT NULL OR metodo_biometrico_dispositivo IS NOT NULL)
+    INTO n FROM dual;
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20912, 'Se requiere una carga sintética sin datos del delta'); END IF;
+  SELECT COUNT(*) INTO n FROM tb_socio;
+  IF n = 0 THEN RAISE_APPLICATION_ERROR(-20912, 'Faltan socios sintéticos'); END IF;
+  SELECT COUNT(*) INTO n FROM tb_consentimiento_lopdp;
+  IF n = 0 THEN RAISE_APPLICATION_ERROR(-20912, 'Faltan consentimientos sintéticos'); END IF;
+  SELECT COUNT(*) INTO n FROM tb_validacion_kyc;
+  IF n = 0 THEN RAISE_APPLICATION_ERROR(-20912, 'Faltan validaciones KYC sintéticas'); END IF;
+END;
+/"
+prueba_proteccion TB_CREDENCIAL_WEBAUTHN \
+  "INSERT INTO tb_credencial_webauthn (id_socio,credential_id,clave_publica_cose)
+SELECT MIN(id_socio), 'AL69_PRUEBA_CREDENCIAL', 'SOLO_PRUEBA' FROM tb_socio;" \
+  "DELETE FROM tb_credencial_webauthn WHERE credential_id = 'AL69_PRUEBA_CREDENCIAL';"
+prueba_proteccion INT_RETO_WEBAUTHN \
+  "INSERT INTO int_reto_webauthn (challenge,id_socio,proposito,expira)
+SELECT 'AL69_PRUEBA_REVERSION', MIN(id_socio), 'PRUEBA', LOCALTIMESTAMP + INTERVAL '1' MINUTE FROM tb_socio;" \
+  "DELETE FROM int_reto_webauthn WHERE challenge = 'AL69_PRUEBA_REVERSION';"
+prueba_proteccion VERIFICADO_BIOMETRIA \
+  "UPDATE tb_consentimiento_lopdp SET verificado_biometria = 'S' WHERE id_consentimiento = (SELECT MIN(id_consentimiento) FROM tb_consentimiento_lopdp) AND verificado_biometria = 'N';" \
+  "UPDATE tb_consentimiento_lopdp SET verificado_biometria = 'N' WHERE id_consentimiento = (SELECT MIN(id_consentimiento) FROM tb_consentimiento_lopdp);"
+prueba_proteccion METODO_VERIFICACION \
+  "UPDATE tb_consentimiento_lopdp SET metodo_verificacion = 'AL69_PRUEBA' WHERE id_consentimiento = (SELECT MIN(id_consentimiento) FROM tb_consentimiento_lopdp) AND metodo_verificacion IS NULL;" \
+  "UPDATE tb_consentimiento_lopdp SET metodo_verificacion = NULL WHERE metodo_verificacion = 'AL69_PRUEBA';"
+prueba_proteccion CODIGO_DACTILAR_VALIDADO \
+  "UPDATE tb_validacion_kyc SET codigo_dactilar_validado = 'S' WHERE id_kyc = (SELECT MIN(id_kyc) FROM tb_validacion_kyc) AND codigo_dactilar_validado = 'N';" \
+  "UPDATE tb_validacion_kyc SET codigo_dactilar_validado = 'N' WHERE id_kyc = (SELECT MIN(id_kyc) FROM tb_validacion_kyc);"
+prueba_proteccion CODIGO_DACTILAR_HASH \
+  "UPDATE tb_validacion_kyc SET codigo_dactilar_hash = 'AL69_MARCADOR_SINTETICO' WHERE id_kyc = (SELECT MIN(id_kyc) FROM tb_validacion_kyc) AND codigo_dactilar_hash IS NULL;" \
+  "UPDATE tb_validacion_kyc SET codigo_dactilar_hash = NULL WHERE codigo_dactilar_hash = 'AL69_MARCADOR_SINTETICO';"
+prueba_proteccion METODO_BIOMETRICO_DISPOSITIVO \
+  "UPDATE tb_validacion_kyc SET metodo_biometrico_dispositivo = 'AL69_PRUEBA' WHERE id_kyc = (SELECT MIN(id_kyc) FROM tb_validacion_kyc) AND metodo_biometrico_dispositivo IS NULL;" \
+  "UPDATE tb_validacion_kyc SET metodo_biometrico_dispositivo = NULL WHERE metodo_biometrico_dispositivo = 'AL69_PRUEBA';"
 
 echo '== Reversión sin datos, repetición y comprobación de estructura anterior'
 run_sql "@${M}_rollback.sql
