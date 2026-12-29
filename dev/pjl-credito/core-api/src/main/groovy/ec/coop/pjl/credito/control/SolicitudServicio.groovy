@@ -19,7 +19,9 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
+import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.web.multipart.MultipartFile
 
 import java.security.MessageDigest
@@ -67,6 +69,7 @@ class SolicitudServicio {
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
+    @Autowired(required = false) PlatformTransactionManager txManager
     static final int MAX_INTENTOS_DACTILAR = 5
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
@@ -373,28 +376,49 @@ class SolicitudServicio {
 
     /**
      * SD-02 · CU-2.2 y CU-2.3 (POST …/datos-externos): re-verifica el consentimiento LOPDP, consulta el buró y la
-     * central de riesgos SB/SEPS en paralelo, espera ambas respuestas, integra, limpia, imputa y normaliza los datos,
-     * guarda el vector consolidado y, al confirmar la transacción, publica DatosConsolidados, que dispara SD-03 y CU-4.1.
+     * central de riesgos SB/SEPS en paralelo fuera de toda transacción de BD (para no retener conexiones del pool
+     * Hikari mientras esperan las llamadas HTTP y sus auditorías REQUIRES_NEW), integra, limpia, imputa y normaliza
+     * los datos, guarda el vector consolidado y, al confirmar la transacción, publica DatosConsolidados, que dispara
+     * SD-03 y CU-4.1.
      * Idempotente: si los datos ya están consolidados (3.1) solo vuelve a publicar el evento (recuperación).
      */
-    @Transactional
     Map validarDatosExternos(Long id) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) < idx('2.2')) throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
-        consolidar(id, s)
+        Map prep = enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
+            }
+            if (idx(s.idSubetapa as String) > idx('2.2')) return [necesitaExternos: false]
+            // Guardián LOPDP (SD-02): se re-verifica el consentimiento antes de cualquier consulta externa
+            if (!socios.consentimientoVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
+            [necesitaExternos: true, cedula: socios.porId(s.idSocio as Long).cedula]
+        }
+        Map<String, Map> externo = prep.necesitaExternos ? consultarExternosEnParalelo(prep.cedula as String) : null
+        enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
+            }
+            consolidar(id, s, externo)
+        }
     }
 
     /** Canal móvil: el socio envía su solicitud; se ejecutan CU-2.1 a CU-2.3 y el evento dispara SD-03. */
-    @Transactional
     Map procesar(Long id) {
-        Map s = repo.bloquear(id)
-        exigirEstado(s, 'EN_PROCESO')
-        if (idx(s.idSubetapa as String) < idx('2.2')) {
-            recolectarInternos(id, s)
-            s = repo.bloquear(id)
+        enTransaccion {
+            Map s = repo.bloquear(id)
+            exigirEstado(s, 'EN_PROCESO')
+            if (idx(s.idSubetapa as String) < idx('2.2')) {
+                recolectarInternos(id, s)
+            }
         }
-        consolidar(id, s)
+        validarDatosExternos(id)
+    }
+
+    private <T> T enTransaccion(Closure<T> accion) {
+        txManager ? new TransactionTemplate(txManager).execute { accion.call() } : accion.call()
     }
 
     private void recolectarInternos(Long id, Map s) {
@@ -438,15 +462,13 @@ class SolicitudServicio {
                 "Socio desde hace ${c.antiguedadMeses} meses; comportamiento ${comportamiento.replace('_', ' ').toLowerCase()}.", ACTOR_AUTO)
     }
 
-    private Map consolidar(Long id, Map s) {
+    private Map consolidar(Long id, Map s, Map<String, Map> externo) {
         Map socio = socios.porId(s.idSocio as Long)
-        String cedula = socio.cedula
-        if (idx(s.idSubetapa as String) <= idx('2.2')) {
-            // Guardián LOPDP (SD-02): se re-verifica el consentimiento antes de cualquier consulta externa
+        if (externo != null && idx(s.idSubetapa as String) <= idx('2.2')) {
+            // Re-verifica el consentimiento LOPDP al persistir tras las consultas externas
             Map consentimiento = socios.consentimientoVigente(s.idSocio as Long)
             if (!consentimiento) throw ErrorNegocio.sinConsentimiento()
             Long idCons = consentimiento.idConsentimiento as Long
-            Map<String, Map> externo = consultarExternosEnParalelo(cedula)
             bd.ejecutar('DELETE FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
             [[fuente: 'BURO_CREDITO', d: externo.buro], [fuente: 'CENTRAL_RIESGOS_SEPS', d: externo.sbSeps]].each { Map x ->
                 Map d = x.d as Map
