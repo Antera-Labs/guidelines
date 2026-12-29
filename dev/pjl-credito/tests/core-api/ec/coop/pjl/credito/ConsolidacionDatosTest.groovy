@@ -85,7 +85,7 @@ class ConsolidacionDatosTest {
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
             if (sql.contains('SELECT s.id_solicitud FROM tb_solicitud_credito s')) {
                 sqlPendientes = sql
-                return decisiones.isEmpty() ? [[idSolicitud: ID]] : []
+                return decisiones.empty ? [[idSolicitud: ID]] : []
             }
             if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
                 return [[idSolicitud: ID, idSocio: 7L, idProducto: 1L, idEtapa: 2, idSubetapa: subetapa, estado: 'EN_PROCESO',
