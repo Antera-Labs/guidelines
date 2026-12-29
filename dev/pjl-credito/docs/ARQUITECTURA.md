@@ -61,7 +61,7 @@ Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-cas
 | Caso de uso (SAD) | Subetapa (`tb_subetapa`) | SD | Endpoint | Tablas |
 |---|---|---|---|---|
 | CU-1.1 Recepción de solicitud | 1.1 | SD-01 | `POST /solicitudes`, `POST /movil/solicitudes` | `tb_solicitud_credito`, `tb_actividad_economica`, `tb_conyuge`, `tb_referencia`, `tb_bien`, `tb_situacion_financiera`, `tb_consentimiento_lopdp` |
-| CU-1.2 Validación de identidad (KYC) | 1.2 | SD-01 | `POST …/kyc` (personal y app): cédula, nombres y fecha de nacimiento contra el Registro Civil, sin biometría | `tb_validacion_kyc` |
+| CU-1.2 Validación de identidad (KYC) | 1.2 | SD-01 | `POST …/kyc` (personal y app): cédula, nombres, fecha de nacimiento y código dactilar contra el Registro Civil, y listas PLA/FT; `POST …/kyc/desbloqueo` (Jefe de Agencia) tras 5 códigos erróneos | `tb_validacion_kyc` |
 | CU-1.3 Recolección documental | 1.3 | SD-01 | `POST …/documentos` (personal y app) | `tb_documento` |
 | CU-2.1 Validar datos internos | 2.1 | SD-02 | `POST /solicitudes/{id}/datos-internos`; en la app, `POST /movil/solicitudes/{id}/envio` encadena CU-2.1 a CU-4.1 | `tb_datos_internos` |
 | CU-2.2 Validar datos externos (AVAL) | 2.2 | SD-02 | `POST /solicitudes/{id}/datos-externos` (exige 2.2; buró, SB/SEPS y listas en paralelo con tiempo límite → 502) | `tb_consulta_externa` |

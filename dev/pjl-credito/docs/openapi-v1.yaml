@@ -888,7 +888,62 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"
+          description: "Coincidencia PLA/FT (solicitud BLOQUEADA) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: "Registro Civil o listas no disponibles, o sin código dactilar"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/kyc/desbloqueo":
+    post:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)"
+      description: "Roles: JEFE_AGENCIA. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/DesbloqueoKyc"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
           content:
             "application/problem+json":
               schema:
@@ -2361,7 +2416,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"
+          description: "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "502":
+          description: "Registro Civil o listas no disponibles, o sin código dactilar"
           content:
             "application/problem+json":
               schema:
@@ -2844,6 +2905,15 @@ components:
       properties:
         motivo:
           type: "string"
+    DesbloqueoKyc:
+      type: "object"
+      required:
+        - "motivo"
+      properties:
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 400
     ParametroVersion:
       type: "object"
       required:
