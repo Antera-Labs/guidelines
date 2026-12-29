@@ -15,8 +15,11 @@ DECLARE
     DBMS_OUTPUT.PUT_LINE('  OK ' || que);
   END;
 BEGIN
-  SELECT COUNT(*) INTO n FROM user_tables WHERE table_name LIKE 'TB\_%' ESCAPE '\';
-  exige(n = 29, 'las 29 tablas tb_* del SAD siguen intactas (hay ' || n || ')');
+  -- La migración de biometría del 26/12 añade TB_CREDENCIAL_WEBAUTHN.
+  -- Este validador histórico debe funcionar antes y después de esa migración.
+  SELECT COUNT(*) INTO n FROM user_tables
+   WHERE table_name LIKE 'TB\_%' ESCAPE '\' AND table_name <> 'TB_CREDENCIAL_WEBAUTHN';
+  exige(n = 29, 'las 29 tablas tb_* anteriores a WebAuthn siguen intactas (hay ' || n || ')');
   SELECT COUNT(*) INTO n FROM user_objects WHERE object_name = 'PKG_CREDITO' AND status = 'VALID';
   exige(n = 2, 'PKG_CREDITO válido');
   SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_CONSULTA_EXTERNA' AND column_name = 'CONSULTAS_30D' AND nullable = 'Y';

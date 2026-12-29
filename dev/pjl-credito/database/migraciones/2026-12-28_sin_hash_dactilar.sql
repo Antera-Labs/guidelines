@@ -15,8 +15,8 @@ BEGIN
     IF n > 0 THEN RAISE_APPLICATION_ERROR(-20909, n || ' validaciones con hash del código dactilar: revíselas con Seguridad antes de eliminar la columna.'); END IF;
     EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc DROP COLUMN codigo_dactilar_hash';
   END IF;
+  -- El DDL deja inválida V_EXPEDIENTE_SOLICITUD, que lee la tabla
+  DBMS_UTILITY.COMPILE_SCHEMA(USER, compile_all => FALSE);
 END;
 /
--- El DDL deja inválida V_EXPEDIENTE_SOLICITUD, que lee la tabla
-EXEC DBMS_UTILITY.COMPILE_SCHEMA(USER, compile_all => FALSE)
 PROMPT Migración 2026-12-28 aplicada: sin hash del código dactilar. Ejecute la validación.

@@ -37,7 +37,7 @@ La rama no se fusiona sin este visto bueno. Qué revisar:
 - La migración se detiene si alguna fila tiene un valor en la columna; no lo borra.
 - Orden de despliegue: primero core-api y después la migración, porque la versión anterior todavía escribe la columna.
 
-La rama choca con [Antera-Labs/guidelines#59](https://github.com/Antera-Labs/guidelines/pull/59), fusionado en `rol/base-datos` el 29/12 y todavía no en staging. Conserva `codigo_dactilar_hash` como columna histórica, y estos archivos la esperan: `2026-12-14_sad_v2_1_0_validacion.sql` (la corre el CI), `2026-12-26_biometria_webauthn_dactilar_validacion.sql`, `biometria_migracion_test.sh` y el README de migraciones. Git los une sin conflicto, pero fallarán sin la columna. Hay que decidir si la columna se elimina; si es así, el segundo rol que integre en staging ajusta esos archivos.
+El trabajo de Base de datos (AL-69, [Antera-Labs/guidelines#71](https://github.com/Antera-Labs/guidelines/pull/71)) entró antes en staging y esperaba la columna. Al integrarlo se ajustaron `2026-12-14_sad_v2_1_0_validacion.sql` (la corre el CI) y `2026-12-26_biometria_webauthn_dactilar_validacion.sql`: aceptan la base con o sin ella y, si existe, exigen que esté vacía. `biometria_migracion_test.sh` prueba los dos casos y conserva las siete barreras de la reversión.
 
 También le corresponde un fallo anterior a esta rama: `2026-12-15_garantia_respaldada_validacion.sql` exige 29 tablas `tb_*` y hay 30 desde el PR 31. Por eso `migraciones_test.sh` termina con dos pasos en rojo (3 y 4).
 
