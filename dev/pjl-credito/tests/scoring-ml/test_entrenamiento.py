@@ -132,7 +132,7 @@ def test_validar_publica_solo_agregados_y_un_candidato(consolidado, tmp_path, mo
     assert informe["resultados"]["sin_cuota"]["roc_auc"] > 0.6           # aprendió la relación sembrada
     assert meta["estado"] == "CANDIDATO" and meta["apto_produccion"] is False
     assert meta["criterios_cumplidos"] == informe["cumple"] and meta["acta_aprobacion"] is None
-    assert meta["sha256_modelo"] == huella(tmp_path / VAL.ARCHIVO_MODELO)
+    assert meta["sha256_modelo"] == huella((tmp_path / VAL.ARCHIVO_MODELO).read_bytes())  # la del archivo que se guardó
     assert not any(c.startswith("cuota") for c in meta["variables"])
     assert "Teléfono" not in texto and "Nro Prestamo" not in texto and "@" not in texto
 

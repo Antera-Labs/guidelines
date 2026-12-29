@@ -108,7 +108,7 @@ def con_metadatos(origen, destino, **cambios):
     copia = shutil.copytree(origen, destino)
     meta = json.loads((copia / "metadatos.json").read_text(encoding="utf-8")) | {
         "apto_produccion": True, "acta_aprobacion": "ACTA-PRUEBA", "criterios_cumplidos": dict.fromkeys(CRITERIOS_VALIDACION, True),
-        "sha256_modelo": huella(copia / "pd_xgb.json")} | cambios
+        "sha256_modelo": huella((copia / "pd_xgb.json").read_bytes())} | cambios
     (copia / "metadatos.json").write_text(json.dumps(meta), encoding="utf-8")
     return copia
 
