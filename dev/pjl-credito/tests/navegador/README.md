@@ -14,7 +14,8 @@ Qué comprueba:
   (`/cartera`) y consola sin errores.
 - **Solicitud desde la app (US-07)**, en teléfono, tablet y PC: simula la cuota, completa los 4 pasos, comprueba que
   cada aviso de dato faltante se vea en la pantalla y que sin firmar la autorización LOPDP no se envíe nada; al firmar,
-  la API responde `201` y el socio ve su solicitud en la etapa 1.
+  la API responde `201` y el socio ve su solicitud en la etapa 1. En el teléfono revoca antes sus autorizaciones y
+  firma una; en tablet y PC comprueba que la app muestra esa autorización vigente y no la pide otra vez (US-04).
 
 Escribe en la base: crea tres solicitudes del socio de demostración y las desiste al terminar. Úsala solo en entornos
 de prueba.

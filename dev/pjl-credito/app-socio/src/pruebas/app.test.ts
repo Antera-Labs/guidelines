@@ -71,6 +71,14 @@ const PRODUCTOS = {
     },
   ],
 };
+const AUTORIZACION = {
+  idConsentimiento: 3,
+  versionTexto: '2026.1',
+  fechaOtorgamiento: '2026-01-15',
+  vigenteHasta: '2028-01-15',
+  verificadoBiometria: false,
+  metodoVerificacion: 'CREDENCIALES',
+};
 const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
 
 beforeEach(() => sessionStorage.clear());
@@ -447,6 +455,67 @@ describe('solicitar', () => {
       autorizacion: { acepta: true, actividadEconomica: 'Comerciante' },
     });
   });
+
+  /** Llena los tres primeros pasos y llega al de la autorización. */
+  const hastaAutorizacion = async (respuestaInicio: unknown) => {
+    const app = await App.abrir('/solicitar', {
+      'GET /movil/inicio': respuestaInicio,
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulacion': SIMULACION,
+      'POST /movil/solicitudes': { idSolicitud: 9, numero: 'SC-9' },
+      'GET /movil/solicitudes/9': fallo(404),
+    });
+    await app.pulsar('Nanocrédito');
+    await app.pulsar('Continuar');
+    await app.llenar('Monto', 250);
+    await app.escribir(app.uno('input[aria-label="Plazo en meses"]'), 6);
+    await app.llenar('¿Para qué usarás', 'Mercadería');
+    await app.pulsar('Continuar');
+    await app.llenar('Meses en esta actividad', 24);
+    await app.llenar('Ganancia o ventas', 600);
+    await app.pulsar('Continuar');
+    await app.ver('Declaro bajo juramento');
+    return app;
+  };
+
+  it('con una autorización vigente la muestra y no vuelve a pedir la firma', async () => {
+    const app = await hastaAutorizacion(inicio({ consentimiento: AUTORIZACION }));
+    await app.ver('No necesitas firmar de nuevo');
+    expect(app.texto).toContain('2026.1');
+    expect(app.texto).toContain('15 ene 2028');
+    expect(app.texto).toContain('verificada con tus credenciales');
+    expect(app.texto).not.toContain('Leí y autorizo');
+
+    await app.pulsar('Declaro bajo juramento');
+    await app.pulsar('Enviar solicitud');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo).not.toHaveProperty('autorizacion');
+  });
+
+  it('si la autorización se revocó mientras tanto, vuelve a pedir la firma', async () => {
+    const app = await hastaAutorizacion(inicio({ consentimiento: AUTORIZACION }));
+    app.respuestas['POST /movil/solicitudes'] = fallo(
+      403,
+      'El socio no tiene una autorización LOPDP vigente.',
+      'SIN_CONSENTIMIENTO_LOPDP',
+    );
+    app.respuestas['GET /movil/inicio'] = inicio();
+    await app.pulsar('Declaro bajo juramento');
+    await app.pulsar('Enviar solicitud');
+    await app.ver('Tu autorización ya no está vigente.');
+    await app.ver('Leí y autorizo');
+
+    app.respuestas['POST /movil/solicitudes'] = { idSolicitud: 9, numero: 'SC-9' };
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo.autorizacion.acepta).toBe(true);
+  });
+
+  it('si no se puede consultar la autorización, pide la firma', async () => {
+    const app = await hastaAutorizacion(fallo(500));
+    await app.ver('Leí y autorizo');
+  });
 });
 
 describe('seguimiento de la solicitud', () => {
@@ -752,6 +821,25 @@ describe('perfil', () => {
     expect(sessionStorage.getItem(SESION)).toBeNull();
   });
 
+  it.each([
+    ['CREDENCIALES', false, 'verificada con tus credenciales'],
+    ['PRESENCIAL', false, 'verificada en la agencia'],
+    ['HUELLA', true, 'verificada con huella o rostro'],
+    [null, false, 'sin método de verificación registrado'],
+  ])('muestra la versión y la verificación %s', async (metodo, biometria, texto) => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/consentimientos': [
+        {
+          ...AUTORIZACION,
+          metodoVerificacion: metodo,
+          verificadoBiometria: biometria,
+          revocado: false,
+        },
+      ],
+    });
+    await app.ver(`Versión 2026.1 · ${texto}`);
+  });
+
   it('sin autorizaciones lo dice', async () => {
     const app = await App.abrir('/perfil', { 'GET /movil/consentimientos': [] });
     await app.ver('No has firmado autorizaciones.');
@@ -906,8 +994,15 @@ describe('biometría en interfaz (ADR 0009)', () => {
     ];
     await app.pulsar('Activar huella o rostro');
     await app.ver('Huella / rostro activado');
+    app.respuestas['GET /movil/consentimientos'] = [
+      { ...AUTORIZACION, revocado: false, verificadoBiometria: true },
+    ];
     await app.pulsar('Confirmar');
     await app.ver('confirmado con biometría');
+    await app.ver('verificada con huella o rostro');
+    expect(
+      [...app.raiz.querySelectorAll('button')].map((b) => b.textContent?.trim()),
+    ).not.toContain('Confirmar');
     app.respuestas['GET /auth/biometria/credenciales'] = [];
     await app.pulsar('Dar de baja');
     await app.ver('dado de baja');
