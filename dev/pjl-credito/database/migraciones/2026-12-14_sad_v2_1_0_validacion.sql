@@ -72,7 +72,9 @@ BEGIN
   exige(col('tb_consentimiento_lopdp','verificado_biometria') AND col('tb_consentimiento_lopdp','metodo_verificacion')
        AND col('tb_validacion_kyc','codigo_dactilar_validado') AND col('tb_validacion_kyc','metodo_biometrico_dispositivo'),
        'ADR 0009: columnas de consentimiento y KYC');
-  SELECT COUNT(*) INTO n FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL;
+  -- La migración 2026-12-28_sin_hash_dactilar (US-02) elimina la columna: solo se consulta si todavía existe.
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_VALIDACION_KYC' AND column_name = 'CODIGO_DACTILAR_HASH';
+  IF n = 1 THEN EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL' INTO n; END IF;
   exige(n = 0, 'ADR 0009: sin hash dactilar persistido');
   SELECT COUNT(*) INTO n FROM tb_subetapa WHERE id_subetapa = '1.2'
      AND capacidades = 'Verificación de cédula, datos civiles y código dactilar (filtro knock-out) contra Registro Civil; consulta en listas restrictivas (PLA/FT)';

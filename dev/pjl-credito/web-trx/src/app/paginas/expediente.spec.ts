@@ -26,9 +26,16 @@ const abrir = (rol: Rol, cambios: Record<string, unknown>, mas: Record<string, u
 
 describe('expediente: etapas 1 a 3', () => {
   it('el asesor valida la identidad; un 422 recarga la solicitud bloqueada', async () => {
-    const p = await abrir('ASESOR', {}, { 'POST /solicitudes/9/kyc': {} });
+    const p = await abrir('ASESOR', {}, { 'POST /solicitudes/9/kyc': { resultado: 'APROBADO' } });
+    expect(p.boton('Validar identidad').disabled).toBe(true); // sin los 10 caracteres no se envía
+    await p.llenar('codigoDactilarKyc', 'v1234e5678');
     await p.pulsar('Validar identidad');
+    expect(p.enviada('POST /solicitudes/9/kyc').cuerpo).toEqual({ codigoDactilar: 'V1234E5678' });
     expect(p.texto).toContain('Identidad validada en el Registro Civil');
+
+    p.respuestas['POST /solicitudes/9/kyc'] = { resultado: 'OBSERVADO' };
+    await p.pulsar('Validar identidad');
+    expect(p.texto).toContain('Requiere verificación presencial');
 
     p.respuestas['POST /solicitudes/9/kyc'] = () => {
       p.respuestas['GET /solicitudes/9'] = expediente({ estado: 'BLOQUEADA' });
@@ -37,6 +44,30 @@ describe('expediente: etapas 1 a 3', () => {
     await p.pulsar('Validar identidad');
     expect(p.texto).toContain('Solicitud bloqueada y derivada a Cumplimiento');
     expect(p.texto).toContain('Coincidencia en listas de control.');
+  });
+
+  it('agotados los intentos, el asesor ve quién puede autorizar otros', async () => {
+    const p = await abrir('ASESOR', { kycIntentosAgotados: true });
+    expect(p.texto).toContain('El Jefe de Agencia puede autorizar');
+    expect(p.texto).not.toContain('Autorizar nuevos intentos');
+  });
+
+  it('el Jefe de Agencia autoriza nuevos intentos, con motivo', async () => {
+    const p = await abrir(
+      'JEFE_AGENCIA',
+      { kycIntentosAgotados: true },
+      { 'POST /solicitudes/9/kyc/desbloqueo': { desbloqueada: true } },
+    );
+    await p.llenar('motivoDesbloqueo', 'corto');
+    await p.pulsar('Autorizar nuevos intentos');
+    expect(p.texto).toContain('mínimo 10 caracteres');
+    expect(p.veces('POST /solicitudes/9/kyc/desbloqueo')).toBe(0);
+    await p.llenar('motivoDesbloqueo', 'Cédula revisada en ventanilla');
+    await p.pulsar('Autorizar nuevos intentos');
+    expect(p.enviada('POST /solicitudes/9/kyc/desbloqueo').cuerpo).toEqual({
+      motivo: 'Cédula revisada en ventanilla',
+    });
+    expect(p.texto).toContain('Nuevos intentos autorizados');
   });
 
   it('sin los documentos no se habilitan los datos internos; subirlos exige archivo y valor de garantía', async () => {
@@ -475,6 +506,7 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     estado: 'APROBADA',
     montoAprobado: 5000,
     plazoAprobado: 12,
+    versionOferta: 1,
     detalleGarantia: 'Hipoteca',
   };
 
@@ -496,6 +528,7 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.enviada('POST /formalizaciones').cuerpo).toEqual({
       idSolicitud: '9',
+      version: 1,
       contratoFirmado: true,
       pagareFirmado: true,
       firmasValidadas: true,

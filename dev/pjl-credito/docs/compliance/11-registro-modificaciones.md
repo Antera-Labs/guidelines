@@ -117,3 +117,31 @@ SEC-11 sigue bloqueado: falta el WAF institucional.
 | Pruebas | `RecuperacionClaveTest` (10) y 10 comprobaciones en la sección A de `riesgos_sad.py`, con Oracle y Mailpit |
 
 No cambian el esquema, los endpoints ni el contrato. Pendientes en el [checklist de US-02](../../../../docs/roles/seguridad/us-02-recuperacion-clave.md).
+
+## Validación de identidad, KYC (2026-12-28, US-02 · CU-1.2)
+
+| Área | Cambios |
+|---|---|
+| KYC aprobado | Repetirlo responde 409. Antes se podía repetir en 1.3 y el resultado podía degradarse |
+| PLA/FT | La coincidencia bloquea y deriva aunque el código dactilar falle o el Registro Civil no lo entregue. Antes esos casos respondían antes de mirar las listas |
+| Intentos | El límite y el formato se revisan antes de consultar a los servicios externos |
+| Conexiones (2026-12-29) | El Registro Civil y las listas se consultan fuera de la transacción. Al guardar se vuelven a revisar el estado y los intentos, y el fallo se audita en esa misma transacción. Antes cada KYC retenía una conexión durante la consulta y pedía otra para auditar |
+| Desbloqueo | Endpoint nuevo `POST /solicitudes/{id}/kyc/desbloqueo`, solo para el Jefe de Agencia y con motivo; queda en `tb_auditoria` |
+| Documentos | No se suben antes de un KYC aprobado (409) |
+| Privacidad | El socio lee «En revisión» en su historial y en el arco de etapas. Antes decían «bloqueada» y «No aprobada» |
+| Esquema | Se elimina `tb_validacion_kyc.codigo_dactilar_hash`, siempre vacía (`2026-12-28_sin_hash_dactilar.sql`, después del core-api nuevo) |
+| Contrato | OpenAPI declara el 502 y distingue los dos 422; el esquema del Registro Civil admite `codigoDactilar` |
+| Webs | No envían el código vacío; `web-trx` distingue la identidad observada de la validada |
+
+Evidencias y pendientes en el [checklist de US-02 (KYC)](../../../../docs/roles/seguridad/us-02-kyc.md).
+
+## Aprobación del modelo de PD (2026-12-29, US-72)
+
+| Área | Cambio |
+|---|---|
+| scoring-ml | `aptoProduccion` exige la marca, los cinco criterios, el acta y la huella SHA-256 del archivo. Antes bastaba la marca |
+| `validar.py` | Escribe `criterios_cumplidos` y `sha256_modelo` en los metadatos del candidato. Los criterios no cambian |
+| `GET /v1/modelo` | Devuelve la aprobación efectiva y lo que falta (`impedimentos_produccion`) |
+| core-api | La evaluación guarda la versión del modelo ignorado (`detalle.riesgo.modeloIgnorado`). Antes solo iba al log |
+
+Pendientes en el [checklist de US-72](../../../../docs/roles/seguridad/us-72-modelo-aprobado.md).

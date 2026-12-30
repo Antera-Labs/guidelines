@@ -48,9 +48,7 @@ BEGIN
   IF NOT hay_columna('TB_VALIDACION_KYC', 'CODIGO_DACTILAR_VALIDADO') THEN
     EXECUTE IMMEDIATE q'~ALTER TABLE tb_validacion_kyc ADD (codigo_dactilar_validado CHAR(1) DEFAULT 'N' NOT NULL CONSTRAINT ck_kyc_dactilar CHECK (codigo_dactilar_validado IN ('S','N')))~';
   END IF;
-  IF NOT hay_columna('TB_VALIDACION_KYC', 'CODIGO_DACTILAR_HASH') THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc ADD (codigo_dactilar_hash VARCHAR2(128))';
-  END IF;
+  -- El KYC solo guarda S/N (US-02): codigo_dactilar_hash ya no se crea. Si la base la tiene, la retira 2026-12-28_sin_hash_dactilar.sql.
   IF NOT hay_columna('TB_VALIDACION_KYC', 'METODO_BIOMETRICO_DISPOSITIVO') THEN
     EXECUTE IMMEDIATE 'ALTER TABLE tb_validacion_kyc ADD (metodo_biometrico_dispositivo VARCHAR2(40))';
   END IF;

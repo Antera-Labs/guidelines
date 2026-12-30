@@ -2,7 +2,15 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
-import { api, leerSesion, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
+import {
+  api,
+  leerSesion,
+  mensaje,
+  type Autorizacion,
+  type Inicio,
+  type Producto,
+  type Simulacion,
+} from '../api';
 import {
   registrarBiometria,
   revocarBiometria,
@@ -10,7 +18,7 @@ import {
   verificarBiometriaLopdp,
 } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, salir, useAviso } from '../componentes/Base';
-import { dinero, fechaLarga, pct } from '../formato';
+import { dinero, fechaLarga, pct, verificacion } from '../formato';
 
 export function Simulador() {
   const productos = useQuery({
@@ -183,11 +191,8 @@ export function Simulador() {
   );
 }
 
-interface Consentimiento {
-  idConsentimiento: number;
+interface Consentimiento extends Autorizacion {
   canal: string;
-  fechaOtorgamiento: string;
-  vigenteHasta: string;
   revocado: boolean;
   fechaRevocacion: string | null;
 }
@@ -387,10 +392,13 @@ export function Perfil() {
                       ? `Revocada el ${fechaLarga(c.fechaRevocacion)}`
                       : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`}
                   </span>
+                  <span className="muted">
+                    Versión {c.versionTexto} · {verificacion(c)}
+                  </span>
                 </span>
                 {!c.revocado && (
                   <div className="pila">
-                    {conBiometria && !!credencialesBio.data?.length && (
+                    {conBiometria && !c.verificadoBiometria && !!credencialesBio.data?.length && (
                       <button
                         type="button"
                         className="btn btn-chico"

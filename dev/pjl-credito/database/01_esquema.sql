@@ -331,7 +331,18 @@ CREATE TABLE tb_situacion_financiera (
   total_ingresos NUMBER(14,2) GENERATED ALWAYS AS (sueldo + sueldo_conyuge + arriendos + pension_jubilacion + comisiones + remesas_intereses + ingreso_ventas + ingreso_ventas_conyuge + otros_ingresos) VIRTUAL,
   total_egresos  NUMBER(14,2) GENERATED ALWAYS AS (alimentacion + arriendo + servicios_basicos + gastos_financieros + transporte + educacion + salud + vestimenta + otros_egresos) VIRTUAL,
   disponible     NUMBER(14,2) GENERATED ALWAYS AS ((sueldo + sueldo_conyuge + arriendos + pension_jubilacion + comisiones + remesas_intereses + ingreso_ventas + ingreso_ventas_conyuge + otros_ingresos)
-                                                 - (alimentacion + arriendo + servicios_basicos + gastos_financieros + transporte + educacion + salud + vestimenta + otros_egresos)) VIRTUAL
+                                                 - (alimentacion + arriendo + servicios_basicos + gastos_financieros + transporte + educacion + salud + vestimenta + otros_egresos)) VIRTUAL,
+  CONSTRAINT ck_sit_no_negativo CHECK (
+    efectivo >= 0 AND bancos >= 0 AND mobiliario >= 0 AND vehiculos >= 0 AND bienes_inmuebles >= 0
+    AND cuentas_por_cobrar >= 0 AND otros_activos >= 0 AND cuentas_por_pagar >= 0
+    AND deudas_sfn_microcredito >= 0 AND deudas_sfn_consumo >= 0 AND deudas_sfn_comercial >= 0
+    AND deudas_sfn_vivienda >= 0 AND deudas_sector_comercial >= 0 AND otros_pasivos >= 0
+    AND sueldo >= 0 AND sueldo_conyuge >= 0 AND arriendos >= 0 AND pension_jubilacion >= 0
+    AND comisiones >= 0 AND remesas_intereses >= 0 AND ingreso_ventas >= 0 AND ingreso_ventas_conyuge >= 0
+    AND otros_ingresos >= 0 AND alimentacion >= 0 AND arriendo >= 0 AND servicios_basicos >= 0
+    AND gastos_financieros >= 0 AND transporte >= 0 AND educacion >= 0 AND salud >= 0
+    AND vestimenta >= 0 AND otros_egresos >= 0
+  )
 );
 
 -- CU-1.2 · Validación de identidad (KYC): cédula vigente, datos del solicitante y código dactilar
@@ -344,7 +355,6 @@ CREATE TABLE tb_validacion_kyc (
   fecha_nacimiento_rc   DATE,
   datos_validados       CHAR(1)       NOT NULL CONSTRAINT ck_kyc_datos CHECK (datos_validados IN ('S','N')),
   codigo_dactilar_validado CHAR(1)    DEFAULT 'N' NOT NULL CONSTRAINT ck_kyc_dactilar CHECK (codigo_dactilar_validado IN ('S','N')),
-  codigo_dactilar_hash  VARCHAR2(128), -- SHA-256 con salt por solicitud (Art. 25 LOPDP: nunca en texto plano)
   metodo_biometrico_dispositivo VARCHAR2(40),
   lista_uafe            VARCHAR2(16)  NOT NULL CONSTRAINT ck_kyc_uafe CHECK (lista_uafe IN ('SATISFACTORIO','NO_SATISFACTORIO')),
   lista_ofac            VARCHAR2(16)  NOT NULL CONSTRAINT ck_kyc_ofac CHECK (lista_ofac IN ('SATISFACTORIO','NO_SATISFACTORIO')),
@@ -512,7 +522,8 @@ CREATE TABLE tb_condicion_credito (
   pendientes_garantia   VARCHAR2(400),                -- garantías reales en trámite (inscripción, avalúo…)
   monto_esperado        NUMBER(12,2),                 -- Monto Esperado a acreditar (neto de débitos)
   legalizado_por        NUMBER        CONSTRAINT fk_condicion_legaliza REFERENCES tb_usuario,
-  fecha_legalizacion    TIMESTAMP
+  fecha_legalizacion    TIMESTAMP,
+  version               NUMBER(6)     DEFAULT 1 NOT NULL CONSTRAINT ck_cond_version CHECK (version >= 1)
 );
 
 -- ---------------------------------------------------------------------
@@ -579,7 +590,9 @@ CREATE TABLE tb_alerta_cartera (
   severidad             VARCHAR2(5)   NOT NULL CONSTRAINT ck_alerta_sev CHECK (severidad IN ('BAJA','MEDIA','ALTA')),
   descripcion           VARCHAR2(300) NOT NULL,
   fecha                 TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
-  atendida              CHAR(1)       DEFAULT 'N' NOT NULL CONSTRAINT ck_alerta_atendida CHECK (atendida IN ('S','N'))
+  atendida              CHAR(1)       DEFAULT 'N' NOT NULL CONSTRAINT ck_alerta_atendida CHECK (atendida IN ('S','N')),
+  atendida_por          NUMBER        CONSTRAINT fk_alerta_usuario REFERENCES tb_usuario,
+  fecha_atencion        TIMESTAMP
 );
 
 -- 6.2 Gestión de cobranza (preventiva, temprana, judicial)

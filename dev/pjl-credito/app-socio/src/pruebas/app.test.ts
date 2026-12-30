@@ -71,6 +71,14 @@ const PRODUCTOS = {
     },
   ],
 };
+const AUTORIZACION = {
+  idConsentimiento: 3,
+  versionTexto: '2026.1',
+  fechaOtorgamiento: '2026-01-15',
+  vigenteHasta: '2028-01-15',
+  verificadoBiometria: false,
+  metodoVerificacion: 'CREDENCIALES',
+};
 const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
 
 beforeEach(() => sessionStorage.clear());
@@ -447,6 +455,67 @@ describe('solicitar', () => {
       autorizacion: { acepta: true, actividadEconomica: 'Comerciante' },
     });
   });
+
+  /** Llena los tres primeros pasos y llega al de la autorización. */
+  const hastaAutorizacion = async (respuestaInicio: unknown) => {
+    const app = await App.abrir('/solicitar', {
+      'GET /movil/inicio': respuestaInicio,
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulacion': SIMULACION,
+      'POST /movil/solicitudes': { idSolicitud: 9, numero: 'SC-9' },
+      'GET /movil/solicitudes/9': fallo(404),
+    });
+    await app.pulsar('Nanocrédito');
+    await app.pulsar('Continuar');
+    await app.llenar('Monto', 250);
+    await app.escribir(app.uno('input[aria-label="Plazo en meses"]'), 6);
+    await app.llenar('¿Para qué usarás', 'Mercadería');
+    await app.pulsar('Continuar');
+    await app.llenar('Meses en esta actividad', 24);
+    await app.llenar('Ganancia o ventas', 600);
+    await app.pulsar('Continuar');
+    await app.ver('Declaro bajo juramento');
+    return app;
+  };
+
+  it('con una autorización vigente la muestra y no vuelve a pedir la firma', async () => {
+    const app = await hastaAutorizacion(inicio({ consentimiento: AUTORIZACION }));
+    await app.ver('No necesitas firmar de nuevo');
+    expect(app.texto).toContain('2026.1');
+    expect(app.texto).toContain('15 ene 2028');
+    expect(app.texto).toContain('verificada con tus credenciales');
+    expect(app.texto).not.toContain('Leí y autorizo');
+
+    await app.pulsar('Declaro bajo juramento');
+    await app.pulsar('Enviar solicitud');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo).not.toHaveProperty('autorizacion');
+  });
+
+  it('si la autorización se revocó mientras tanto, vuelve a pedir la firma', async () => {
+    const app = await hastaAutorizacion(inicio({ consentimiento: AUTORIZACION }));
+    app.respuestas['POST /movil/solicitudes'] = fallo(
+      403,
+      'El socio no tiene una autorización LOPDP vigente.',
+      'SIN_CONSENTIMIENTO_LOPDP',
+    );
+    app.respuestas['GET /movil/inicio'] = inicio();
+    await app.pulsar('Declaro bajo juramento');
+    await app.pulsar('Enviar solicitud');
+    await app.ver('Tu autorización ya no está vigente.');
+    await app.ver('Leí y autorizo');
+
+    app.respuestas['POST /movil/solicitudes'] = { idSolicitud: 9, numero: 'SC-9' };
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo.autorizacion.acepta).toBe(true);
+  });
+
+  it('si no se puede consultar la autorización, pide la firma', async () => {
+    const app = await hastaAutorizacion(fallo(500));
+    await app.ver('Leí y autorizo');
+  });
 });
 
 describe('seguimiento de la solicitud', () => {
@@ -467,7 +536,13 @@ describe('seguimiento de la solicitud', () => {
     ],
     ...cambios,
   });
-  const CONDICION = { montoAprobado: 800, plazoMeses: 10, cuotaMensual: 90, tasaNominal: 15 };
+  const CONDICION = {
+    montoAprobado: 800,
+    plazoMeses: 10,
+    cuotaMensual: 90,
+    tasaNominal: 15,
+    version: 1,
+  };
   const abrir = (cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
     App.abrir('/solicitudes/9', { 'GET /movil/solicitudes/9': solicitud(cambios), ...mas });
 
@@ -490,10 +565,26 @@ describe('seguimiento de la solicitud', () => {
     expect(app.texto).not.toContain('PLA/FT'); // el motivo de un bloqueo no se le comparte
   });
 
+  it('una solicitud bloqueada no se muestra como cerrada ni como no aprobada', async () => {
+    const app = await abrir({ estado: 'BLOQUEADA' });
+    await app.ver('Tu solicitud está en revisión');
+    expect(app.uno('.arco').textContent).toContain('En revisión');
+    expect(app.texto).not.toMatch(/Cerrada|No aprobada/);
+  });
+
   it('verifica la identidad y avisa si no se pudo', async () => {
     const app = await abrir({}, { 'POST /movil/solicitudes/9/kyc': { resultado: 'RECHAZADO' } });
     await app.ver('Verifica tu identidad');
+    const verificar = () =>
+      [...app.raiz.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Verificar mis datos'),
+      );
+    expect(verificar()?.disabled).toBe(true); // falta el código dactilar
+    await app.escribir(app.uno('input[placeholder="Ej. V1234E5678"]'), 'v1234e5678');
     await app.pulsar('Verificar mis datos');
+    expect(app.enviada('POST /movil/solicitudes/9/kyc').cuerpo).toEqual({
+      codigoDactilar: 'V1234E5678',
+    });
     await app.ver('Acércate a tu agencia.');
     app.respuestas['POST /movil/solicitudes/9/kyc'] = { resultado: 'APROBADO' };
     await app.pulsar('Verificar mis datos');
@@ -503,6 +594,17 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Verificar mis datos');
     await app.ver('Tu solicitud está en revisión');
     expect(app.texto).not.toContain('Verificar mis datos'); // bloqueada: no puede reintentar
+  });
+
+  it('distingue los botones de carga por el nombre de cada documento pendiente', async () => {
+    const app = await abrir({ idSubetapa: '1.3', documentos: [] });
+    await app.ver('Sube tus documentos');
+    const nombres = [...app.raiz.querySelectorAll('.docs li button')].map((boton) =>
+      boton.getAttribute('aria-label'),
+    );
+    expect(nombres).toContain('Subir Foto de tu cédula (ambos lados)');
+    expect(nombres).toContain('Subir Planilla de luz o agua');
+    expect(nombres).toContain('Subir RUC o RISE, o tu rol de pagos');
   });
 
   it('sube los documentos y solo entonces permite enviar a evaluación', async () => {
@@ -530,6 +632,9 @@ describe('seguimiento de la solicitud', () => {
     };
     await subir();
     await app.ver('El archivo supera 10 MB.');
+    const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
+    expect(reintentar.disabled).toBe(false);
+    expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
@@ -558,6 +663,35 @@ describe('seguimiento de la solicitud', () => {
     await app.ver(texto);
   });
 
+  it('bloquea ambas decisiones mientras se procesa el rechazo de la oferta', async () => {
+    const app = await abrir({
+      idEtapa: 5,
+      idSubetapa: '5.1',
+      estado: 'APROBADA',
+      condicion: CONDICION,
+    });
+    await app.pulsar('Revisar y aceptar');
+    await app.ver('Acepto la oferta');
+    let responder!: (respuesta: Response) => void;
+    const pendiente = new Promise<Response>((resolve) => {
+      responder = resolve;
+    });
+    const red = vi.fn(() => pendiente);
+    vi.stubGlobal('fetch', red);
+    await app.pulsar('No me interesa');
+    await app.ver('Cerrando…');
+    const botones = [...app.raiz.querySelectorAll('button')];
+    const aceptar = botones.find((b) => b.textContent?.includes('Acepto la oferta'));
+    const rechazar = botones.find((b) => b.textContent?.includes('Cerrando…'));
+    expect(aceptar?.disabled).toBe(true);
+    expect(rechazar?.disabled).toBe(true);
+    aceptar?.click();
+    expect(red).toHaveBeenCalledOnce();
+    responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
+    await app.ver('Reintenta el rechazo.');
+    expect(aceptar?.disabled).toBe(false);
+    expect(rechazar?.disabled).toBe(false);
+  });
   it.each([
     [
       { tasa: 0.0123, valor: 9.84, debitado: false },
@@ -581,6 +715,28 @@ describe('seguimiento de la solicitud', () => {
     },
   );
 
+  it('muestra el error de la última decisión sobre la oferta', async () => {
+    const app = await abrir(
+      { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
+      {
+        'POST /movil/solicitudes/9/aceptacion': fallo(409, 'La oferta venció.'),
+        'PATCH /movil/solicitudes/9': fallo(409, 'Reintenta el rechazo.'),
+      },
+    );
+    await app.pulsar('Revisar y aceptar');
+    await app.pulsar('Acepto la oferta');
+    await app.ver('La oferta venció.');
+    await app.pulsar('No me interesa');
+    await app.ver('Reintenta el rechazo.');
+    expect(app.texto).not.toContain('La oferta venció.');
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = fallo(409, 'La versión cambió.');
+    await app.pulsar('Acepto la oferta');
+    await app.ver('La versión cambió.');
+    expect(app.texto).not.toContain('Reintenta el rechazo.');
+    expect(app.veces('POST /movil/solicitudes/9/aceptacion')).toBe(2);
+    expect(app.veces('PATCH /movil/solicitudes/9')).toBe(1);
+  });
+
   it('el socio acepta o rechaza su oferta', async () => {
     const app = await abrir(
       { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
@@ -601,6 +757,33 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Revisar y aceptar');
     await app.pulsar('Acepto la oferta');
     await app.ver('Oferta aceptada.');
+    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
+  });
+
+  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
+    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const app = await abrir(
+      { ...oferta, condicion: CONDICION },
+      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
+    );
+    await app.pulsar('Revisar y aceptar');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      ...oferta,
+      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+    });
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Las condiciones cambiaron.');
+    await app.ver('$700.00');
+
+    // El error no sigue ahí al volver a abrir la oferta
+    await app.pulsar('Cerrar');
+    await app.pulsar('Revisar y aceptar');
+    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Oferta aceptada.');
+    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
   });
 });
 
@@ -636,6 +819,25 @@ describe('perfil', () => {
     await app.ver('Tu crédito, en tu teléfono');
     expect(location.pathname).toBe('/ingreso');
     expect(sessionStorage.getItem(SESION)).toBeNull();
+  });
+
+  it.each([
+    ['CREDENCIALES', false, 'verificada con tus credenciales'],
+    ['PRESENCIAL', false, 'verificada en la agencia'],
+    ['HUELLA', true, 'verificada con huella o rostro'],
+    [null, false, 'sin método de verificación registrado'],
+  ])('muestra la versión y la verificación %s', async (metodo, biometria, texto) => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/consentimientos': [
+        {
+          ...AUTORIZACION,
+          metodoVerificacion: metodo,
+          verificadoBiometria: biometria,
+          revocado: false,
+        },
+      ],
+    });
+    await app.ver(`Versión 2026.1 · ${texto}`);
   });
 
   it('sin autorizaciones lo dice', async () => {
@@ -792,8 +994,15 @@ describe('biometría en interfaz (ADR 0009)', () => {
     ];
     await app.pulsar('Activar huella o rostro');
     await app.ver('Huella / rostro activado');
+    app.respuestas['GET /movil/consentimientos'] = [
+      { ...AUTORIZACION, revocado: false, verificadoBiometria: true },
+    ];
     await app.pulsar('Confirmar');
     await app.ver('confirmado con biometría');
+    await app.ver('verificada con huella o rostro');
+    expect(
+      [...app.raiz.querySelectorAll('button')].map((b) => b.textContent?.trim()),
+    ).not.toContain('Confirmar');
     app.respuestas['GET /auth/biometria/credenciales'] = [];
     await app.pulsar('Dar de baja');
     await app.ver('dado de baja');

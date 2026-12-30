@@ -109,6 +109,7 @@ class tb_cuota <<entity>> {
 class tb_alerta_cartera <<entity>> {
   {field} id_alerta: NUMBER «PK»
   {field} id_credito: NUMBER «FK»
+  {field} atendida_por: NUMBER «FK»
   {field} tipo: VARCHAR2(20)
   {field} severidad: VARCHAR2(5)
 }

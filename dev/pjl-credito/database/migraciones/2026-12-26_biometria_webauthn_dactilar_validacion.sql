@@ -31,8 +31,8 @@ BEGIN
 
   SELECT COUNT(*) INTO n FROM user_tab_columns
    WHERE table_name = 'TB_VALIDACION_KYC' AND column_name = 'CODIGO_DACTILAR_HASH'
-     AND data_type = 'VARCHAR2' AND char_length = 128 AND nullable = 'Y';
-  exige(n = 1, 'columna histórica nullable de compatibilidad');
+     AND NOT (data_type = 'VARCHAR2' AND char_length = 128 AND nullable = 'Y');
+  exige(n = 0, 'columna histórica del hash ausente (US-02) o nullable de compatibilidad');
 
   SELECT COUNT(*) INTO n FROM user_constraints
    WHERE ((table_name = 'TB_CREDENCIAL_WEBAUTHN' AND constraint_name = 'PK_CRED_WEBAUTHN' AND constraint_type = 'P')
@@ -57,7 +57,9 @@ BEGIN
   exige(n = 1, 'identidad de credencial');
 
   -- No imprimir datos personales ni valores de hash.
-  SELECT COUNT(*) INTO n FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL;
+  -- La migración 2026-12-28_sin_hash_dactilar (US-02) elimina la columna: solo se consulta si todavía existe.
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_VALIDACION_KYC' AND column_name = 'CODIGO_DACTILAR_HASH';
+  IF n = 1 THEN EXECUTE IMMEDIATE 'SELECT COUNT(*) FROM tb_validacion_kyc WHERE codigo_dactilar_hash IS NOT NULL' INTO n; END IF;
   exige(n = 0, 'sin hash dactilar persistido');
 
   SELECT COUNT(*) INTO n FROM tb_subetapa WHERE id_subetapa = '1.2'

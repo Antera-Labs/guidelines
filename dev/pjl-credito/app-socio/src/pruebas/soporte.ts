@@ -10,10 +10,12 @@ class Fallo {
   constructor(
     readonly estado: number,
     readonly detalle?: string,
+    readonly codigo?: string,
   ) {}
 }
 /** Respuesta de error del servidor; con estado 0, la red no responde. */
-export const fallo = (estado: number, detalle?: string) => new Fallo(estado, detalle);
+export const fallo = (estado: number, detalle?: string, codigo?: string) =>
+  new Fallo(estado, detalle, codigo);
 
 /** Arranca la app real (main.tsx: rutas, caché y avisos) en una dirección y sustituye solo la red. */
 export class App {
@@ -60,7 +62,7 @@ export class App {
     if (!(valor instanceof Fallo)) return Response.json(valor ?? {});
     if (valor.estado === 0) throw new TypeError('Failed to fetch');
     return valor.detalle
-      ? Response.json({ detail: valor.detalle }, { status: valor.estado })
+      ? Response.json({ detail: valor.detalle, codigo: valor.codigo }, { status: valor.estado })
       : new Response('', { status: valor.estado });
   };
 

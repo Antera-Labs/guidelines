@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
-import { api, mensaje, type Producto, type Simulacion } from '../api';
+import { api, ErrorApi, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
 import { ErrorCaja, Esqueleto, useAviso } from '../componentes/Base';
-import { dinero, pct } from '../formato';
+import { dinero, fechaLarga, pct, verificacion } from '../formato';
 
 const PASOS = ['Producto', 'Monto y plazo', 'Tus ingresos', 'Autorización'];
 const CONDICIONES = [
@@ -62,10 +62,14 @@ function Numero({
 export function Solicitar() {
   const navegar = useNavigate();
   const aviso = useAviso();
+  const cliente = useQueryClient();
   const productos = useQuery({
     queryKey: ['productos'],
     queryFn: () => api<{ productos: Producto[] }>('/info/productos'),
   });
+  const inicio = useQuery({ queryKey: ['inicio'], queryFn: () => api<Inicio>('/movil/inicio') });
+  // Si la consulta falla se pide la firma: la API no duplica una autorización vigente
+  const vigente = inicio.data?.consentimiento ?? null;
   const [paso, setPaso] = useState(0);
   const [segmento, setSegmento] = useState<'MICROCREDITO' | 'CONSUMO'>('MICROCREDITO');
   const [idProducto, setIdProducto] = useState<number | null>(null);
@@ -124,13 +128,25 @@ export function Solicitar() {
           ingresos: { principal: Number(ingreso) || 0, conyuge: Number(ingresoConyuge) || 0 },
           egresos: Object.fromEntries(Object.entries(gastos).map(([k, v]) => [k, Number(v) || 0])),
           ahorros: Number(ahorros) || 0,
-          autorizacion: {
-            acepta: true,
-            actividadEconomica: CONDICIONES.find((c) => c[0] === condicion)?.[1],
-          },
+          // Con una autorización vigente, la API la enlaza a la solicitud
+          ...(!vigente && {
+            autorizacion: {
+              acepta: true,
+              actividadEconomica: CONDICIONES.find((c) => c[0] === condicion)?.[1],
+            },
+          }),
         },
       }),
+    onError: async (e) => {
+      if (!(e instanceof ErrorApi) || e.codigo !== 'SIN_CONSENTIMIENTO_LOPDP') return;
+      // Se revocó o venció mientras llenaba la solicitud
+      setAcepta(false);
+      setError('Tu autorización ya no está vigente. Fírmala de nuevo para enviar la solicitud.');
+      await cliente.invalidateQueries({ queryKey: ['inicio'] });
+    },
     onSuccess: (r) => {
+      void cliente.invalidateQueries({ queryKey: ['inicio'] });
+      void cliente.invalidateQueries({ queryKey: ['consentimientos'] });
       aviso(`Solicitud ${r.numero} creada. Ahora verifica tu identidad.`);
       void navegar(`/solicitudes/${r.idSolicitud}`, { replace: true });
     },
@@ -163,7 +179,8 @@ export function Solicitar() {
       if (!meses) return setError('¿Cuántos meses llevas en esta actividad?');
     }
     if (paso === 3) {
-      if (!acepta) return setError('Para evaluar tu crédito necesitamos tu autorización.');
+      if (!vigente && !acepta)
+        return setError('Para evaluar tu crédito necesitamos tu autorización.');
       if (!declaraLicitud)
         return setError('Para continuar, declara el origen lícito de tus fondos.');
       crear.mutate();
@@ -425,28 +442,52 @@ export function Solicitar() {
               <ShieldCheck size={20} aria-hidden /> Autorización de consulta y uso de datos
               personales
             </h2>
-            <p>
-              Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián Lorente
-              Ltda.» para que realice las consultas que creyere convenientes y necesarias en la
-              central de riesgo en cualquier tiempo.
-            </p>
-            <p>
-              En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el
-              tratamiento de mis datos personales, inclusive datos sensibles como biométricos, de
-              salud, crediticios y transaccionales.
-            </p>
-            <p className="muted">
-              Puedes revisar o revocar esta autorización cuando quieras desde tu perfil. Vigencia:
-              24 meses.
-            </p>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={acepta}
-                onChange={(e) => setAcepta(e.target.checked)}
-              />{' '}
-              <span>Leí y autorizo. Firmo con mi sesión de PJL Móvil.</span>
-            </label>
+            {inicio.isLoading ? (
+              <Esqueleto alto={160} n={1} />
+            ) : vigente ? (
+              <>
+                <p>
+                  Ya autorizaste la consulta a la central de riesgo y el tratamiento de tus datos
+                  personales. No necesitas firmar de nuevo.
+                </p>
+                <p>
+                  <strong>
+                    Versión {vigente.versionTexto} · {verificacion(vigente)}
+                  </strong>
+                  <br />
+                  Firmada el {fechaLarga(vigente.fechaOtorgamiento)} · vigente hasta{' '}
+                  {fechaLarga(vigente.vigenteHasta)}
+                </p>
+                <p className="muted">
+                  Puedes revisarla o revocarla cuando quieras desde tu perfil.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián
+                  Lorente Ltda.» para que realice las consultas que creyere convenientes y
+                  necesarias en la central de riesgo en cualquier tiempo.
+                </p>
+                <p>
+                  En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el
+                  tratamiento de mis datos personales, inclusive datos sensibles como biométricos,
+                  de salud, crediticios y transaccionales.
+                </p>
+                <p className="muted">
+                  Puedes revisar o revocar esta autorización cuando quieras desde tu perfil.
+                  Vigencia: 24 meses.
+                </p>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={acepta}
+                    onChange={(e) => setAcepta(e.target.checked)}
+                  />{' '}
+                  <span>Leí y autorizo. Firmo con mi sesión de PJL Móvil.</span>
+                </label>
+              </>
+            )}
             <label className="check">
               <input
                 type="checkbox"
@@ -477,12 +518,14 @@ export function Solicitar() {
           <button
             className="btn btn-primario btn-bloque btn-grande"
             type="submit"
-            disabled={crear.isPending}
+            disabled={crear.isPending || (paso === 3 && inicio.isLoading)}
           >
             {paso === 3
               ? crear.isPending
                 ? 'Enviando…'
-                : 'Firmar y enviar solicitud'
+                : vigente
+                  ? 'Enviar solicitud'
+                  : 'Firmar y enviar solicitud'
               : 'Continuar'}
           </button>
         </div>
