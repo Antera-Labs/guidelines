@@ -164,6 +164,82 @@ describe('ingreso', () => {
     await vi.waitFor(() => expect(sessionStorage.getItem(SESION)).toBeNull());
   });
 
+  it.each([
+    ['cerrar sesión', async (app: App) => app.pulsar('Cerrar sesión')],
+    [
+      'vencer la sesión',
+      async (app: App) => {
+        sessionStorage.removeItem(SESION);
+        await app.pulsar('Inicio');
+      },
+    ],
+  ])('tras %s, otro socio no ve los datos del anterior', async (_caso, terminar) => {
+    let responder!: (datos: unknown) => void;
+    const app = await App.abrir('/', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'POST /auth/login': { token: 'de-rosa', expiraEn: 60, usuario: { nombre: 'Rosa' } },
+    });
+    await app.ver('Hola, Luz');
+    await app.ver('$300.00');
+    await app.pulsar('Perfil');
+    await terminar(app);
+    await app.ver('Tu crédito, en tu teléfono');
+
+    app.respuestas['GET /movil/inicio'] = () => new Promise((r) => (responder = r));
+    await app.llenar('Cédula', '1100000015');
+    await app.llenar('Clave', 'Otra.1');
+    await app.pulsar('Ingresar');
+    await vi.waitFor(() => expect(location.pathname).toBe('/'));
+    await app.reposo();
+    // Mientras responde la red no queda nada de Luz en la pantalla
+    expect(app.texto).not.toContain('Luz');
+    expect(app.texto).not.toContain('$300.00');
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
+
+    const { socio, cuentas } = inicio();
+    responder(
+      inicio({
+        socio: { ...socio, nombres: 'Rosa Elena' },
+        cuentas: [{ ...cuentas[0], saldo: 75 }],
+      }),
+    );
+    await app.ver('Hola, Rosa');
+    await app.ver('$75.00');
+    // Al salir no se pide nada sin sesión: un 401 mostraría «Tu sesión terminó»
+    expect(app.peticiones.filter((p) => p.clave.includes('/movil/') && !p.autorizacion)).toEqual(
+      [],
+    );
+  });
+
+  it('al salir no quedan datos en memoria, aunque no se vuelva a ingresar', async () => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulaciones': SIMULACION,
+    });
+    await app.ver('Luz María');
+    await app.pulsar('Cerrar sesión');
+    await app.ver('Tu crédito, en tu teléfono');
+    app.respuestas['GET /movil/inicio'] = () => new Promise(() => undefined);
+    // Otra sesión en la misma pestaña, sin pasar por el formulario
+    sessionStorage.setItem(
+      SESION,
+      JSON.stringify({ token: 'de-rosa', usuario: {}, expira: Date.now() + 60_000 }),
+    );
+    await app.pulsar('Simula');
+    await app.pulsar('Inicio');
+    await vi.waitFor(() => expect(location.pathname).toBe('/'));
+    await app.reposo();
+    expect(app.texto).not.toContain('Luz');
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
+  });
+
   it('una sesión vencida o ilegible no cuenta como sesión', async () => {
     sessionStorage.setItem(SESION, '{mal');
     await App.abrir('/ingreso?vencida=1', {}, false);

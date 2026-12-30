@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Calculator, Fingerprint } from 'lucide-react';
 import { api, guardarSesion, mensaje, type Usuario } from '../api';
 import { ingresarConBiometria, soportaBiometria } from '../biometria';
@@ -7,6 +8,7 @@ import { CampoMarca } from '../componentes/Base';
 
 export function Ingreso() {
   const navegar = useNavigate();
+  const cliente = useQueryClient();
   const [params] = useSearchParams();
   const [cedula, setCedula] = useState('');
   const [clave, setClave] = useState('');
@@ -18,6 +20,9 @@ export function Ingreso() {
     clave: string;
     socio: { usuario: string; nombre: string; codigoDactilar?: string };
   } | null>(null);
+  // Al salir o vencer la sesión se llega aquí: se vacía lo guardado del socio anterior. Hacerlo antes, con su pantalla
+  // aún abierta, la haría pedir los datos otra vez
+  useEffect(() => cliente.clear(), [cliente]);
   // Cuenta de demostración: solo existe cuando el backend corre con el perfil "simulador"
   useEffect(() => {
     void soportaBiometria().then(setConBiometria);
@@ -29,6 +34,12 @@ export function Ingreso() {
       .catch(() => setDemo(null));
   }, []);
 
+  function entrar(r: { token: string; expiraEn: number; usuario: Usuario }) {
+    cliente.clear();
+    guardarSesion(r.token, r.usuario, r.expiraEn);
+    void navegar('/', { replace: true });
+  }
+
   async function ingresarBiometria() {
     if (!/^\d{10}$/.test(cedula)) {
       setError('Escribe tu cédula de 10 dígitos para ingresar con huella o rostro.');
@@ -37,9 +48,7 @@ export function Ingreso() {
     setCargando(true);
     setError(null);
     try {
-      const r = await ingresarConBiometria(cedula);
-      guardarSesion(r.token, r.usuario, r.expiraEn);
-      void navegar('/', { replace: true });
+      entrar(await ingresarConBiometria(cedula));
     } catch (err) {
       setError(mensaje(err));
     } finally {
@@ -60,11 +69,11 @@ export function Ingreso() {
     setCargando(true);
     setError(null);
     try {
-      const r = await api<{ token: string; expiraEn: number; usuario: Usuario }>('/auth/login', {
-        cuerpo: { usuario: cedula, clave, app: 'movil' },
-      });
-      guardarSesion(r.token, r.usuario, r.expiraEn);
-      void navegar('/', { replace: true });
+      entrar(
+        await api<{ token: string; expiraEn: number; usuario: Usuario }>('/auth/login', {
+          cuerpo: { usuario: cedula, clave, app: 'movil' },
+        }),
+      );
     } catch (err) {
       setError(mensaje(err));
     } finally {
