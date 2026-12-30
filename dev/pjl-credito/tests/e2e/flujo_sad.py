@@ -263,9 +263,10 @@ def main() -> int:
         comprobar("CU-4.3 solo el analista define las condiciones: Riesgo, Comité y Administración → 403",
                   set(roles.values()) == {403} and oferta() == antes, str(roles))
         # -------------------------------------------------------- CU-05
-        st, _ = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
+        st, exp_val = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
         comprobar("CU-5.1 POST /formalizaciones/validar → 200", st == 200, str(st))
-        firma = {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
+        firma = {"idSolicitud": sid, "version": (exp_val or {}).get("versionOferta") or 1,
+                 "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
                  "pendientesGarantia": "Inscripción de la prenda en el registro mercantil", "tipoOperacion": "NUEVA"}
         st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma)
         st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid})

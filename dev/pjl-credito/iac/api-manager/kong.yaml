@@ -270,6 +270,16 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-solicitudes-id-kyc-desbloqueo
+        methods: [POST]
+        paths: ["~/api/v1/solicitudes/[^/]+/kyc/desbloqueo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-JEFE_AGENCIA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-solicitudes-id-documentos
         methods: [POST]
         paths: ["~/api/v1/solicitudes/[^/]+/documentos$"]

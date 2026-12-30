@@ -467,7 +467,13 @@ describe('seguimiento de la solicitud', () => {
     ],
     ...cambios,
   });
-  const CONDICION = { montoAprobado: 800, plazoMeses: 10, cuotaMensual: 90, tasaNominal: 15 };
+  const CONDICION = {
+    montoAprobado: 800,
+    plazoMeses: 10,
+    cuotaMensual: 90,
+    tasaNominal: 15,
+    version: 1,
+  };
   const abrir = (cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
     App.abrir('/solicitudes/9', { 'GET /movil/solicitudes/9': solicitud(cambios), ...mas });
 
@@ -490,10 +496,26 @@ describe('seguimiento de la solicitud', () => {
     expect(app.texto).not.toContain('PLA/FT'); // el motivo de un bloqueo no se le comparte
   });
 
+  it('una solicitud bloqueada no se muestra como cerrada ni como no aprobada', async () => {
+    const app = await abrir({ estado: 'BLOQUEADA' });
+    await app.ver('Tu solicitud está en revisión');
+    expect(app.uno('.arco').textContent).toContain('En revisión');
+    expect(app.texto).not.toMatch(/Cerrada|No aprobada/);
+  });
+
   it('verifica la identidad y avisa si no se pudo', async () => {
     const app = await abrir({}, { 'POST /movil/solicitudes/9/kyc': { resultado: 'RECHAZADO' } });
     await app.ver('Verifica tu identidad');
+    const verificar = () =>
+      [...app.raiz.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Verificar mis datos'),
+      );
+    expect(verificar()?.disabled).toBe(true); // falta el código dactilar
+    await app.escribir(app.uno('input[placeholder="Ej. V1234E5678"]'), 'v1234e5678');
     await app.pulsar('Verificar mis datos');
+    expect(app.enviada('POST /movil/solicitudes/9/kyc').cuerpo).toEqual({
+      codigoDactilar: 'V1234E5678',
+    });
     await app.ver('Acércate a tu agencia.');
     app.respuestas['POST /movil/solicitudes/9/kyc'] = { resultado: 'APROBADO' };
     await app.pulsar('Verificar mis datos');
@@ -503,6 +525,17 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Verificar mis datos');
     await app.ver('Tu solicitud está en revisión');
     expect(app.texto).not.toContain('Verificar mis datos'); // bloqueada: no puede reintentar
+  });
+
+  it('distingue los botones de carga por el nombre de cada documento pendiente', async () => {
+    const app = await abrir({ idSubetapa: '1.3', documentos: [] });
+    await app.ver('Sube tus documentos');
+    const nombres = [...app.raiz.querySelectorAll('.docs li button')].map((boton) =>
+      boton.getAttribute('aria-label'),
+    );
+    expect(nombres).toContain('Subir Foto de tu cédula (ambos lados)');
+    expect(nombres).toContain('Subir Planilla de luz o agua');
+    expect(nombres).toContain('Subir RUC o RISE, o tu rol de pagos');
   });
 
   it('sube los documentos y solo entonces permite enviar a evaluación', async () => {
@@ -530,6 +563,9 @@ describe('seguimiento de la solicitud', () => {
     };
     await subir();
     await app.ver('El archivo supera 10 MB.');
+    const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
+    expect(reintentar.disabled).toBe(false);
+    expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
@@ -558,6 +594,35 @@ describe('seguimiento de la solicitud', () => {
     await app.ver(texto);
   });
 
+  it('bloquea ambas decisiones mientras se procesa el rechazo de la oferta', async () => {
+    const app = await abrir({
+      idEtapa: 5,
+      idSubetapa: '5.1',
+      estado: 'APROBADA',
+      condicion: CONDICION,
+    });
+    await app.pulsar('Revisar y aceptar');
+    await app.ver('Acepto la oferta');
+    let responder!: (respuesta: Response) => void;
+    const pendiente = new Promise<Response>((resolve) => {
+      responder = resolve;
+    });
+    const red = vi.fn(() => pendiente);
+    vi.stubGlobal('fetch', red);
+    await app.pulsar('No me interesa');
+    await app.ver('Cerrando…');
+    const botones = [...app.raiz.querySelectorAll('button')];
+    const aceptar = botones.find((b) => b.textContent?.includes('Acepto la oferta'));
+    const rechazar = botones.find((b) => b.textContent?.includes('Cerrando…'));
+    expect(aceptar?.disabled).toBe(true);
+    expect(rechazar?.disabled).toBe(true);
+    aceptar?.click();
+    expect(red).toHaveBeenCalledOnce();
+    responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
+    await app.ver('Reintenta el rechazo.');
+    expect(aceptar?.disabled).toBe(false);
+    expect(rechazar?.disabled).toBe(false);
+  });
   it.each([
     [
       { tasa: 0.0123, valor: 9.84, debitado: false },
@@ -601,6 +666,7 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Revisar y aceptar');
     await app.pulsar('Acepto la oferta');
     await app.ver('Oferta aceptada.');
+    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
   });
 });
 

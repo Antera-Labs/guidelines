@@ -31,6 +31,7 @@ interface Condicion {
   seguroDesgravamen?: Seguro;
   aceptadaSocio: boolean;
   contratoFirmado: boolean;
+  version?: number;
 }
 type Detalle = SolicitudResumen & {
   condicion: Condicion | null;
@@ -62,11 +63,9 @@ export function Solicitud() {
     mutationFn: () =>
       api<{ resultado: string; codigoDactilarValidado?: boolean }>(`/movil/solicitudes/${id}/kyc`, {
         metodo: 'POST',
-        cuerpo: codigoDactilar.trim()
-          ? { codigoDactilar: codigoDactilar.trim().toUpperCase() }
-          : undefined,
+        cuerpo: { codigoDactilar: codigoDactilar.trim().toUpperCase() },
       }),
-    // 422: la solicitud quedó bloqueada (revisión de cumplimiento); el estado nuevo se vuelve a leer
+    // 422: código dactilar inválido o solicitud en revisión de cumplimiento; el estado nuevo se vuelve a leer
     onError: () => refrescar(),
     onSuccess: (r) => {
       refrescar();
@@ -100,7 +99,11 @@ export function Solicitud() {
     },
   });
   const aceptar = useMutation({
-    mutationFn: () => api(`/movil/solicitudes/${id}/aceptacion`, { metodo: 'POST' }),
+    mutationFn: () =>
+      api(`/movil/solicitudes/${id}/aceptacion`, {
+        metodo: 'POST',
+        cuerpo: { version: q.data?.condicion?.version },
+      }),
     onSuccess: () => {
       setOfertaAbierta(false);
       refrescar();
@@ -243,7 +246,7 @@ export function Solicitud() {
                   <button
                     type="button"
                     className="btn btn-primario btn-bloque btn-grande"
-                    disabled={aceptar.isPending}
+                    disabled={rechazar.isPending || aceptar.isPending}
                     onClick={() => aceptar.mutate()}
                   >
                     {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
@@ -369,7 +372,7 @@ function PasoSiguiente({
     );
   }
   if (sub === '1.1' || sub === '1.2') {
-    const listoDactilar = !codigoDactilar.trim() || /^[A-Z0-9]{10}$/.test(codigoDactilar.trim());
+    const listoDactilar = /^[A-Z0-9]{10}$/.test(codigoDactilar.trim());
     return (
       <>
         <Texto
@@ -491,6 +494,7 @@ function Documentos({
               <button
                 type="button"
                 className="btn btn-chico"
+                aria-label={`${subiendo === d.tipo ? 'Subiendo' : 'Subir'} ${d.texto}`}
                 disabled={!!subiendo}
                 onClick={() => entradas.current[d.tipo]?.click()}
               >

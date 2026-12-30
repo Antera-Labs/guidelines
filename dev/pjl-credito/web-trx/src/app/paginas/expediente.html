@@ -585,7 +585,38 @@
                 consulta las listas restrictivas UAFE, OFAC y ONU.
               </p>
             </div>
-            @if (sesion.puede('ASESOR', 'ANALISTA')) {
+            @if (e['kycIntentosAgotados']) {
+              @if (sesion.es('JEFE_AGENCIA')) {
+                <div class="campo">
+                  <label for="motivoDesbloqueo">Motivo para autorizar nuevos intentos</label>
+                  <textarea
+                    id="motivoDesbloqueo"
+                    class="entrada"
+                    name="motivoDesbloqueo"
+                    [(ngModel)]="motivoDesbloqueo"
+                    rows="2"
+                    maxlength="400"
+                    aria-describedby="ayudaDesbloqueo"
+                  ></textarea>
+                  <p id="ayudaDesbloqueo" class="suave">
+                    Queda en la bitácora. No escribas el código dactilar.
+                  </p>
+                </div>
+                <button
+                  class="btn btn-primario"
+                  type="button"
+                  (click)="desbloquearKyc()"
+                  [disabled]="!!trabajando()"
+                >
+                  Autorizar nuevos intentos
+                </button>
+              } @else {
+                <p class="suave">
+                  Se agotaron los intentos de código dactilar. El Jefe de Agencia puede autorizar
+                  otros.
+                </p>
+              }
+            } @else if (sesion.puede('ASESOR', 'ANALISTA')) {
               <div class="campo" style="max-width: 240px; margin-bottom: 8px">
                 <label for="codigoDactilarKyc">Código dactilar (10 caracteres)</label>
                 <input
@@ -602,7 +633,7 @@
                 class="btn btn-primario"
                 type="button"
                 (click)="validarIdentidad()"
-                [disabled]="!!trabajando()"
+                [disabled]="!!trabajando() || !codigoDactilarValido()"
               >
                 @if (trabajando() === 'kyc') {
                   <span class="giro"></span>
@@ -1555,7 +1586,8 @@
         @case ('documentos') {
           <div class="form-papel">
             @if (
-              (e['estado'] === 'EN_PROCESO' || e['estado'] === 'APROBADA') &&
+              (e['estado'] === 'APROBADA' ||
+                (e['estado'] === 'EN_PROCESO' && sub() !== '1.1' && sub() !== '1.2')) &&
               sesion.puede('ASESOR', 'ANALISTA')
             ) {
               @if (e['estado'] === 'APROBADA' && !tieneDoc('PAGARE')) {

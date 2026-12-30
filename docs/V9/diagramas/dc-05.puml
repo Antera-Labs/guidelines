@@ -40,13 +40,13 @@ class FormalizacionController <<boundary>> {
   + legalizar(id: Long): Map
 }
 class MovilController <<boundary>> {
-  + aceptar(id: Long): Map
+  + aceptar(id: Long, datos: Map): Map
   + desistir(id: Long, d: Map): Map
 }
 
 class SolicitudServicio <<control>> {
   + validarExpediente(id: Long): Map
-  + aceptarOferta(id: Long, idSocio: Long): Map
+  + aceptarOferta(id: Long, idSocio: Long, version: Integer): Map
   + formalizar(id: Long, f: Map): Map
   + desistir(id: Long, d: Map, idSocioPropietario: Long): Map
   + desembolsar(id: Long): Map

@@ -32,7 +32,13 @@ El modelo entrenado con la cartera real es información reservada de la cooperat
 ### Aprobación, versiones y reversión
 
 - `metadatos.json` lleva `version`, `apto_produccion` y, si la tiene, la calibración. Los scripts siempre escriben `apto_produccion: false`: solo lo cambia una persona autorizada, con el acta de aprobación de Riesgos.
-- En producción, core-api ignora cualquier modelo sin `aptoProduccion = true` y decide con el GLM v15. El modelo sintético de la imagen nunca decide un crédito real.
+- La marca sola no basta. El servicio informa `aptoProduccion = true` solo si se cumple todo esto:
+  - `apto_produccion` es `true`.
+  - `criterios_cumplidos` trae los cinco criterios de `validar.py`, todos en `true`. `entrenar.py` no los escribe: un modelo que solo pasó por él nunca es apto.
+  - `acta_aprobacion` tiene la referencia del acta (número o código, sin nombres de personas).
+  - `sha256_modelo` coincide con `pd_xgb.json`. Si se cambia el archivo, la aprobación deja de valer.
+- `GET /v1/modelo` devuelve la aprobación efectiva y, en `impedimentos_produccion`, lo que falta. Si un modelo está marcado y no cumple, el servicio lo avisa en el log al arrancar.
+- En producción, core-api ignora cualquier modelo sin `aptoProduccion = true` y decide con el GLM v15. La versión ignorada queda en la evaluación (`detalle.riesgo.modeloIgnorado`). El modelo sintético de la imagen nunca decide un crédito real.
 - **Revertir:** restaura la carpeta `modelos/` anterior y reinicia el servicio. Con la carpeta vacía vuelve el modelo base; con el servicio apagado, el GLM v15.
 
 ## RAG

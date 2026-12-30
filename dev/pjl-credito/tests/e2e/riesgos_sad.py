@@ -4,6 +4,7 @@ Complementa tests/e2e/flujo_sad.py. Además de los códigos HTTP comprueba en Or
 los estados, los efectos laterales y la auditoría:
 
   A. Autorización vertical (rol × endpoint) y tokens manipulados (firma alterada, alg=none) → 401/403
+     Recuperación de la clave (US-02): enlace leído del correo, un solo uso, vencimiento, límites y auditoría
   B. Autorización horizontal: el socio no lee ni paga recursos de otro socio, y no queda pago en tb_pago
   C. CU-6.2 cobranza preventiva, temprana y judicial: asignación, gestor ajeno (403), validaciones (422),
      ejecución, doble ejecución (409), DEMANDA → crédito JUDICIAL, alertas atendidas y tb_auditoria
@@ -43,10 +44,12 @@ import concurrent.futures as cf
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -172,6 +175,140 @@ def eventos_esb(api: Api, base: str, espacio: str | None, subject: int) -> tuple
     return 200, sorted(eventos, key=lambda e: e.get("time") or "")
 
 
+def probar_recuperacion(api: Api, bd: Oracle, buzon: str | None, usuario: str, otro: str) -> None:
+    """US-02 con Oracle y, si hay buzón, con el enlace que llega por correo (el token real no está en ninguna otra parte)."""
+    def pedir(u: str) -> tuple[int, dict]:
+        return api.llamar("POST", "/auth/recuperar", cuerpo={"usuario": u})
+
+    def restablecer(ficha: str, nueva: str) -> int:
+        return api.llamar("POST", "/auth/recuperar/restablecer", cuerpo={"token": ficha, "clave": nueva})[0]
+
+    def correos(asunto: str) -> list[dict]:
+        st, r = api.llamar("GET", f"{buzon}/api/v1/search?query={urllib.parse.quote(f'to:{correo}')}")
+        if st != 200:
+            raise RuntimeError(f"Mailpit no responde en {buzon}: {st}")
+        return [m for m in r["messages"] if asunto in m["Subject"]]
+
+    def desde_marca(condicion: str) -> int:
+        return int(bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE id_auditoria > {marca} AND {condicion}"))
+
+    pedidos = "'RECUPERAR_CLAVE_SOLICITUD','RECUPERAR_CLAVE_SIN_CUENTA','RECUPERAR_CLAVE_LIMITE'"
+    previos = int(bd.valor(f"""SELECT COUNT(*) FROM tb_auditoria WHERE accion IN ({pedidos})
+                                AND fecha > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE')"""))
+    if previos:   # la bitácora no se borra: otra ejecución reciente ya gastó parte de los 10 pedidos de esta IP
+        omitir("Recuperación de la clave", f"hay {previos} pedidos en los últimos 15 minutos; repite más tarde")
+        return
+    marca = bd.valor("SELECT NVL(MAX(id_auditoria), 0) FROM tb_auditoria")
+    correo = bd.valor(f"SELECT correo FROM tb_usuario WHERE usuario = '{usuario}'")
+    original = bd.valor(f"SELECT clave_hash FROM tb_usuario WHERE usuario = '{usuario}'")
+    enlaces = "FROM tb_recuperacion_clave WHERE id_usuario = (SELECT id_usuario FROM tb_usuario WHERE usuario = '{}')"
+    bd.ejecutar(f"DELETE {enlaces.format(usuario)};\nDELETE {enlaces.format(otro)};")
+
+    antes = len(correos("Restablece tu clave")) if buzon else 0
+    real, falsa = pedir(usuario), pedir("no-existe-e2e")
+    comprobar("Recuperar: una cuenta inexistente recibe la misma respuesta que una real", real == falsa and real[0] == 202, f"{real} {falsa}")
+    if buzon:
+        llego = esperar(lambda: len(correos("Restablece tu clave")) > antes, 20, 0.5)
+        texto = api.llamar("GET", f"{buzon}/api/v1/message/{correos('Restablece tu clave')[0]['ID']}")[1]["Text"] if llego else ""
+        hallado = re.search(r"/restablecer#token=([\w-]{43})", texto)
+        ficha = hallado.group(1) if hallado else ""
+        comprobar("Recuperar: el enlace llega al correo registrado", bool(ficha), "sin enlace" if not ficha else "")
+        guardado = bd.filas(f"SELECT hash_token, ROUND((CAST(expira AS DATE) - CAST(fecha_solicitud AS DATE)) * 1440) {enlaces.format(usuario)}")
+        comprobar("Recuperar: Oracle guarda solo el SHA-256 y el enlace vence en 30 minutos",
+                  guardado == [[hashlib.sha256(ficha.encode()).hexdigest(), "30"]], f"{len(guardado)} fila(s)")
+        avisos = len(correos("se cambió"))
+        st_ver, ver = api.llamar("POST", "/auth/recuperar/verificar", cuerpo={"token": ficha})
+        st_debil, st_ok, st_rep = restablecer(ficha, "corta1"), restablecer(ficha, "Otra-clave-2026"), restablecer(ficha, "Otra-mas-2026")
+        st_nueva, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": usuario, "clave": "Otra-clave-2026", "app": "web"})
+        bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{usuario}';")
+        comprobar("Recuperar: clave débil 422, cambio 200, el mismo enlace otra vez 410 y se entra con la nueva",
+                  (st_ver, ver.get("valido"), st_debil, st_ok, st_rep, st_nueva) == (200, True, 422, 200, 410, 200),
+                  f"{st_ver} {st_debil} {st_ok} {st_rep} {st_nueva}")
+        comprobar("Recuperar: llega el aviso de que la clave cambió", esperar(lambda: len(correos("se cambió")) > avisos, 20, 0.5))
+        n = desde_marca(f"usuario = '{usuario}' AND accion IN ('RECUPERAR_CLAVE_SOLICITUD','RECUPERAR_CLAVE_ENLACE_ABIERTO','RESTABLECER_CLAVE')")
+        n_rep = desde_marca(f"usuario = '{usuario}' AND accion = 'RECUPERAR_CLAVE_ENLACE_RECHAZADO' AND detalle LIKE 'Enlace usado%'")
+        comprobar("Recuperar: pedido, apertura, cambio y rechazo del enlace usado quedan en tb_auditoria", (n, n_rep) == (3, 1), f"{n} {n_rep}")
+        n = desde_marca(f"INSTR(detalle, '{ficha}') > 0") if ficha else -1
+        comprobar("Recuperar: la bitácora no contiene el token", n == 0, str(n))
+    else:
+        omitir("Recuperar la clave con el enlace del correo", "el entorno no tiene SMTP (--sin-correo)")
+
+    vencida = b64url(os.urandom(32))
+    bd.ejecutar(f"""INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira, fecha_solicitud)
+                    SELECT id_usuario, '{hashlib.sha256(vencida.encode()).hexdigest()}', LOCALTIMESTAMP - NUMTODSINTERVAL(1, 'MINUTE'),
+                           LOCALTIMESTAMP - NUMTODSINTERVAL(31, 'MINUTE') FROM tb_usuario WHERE usuario = '{usuario}';""")
+    st = restablecer(vencida, "Otra-clave-2026")
+    n = desde_marca(f"usuario = '{usuario}' AND accion = 'RECUPERAR_CLAVE_ENLACE_RECHAZADO' AND detalle = 'Enlace vencido'")
+    igual = bd.valor(f"SELECT clave_hash FROM tb_usuario WHERE usuario = '{usuario}'") == original
+    comprobar("Recuperar: un enlace vencido no cambia la clave (410) y el rechazo queda registrado", (st, n, igual) == (410, 1, True), f"{st} {n} {igual}")
+
+    with cf.ThreadPoolExecutor(6) as ex:
+        sts = [st for st, _ in ex.map(pedir, [otro] * 6)]
+    total, vivos = bd.filas(f"SELECT COUNT(*), COUNT(CASE WHEN usado IS NULL THEN 1 END) {enlaces.format(otro)}")[0]
+    n = desde_marca(f"usuario = '{otro}' AND accion = 'RECUPERAR_CLAVE_LIMITE'")
+    comprobar("Recuperar: seis pedidos a la vez crean tres enlaces, solo uno vigente, y responden lo mismo",
+              (sts, total, vivos, n) == ([202] * 6, "3", "1", 3), f"{sts} enlaces={total} vigentes={vivos} limitados={n}")
+
+    sts = [pedir("no-existe-e2e")[0] for _ in range(3)]   # 8 pedidos hasta aquí: el tercero es el 11.º de la IP
+    n, n_ip = desde_marca(f"accion IN ({pedidos})"), desde_marca("accion = 'RECUPERAR_CLAVE_LIMITE_IP'")
+    comprobar("Recuperar: el pedido 11 de la misma IP se descarta con la misma respuesta", (sts, n, n_ip) == ([202] * 3, 10, 1), f"{sts} {n} {n_ip}")
+
+
+def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
+    """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                 ORDER BY s.identificacion DESC FETCH FIRST 2 ROWS ONLY""")]
+    cedula, listada = libres
+    bueno, malo = codigo_dactilar(cedula), "X9999Z0000"
+    sid = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, producto, 2500, 18, firma=True))[1]["idSolicitud"]
+
+    def kyc(codigo: str, solicitud: int = sid) -> tuple[int, str | None]:
+        st, r = api.llamar("POST", f"/solicitudes/{solicitud}/kyc", t["ASESOR"], {"codigoDactilar": codigo})
+        return st, (r or {}).get("codigo") or (r or {}).get("resultado")
+
+    def desbloquear(rol: str, motivo: str = "Cédula revisada en ventanilla") -> int:
+        return api.llamar("POST", f"/solicitudes/{sid}/kyc/desbloqueo", t[rol], {"motivo": motivo})[0]
+
+    def bitacora(accion: str) -> str:
+        return bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = '{accion}' AND entidad = 'SOLICITUD' AND id_entidad = '{sid}'")
+
+    pdf = {"tipo": "CEDULA", "archivo": ("cedula.pdf", PDF, "application/pdf")}
+    st, _ = api.llamar("POST", f"/solicitudes/{sid}/documentos", t["ASESOR"], multipart=pdf)
+    comprobar("CU-1.2 sin KYC válido no se suben documentos → 409", st == 409, str(st))
+    with cf.ThreadPoolExecutor(8) as ex:
+        codigos = [f.result() for f in [ex.submit(kyc, malo) for _ in range(8)]]
+    fallos = bitacora("KYC_DACTILAR_NO_COINCIDE")
+    comprobar("CU-1.2 ocho códigos erróneos simultáneos → 422 y solo 5 intentos en la bitácora",
+              set(codigos) == {(422, "CODIGO_DACTILAR_INVALIDO")} and fallos == "5", f"{sorted(set(codigos))} fallos={fallos}")
+    estado = bd.valor(f"SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = {sid}")
+    r = kyc(bueno)
+    comprobar("CU-1.2 agotados los intentos, el código correcto tampoco pasa y la solicitud no se bloquea",
+              r == (422, "CODIGO_DACTILAR_INVALIDO") and estado == "EN_PROCESO", f"{r} estado={estado}")
+    r = [desbloquear("ASESOR"), desbloquear("ADMIN"), desbloquear("JEFE_AGENCIA", "corto"), desbloquear("JEFE_AGENCIA"), desbloquear("JEFE_AGENCIA")]
+    comprobar("CU-1.2 desbloqueo: solo el Jefe de Agencia, con motivo y una vez → 403, 403, 422, 200, 409",
+              r == [403, 403, 422, 200, 409] and bitacora("KYC_DACTILAR_DESBLOQUEO") == "1", str(r))
+    r = [kyc(malo), kyc(bueno), kyc(bueno)]
+    comprobar("CU-1.2 tras el desbloqueo se puede fallar, acertar y ya no repetir el KYC → 422, 200, 409",
+              r == [(422, "CODIGO_DACTILAR_INVALIDO"), (200, "APROBADO"), (409, "ESTADO_INVALIDO")], str(r))
+    validado = bd.valor(f"SELECT codigo_dactilar_validado FROM tb_validacion_kyc WHERE id_solicitud = {sid}")
+    hashes = bd.valor("SELECT COUNT(*) FROM user_tab_columns WHERE table_name = 'TB_VALIDACION_KYC' AND column_name LIKE '%HASH%'")
+    con_codigo = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE UPPER(detalle) LIKE '%{bueno}%' OR UPPER(detalle) LIKE '%{malo}%'")
+    comprobar("CU-1.2 Oracle guarda solo S/N, sin hash, y la bitácora no contiene el código",
+              (validado, hashes, con_codigo) == ("S", "0", "0"), f"{validado} hash={hashes} bitácora={con_codigo}")
+
+    sid_l = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(listada, producto, 2500, 18, firma=True))[1]["idSolicitud"]
+    api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={"ofac": "NO_SATISFACTORIO"})
+    try:
+        r = kyc(malo, sid_l)
+        fila = bd.filas(f"""SELECT s.estado, k.resultado, k.codigo_dactilar_validado FROM tb_solicitud_credito s
+                            JOIN tb_validacion_kyc k ON k.id_solicitud = s.id_solicitud WHERE s.id_solicitud = {sid_l}""")
+        comprobar("CU-1.2 coincidencia PLA/FT con código erróneo → 422 BLOQUEADA_PLA_FT, BLOQUEADA y código en N",
+                  r == (422, "BLOQUEADA_PLA_FT") and fila == [["BLOQUEADA", "RECHAZADO", "N"]], f"{r} {fila}")
+    finally:
+        api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={})
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
@@ -187,6 +324,7 @@ def main() -> int:
                     help="falla si alguna sección queda OMITIDA (CI y evidencias: ninguna prueba se salta por accidente)")
     ap.add_argument("--sin-correo", action="store_true",
                     help="el entorno no tiene SMTP (kind): el aviso de bloqueo no sale y su enlace debe quedar anulado")
+    ap.add_argument("--correo", default="http://localhost:8025", help="Mailpit: de ahí se lee el enlace para recuperar la clave")
     ap.add_argument("--programador-rapido", action="store_true",
                     help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
     a = ap.parse_args()
@@ -283,6 +421,7 @@ def main() -> int:
     st, _ = api.llamar("POST", "/auth/login", cuerpo={"usuario": victima, "clave": "Otra-clave-2026", "app": "web"})
     bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{victima}';")
     comprobar("Restablecer la clave desbloquea la cuenta: entra con la nueva → 200", (st_res, st) == (200, 200), f"{st_res} {st}")
+    probar_recuperacion(api, bd, None if a.sin_correo else a.correo.rstrip("/"), usuarios["RIESGO"], usuarios["OPERACIONES"])
     # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
     cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
     for _ in range(2):
@@ -410,6 +549,11 @@ def main() -> int:
               st == 201 and st2 == 200 and bd.valor(f"SELECT fase FROM tb_gestion_cobranza WHERE id_gestion = {gp['idGestion']}") == "PREVENTIVA",
               f"{st} {st2}")
     st, gj = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": int(temprana), "fase": "TEMPRANA"})
+    dias_temprana = int(bd.valor(f"SELECT dias_mora FROM tb_credito WHERE id_credito = {temprana}") or "0")
+    if dias_temprana <= 90:
+        st_prem, _ = api.llamar("PUT", f"/cobranzas/{(gj or {}).get('idGestion')}", t["COBRANZA"], {"accion": "DEMANDA", "resultado": "RENUENTE"})
+        comprobar("CU-6.2 demanda con mora <= 90 días → 422", st_prem == 422, f"{st_prem} dias_mora={dias_temprana}")
+        bd.ejecutar(f"UPDATE tb_credito SET dias_mora = 95 WHERE id_credito = {temprana};")
     st2, _ = api.llamar("PUT", f"/cobranzas/{(gj or {}).get('idGestion')}", t["COBRANZA"], {"accion": "DEMANDA", "resultado": "RENUENTE"})
     est = bd.filas(f"""SELECT c.estado, g.fase FROM tb_credito c JOIN tb_gestion_cobranza g ON g.id_credito = c.id_credito
                        WHERE g.id_gestion = {(gj or {}).get('idGestion')}""")
@@ -422,6 +566,9 @@ def main() -> int:
                             (SELECT id_usuario FROM tb_usuario WHERE usuario = 'e2e_gestor2')""")
     comprobar("CU-6.2 el intento del gestor ajeno no reasignó el caso", rechazos == "0", rechazos)
     bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
+
+    # =========================================================== US-02. KYC: intentos, desbloqueo y PLA/FT
+    probar_kyc(api, bd, t, consumo)
 
     # =========================================================== G. concurrencia e idempotencia de SD-02/SD-03
     cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
@@ -470,8 +617,9 @@ def main() -> int:
         if d_o != "APROBADO":
             api.llamar("PATCH", f"/solicitudes/{sid_o}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: sin aprobación"})
             continue
-        api.llamar("PUT", f"/decisiones/{sid_o}/condiciones", t["ANALISTA"], {"justificacion": "Operación de origen E2E"})
-        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True,
+        _, exp_o = api.llamar("PUT", f"/decisiones/{sid_o}/condiciones", t["ANALISTA"], {"justificacion": "Operación de origen E2E"})
+        api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "version": (exp_o or {}).get("versionOferta") or 1,
+                                                                 "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True,
                                                                  "garantiasConstituidas": True, "tipoOperacion": "NUEVA"})
         st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_o})
         id_cred = bd.valor(f"SELECT id_credito FROM tb_credito WHERE id_solicitud = {sid_o}")
@@ -491,10 +639,11 @@ def main() -> int:
         comprobar("CU-5.2 novación: operación de origen desembolsada y nueva solicitud aprobada (matriz o comité)", False,
                   f"{len(libres)} socios libres: " + " | ".join(intentos_n))
     else:
-        api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
+        _, exp_n = api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
         ajeno = bd.valor(f"""SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE'
                              AND id_socio <> (SELECT id_socio FROM tb_credito WHERE id_credito = {origen})""")
-        base = {"idSolicitud": sid_n, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True}
+        base = {"idSolicitud": sid_n, "version": (exp_n or {}).get("versionOferta") or 1,
+                "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True}
         st1, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REFINANCIAMIENTO"})
         st2, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "REESTRUCTURACION", "idCreditoOrigen": int(ajeno)})
         st3, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**base, "tipoOperacion": "PERDON"})
@@ -585,11 +734,12 @@ def main() -> int:
                             FROM tb_evaluacion WHERE id_solicitud = {sid_p}""")
         comprobar("Parámetros: la evaluación usa el RAROC completo (capital económico × costo del capital) y registra el entorno",
                   ev and ev[0][0] == "RAROC_COMPLETO" and ev[0][1] and ev[0][2] == "false", str(ev))
-        api.llamar("PUT", f"/decisiones/{sid_p}/condiciones", t["ANALISTA"], {"justificacion": "Parámetros E2E"})
+        _, exp_p = api.llamar("PUT", f"/decisiones/{sid_p}/condiciones", t["ANALISTA"], {"justificacion": "Parámetros E2E"})
         # CU-4.3: la oferta anuncia el seguro con la misma tasa que después debita Oracle
         seguro = (api.llamar("GET", f"/solicitudes/{sid_p}", t["OPERACIONES"])[1] or {}).get("seguroDesgravamen") or {}
         # L. Monto Esperado: nunca más de lo aprobado (422 al formalizar) ni más del neto tras el desgravamen (422 al desembolsar)
-        firma_op = {"idSolicitud": sid_p, "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
+        firma_op = {"idSolicitud": sid_p, "version": (exp_p or {}).get("versionOferta") or 1,
+                    "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA"}
         aprobado_p = float(bd.valor(f"SELECT monto_aprobado FROM tb_condicion_credito WHERE id_solicitud = {sid_p}"))
         st_x, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p + 1000})
         st_n, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": -1})
@@ -609,6 +759,16 @@ def main() -> int:
             and abs(float(f[0][2]) - (float(f[0][0]) - float(f[0][1]))) < 0.01 and f[0][3] == "1"
         comprobar("Parámetros: el desembolso debita el desgravamen con la tasa sintética, Monto Esperado = monto − desgravamen "
                   "y el historial lo marca como no institucional", ok_desg, f"{st} {f}")
+        # AL-57: conciliar las cuotas de la operación NUEVA recién creada, sin depender de datos históricos.
+        amortizacion = bd.filas(f"""SELECT c.plazo_meses, COUNT(q.id_cuota), COUNT(DISTINCT q.numero),
+                                         MIN(q.numero), MAX(q.numero), c.monto, NVL(SUM(q.capital), 0),
+                                         MAX(CASE WHEN q.numero = c.plazo_meses THEN q.saldo_capital END)
+                                    FROM tb_credito c LEFT JOIN tb_cuota q ON q.id_credito = c.id_credito
+                                   WHERE c.id_solicitud = {sid_p} GROUP BY c.id_credito, c.plazo_meses, c.monto""")
+        comprobar("AL-57: un crédito, una cuota por mes y capital conciliado con saldo final cero",
+                  len(amortizacion) == 1 and amortizacion[0][0] == amortizacion[0][1] == amortizacion[0][2] == amortizacion[0][4]
+                  and amortizacion[0][3] == "1" and abs(float(amortizacion[0][5]) - float(amortizacion[0][6])) < 0.01
+                  and amortizacion[0][7] != "" and float(amortizacion[0][7]) == 0, str(amortizacion))
         final = (api.llamar("GET", f"/solicitudes/{sid_p}", t["OPERACIONES"])[1] or {}).get("seguroDesgravamen") or {}
         comprobar("CU-4.3 el seguro que anuncia la oferta es el que se debita al desembolsar",
                   bool(f) and seguro.get("debitado") is False and final.get("debitado") is True
@@ -1138,6 +1298,31 @@ END;
                   and str(pe.get("creditos")) == prov[0] and abs(float(pe.get("total") or -1) - float(prov[1])) < 0.01
                   and str((c.get("cartera") or {}).get("creditos")) == prov[3] and bool(c.get("gestion")),
                   f"HTTP {st} {pe} cartera={c.get('cartera')}")
+        # AL-63: contrastar la fórmula por crédito, no solo el total que devuelve la API.
+        filas_invalidas = bd.valor(f"""SELECT COUNT(*) FROM tb_provision WHERE periodo = '{periodo}'
+                                        AND (pd NOT BETWEEN 0 AND 1 OR lgd NOT BETWEEN 0 AND 1 OR ead < 0
+                                             OR perdida_esperada <> ROUND(pd * lgd * ead, 2))""")
+        comprobar("AL-63: PD, LGD y EAD válidos y pérdida esperada calculada por crédito", filas_invalidas == "0", str(filas_invalidas))
+        # GET debe consultar la foto persistida, no regenerarla ni recalcular previsiones.
+        foto = f"SELECT TO_CHAR(generado, 'YYYY-MM-DD HH24:MI:SS.FF6') FROM rep_diario WHERE fecha = DATE '{cierre}'"
+        firma_provision = f"""SELECT COUNT(*), MAX(TO_CHAR(fecha_calculo, 'YYYY-MM-DD HH24:MI:SS.FF6')),
+                                     NVL(SUM(perdida_esperada), 0) FROM tb_provision WHERE periodo = '{periodo}'"""
+        marca = bd.valor(foto)
+        provision_antes = bd.filas(firma_provision)
+        token_cartera = api.login(usuarios["CARTERA"], clave)
+        st_lista, _ = api.llamar("GET", "/reportes/diarios", token_cartera)
+        st_rep, rep2 = api.llamar("GET", f"/reportes/diarios/{cierre}", token_cartera)
+        st_prov, _ = api.llamar("GET", f"/provisiones?periodo={periodo}", token_cartera)
+        marca_despues = bd.valor(foto)
+        provision_despues = bd.filas(firma_provision)
+        comprobar("AL-63: consultas GET conservan la foto diaria almacenada",
+                  st == st_lista == st_rep == st_prov == 200 and bool(marca) and marca == marca_despues
+                  and (rep2 or {}).get("contenido") == c and provision_antes == provision_despues,
+                  f"{st_lista}/{st_rep}/{st_prov}, reporte sin cambios={marca == marca_despues}, provisiones sin cambios={provision_antes == provision_despues}")
+        # Ejecuta el validador SQL histórico en el Oracle desechable de E2E. Su SAVEPOINT revierte la foto de prueba.
+        validador_reporte = Path(__file__).resolve().parents[2] / "database/migraciones/2026-12-15_reporte_diario_validacion.sql"
+        bd.ejecutar(validador_reporte.read_text(encoding="utf-8"))
+        comprobar("AL-63: validador SQL de reporte diario compatible con WebAuthn", True, "validación y rollback completados")
         st_r, _ = api.llamar("GET", "/reportes/diarios", api.login(usuarios["ASESOR"], clave))
         st_n, _ = api.llamar("GET", "/reportes/diarios/2000-01-01", api.login(usuarios["CARTERA"], clave))
         comprobar("CU-6.3 reportes: el asesor no accede (403) y un día sin reporte responde 404", (st_r, st_n) == (403, 404), f"{st_r}/{st_n}")
