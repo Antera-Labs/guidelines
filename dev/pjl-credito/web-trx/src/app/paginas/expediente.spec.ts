@@ -475,6 +475,7 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     estado: 'APROBADA',
     montoAprobado: 5000,
     plazoAprobado: 12,
+    versionOferta: 1,
     detalleGarantia: 'Hipoteca',
   };
 
@@ -496,6 +497,7 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.enviada('POST /formalizaciones').cuerpo).toEqual({
       idSolicitud: '9',
+      version: 1,
       contratoFirmado: true,
       pagareFirmado: true,
       firmasValidadas: true,

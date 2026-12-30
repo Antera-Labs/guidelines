@@ -31,6 +31,7 @@ interface Condicion {
   seguroDesgravamen?: Seguro;
   aceptadaSocio: boolean;
   contratoFirmado: boolean;
+  version?: number;
 }
 type Detalle = SolicitudResumen & {
   condicion: Condicion | null;
@@ -100,7 +101,11 @@ export function Solicitud() {
     },
   });
   const aceptar = useMutation({
-    mutationFn: () => api(`/movil/solicitudes/${id}/aceptacion`, { metodo: 'POST' }),
+    mutationFn: () =>
+      api(`/movil/solicitudes/${id}/aceptacion`, {
+        metodo: 'POST',
+        cuerpo: { version: q.data?.condicion?.version },
+      }),
     onSuccess: () => {
       setOfertaAbierta(false);
       refrescar();

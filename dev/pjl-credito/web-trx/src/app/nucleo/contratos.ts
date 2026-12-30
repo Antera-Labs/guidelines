@@ -68,6 +68,7 @@ export interface Condiciones {
 }
 export interface Formalizacion {
   idSolicitud: number;
+  version: number;
   contratoFirmado?: boolean;
   pagareFirmado?: boolean;
   firmasValidadas?: boolean;
@@ -82,6 +83,9 @@ export interface Desembolso {
 }
 export interface Pago {
   monto?: number;
+}
+export interface AceptacionOferta {
+  version: number;
 }
 export interface Asignacion {
   idCredito: number;
