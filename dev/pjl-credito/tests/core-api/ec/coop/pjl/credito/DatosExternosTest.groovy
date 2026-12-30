@@ -502,7 +502,7 @@ class DatosExternosTest {
         assertNull(bd.vectorGuardado)
     }
 
-    private static DataSource fuenteSimulada() {
+    static DataSource fuenteSimulada() {
         (DataSource) Proxy.newProxyInstance(DataSource.classLoader, [DataSource] as Class[]) { Object p, method, Object[] args ->
             if (method.name == 'getConnection') {
                 AtomicBoolean cerrada = new AtomicBoolean(false)

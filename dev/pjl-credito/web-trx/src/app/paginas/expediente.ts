@@ -124,6 +124,7 @@ export class Expediente {
   protected motivoDerivacion = '';
   protected motivoDesistimiento = '';
   protected codigoDactilarKyc = '';
+  protected motivoDesbloqueo = '';
   protected readonly desistiendo = signal(false);
   protected readonly actualizando = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
@@ -276,14 +277,36 @@ export class Expediente {
     }
   }
 
+  protected codigoDactilarValido() {
+    return /^[A-Z0-9]{10}$/i.test(this.codigoDactilarKyc.trim());
+  }
+
   protected validarIdentidad() {
-    const cod = this.codigoDactilarKyc.trim().toUpperCase();
+    const codigoDactilar = this.codigoDactilarKyc.trim().toUpperCase();
     return this.accion(
       'kyc',
       () =>
-        this.api.post(`/solicitudes/${this.id()}/kyc`, cod ? { codigoDactilar: cod } : undefined),
-      'Identidad validada en el Registro Civil y en las listas restrictivas.',
+        this.api.post<{ resultado: string }>(`/solicitudes/${this.id()}/kyc`, { codigoDactilar }),
+      (r) =>
+        r.resultado === 'APROBADO'
+          ? 'Identidad validada en el Registro Civil y en las listas restrictivas.'
+          : 'Identidad observada: los datos no coinciden con el Registro Civil. Requiere verificación presencial.',
     );
+  }
+
+  /** CU-1.2: el Jefe de Agencia autoriza otros intentos de código dactilar. */
+  protected async desbloquearKyc() {
+    const motivo = this.motivoDesbloqueo.trim();
+    if (motivo.length < 10) {
+      this.errorAccion.set('Escribe el motivo del desbloqueo (mínimo 10 caracteres).');
+      return;
+    }
+    const listo = await this.accion(
+      'desbloqueo',
+      () => this.api.post(`/solicitudes/${this.id()}/kyc/desbloqueo`, { motivo }),
+      'Nuevos intentos autorizados: el asesor puede volver a validar la identidad.',
+    );
+    if (listo) this.motivoDesbloqueo = '';
   }
 
   /** SD-02 · CU-2.1: datos internos del core. */

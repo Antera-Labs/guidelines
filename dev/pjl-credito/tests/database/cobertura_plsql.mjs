@@ -17,6 +17,10 @@ const specs = [
   ['PJL_COV_SAD_VAL', '2026-12-14_sad_v2_1_0_validacion'],
   ['PJL_COV_PAR_VAL', '2026-12-14_parametros_y_bandeja_validacion'],
   ['PJL_COV_REP_VAL', '2026-12-15_reporte_diario_validacion'],
+  // US-02, en este orden: repone la columna, la retira y valida.
+  ['PJL_COV_HASH_REV', '2026-12-28_sin_hash_dactilar_rollback'],
+  ['PJL_COV_HASH_MIG', '2026-12-28_sin_hash_dactilar'],
+  ['PJL_COV_HASH_VAL', '2026-12-28_sin_hash_dactilar_validacion'],
   ['PJL_COV_VAL_MIG', val],
   ['PJL_COV_VAL_REV', val + '_rollback'],
   ['PJL_COV_VAL_VAL', val + '_validacion'],
@@ -250,7 +254,8 @@ END;
     console.log(call(bash, ['tests/database/biometria_migracion_test.sh', container], undefined,
       { ...process.env, PJL_BIOMETRIA_SCRIPT_PREFIX: `${temp}/biometria` }));
     const byName = new Map(units.map(u => [u.name, u]));
-    for (const name of ['PJL_COV_SAD_VAL', 'PJL_COV_PAR_VAL', 'PJL_COV_REP_VAL']) {
+    for (const name of ['PJL_COV_SAD_VAL', 'PJL_COV_PAR_VAL', 'PJL_COV_REP_VAL',
+      'PJL_COV_HASH_REV', 'PJL_COV_HASH_MIG', 'PJL_COV_HASH_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }
     // Migración 2026-12-29: primero crea BK_SIT_NEGATIVOS (bloque 1) para poder

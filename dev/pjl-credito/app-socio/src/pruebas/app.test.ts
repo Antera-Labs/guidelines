@@ -496,10 +496,26 @@ describe('seguimiento de la solicitud', () => {
     expect(app.texto).not.toContain('PLA/FT'); // el motivo de un bloqueo no se le comparte
   });
 
+  it('una solicitud bloqueada no se muestra como cerrada ni como no aprobada', async () => {
+    const app = await abrir({ estado: 'BLOQUEADA' });
+    await app.ver('Tu solicitud está en revisión');
+    expect(app.uno('.arco').textContent).toContain('En revisión');
+    expect(app.texto).not.toMatch(/Cerrada|No aprobada/);
+  });
+
   it('verifica la identidad y avisa si no se pudo', async () => {
     const app = await abrir({}, { 'POST /movil/solicitudes/9/kyc': { resultado: 'RECHAZADO' } });
     await app.ver('Verifica tu identidad');
+    const verificar = () =>
+      [...app.raiz.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Verificar mis datos'),
+      );
+    expect(verificar()?.disabled).toBe(true); // falta el código dactilar
+    await app.escribir(app.uno('input[placeholder="Ej. V1234E5678"]'), 'v1234e5678');
     await app.pulsar('Verificar mis datos');
+    expect(app.enviada('POST /movil/solicitudes/9/kyc').cuerpo).toEqual({
+      codigoDactilar: 'V1234E5678',
+    });
     await app.ver('Acércate a tu agencia.');
     app.respuestas['POST /movil/solicitudes/9/kyc'] = { resultado: 'APROBADO' };
     await app.pulsar('Verificar mis datos');

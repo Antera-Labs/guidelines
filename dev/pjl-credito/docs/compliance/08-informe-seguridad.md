@@ -10,7 +10,8 @@
 | RBAC | `@PreAuthorize` por endpoint; roles `JEFE_AGENCIA`, `CUMPLIMIENTO`; guardas de ruta en web-trx | E2E 403; matriz vertical de 10 casos (`riesgos_sad.py` A); guardas en navegador real (Playwright) |
 | Autorización por recurso | `/movil/**` filtra por `idSocio` del token; lo ajeno responde **404** (no revela que existe) | IDOR horizontal: 5 casos 404, sin pago insertado ni desistimiento ajeno en Oracle (`riesgos_sad.py` B) |
 | LOPDP | Consentimiento obligatorio (403) y FK en `tb_consulta_externa`; revocación desde la app | E2E |
-| PLA/FT | 422, `BLOQUEADA`, derivación a Cumplimiento; al socio no se le revela la lista | E2E |
+| PLA/FT | 422, `BLOQUEADA`, derivación a Cumplimiento, también si el código dactilar falla; al socio solo se le dice que está en revisión | `ValidacionIdentidadTest` y E2E |
+| Código dactilar (CU-1.2) | 5 intentos por solicitud, contados en `tb_auditoria`; otros 5 los autoriza el Jefe de Agencia con motivo; solo se guarda S/N, sin código ni hash | `ValidacionIdentidadTest` (12) y `riesgos_sad.py`: [evidencia](evidencias/us-02-kyc-2026-12-28.log) |
 | Auditoría | `tb_auditoria` (login, KYC, motor, comité, formalización, desembolso, legalización, pagos, cobranza, consentimientos) | Aserciones en Oracle: cobranza 3+3, `MOTOR_EVALUACION` única bajo concurrencia, `FORMALIZACION` con tipo de operación |
 | Secretos | Nada en Git; `k8s/secretos.ejemplo.env` sin valores; Secret `pjl-credito-secretos` | `archivos-sensibles.sh` |
 | OWASP / cabeceras | CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, HSTS en Ingress; CORS cerrado | curl contra las imágenes |

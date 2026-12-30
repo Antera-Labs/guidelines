@@ -75,7 +75,8 @@ def listo() -> dict:
 
 @app.get("/v1/modelo")
 def info_modelo() -> dict:
-    return modelo.metadatos
+    # Lo que rige es la aprobación efectiva, no lo que diga la marca del archivo
+    return modelo.metadatos | {"apto_produccion": modelo.apto_produccion, "impedimentos_produccion": modelo.impedimentos}
 
 
 @app.post("/v1/pd")

@@ -63,11 +63,9 @@ export function Solicitud() {
     mutationFn: () =>
       api<{ resultado: string; codigoDactilarValidado?: boolean }>(`/movil/solicitudes/${id}/kyc`, {
         metodo: 'POST',
-        cuerpo: codigoDactilar.trim()
-          ? { codigoDactilar: codigoDactilar.trim().toUpperCase() }
-          : undefined,
+        cuerpo: { codigoDactilar: codigoDactilar.trim().toUpperCase() },
       }),
-    // 422: la solicitud quedó bloqueada (revisión de cumplimiento); el estado nuevo se vuelve a leer
+    // 422: código dactilar inválido o solicitud en revisión de cumplimiento; el estado nuevo se vuelve a leer
     onError: () => refrescar(),
     onSuccess: (r) => {
       refrescar();
@@ -374,7 +372,7 @@ function PasoSiguiente({
     );
   }
   if (sub === '1.1' || sub === '1.2') {
-    const listoDactilar = !codigoDactilar.trim() || /^[A-Z0-9]{10}$/.test(codigoDactilar.trim());
+    const listoDactilar = /^[A-Z0-9]{10}$/.test(codigoDactilar.trim());
     return (
       <>
         <Texto

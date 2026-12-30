@@ -416,11 +416,14 @@ class EvaluacionServicio {
             dependencia: e.perfil in [1, 2] ? 'DEPENDIENTE' : 'INDEPENDIENTE', provincia: e.provincia,
         ])
         // Un modelo experimental (cartera sintética o sin validar) no interviene en decisiones de producción: rige el GLM v15
+        String modeloIgnorado = null
         if (respuestaMl && entorno.produccion && respuestaMl.aptoProduccion != true) {
+            modeloIgnorado = respuestaMl.modelo ?: 'sin versión'
             log.warn('El modelo {} no está aprobado para producción: la PD interna sale del GLM v15', respuestaMl.modelo)
             respuestaMl = null
         }
         Map ev = motor.evaluar(e, respuestaMl)
+        if (modeloIgnorado) ((ev.detalle as Map).riesgo as Map).modeloIgnorado = modeloIgnorado
         if (explicar && respuestaMl) {
             Map x = ml.explicacion(ev.dictamen as String, ev.motivo as String, ev.factores as List<Map>)
             if (x) ev.explicacion = x
