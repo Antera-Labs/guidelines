@@ -44,19 +44,23 @@ class ConsentimientoServicio {
     @Transactional
     Long firmar(Long idSocio, String canal, Map datos) {
         if (!datos?.acepta) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        socios.bloquear(idSocio)
+        Map vigente = socios.consentimientoVigente(idSocio, VERSION_TEXTO)
+        if (vigente) return (vigente.idConsentimiento as Number).longValue()
         Map socio = socios.porId(idSocio)
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
         String firma = MessageDigest.getInstance('SHA-256')
                 .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
+        String metodo = canal == 'AGENCIA' ? 'PRESENCIAL' : 'CREDENCIALES'
         // LOPDP Art. 8: el cliente nunca declara verificado_biometria; solo el servidor lo marca tras validar firma WebAuthn.
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
             canal: canal, version_texto: VERSION_TEXTO, firma_hash: firma, ip_origen: UsuarioActual.ip()?.take(45),
             vigente_hasta: LocalDate.now().plusMonths(24),
-            verificado_biometria: 'N', metodo_verificacion: 'CREDENCIALES',
+            verificado_biometria: 'N', metodo_verificacion: metodo,
         ], 'ID_CONSENTIMIENTO')
-        bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}…", UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}… (${metodo})", UsuarioActual.ip())
         id
     }
 
