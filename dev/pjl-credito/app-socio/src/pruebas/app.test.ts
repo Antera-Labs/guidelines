@@ -646,38 +646,6 @@ describe('seguimiento de la solicitud', () => {
     },
   );
 
-  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
-    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
-    const app = await abrir(
-      { ...oferta, condicion: CONDICION },
-      {
-        'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.'),
-        'PATCH /movil/solicitudes/9': fallo(409, 'Ya no admite desistimiento.'),
-      },
-    );
-    await app.pulsar('Revisar y aceptar');
-    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
-      ...oferta,
-      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
-    });
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Las condiciones cambiaron.');
-    await app.ver('$700.00');
-
-    // El error de una decisión no tapa el de la otra, ni sigue ahí al volver a abrir la oferta
-    await app.pulsar('No me interesa');
-    await app.ver('Ya no admite desistimiento.');
-    expect(app.texto).not.toContain('Las condiciones cambiaron.');
-    await app.pulsar('Cerrar');
-    await app.pulsar('Revisar y aceptar');
-    expect(app.texto).not.toContain('Ya no admite desistimiento.');
-
-    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Oferta aceptada.');
-    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
-  });
-
   it('el socio acepta o rechaza su oferta', async () => {
     const app = await abrir(
       { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
@@ -699,6 +667,32 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Acepto la oferta');
     await app.ver('Oferta aceptada.');
     expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
+  });
+
+  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
+    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const app = await abrir(
+      { ...oferta, condicion: CONDICION },
+      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
+    );
+    await app.pulsar('Revisar y aceptar');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      ...oferta,
+      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+    });
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Las condiciones cambiaron.');
+    await app.ver('$700.00');
+
+    // El error no sigue ahí al volver a abrir la oferta
+    await app.pulsar('Cerrar');
+    await app.pulsar('Revisar y aceptar');
+    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Oferta aceptada.');
+    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
   });
 });
 

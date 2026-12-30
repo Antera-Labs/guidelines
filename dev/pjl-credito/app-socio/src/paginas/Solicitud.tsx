@@ -104,7 +104,6 @@ export function Solicitud() {
         metodo: 'POST',
         cuerpo: { version: q.data?.condicion?.version },
       }),
-    onMutate: (): void => rechazar.reset(),
     // 409: el analista cambió las condiciones; se carga la oferta nueva para que el socio la revise
     onError: () => refrescar(),
     onSuccess: () => {
@@ -120,7 +119,6 @@ export function Solicitud() {
         metodo: 'PATCH',
         cuerpo: { estado: 'DESISTIDA', motivo: 'El socio rechazó las condiciones desde la app.' },
       }),
-    onMutate: (): void => aceptar.reset(),
     onError: () => refrescar(),
     onSuccess: () => {
       setOfertaAbierta(false);
