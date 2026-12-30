@@ -640,6 +640,25 @@ def main() -> int:
                   f"{len(libres)} socios libres: " + " | ".join(intentos_n))
     else:
         _, exp_n = api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
+        # AL-54 · CU-5.1: inconsistencia → 409 con historial y auditoría persistidos, formalización bloqueada y lectura del asesor; subsanado → 200
+        bd.ejecutar(f"UPDATE tb_solicitud_credito SET declara_licitud = 'N' WHERE id_solicitud = {sid_n};")
+        st_dev, r_dev = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid_n})
+        st_blk, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {
+            "idSolicitud": sid_n, "version": (exp_n or {}).get("versionOferta") or 1,
+            "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA",
+        })
+        hist_dev = bd.valor(f"SELECT COUNT(*) FROM tb_historial_solicitud WHERE id_solicitud = {sid_n} AND id_subetapa = '5.1' AND evento = 'Expediente devuelto al asesor'")
+        aud_dev = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = 'DEVOLVER_EXPEDIENTE' AND id_entidad = '{sid_n}'")
+        st_ase, exp_ase = api.llamar("GET", f"/solicitudes/{sid_n}", t["ASESOR"])
+        dev_info = (exp_ase or {}).get("devolucionExpediente") or {}
+        bd.ejecutar(f"UPDATE tb_solicitud_credito SET declara_licitud = 'S' WHERE id_solicitud = {sid_n};")
+        st_ok_val, exp_ok_val = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid_n})
+        comprobar("CU-5.1 inconsistencia → 409, formalización bloqueada, historial/auditoría persistidos, visible al asesor; subsanado → 200",
+                  st_dev == 409 and (r_dev or {}).get("codigo") == "EXPEDIENTE_DEVUELTO" and st_blk == 409
+                  and int(hist_dev or "0") >= 1 and int(aud_dev or "0") >= 1
+                  and st_ase == 200 and dev_info.get("devuelto") is True and dev_info.get("siguiente") == "DEVUELTO_ASESOR"
+                  and st_ok_val == 200 and (exp_ok_val or {}).get("devolucionExpediente") is None,
+                  f"dev={st_dev} blk={st_blk} hist={hist_dev} aud={aud_dev} ase={st_ase} dev_info={dev_info} ok={st_ok_val}")
         ajeno = bd.valor(f"""SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE'
                              AND id_socio <> (SELECT id_socio FROM tb_credito WHERE id_credito = {origen})""")
         base = {"idSolicitud": sid_n, "version": (exp_n or {}).get("versionOferta") or 1,
