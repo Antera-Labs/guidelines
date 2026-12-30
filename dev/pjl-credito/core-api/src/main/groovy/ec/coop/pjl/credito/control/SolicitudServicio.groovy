@@ -121,6 +121,16 @@ class SolicitudServicio {
         String actividadPrincipal = actividadPrincipal(f)
         Map socio = socios.porCedula(cedula) ?: registrarSocio(cedula, f.socio as Map, actividadPrincipal)
         Long idSocio = socio.idSocio as Long
+        socios.bloquear(idSocio)
+        if (MotorNanocredito.esNanocredito(producto)) {
+            Number activasNano = bd.valor("""SELECT COUNT(*) FROM tb_solicitud_credito
+                                              WHERE id_socio = :s AND id_producto = :p
+                                                AND estado IN ('EN_PROCESO','EN_COMITE','APROBADA')""",
+                    [s: idSocio, p: producto.idProducto]) as Number
+            if (activasNano && activasNano.intValue() > 0) {
+                throw ErrorNegocio.conflicto('Ya existe una solicitud activa de Nanocrédito en trámite para este socio.')
+            }
+        }
         if (f.socio) actualizarSocio(idSocio, f.socio as Map)
         if (actividadPrincipal) {
             bd.ejecutar('UPDATE tb_socio SET actividad_economica = :a WHERE id_socio = :s', [a: actividadPrincipal, s: idSocio])
@@ -188,7 +198,8 @@ class SolicitudServicio {
             situacion: [(f.situacion ?: [:]) as Map], croquis: [(f.croquis ?: [:]) as Map], autorizacion: [(f.autorizacion ?: [:]) as Map],
         ]
         Set<String> noValidos = VALORES.collectMany { seccion, campos ->
-            campos.findAll { campo, regla -> filas[seccion].any { !vacio(it[campo]) && !admitido(it[campo], regla[1]) } }.collect { campo, regla -> regla[0] as String }
+            boolean permiteNegativo = seccion == 'croquis'
+            campos.findAll { campo, regla -> filas[seccion].any { !vacio(it[campo]) && !admitido(it[campo], regla[1], permiteNegativo) } }.collect { campo, regla -> regla[0] as String }
         } as LinkedHashSet<String>
         TEXTOS.each { seccion, texto ->
             (texto[1] as Set<String>).findAll { campo -> LARGOS[campo] && filas[seccion].any { !vacio(it[campo]) && it[campo].toString().trim().length() > (LARGOS[campo][1] as int) } }
@@ -208,12 +219,14 @@ class SolicitudServicio {
 
     private static boolean vacio(Object valor) { !valor?.toString()?.trim() }
 
-    /** Lista: el valor es uno de sus elementos. Número: el valor es numérico y no pasa de esas cifras enteras. */
-    private static boolean admitido(Object valor, Object regla) {
+    /** Lista: el valor es uno de sus elementos. Número: numérico, no negativo (salvo coordenadas) y dentro del límite de cifras. */
+    private static boolean admitido(Object valor, Object regla, boolean permiteNegativo = false) {
         String texto = valor instanceof Boolean ? (valor ? 'S' : 'N') : valor.toString().trim()
         if (regla instanceof List) return texto in regla
         try {
-            new BigDecimal(texto).abs() < BigDecimal.TEN.pow(regla as int)
+            BigDecimal numero = new BigDecimal(texto)
+            if (!permiteNegativo && numero < 0.0G) return false
+            numero.abs() < BigDecimal.TEN.pow(regla as int)
         } catch (NumberFormatException ignored) {
             false
         }
@@ -509,7 +522,9 @@ class SolicitudServicio {
             if (!('PLANILLA_SERVICIO' in docs)) faltan << 'planilla de servicio básico'
             if (!docs.any { it in ['ROL_PAGOS', 'RUC_RISE', 'DECLARACION_SRI'] }) faltan << 'respaldo de ingresos (rol de pagos, RUC/RISE o declaración)'
             if (faltan) throw ErrorNegocio.regla("Faltan documentos: ${faltan.join(', ')}.")
-            bd.ejecutar("UPDATE tb_documento SET estado = 'VALIDADO' WHERE id_solicitud = :id AND estado = 'RECIBIDO'", [id: id])
+            if (UsuarioActual.rol() != 'SOCIO') {
+                bd.ejecutar("UPDATE tb_documento SET estado = 'VALIDADO' WHERE id_solicitud = :id AND estado = 'RECIBIDO'", [id: id])
+            }
             bd.avanzarEtapa(id, '2.1', 'Documentos recibidos', 'Expediente digital completo en la nube privada.', UsuarioActual.nombre())
         }
         Map c = core.socio(cedula)
@@ -670,7 +685,13 @@ class SolicitudServicio {
             if (ajuste.montoAprobado == null) ajuste.montoAprobado = aprobado
             if (new BigDecimal(ajuste.montoAprobado.toString()) > aprobado) throw ErrorNegocio.regla('El monto supera el aprobado en el dictamen final.')
         }
-        if (ajuste.plazoMeses == null && decision.plazo != null) ajuste.plazoMeses = decision.plazo
+        if (decision.plazo != null) {
+            int plazoAprobado = (decision.plazo as Number).intValue()
+            if (ajuste.plazoMeses == null) ajuste.plazoMeses = plazoAprobado
+            if (entero(ajuste.plazoMeses, 'plazo') > plazoAprobado) {
+                throw ErrorNegocio.regla('El plazo supera el aprobado en el dictamen final.')
+            }
+        }
         evaluaciones.guardarCondiciones(id, ev, e, s, ajuste)
         bd.auditar(UsuarioActual.usuario(), 'DEFINIR_CONDICIONES', 'SOLICITUD', id, (a?.justificacion as String)?.take(200), UsuarioActual.ip())
         expedienteCompleto(id)
@@ -686,17 +707,26 @@ class SolicitudServicio {
     // ================================================================ 5.1 Oferta y aceptación del socio
     /** POST /movil/solicitudes/{id}/aceptacion: el socio acepta la oferta desde la app mientras operaciones valida el expediente. */
     @Transactional
-    Map aceptarOferta(Long id, Long idSocio) {
+    Map aceptarOferta(Long id, Long idSocio, Integer version) {
+        if (version == null) throw ErrorNegocio.regla('Indica la versión de la oferta que deseas aceptar.')
+        socios.bloquear(idSocio)
         Map s = repo.bloquear(id)
         if ((s.idSocio as Long) != idSocio) throw ErrorNegocio.prohibido('Esta solicitud no te pertenece.')
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La oferta aún no está lista.')
         if (c.aceptadaSocio) throw ErrorNegocio.conflicto('Ya aceptaste esta oferta.')
+        int versionActual = ((c.version ?: 1) as Number).intValue()
+        if (versionActual != version) {
+            throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de aceptar.')
+        }
+        evaluaciones?.validarCapacidadAlAceptar(id, s, c)
         bd.ejecutar("UPDATE tb_condicion_credito SET aceptada_socio = 'S', fecha_aceptacion = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio',
                 'Acércate a tu agencia para firmar el contrato y el pagaré, o espera la visita de tu asesor.', 'Socio (app móvil)')
-        bd.auditar(UsuarioActual.usuario(), 'ACEPTAR_OFERTA', 'SOLICITUD', id, null, UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'ACEPTAR_OFERTA', 'SOLICITUD', id,
+                "v${versionActual} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
+                UsuarioActual.ip())
         repo.cabecera(id)
     }
 
@@ -724,18 +754,32 @@ class SolicitudServicio {
      */
     @Transactional
     Map formalizar(Long id, Map f) {
+        if (f.version == null) {
+            throw ErrorNegocio.regla('Indica la versión de la oferta que deseas formalizar.')
+        }
+        int versionEnviada = entero(f.version, 'versión')
+        if (socios) {
+            Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
+            if (idSocio != null) socios.bloquear(idSocio)
+        }
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
+        int versionActual = ((c.version ?: 1) as Number).intValue()
+        if (versionActual != versionEnviada) {
+            throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de formalizar.')
+        }
         boolean firmado = f.contratoFirmado || f.pagareFirmado
         if (firmado && f.firmasValidadas != true) {
             throw ErrorNegocio.regla('Confirma que comparaste las firmas del contrato y del pagaré con la cédula del socio.')
         }
         if (!expedienteValidado(id)) comprobarExpediente(id, s)
-        String tipo = (f.tipoOperacion ?: s.tipoOperacion ?: 'NUEVA') as String
+        String tipoAnterior = (s.tipoOperacion ?: 'NUEVA') as String
+        Long origenAnterior = s.idCreditoOrigen != null ? (s.idCreditoOrigen as Number).longValue() : null
+        String tipo = (f.tipoOperacion ?: tipoAnterior) as String
         if (!(tipo in TIPOS_OPERACION)) throw ErrorNegocio.regla('Tipo de operación no válido.')
-        Long origen = f.idCreditoOrigen != null ? f.idCreditoOrigen as Long : null
+        Long origen = f.idCreditoOrigen != null ? (f.idCreditoOrigen as Number).longValue() : null
         if (tipo != 'NUEVA') {
             if (!origen) throw ErrorNegocio.regla("La ${tipo.toLowerCase()} requiere la operación de origen (idCreditoOrigen).")
             Map cr = bd.uno('SELECT id_socio, estado FROM tb_credito WHERE id_credito = :c', [c: origen])
@@ -743,6 +787,10 @@ class SolicitudServicio {
             if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('La operación de origen ya está cancelada.')
         } else {
             origen = null
+        }
+        boolean cambiaOperacion = tipo != tipoAnterior || origen != origenAnterior
+        if (!c.aceptadaSocio || cambiaOperacion) {
+            evaluaciones?.validarCapacidadAlAceptar(id, s, c, origen)
         }
         // El neto exacto (desgravamen y saldo de origen del día) lo controla PKG_CREDITO al desembolsar
         BigDecimal esperado = f.montoEsperado != null ? new BigDecimal(f.montoEsperado.toString()) : null
@@ -759,6 +807,9 @@ class SolicitudServicio {
                  esperado: esperado, id: id])
         if (!c.aceptadaSocio) {
             bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio', 'El socio aceptó las condiciones en agencia.', UsuarioActual.nombre())
+            bd.auditar(UsuarioActual.usuario(), 'ACEPTAR_OFERTA', 'SOLICITUD', id,
+                    "v${versionActual} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
+                    UsuarioActual.ip())
         }
         if (f.contratoFirmado && f.pagareFirmado) {
             String garantias = f.garantiasConstituidas ? 'garantías constituidas' :

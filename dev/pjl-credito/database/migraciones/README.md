@@ -21,6 +21,7 @@ Estos scripts llevan una base **existente** de una versión a la siguiente sin p
 | 2026-12-26 | `2026-12-26_biometria_webauthn_dactilar.sql` | WebAuthn, consentimiento y validación KYC (ADR 0009) | `2026-12-26_biometria_webauthn_dactilar_validacion.sql`; reversión: `…_rollback.sql` (se detiene si hay datos nuevos) |
 | 2026-12-28 | `2026-12-28_comportamiento_no_informado.sql` | el valor `NO_INFORMADO` de `tb_datos_internos.comportamiento`, para un socio con créditos cuyo comportamiento no informa el core (AL-39). Antes del `core-api` nuevo | `2026-12-28_comportamiento_no_informado_validacion.sql` · reversión: `…_rollback.sql` (se detiene si ya hay filas con ese valor) |
 | 2026-12-28 | `2026-12-28_sin_hash_dactilar.sql` | elimina `tb_validacion_kyc.codigo_dactilar_hash`, siempre vacía: el KYC solo guarda S/N (US-02). Después del `core-api` nuevo; se detiene si alguna fila tiene valor | `2026-12-28_sin_hash_dactilar_validacion.sql` · reversión: `…_rollback.sql` (repone la columna vacía) |
+| 2026-12-29 | `2026-12-29_validaciones_datos_y_cobranza.sql` | restricción `ck_sit_no_negativo` en `tb_situacion_financiera`, `tb_condicion_credito.version` y `tb_alerta_cartera.{atendida_por,fecha_atencion}`. Antes del `core-api` nuevo | `04_vistas.sql`, `2026-12-29_validaciones_datos_y_cobranza_validacion.sql` · reversión: `…_rollback.sql` (restaura solo columnas negativas desde `BK_SIT_NEGATIVOS`; eliminar `BK_SIT_NEGATIVOS` con `DROP TABLE bk_sit_negativos PURGE;` tras validar en producción, plazo máximo 30 días) |
 
 ## Biometría WebAuthn (SAD v12 / ADR 0009)
 
