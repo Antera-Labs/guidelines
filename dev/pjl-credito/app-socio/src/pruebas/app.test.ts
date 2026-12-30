@@ -823,7 +823,7 @@ describe('perfil', () => {
 
   it.each([
     ['CREDENCIALES', false, 'verificada con tus credenciales'],
-    ['PRESENCIAL', false, 'verificada en la agencia'],
+    ['PRESENCIAL', false, 'firmada en la agencia'],
     ['HUELLA', true, 'verificada con huella o rostro'],
     [null, false, 'sin método de verificación registrado'],
   ])('muestra la versión y la verificación %s', async (metodo, biometria, texto) => {
