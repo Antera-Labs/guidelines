@@ -30,6 +30,13 @@
     },
     "condicion": {
       "type": "string"
+    },
+    "codigoDactilar": {
+      "description": "Opcional: si falta, el KYC responde 502 SERVICIO_NO_DISPONIBLE (ADR 0009).",
+      "type": [
+        "string",
+        "null"
+      ]
     }
   }
 }

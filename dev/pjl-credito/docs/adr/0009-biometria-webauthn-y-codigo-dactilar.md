@@ -30,6 +30,8 @@ El **Art. 25 de la LOPDP** y la normativa **SEPS-CE Art. 5 num. 3** exigen no ca
 3. **Código dactilar obligatorio en servidor (CU-1.2 y Nanocrédito Digital v2 · OWASP A04/A06):**
    - `POST /api/v1/solicitudes/{id}/kyc` y `POST /api/v1/movil/solicitudes/{id}/kyc` exigen `codigoDactilar` válido de 10 caracteres alfanuméricos.
    - Solo se persiste el resultado booleano `codigo_dactilar_validado` (`S`/`N`) en `tb_validacion_kyc` (cero texto plano y cero hash reversible — LOPDP Art. 37).
+   - La coincidencia PLA/FT tiene prioridad: bloquea la solicitud aunque el código falle o el Registro Civil no lo entregue.
+   - Son 5 intentos por solicitud. Agotados, el Jefe de Agencia puede autorizar otros 5 en `POST /api/v1/solicitudes/{id}/kyc/desbloqueo`, con un motivo que queda en `tb_auditoria`. La cooperativa debe confirmar ese rol.
    - Un código mal digitado responde `422` con `CODIGO_DACTILAR_INVALIDO` permitiendo reintentos sin bloquear la solicitud ni mezclar con `BLOQUEADA_PLA_FT`. Si el Registro Civil no devuelve el dato, responde `502` como error del servicio externo.
 
 ## Consecuencias y Prerrequisitos antes de Producción

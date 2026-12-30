@@ -27,8 +27,12 @@ conteos() {
   run_sql "SET HEADING OFF FEEDBACK OFF PAGESIZE 0
 SELECT (SELECT COUNT(*) FROM tb_socio) || '|' || (SELECT COUNT(*) FROM tb_consentimiento_lopdp) || '|' || (SELECT COUNT(*) FROM tb_validacion_kyc) FROM dual;" | tr -d '\r' | grep -E '^[[:space:]]*[0-9]+\|[0-9]+\|[0-9]+[[:space:]]*$' | tr -d '[:space:]'
 }
-echo '== Instalación vigente: validación, repetición y conservación de filas'
 antes=$(conteos)
+echo '== Base anterior a US-02: con la columna del hash vacía también valida'
+run_sql "@migraciones/2026-12-28_sin_hash_dactilar_rollback.sql
+@${M}_validacion.sql
+@migraciones/2026-12-14_sad_v2_1_0_validacion.sql"
+echo '== Instalación vigente: validación, repetición y conservación de filas'
 run_sql "@${M}.sql
 @${M}_validacion.sql
 @${M}.sql
@@ -115,11 +119,14 @@ run_sql "@${M}.sql
 @${M}.sql
 @${M}_validacion.sql
 ALTER VIEW v_expediente_solicitud COMPILE;
+@migraciones/2026-12-14_sad_v2_1_0_validacion.sql
 DECLARE n NUMBER; BEGIN
   SELECT COUNT(*) INTO n FROM user_objects
     WHERE object_name = 'V_EXPEDIENTE_SOLICITUD' AND object_type = 'VIEW' AND status = 'VALID';
   IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20915, 'V_EXPEDIENTE_SOLICITUD no se restauró correctamente'); END IF;
   SELECT COUNT(*) INTO n FROM v_expediente_solicitud;
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_VALIDACION_KYC' AND column_name = 'CODIGO_DACTILAR_HASH';
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20916, 'La migración volvió a crear codigo_dactilar_hash (US-02)'); END IF;
 END;
 /"
 test "$antes" = "$(conteos)"

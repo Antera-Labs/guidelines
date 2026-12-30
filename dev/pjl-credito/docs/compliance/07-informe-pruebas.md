@@ -343,3 +343,32 @@ Pila Docker propia con base nueva, código de `staging` (PR #18 incluido), datos
 | E2E de riesgo A–M, directo a core-api | 108/108 | [waf](evidencias/waf-2026-12-22.log) |
 
 La prueba anterior (21/21) no veía tres defectos, ya corregidos: el WAF rechazaba claves legítimas con `;`, `$(` o `../`; su log guardaba el JWT de las peticiones registradas y fragmentos de esas claves; y `//actuator` o `/actuator;x=1` esquivaban la regla de rutas internas, aunque el gateway respondía 404. El job de integración del CI repite ahora estas pruebas.
+
+## 29. Validación de identidad, KYC (2026-12-28 y 29)
+
+Pila Docker propia con base nueva, datos sintéticos e integraciones simuladas. Resultados del [29/12](evidencias/us-02-kyc-2026-12-29.log), con staging integrado y el KYC sin transacción durante las consultas externas. El navegador y scoring-ml son del [28/12](evidencias/us-02-kyc-2026-12-28.log).
+
+| Prueba | Resultado |
+|---|---|
+| core-api, con CodeNarc y SpotBugs | 231/231 (16 del KYC) |
+| web-trx · app-socio · scoring-ml | 83/83 · 40/40 · 27/27 |
+| E2E CU-01 a CU-06 | 46/46 |
+| E2E de riesgo | 142/142 (7 nuevas), 0 omitidas |
+| Migración `sin_hash_dactilar`: ida, vuelta, repetición y freno con datos | Correcta |
+| `migraciones_test.sh` completo | 21 de 23 pasos |
+
+Los pasos 3 y 4 de `migraciones_test.sh` fallan por una causa anterior: la validación del 2026-12-15 exige 29 tablas `tb_*` y hay 30 desde que el PR #31 agregó `tb_credencial_webauthn`. Queda para Base de datos.
+
+No se repitieron Kubernetes, WAF ni DAST.
+
+## 30. Aprobación del modelo de PD (2026-12-29)
+
+US-72. Pruebas automáticas con carteras artificiales; ningún dato de la cooperativa. Resultados en [us-72](evidencias/us-72-modelo-aprobado-2026-12-29.log).
+
+| Prueba | Resultado |
+|---|---|
+| scoring-ml | 44/44 (17 nuevas) |
+| core-api, con CodeNarc y SpotBugs | 232/232 (1 nueva) |
+| Contratos y diagramas | Sin cambios |
+
+No se repitieron los E2E ni el navegador. Tampoco se evaluó una solicitud en un despliegue con el perfil de producción: exige las integraciones reales.

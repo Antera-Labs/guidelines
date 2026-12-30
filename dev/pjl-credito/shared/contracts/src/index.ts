@@ -38,6 +38,9 @@ export interface Desistimiento {
 export interface Derivacion {
   motivo?: string;
 }
+export interface DesbloqueoKyc {
+  motivo: string;
+}
 export interface ParametroVersion {
   valor: number;
   origen: "OFICIAL" | "SINTETICO_UAT";
@@ -134,6 +137,7 @@ export const OPERACIONES = {
   "GET /solicitudes/{id}": "Expediente completo",
   "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
   "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)",
+  "POST /solicitudes/{id}/kyc/desbloqueo": "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)",
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
   "POST /solicitudes/{id}/datos-internos": "CU-2.1 Validar datos internos (core)",

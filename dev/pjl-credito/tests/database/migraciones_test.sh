@@ -70,16 +70,27 @@ paso "18. Comportamiento no informado: migración, repetición y validación" "@
 paso "19. Comportamiento no informado: con una fila guardada la reversión se detiene" "UPDATE tb_datos_internos SET comportamiento='NO_INFORMADO' WHERE id_solicitud=(SELECT MAX(id_solicitud) FROM tb_datos_internos);
 COMMIT;
 @migraciones/2026-12-28_comportamiento_no_informado_rollback.sql" $((20908 % 256))
-paso "20. Validaciones 2026-12-29: reversión y la validación falla" "@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
+paso "20. Sin hash dactilar: reversión y la validación falla" "@migraciones/2026-12-28_sin_hash_dactilar_rollback.sql
+@migraciones/2026-12-28_sin_hash_dactilar_validacion.sql" $((20910 % 256))
+paso "21. Sin hash dactilar: con un valor guardado la migración se detiene" "UPDATE tb_validacion_kyc SET codigo_dactilar_hash='prueba' WHERE id_kyc=(SELECT MIN(id_kyc) FROM tb_validacion_kyc);
+COMMIT;
+@migraciones/2026-12-28_sin_hash_dactilar.sql" $((20909 % 256))
+paso "22. Sin hash dactilar: vacía la columna, migra, repite y valida" "UPDATE tb_validacion_kyc SET codigo_dactilar_hash=NULL;
+COMMIT;
+@migraciones/2026-12-28_sin_hash_dactilar.sql
+@migraciones/2026-12-28_sin_hash_dactilar.sql
+@migraciones/2026-12-28_sin_hash_dactilar_validacion.sql
+$CONTEO" 0
+paso "23. Validaciones 2026-12-29: reversión y la validación falla" "@migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql" $((20911 % 256))
-paso "21. Validaciones 2026-12-29: respalda negativo, normaliza, repite sin cambios y valida" "UPDATE tb_situacion_financiera SET otros_pasivos = -0.01 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+paso "24. Validaciones 2026-12-29: respalda negativo, normaliza, repite sin cambios y valida" "UPDATE tb_situacion_financiera SET otros_pasivos = -0.01 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
 COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 SELECT COUNT(*) respaldo FROM bk_sit_negativos;
 SELECT COUNT(*) negativos FROM tb_situacion_financiera WHERE otros_pasivos < 0;" 0
-paso "22. Validaciones 2026-12-29: reversión restaura solo columnas negativas, preserva ediciones posteriores y limpia respaldo" "UPDATE tb_situacion_financiera SET bancos = bancos + 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
+paso "25. Validaciones 2026-12-29: reversión restaura solo columnas negativas, preserva ediciones posteriores y limpia respaldo" "UPDATE tb_situacion_financiera SET bancos = bancos + 100 WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_situacion_financiera);
 COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_rollback.sql
 DECLARE
