@@ -151,6 +151,15 @@ export interface Aviso {
   titulo: string;
   texto: string;
 }
+/** Autorización LOPDP. El método lo registra el servidor; las más antiguas no lo tienen. */
+export interface Autorizacion {
+  idConsentimiento: number;
+  versionTexto: string;
+  fechaOtorgamiento: string;
+  vigenteHasta: string;
+  verificadoBiometria: boolean;
+  metodoVerificacion: string | null;
+}
 export interface Inicio {
   socio: {
     nombres: string;
@@ -163,11 +172,7 @@ export interface Inicio {
   cuentas: Cuenta[];
   creditos: Credito[];
   solicitudes: SolicitudResumen[];
-  consentimiento: {
-    idConsentimiento: number;
-    fechaOtorgamiento: string;
-    vigenteHasta: string;
-  } | null;
+  consentimiento: Autorizacion | null;
   avisos: Aviso[];
 }
 export interface Producto {
