@@ -125,7 +125,7 @@ Las variables (claves, perfil, SMTP) se leen de `.env`, que Git ignora; la plant
 | `mvaldivieso` | AnalistaRiesgoCrediticio | `RIESGO` | Motor, monitoreo y provisiones |
 | `ccarrion` | ComiteCreditoJefeCredito | `COMITE` | Resolución de casos en zona gris y montos altos |
 | `lburneo` | OficialOperaciones | `OPERACIONES` | Formalización y desembolso |
-| `rceli` / `ajaramillo` | AnalistaCarteraRiesgos / GestorCobranza | `CARTERA` / `COBRANZA` | Alertas, gestiones de cobranza, provisiones |
+| `rceli` / `ajaramillo` | AnalistaCarteraRiesgos / GestorCobranza | `CARTERA` / `COBRANZA` | Alertas, gestiones de cobranza, visitas en domicilio, provisiones |
 | `mcuenca` | JefeAgencia | `JEFE_AGENCIA` | Legalización del pagaré tras el desembolso (CU-05) |
 | `gcorrea` | Oficial de cumplimiento | `CUMPLIMIENTO` | Solicitudes bloqueadas por PLA/FT |
 | `admin` | — | `ADMIN` | Todo |

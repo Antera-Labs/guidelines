@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -23,8 +24,8 @@ type Mapa = Record<string, any>;
   imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, ...FORMATOS],
   template: `
     <div class="pagina">
-      <a class="volver" routerLink="/cartera"
-        ><pjl-icono nombre="arrow-left" [tam]="16" /> Cartera</a
+      <a class="volver" [routerLink]="esVisita() ? '/visitas' : '/cartera'"
+        ><pjl-icono nombre="arrow-left" [tam]="16" /> {{ esVisita() ? 'Visitas' : 'Cartera' }}</a
       >
       @if (error()) {
         <div class="aviso-error" role="alert">{{ error() }}</div>
@@ -445,6 +446,9 @@ export class Credito {
   protected readonly sesion = inject(Sesion);
   protected readonly veExpediente = this.sesion.puede(...LEE_EXPEDIENTE);
   readonly id = input.required<string>();
+  /** `?desde=visitas`: el gestor viene a registrar una visita y vuelve a esa lista. */
+  readonly desde = input<string>();
+  protected readonly esVisita = computed(() => this.desde() === 'visitas');
   protected readonly c = signal<Mapa | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly errorAccion = signal<string | null>(null);
@@ -464,7 +468,7 @@ export class Credito {
     ...(this.puedeGestionar() ? [{ id: 'cobranza', texto: 'Cobranza' }] : []),
     { id: 'historial', texto: 'Historial' },
   ]);
-  protected readonly vista = signal('tabla');
+  protected readonly vista = linkedSignal<string>(() => (this.esVisita() ? 'cobranza' : 'tabla'));
   protected montoPago: number | null = null;
   protected readonly pendiente = computed<Mapa | null>(
     () => (this.c()?.['gestiones'] ?? []).find((g: Mapa) => g['estado'] === 'ASIGNADA') ?? null,
@@ -482,7 +486,7 @@ export class Credito {
 
   private gestionVacia() {
     return {
-      accion: 'LLAMADA',
+      accion: this.esVisita() ? 'VISITA' : 'LLAMADA',
       resultado: 'CONTACTADO',
       fechaCompromiso: '',
       montoCompromiso: null as number | null,

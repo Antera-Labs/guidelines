@@ -148,6 +148,122 @@ describe('cartera', () => {
   });
 });
 
+const visita = (id: number, datos: Record<string, unknown> = {}) => ({
+  idCredito: id,
+  numeroOperacion: `OP-${id}`,
+  socio: `Socio ${id}`,
+  cedula: '11******01',
+  celular: '0990000001',
+  producto: 'Consumo',
+  montoVencido: 480.5,
+  cuotasVencidas: 4,
+  diasMora: 120 + id,
+  ultimaGestion: null,
+  callePrincipal: 'Av. del Maestro',
+  calleTransversal: 'Sevilla de Oro',
+  numeroCasa: '12-34',
+  referenciaUbicacion: 'Frente al parque',
+  barrio: 'Central',
+  parroquia: 'Zamora',
+  canton: 'Zamora',
+  provincia: 'Zamora Chinchipe',
+  ...datos,
+});
+
+describe('visitas de cobranza', () => {
+  it('muestra el deudor y su domicilio, busca por sector y abre el crédito listo para la visita', async () => {
+    const p = await Pantalla.abrir('/visitas', 'COBRANZA', {
+      'GET /cobranzas/visitas': [
+        visita(1),
+        visita(2, {
+          cuotasVencidas: 1,
+          callePrincipal: null,
+          calleTransversal: null,
+          numeroCasa: null,
+          referenciaUbicacion: null,
+          barrio: null,
+          parroquia: null,
+          canton: null,
+          provincia: null,
+        }),
+        ...[3, 4, 5, 6, 7].map((i) => visita(i, { barrio: 'Timbara', canton: 'Yantzaza' })),
+      ],
+      'GET /cartera/1': {
+        ...visita(1),
+        estado: 'JUDICIAL',
+        tabla: [],
+        pagos: [],
+        gestiones: [{ idGestion: 9, estado: 'ASIGNADA', gestor: 'Gestor', fase: 'JUDICIAL' }],
+      },
+      'PUT /cobranzas/9': {},
+    });
+    const fila = p.uno('tbody tr').textContent?.replace(/\s+/g, ' ');
+    expect(fila).toContain('Socio 1');
+    expect(fila).toContain('Av. del Maestro y Sevilla de Oro, 12-34');
+    expect(fila).toContain('Central, Zamora, Zamora Chinchipe'); // parroquia y cantón iguales, una sola vez
+    expect(fila).toContain('Frente al parque');
+    expect(fila).toContain('121 d');
+    expect(fila).toContain('$480.50');
+    expect(p.uno('tbody tr a').getAttribute('href')).toBe('tel:0990000001');
+    expect(p.texto).toContain('Sin domicilio registrado');
+    const cuotas = [...p.raiz.querySelectorAll('.k-vencido .secundario')].map((e) =>
+      e.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(cuotas.slice(0, 2)).toEqual(['4 cuotas', '1 cuota']);
+    expect(p.texto).toContain('1–6 de 7');
+
+    await p.llenar('q', 'timbará');
+    await p.reposo(300);
+    expect(p.url).toBe('/visitas?q=timbar%C3%A1');
+    expect(p.raiz.querySelectorAll('tbody tr')).toHaveLength(5);
+    await p.llenar('q', 'Loja');
+    await p.reposo(300);
+    expect(p.texto).toContain('Ninguna visita coincide con la búsqueda');
+    expect(p.veces('GET /cobranzas/visitas')).toBe(1); // la búsqueda no vuelve a pedir la lista
+
+    await p.llenar('q', '');
+    await p.reposo(300);
+    await p.clic('tbody tr');
+    await vi.waitFor(async () => {
+      await p.reposo(20);
+      expect(p.raiz.querySelector('#acc')).not.toBeNull();
+    });
+    expect(p.url).toBe('/cartera/1?desde=visitas');
+    expect(p.uno('.volver').getAttribute('href')).toBe('/visitas');
+    expect(p.boton('Cobranza').getAttribute('aria-pressed')).toBe('true');
+    await p.pulsar('Registrar gestión');
+    expect(p.enviada('PUT /cobranzas/9').cuerpo).toMatchObject({ accion: 'VISITA' });
+  });
+
+  it('distingue la lista vacía del gestor y la de cartera, y permite reintentar tras un error', async () => {
+    const p = await Pantalla.abrir('/visitas', 'COBRANZA', { 'GET /cobranzas/visitas': [] });
+    expect(p.texto).toContain('No tienes visitas asignadas');
+    p.respuestas['GET /cobranzas/visitas'] = fallo(503, 'Base de datos en mantenimiento.');
+    await p.ir('/tarifario');
+    await p.ir('/visitas');
+    expect(p.uno('[role="alert"]').textContent).toContain('Base de datos en mantenimiento.');
+    p.respuestas['GET /cobranzas/visitas'] = [visita(1)];
+    await p.pulsar('Reintentar');
+    expect(p.texto).toContain('Av. del Maestro');
+    expect(p.raiz.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('cartera ve toda la mora crítica', async () => {
+    const p = await Pantalla.abrir('/visitas', 'CARTERA', { 'GET /cobranzas/visitas': [] });
+    expect(p.texto).toContain('No hay créditos con más de 90 días de mora');
+  });
+
+  it.each(['OPERACIONES', 'RIESGO', 'ASESOR'] as const)(
+    '%s no entra a las visitas',
+    async (rol) => {
+      const p = await Pantalla.abrir('/visitas', rol, { 'GET /panel': fallo(500) });
+      expect(p.url).toBe('/panel');
+      const menu = [...p.raiz.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
+      expect(menu).not.toContain('Visitas de cobranza');
+    },
+  );
+});
+
 describe('provisiones', () => {
   const datos = {
     periodo: '2026-12',

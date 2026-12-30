@@ -38,6 +38,12 @@ const NAV: ItemNav[] = [
   },
   { ruta: '/cartera', texto: 'Cartera y cobranza', icono: 'cartera', roles: LEE_CARTERA },
   {
+    ruta: '/visitas',
+    texto: 'Visitas de cobranza',
+    icono: 'ubicacion',
+    roles: ['COBRANZA', 'CARTERA'],
+  },
+  {
     ruta: '/provisiones',
     texto: 'Provisiones',
     icono: 'balanza',
