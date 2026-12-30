@@ -31,6 +31,8 @@ shared/core-security/bin/
 # ---- Pruebas y cobertura -------------------------------------------
 coverage/
 __screenshots__/
+# Videos, capturas y trazas (con tokens de la pila de prueba)
+tests/navegador/resultados/
 
 # ---- Python (generador de datos de prueba) -------------------------
 __pycache__/

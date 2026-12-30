@@ -4,12 +4,18 @@
 # =====================================================================
 COMPOSE     := docker compose -f docker-compose.yml
 INFRA       := $(COMPOSE) up -d oracle correo
+# En Windows, make no encuentra el bash de Git: correr.ps1 lo busca
+ifeq ($(OS),Windows_NT)
+NAVEGADOR   := powershell -NoProfile -ExecutionPolicy Bypass -File tests/navegador/correr.ps1 $(if $(filter no,$(VISUAL)),,-Visual) -Flujo
+else
+NAVEGADOR   := ./tests/navegador/correr.sh $(if $(filter no,$(VISUAL)),,--visual) --flujo
+endif
 
 .DEFAULT_GOAL := help
-.PHONY: up-observabilidad help prepare env up down reset logs ps infra test test-api test-ml test-web test-movil datos hooks
+.PHONY: up-observabilidad help prepare env up down reset logs ps infra test test-api test-ml test-web test-movil test-navegador test-navegador-happy datos hooks
 
 help: ## Lista las tareas
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-11s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-20s %s\n", $$1, $$2}'
 
 prepare: env ## Instala las herramientas fijadas en mise.toml (con mise) y crea el .env
 	@if command -v mise >/dev/null 2>&1; then \
@@ -59,6 +65,12 @@ test-web: ## Solo la compilación de la Web Trx
 
 test-movil: ## Solo la compilación de la App del socio
 	./scripts/run-tests.sh movil
+
+test-navegador: ## Crédito completo en navegador: los 15 flujos con ventanas (VISUAL=no: sin ellas, más rápido)
+	$(NAVEGADOR) todos
+
+test-navegador-happy: ## Crédito completo en navegador: solo A y B, con ventanas (VISUAL=no: sin ellas)
+	$(NAVEGADOR) felices
 
 datos: ## Regenera los datos de prueba (Oracle 05 y simuladores)
 	python3 -I scripts/generar_datos_prueba.py
