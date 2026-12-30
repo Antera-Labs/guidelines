@@ -219,6 +219,9 @@ def main() -> int:
         page.goto(f"{a.trx}/comite")
         page.wait_for_load_state("networkidle")
         comprobar("web-trx: guarda RBAC — el asesor no entra al comité", "/comite" not in page.url, page.url)
+        page.goto(f"{a.trx}/visitas")
+        page.wait_for_load_state("networkidle")
+        comprobar("web-trx: guarda RBAC — el asesor no entra a las visitas de cobranza", "/visitas" not in page.url, page.url)
 
         page.evaluate("() => { sessionStorage.clear(); localStorage.clear(); }")
         ingresar_trx(page, a.trx, usuarios["CARTERA"], clave)
@@ -252,8 +255,13 @@ def main() -> int:
         pantalla("ANALISTA", "/solicitudes", "Bandeja de solicitudes", "CU-02/03")   # la carga inicial precarga la bandeja
         pantalla("COMITE", "/comite", "Comité de crédito", "CU-04.2")
         propios["/cartera"] = pantalla("CARTERA", "/cartera", "Cartera y cobranza", "CU-06")
+        propios["/visitas"] = pantalla("CARTERA", "/visitas", "Visitas de cobranza", "CU-06.2")
+        filas = page.locator("main tbody tr.fila-link")
+        comprobar("web-trx AL-62: cada visita muestra el domicilio del deudor y más de 90 días de mora",
+                  filas.count() > 0 and all(int(d.split()[0]) > 90 for d in page.locator("main .k-mora").all_inner_texts())
+                  and all(d.strip() for d in page.locator("main .k-dom").all_inner_texts()), f"{filas.count()} en la primera página")
         propios["/tarifario"] = pantalla("ANALISTA", "/tarifario", "Tarifario de crédito", "CU-04.3")
-        comprobar("web-trx: carga diferida — nueva solicitud, cartera y tarifario piden un fragmento JS que el ingreso no cargó",
+        comprobar("web-trx: carga diferida — nueva solicitud, cartera, visitas y tarifario piden un fragmento JS que el ingreso no cargó",
                   all(propios.values()), "; ".join(f"{r}: {len(v)}" for r, v in propios.items()))
 
         # FE-01 / FE-02: CU-05 con OPERACIONES y el detalle completo de la evaluación (5 C's, RAROC, modelo, políticas)

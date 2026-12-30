@@ -41,6 +41,7 @@ describe('acceso', () => {
     expect(p.texto).not.toContain('Solicitudes en espera');
     const menu = [...p.raiz.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
     expect(menu).toContain('Cartera y cobranza');
+    expect(menu).toContain('Visitas de cobranza');
     expect(menu).not.toContain('Bandeja');
     await p.ir('/solicitudes/9');
     expect(p.url).toBe('/panel');
