@@ -96,6 +96,47 @@ describe('crédito en cartera', () => {
     });
   });
 
+  it('el acuerdo de pago pide la fecha y el monto con cualquier resultado', async () => {
+    const p = await Pantalla.abrir('/cartera/7', 'COBRANZA', {
+      'GET /cartera/7': credito({
+        gestiones: [{ idGestion: 3, estado: 'ASIGNADA', gestor: 'Gestor', fase: 'TEMPRANA' }],
+      }),
+      'PUT /cobranzas/3': fallo(422, 'La fecha del acuerdo de pago debe ser posterior a hoy.'),
+    });
+    expect(p.raiz.querySelector('#fc')).toBeNull(); // una llamada sin promesa no lleva compromiso
+    await p.llenar('acc', 'ACUERDO_PAGO');
+    expect(p.raiz.querySelector<HTMLInputElement>('#mc')?.value).toBe('350'); // propone la cuota
+    await p.llenar('fc', '2027-01-15');
+    await p.llenar('mc', 120.5);
+    await p.pulsar('Registrar gestión');
+    expect(p.enviada('PUT /cobranzas/3').cuerpo).toMatchObject({
+      accion: 'ACUERDO_PAGO',
+      resultado: 'CONTACTADO',
+      fechaCompromiso: '2027-01-15',
+      montoCompromiso: 120.5,
+    });
+    expect(p.texto).toContain('debe ser posterior a hoy.');
+    expect(p.raiz.querySelector<HTMLInputElement>('#mc')?.value).toBe('120.5'); // conserva lo escrito
+  });
+
+  it('sin promesa ni acuerdo no envía un compromiso', async () => {
+    const p = await Pantalla.abrir('/cartera/7', 'COBRANZA', {
+      'GET /cartera/7': credito({
+        gestiones: [{ idGestion: 3, estado: 'ASIGNADA', gestor: 'Gestor', fase: 'TEMPRANA' }],
+      }),
+      'PUT /cobranzas/3': {},
+    });
+    await p.llenar('res', 'PROMESA_PAGO');
+    await p.llenar('fc', '2027-01-15');
+    await p.llenar('res', 'NO_CONTACTADO'); // corrige el resultado: la fecha ya no aplica
+    await p.pulsar('Registrar gestión');
+    expect(p.enviada('PUT /cobranzas/3').cuerpo).toMatchObject({
+      resultado: 'NO_CONTACTADO',
+      fechaCompromiso: null,
+      montoCompromiso: null,
+    });
+  });
+
   it('un crédito cancelado no admite pagos ni gestión', async () => {
     const p = await Pantalla.abrir('/cartera/7', 'ADMIN', {
       'GET /cartera/7': credito({ estado: 'CANCELADO', tabla: [], faseCobranza: null }),
