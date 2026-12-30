@@ -2531,6 +2531,12 @@ paths:
           required: true
           schema:
             type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/AceptacionOferta"
       responses:
         "200":
           description: "Correcto"
@@ -3000,9 +3006,13 @@ components:
       type: "object"
       required:
         - "idSolicitud"
+        - "version"
       properties:
         idSolicitud:
           type: "integer"
+        version:
+          type: "integer"
+          minimum: 1
         contratoFirmado:
           type: "boolean"
         pagareFirmado:
@@ -3038,6 +3048,14 @@ components:
       properties:
         monto:
           type: "number"
+    AceptacionOferta:
+      type: "object"
+      required:
+        - "version"
+      properties:
+        version:
+          type: "integer"
+          minimum: 1
     Asignacion:
       type: "object"
       required:

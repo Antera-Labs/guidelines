@@ -331,7 +331,7 @@ class CarteraController {
     @GetMapping('/cartera')
     @PreAuthorize(Acceso.CARTERA)
     List<Map> cartera(@RequestParam Map<String, String> f) {
-        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
+        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, asesor: f.asesor, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
     @PreAuthorize(Acceso.CARTERA)
@@ -359,7 +359,7 @@ class CarteraController {
 
     /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
     @PreAuthorize(Acceso.COBRANZA)
-    @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
+    @GetMapping('/cobranzas/visitas') List<Map> visitas() { servicio.visitasCobranza() }
 
     // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
 
