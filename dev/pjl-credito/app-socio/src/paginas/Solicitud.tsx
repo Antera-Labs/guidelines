@@ -53,6 +53,9 @@ export function Solicitud() {
   const clave = ['solicitud', Number(id)];
   const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
+  // La oferta puede cambiar con la hoja abierta: por un 409 al aceptar o al recargarse cuando el socio vuelve a la app
+  const [versionAbierta, setVersionAbierta] = useState<number>();
+  const [versionRevisada, setVersionRevisada] = useState<number>();
   const [codigoDactilar, setCodigoDactilar] = useState('');
   const refrescar = () => {
     void cliente.invalidateQueries({ queryKey: clave });
@@ -99,11 +102,8 @@ export function Solicitud() {
     },
   });
   const aceptar = useMutation({
-    mutationFn: () =>
-      api(`/movil/solicitudes/${id}/aceptacion`, {
-        metodo: 'POST',
-        cuerpo: { version: q.data?.condicion?.version },
-      }),
+    mutationFn: (version: number | undefined) =>
+      api(`/movil/solicitudes/${id}/aceptacion`, { metodo: 'POST', cuerpo: { version } }),
     // 409: el analista cambió las condiciones; se carga la oferta nueva para que el socio la revise
     onError: () => refrescar(),
     onSuccess: () => {
@@ -127,14 +127,21 @@ export function Solicitud() {
     },
   });
 
+  const s = q.data;
+  const seguro = s?.condicion?.seguroDesgravamen;
+  const version = s?.condicion?.version;
+  const cambio = versionAbierta !== undefined && version !== versionAbierta;
+  const decidiendo = aceptar.isPending || rechazar.isPending || q.isFetching;
+  // El error de aceptar una versión anterior ya no aplica: lo reemplaza el aviso de que la oferta cambió
+  const errorOferta = (aceptar.variables === version ? aceptar.error : null) ?? rechazar.error;
+
   const abrirOferta = () => {
     aceptar.reset();
     rechazar.reset();
+    setVersionAbierta((v) => v ?? version);
     setOfertaAbierta(true);
   };
 
-  const s = q.data;
-  const seguro = s?.condicion?.seguroDesgravamen;
   return (
     <div className="pagina-solicitud">
       <section className="cielo compacto">
@@ -201,89 +208,103 @@ export function Solicitud() {
                 ))}
               </ol>
             </section>
-
-            {s.condicion && (
-              <Hoja
-                abierta={ofertaAbierta}
-                titulo="Tu oferta de crédito"
-                alCerrar={() => setOfertaAbierta(false)}
-              >
-                <div className="pila">
-                  <p className="monto-pagar">
-                    <span>Monto aprobado</span>
-                    <strong>{dinero(s.condicion.montoAprobado)}</strong>
-                  </p>
-                  <dl className="resumen-pago">
-                    <div>
-                      <dt>Plazo</dt>
-                      <dd>{s.condicion.plazoMeses} meses</dd>
-                    </div>
-                    <div>
-                      <dt>Cuota mensual</dt>
-                      <dd>{dinero(s.condicion.cuotaMensual)}</dd>
-                    </div>
-                    <div>
-                      <dt>Tasa nominal · efectiva</dt>
-                      <dd>
-                        {pct(s.condicion.tasaNominal)} · {pct(s.condicion.tasaEfectiva)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Garantía</dt>
-                      <dd>{s.condicion.detalleGarantia}</dd>
-                    </div>
-                    <div>
-                      <dt>Seguro de desgravamen</dt>
-                      <dd>
-                        {seguro?.valor == null ? 'Por confirmar' : dinero(seguro.valor)}
-                        {seguro?.tasa != null && ` (${pct(seguro.tasa * 100)} del monto)`}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Total a pagar</dt>
-                      <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
-                    </div>
-                  </dl>
-                  <p className="muted">
-                    {seguro?.valor == null
-                      ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
-                      : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
-                  </p>
-                  {(aceptar.isError || rechazar.isError) && (
-                    <ErrorCaja texto={mensaje(aceptar.error ?? rechazar.error)} />
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primario btn-bloque btn-grande"
-                    disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => {
-                      rechazar.reset();
-                      aceptar.mutate();
-                    }}
-                  >
-                    {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-bloque"
-                    disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => {
-                      aceptar.reset();
-                      rechazar.mutate();
-                    }}
-                  >
-                    {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
-                  </button>
-                  <p className="muted centro">
-                    Después firmas el contrato y el pagaré en tu agencia y recibes el dinero en tu
-                    cuenta de ahorros.
-                  </p>
-                </div>
-              </Hoja>
-            )}
           </>
         )}
       </div>
+
+      {/* Fuera de .contenido-inicio: su z-index dejaría la hoja debajo del menú inferior */}
+      {s?.condicion && (
+        <Hoja
+          abierta={ofertaAbierta}
+          titulo="Tu oferta de crédito"
+          alCerrar={() => setOfertaAbierta(false)}
+        >
+          <div className="pila">
+            <p className="monto-pagar">
+              <span>Monto aprobado</span>
+              <strong>{dinero(s.condicion.montoAprobado)}</strong>
+            </p>
+            <dl className="resumen-pago">
+              <div>
+                <dt>Plazo</dt>
+                <dd>{s.condicion.plazoMeses} meses</dd>
+              </div>
+              <div>
+                <dt>Cuota mensual</dt>
+                <dd>{dinero(s.condicion.cuotaMensual)}</dd>
+              </div>
+              <div>
+                <dt>Tasa nominal · efectiva</dt>
+                <dd>
+                  {pct(s.condicion.tasaNominal)} · {pct(s.condicion.tasaEfectiva)}
+                </dd>
+              </div>
+              <div>
+                <dt>Garantía</dt>
+                <dd>{s.condicion.detalleGarantia}</dd>
+              </div>
+              <div>
+                <dt>Seguro de desgravamen</dt>
+                <dd>
+                  {seguro?.valor == null ? 'Por confirmar' : dinero(seguro.valor)}
+                  {seguro?.tasa != null && ` (${pct(seguro.tasa * 100)} del monto)`}
+                </dd>
+              </div>
+              <div>
+                <dt>Total a pagar</dt>
+                <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
+              </div>
+            </dl>
+            <p className="muted">
+              {seguro?.valor == null
+                ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
+                : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
+            </p>
+            {errorOferta && <ErrorCaja texto={mensaje(errorOferta)} />}
+            {cambio && (
+              <>
+                <p className="nota-aviso" role="alert">
+                  Tu asesor cambió las condiciones de esta oferta. Revísalas antes de aceptarla.
+                </p>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={versionRevisada === version}
+                    onChange={(e) => setVersionRevisada(e.target.checked ? version : undefined)}
+                  />{' '}
+                  <span>Revisé las nuevas condiciones.</span>
+                </label>
+              </>
+            )}
+            <button
+              type="button"
+              className="btn btn-primario btn-bloque btn-grande"
+              disabled={decidiendo || (cambio && versionRevisada !== version)}
+              onClick={() => {
+                rechazar.reset();
+                aceptar.mutate(version);
+              }}
+            >
+              {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-bloque"
+              disabled={decidiendo}
+              onClick={() => {
+                aceptar.reset();
+                rechazar.mutate();
+              }}
+            >
+              {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
+            </button>
+            <p className="muted centro">
+              Después firmas el contrato y el pagaré en tu agencia y recibes el dinero en tu cuenta
+              de ahorros.
+            </p>
+          </div>
+        </Hoja>
+      )}
     </div>
   );
 }

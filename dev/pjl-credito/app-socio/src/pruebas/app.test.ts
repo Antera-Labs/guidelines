@@ -689,7 +689,8 @@ describe('seguimiento de la solicitud', () => {
     expect(red).toHaveBeenCalledOnce();
     responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
     await app.ver('Reintenta el rechazo.');
-    expect(aceptar?.disabled).toBe(false);
+    // Siguen bloqueados mientras se recarga la solicitud
+    await vi.waitFor(() => expect(aceptar?.disabled).toBe(false), { timeout: 4000 });
     expect(rechazar?.disabled).toBe(false);
   });
   it.each([
@@ -760,30 +761,90 @@ describe('seguimiento de la solicitud', () => {
     expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
   });
 
-  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
-    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
-    const app = await abrir(
-      { ...oferta, condicion: CONDICION },
-      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
-    );
-    await app.pulsar('Revisar y aceptar');
-    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
-      ...oferta,
-      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+  describe('si cambian las condiciones de la oferta', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const OFERTA = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const ACEPTAR = 'POST /movil/solicitudes/9/aceptacion';
+    const CASILLA = 'Revisé las nuevas condiciones';
+    const AVISO = 'Tu asesor cambió las condiciones';
+    const version = (n: number, montoAprobado: number) =>
+      solicitud({ ...OFERTA, condicion: { ...CONDICION, montoAprobado, version: n } });
+    const boton = (app: App, texto: string) =>
+      [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes(texto))!;
+    const abrirOferta = async (mas: Record<string, unknown> = {}) => {
+      const app = await abrir({ ...OFERTA, condicion: CONDICION }, mas);
+      await app.pulsar('Revisar y aceptar');
+      expect(app.texto).not.toContain(CASILLA);
+      return app;
+    };
+
+    it('tras el 409 carga la nueva y pide confirmar antes de aceptarla', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      await app.pulsar('Acepto la oferta');
+      await app.ver(AVISO);
+      await app.ver('$700.00');
+      expect(app.texto).not.toContain('Las condiciones cambiaron.'); // era de la oferta anterior
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(false);
+
+      // Cerrar y volver a abrir no se salta la confirmación
+      await app.pulsar('Cerrar');
+      await app.pulsar('Revisar y aceptar');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+
+      app.respuestas[ACEPTAR] = {};
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.veces(ACEPTAR)).toBe(2);
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 2 });
     });
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Las condiciones cambiaron.');
-    await app.ver('$700.00');
 
-    // El error no sigue ahí al volver a abrir la oferta
-    await app.pulsar('Cerrar');
-    await app.pulsar('Revisar y aceptar');
-    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+    it('no deja decidir mientras se carga la oferta nueva', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      let abrirPaso!: () => void;
+      const paso = new Promise<void>((resolve) => (abrirPaso = resolve));
+      const red = globalThis.fetch;
+      vi.stubGlobal('fetch', async (url: string, o: RequestInit) => {
+        if (o.method === 'GET') await paso;
+        return red(url, o);
+      });
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Las condiciones cambiaron.');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(true);
+      boton(app, 'Acepto la oferta').click();
+      abrirPaso();
+      await app.ver(AVISO);
+      expect(app.veces(ACEPTAR)).toBe(1);
+    });
 
-    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Oferta aceptada.');
-    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
+    it('también avisa si la oferta cambia al volver a la app, sin error', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: {} });
+      const ahora = Date.now();
+      const reloj = vi.spyOn(Date, 'now').mockReturnValue(ahora);
+      const volver = async (n: number, monto: number, segundos: number) => {
+        app.respuestas['GET /movil/solicitudes/9'] = version(n, monto);
+        reloj.mockReturnValue(ahora + segundos * 1000);
+        window.dispatchEvent(new Event('visibilitychange'));
+        await app.ver(`$${monto}.00`);
+      };
+      await volver(2, 700, 60);
+      await app.ver(AVISO);
+      await app.pulsar(CASILLA);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(false);
+
+      // La confirmación vale solo para la versión que se revisó
+      await volver(3, 600, 120);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 3 });
+    });
   });
 });
 
