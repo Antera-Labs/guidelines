@@ -646,6 +646,28 @@ describe('seguimiento de la solicitud', () => {
     },
   );
 
+  it('muestra el error de la última decisión sobre la oferta', async () => {
+    const app = await abrir(
+      { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
+      {
+        'POST /movil/solicitudes/9/aceptacion': fallo(409, 'La oferta venció.'),
+        'PATCH /movil/solicitudes/9': fallo(409, 'Reintenta el rechazo.'),
+      },
+    );
+    await app.pulsar('Revisar y aceptar');
+    await app.pulsar('Acepto la oferta');
+    await app.ver('La oferta venció.');
+    await app.pulsar('No me interesa');
+    await app.ver('Reintenta el rechazo.');
+    expect(app.texto).not.toContain('La oferta venció.');
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = fallo(409, 'La versión cambió.');
+    await app.pulsar('Acepto la oferta');
+    await app.ver('La versión cambió.');
+    expect(app.texto).not.toContain('Reintenta el rechazo.');
+    expect(app.veces('POST /movil/solicitudes/9/aceptacion')).toBe(2);
+    expect(app.veces('PATCH /movil/solicitudes/9')).toBe(1);
+  });
+
   it('el socio acepta o rechaza su oferta', async () => {
     const app = await abrir(
       { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', condicion: CONDICION },
@@ -667,6 +689,32 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Acepto la oferta');
     await app.ver('Oferta aceptada.');
     expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
+  });
+
+  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
+    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const app = await abrir(
+      { ...oferta, condicion: CONDICION },
+      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
+    );
+    await app.pulsar('Revisar y aceptar');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      ...oferta,
+      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+    });
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Las condiciones cambiaron.');
+    await app.ver('$700.00');
+
+    // El error no sigue ahí al volver a abrir la oferta
+    await app.pulsar('Cerrar');
+    await app.pulsar('Revisar y aceptar');
+    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+
+    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
+    await app.pulsar('Acepto la oferta');
+    await app.ver('Oferta aceptada.');
+    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
   });
 });
 
