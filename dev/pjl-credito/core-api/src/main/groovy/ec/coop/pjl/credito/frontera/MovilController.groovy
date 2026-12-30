@@ -104,11 +104,23 @@ class MovilController {
             autorizacion: f.autorizacion, declaraciones: [esPep: f.esPep == true, declaraLicitud: true],
             actividades: [act.subMap(['condicion', 'empresa', 'actividadEmpresa', 'sector', 'tiempoTrabajoMeses', 'ventasAnuales']).findAll { it.value != null }],
             situacion  : [
-                ingresoVentas: negocio ? ing.principal : 0, sueldo: negocio ? 0 : ing.principal, sueldoConyuge: ing.conyuge ?: 0, otrosIngresos: ing.otros ?: 0,
-                alimentacion: egr.alimentacion ?: 0, arriendo: egr.arriendo ?: 0, serviciosBasicos: egr.servicios ?: 0, transporte: egr.transporte ?: 0,
-                educacion: egr.educacion ?: 0, salud: egr.salud ?: 0, gastosFinancieros: egr.deudas ?: 0, otrosEgresos: egr.otros ?: 0,
-                bancos: f.ahorros ?: 0, bienesInmuebles: f.bienesInmuebles ?: 0, vehiculos: f.vehiculos ?: 0, otrosActivos: f.otrosActivos ?: 0,
-                deudasSfnConsumo: f.deudas ?: 0,
+                ingresoVentas: negocio ? (ing.principal != null ? ing.principal : 0) : 0,
+                sueldo: negocio ? 0 : (ing.principal != null ? ing.principal : 0),
+                sueldoConyuge: ing.conyuge != null ? ing.conyuge : 0,
+                otrosIngresos: ing.otros != null ? ing.otros : 0,
+                alimentacion: egr.alimentacion != null ? egr.alimentacion : 0,
+                arriendo: egr.arriendo != null ? egr.arriendo : 0,
+                serviciosBasicos: egr.servicios != null ? egr.servicios : 0,
+                transporte: egr.transporte != null ? egr.transporte : 0,
+                educacion: egr.educacion != null ? egr.educacion : 0,
+                salud: egr.salud != null ? egr.salud : 0,
+                gastosFinancieros: egr.deudas != null ? egr.deudas : 0,
+                otrosEgresos: egr.otros != null ? egr.otros : 0,
+                bancos: f.ahorros != null ? f.ahorros : 0,
+                bienesInmuebles: f.bienesInmuebles != null ? f.bienesInmuebles : 0,
+                vehiculos: f.vehiculos != null ? f.vehiculos : 0,
+                otrosActivos: f.otrosActivos != null ? f.otrosActivos : 0,
+                deudasSfnConsumo: f.deudas != null ? f.deudas : 0,
             ],
         ]
         solicitudes.crear(formulario, 'MOVIL')
@@ -145,7 +157,18 @@ class MovilController {
     }
 
     @PostMapping('/solicitudes/{id}/aceptacion')
-    Map aceptar(@PathVariable Long id) { propia(id); solicitudes.aceptarOferta(id, socio()) }
+    Map aceptar(@PathVariable Long id, @RequestBody(required = false) Map datos) {
+        propia(id)
+        Integer version = null
+        if (datos?.version != null) {
+            try {
+                version = new BigDecimal(datos.version.toString().trim()).intValueExact()
+            } catch (NumberFormatException | ArithmeticException ignored) {
+                throw ErrorNegocio.regla('La versión de la oferta debe ser un número entero.')
+            }
+        }
+        solicitudes.aceptarOferta(id, socio(), version)
+    }
 
     @GetMapping('/creditos/{id}')
     Map credito(@PathVariable Long id) {

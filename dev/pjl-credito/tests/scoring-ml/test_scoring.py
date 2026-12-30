@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from entrenamiento import entrenar as E
 from entrenamiento import validar as VAL
 from pjl_scoring import variables as V
-from pjl_scoring.modelo import ModeloPD
+from pjl_scoring.modelo import CRITERIOS_VALIDACION, ModeloPD, huella
 from pjl_scoring.rag import BaseConocimiento
 
 SOLICITUD = {"edad": 40, "monto": 5000, "plazoMeses": 24, "cuota": 255.0, "segmento": "MICROCREDITO",
@@ -103,12 +103,69 @@ def test_conocimiento_refleja_la_pd_hibrida_60_40():
     assert "60 %" in pasaje["texto"] and "40 %" in pasaje["texto"]
 
 
-def test_un_modelo_sin_aprobar_no_es_apto_para_produccion(dir_modelo, tmp_path):
-    assert ModeloPD(dir_modelo).predecir(SOLICITUD)["aptoProduccion"] is False  # sin el dato en los metadatos
-    otro = shutil.copytree(dir_modelo, tmp_path / "aprobado")
-    meta = json.loads((otro / "metadatos.json").read_text(encoding="utf-8")) | {"apto_produccion": True}
-    (otro / "metadatos.json").write_text(json.dumps(meta), encoding="utf-8")
-    assert ModeloPD(otro).predecir(SOLICITUD)["aptoProduccion"] is True
+def con_metadatos(origen, destino, **cambios):
+    """Copia del modelo con todo lo que exige la aprobación, salvo lo que se cambie."""
+    copia = shutil.copytree(origen, destino)
+    meta = json.loads((copia / "metadatos.json").read_text(encoding="utf-8")) | {
+        "apto_produccion": True, "acta_aprobacion": "ACTA-PRUEBA", "criterios_cumplidos": dict.fromkeys(CRITERIOS_VALIDACION, True),
+        "sha256_modelo": huella((copia / "pd_xgb.json").read_bytes())} | cambios
+    (copia / "metadatos.json").write_text(json.dumps(meta), encoding="utf-8")
+    return copia
+
+
+def test_un_modelo_con_validacion_acta_y_marca_es_apto(dir_modelo, tmp_path):
+    assert ModeloPD(dir_modelo).predecir(SOLICITUD)["aptoProduccion"] is False  # sin nada en los metadatos
+    m = ModeloPD(con_metadatos(dir_modelo, tmp_path / "aprobado"))
+    assert m.predecir(SOLICITUD)["aptoProduccion"] is True and m.impedimentos == []
+
+
+@pytest.mark.parametrize("cambio", [
+    {"apto_produccion": False}, {"apto_produccion": "true"},
+    {"acta_aprobacion": None}, {"acta_aprobacion": "  "}, {"acta_aprobacion": True},
+    {"criterios_cumplidos": None}, {"criterios_cumplidos": {}},
+    *({"criterios_cumplidos": dict.fromkeys(CRITERIOS_VALIDACION, True) | {c: False}} for c in sorted(CRITERIOS_VALIDACION)),
+    {"sha256_modelo": None}, {"sha256_modelo": "0" * 64},
+], ids=str)
+def test_si_falta_un_requisito_la_marca_no_basta(dir_modelo, tmp_path, cambio):
+    m = ModeloPD(con_metadatos(dir_modelo, tmp_path / "m", **cambio))
+    assert m.predecir(SOLICITUD)["aptoProduccion"] is False and len(m.impedimentos) == 1
+
+
+def test_cambiar_el_archivo_anula_la_aprobacion(dir_modelo, tmp_path):
+    copia = con_metadatos(dir_modelo, tmp_path / "m")
+    X, y, _ = E.generar_sintetico(1000, 9)
+    otro = xgb.XGBClassifier(n_estimators=5, max_depth=2, n_jobs=1).fit(VAL.matriz(X, V.NOMBRES), y)
+    otro.get_booster().feature_names = V.NOMBRES
+    otro.get_booster().save_model(str(copia / "pd_xgb.json"))
+    m = ModeloPD(copia)
+    assert not m.apto_produccion and m.impedimentos == ["el archivo no es el que se validó"]
+
+
+def test_la_api_informa_la_aprobacion_efectiva(dir_modelo, tmp_path, monkeypatch):
+    monkeypatch.setenv("PJL_MODELO_DIR", str(con_metadatos(dir_modelo, tmp_path / "m", acta_aprobacion=None)))
+    c = TestClient(importlib.reload(importlib.import_module("pjl_scoring.api")).app)
+    r = c.get("/v1/modelo").json()
+    assert r["apto_produccion"] is False and r["impedimentos_produccion"] == ["sin acta de aprobación"]
+    assert c.post("/v1/pd", json=SOLICITUD).json()["aptoProduccion"] is False
+
+
+BUENO = ({"roc_auc": 0.74, "error_calibracion": 0.015, "pendiente_calibracion": 0.9},
+         {"diferencia_auc_ic95": [0.038, 0.081]}, {"segmento": {"CONSUMO": {"auc": 0.667}}})
+
+
+def test_el_candidato_se_aprueba_solo_si_cumple_todos_los_criterios():
+    m, ic, sesgo = BUENO
+    r = VAL.evaluar_criterios(m, ic, sesgo)
+    assert set(r) == set(VAL.CRITERIOS) == CRITERIOS_VALIDACION and all(r.values())
+    fallos = {
+        "auc_minima": (m | {"roc_auc": 0.69}, ic, sesgo),
+        "mejora_auc_sobre_glm": (m, {"diferencia_auc_ic95": [0.0, 0.05]}, sesgo),
+        "error_calibracion_max": (m | {"error_calibracion": 0.047}, ic, sesgo),  # el candidato del 2026-12-15
+        "pendiente_calibracion": (m | {"pendiente_calibracion": 1.21}, ic, sesgo),
+        "auc_minima_por_grupo": (m, ic, {"segmento": {"CONSUMO": {"auc": 0.59}}}),
+    }
+    for criterio, caso in fallos.items():
+        assert [k for k, v in VAL.evaluar_criterios(*caso).items() if not v] == [criterio]
 
 
 def test_calibracion_y_subconjunto_de_variables(tmp_path):
