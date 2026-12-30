@@ -247,7 +247,10 @@ export function Solicitud() {
                     type="button"
                     className="btn btn-primario btn-bloque btn-grande"
                     disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => aceptar.mutate()}
+                    onClick={() => {
+                      rechazar.reset();
+                      aceptar.mutate();
+                    }}
                   >
                     {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
                   </button>
@@ -255,7 +258,10 @@ export function Solicitud() {
                     type="button"
                     className="btn btn-bloque"
                     disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => rechazar.mutate()}
+                    onClick={() => {
+                      aceptar.reset();
+                      rechazar.mutate();
+                    }}
                   >
                     {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
                   </button>
