@@ -35,7 +35,7 @@ import java.time.format.DateTimeParseException
 @Service
 class ConsentimientoServicio {
 
-    static final String VERSION_TEXTO = '2026.1'
+    static final String VERSION_TEXTO = SocioRepositorio.VERSION_CONSENTIMIENTO
     final Bd bd
     final SocioRepositorio socios
 

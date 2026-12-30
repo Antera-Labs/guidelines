@@ -280,7 +280,7 @@ class EvaluacionServicio {
         boolean nanocredito = MotorNanocredito.esNanocredito(producto)
         Integer moraPropia = bd.valor('SELECT COUNT(*) FROM tb_credito WHERE id_socio = :s AND estado <> \'CANCELADO\' AND dias_mora > 0',
                 [s: s.idSocio]) as Integer
-        boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long) != null
+        boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO) != null
         def e = new MotorScoring.Entrada(
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
             tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
