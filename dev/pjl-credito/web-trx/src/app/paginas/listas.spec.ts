@@ -1,4 +1,6 @@
+import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Sesion } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
 
 beforeEach(() => {
@@ -64,6 +66,7 @@ describe('bandeja', () => {
     await p.llenar('q', ' luz ');
     await p.reposo(300);
     expect(p.enviada('GET /solicitudes').parametros['q']).toBe('luz');
+    expect(p.url).toBe('/solicitudes?etapa=3&estado=APROBADA');
 
     p.respuestas['GET /solicitudes'] = [];
     await p.pulsar('Todas las etapas');
@@ -129,7 +132,8 @@ describe('cartera', () => {
     expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA' });
     await p.llenar('q', 'OP');
     await p.reposo(300);
-    expect(p.url).toContain('q=OP');
+    expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA', q: 'OP' });
+    expect(p.url).toBe('/cartera?fase=TEMPRANA');
     await p.pulsar('Página 2');
     expect(p.url).toContain('pagina=2');
     await p.pulsar('Página anterior');
@@ -145,6 +149,59 @@ describe('cartera', () => {
     p.respuestas['GET /cartera'] = fallo(500);
     await p.ir('/cartera');
     expect(p.texto).toContain('El servidor respondió 500.');
+  });
+});
+
+/** Lo buscado puede ser el nombre, la cédula o la dirección de un socio. */
+describe('búsqueda en las listas', () => {
+  const valor = (p: Pantalla) => p.uno<HTMLInputElement>('[name="q"]').value;
+  const respuestas = {
+    'GET /solicitudes': Array.from({ length: 8 }, (_, i) => solicitud(i + 1)),
+    'GET /cartera': [credito(1, 0, 'PREVENTIVA')],
+    'GET /cobranzas/visitas': [],
+  };
+
+  it('se conserva al volver con «Atrás» y empieza vacía al entrar por el menú', async () => {
+    const p = await Pantalla.abrir('/solicitudes', 'ANALISTA', respuestas);
+    await p.pulsar('Página 2');
+    await p.llenar('q', 'Luz Abad');
+    await p.reposo(300);
+    expect(p.url).toBe('/solicitudes'); // vuelve a la primera página
+
+    await p.ir('/cartera');
+    expect(valor(p)).toBe(''); // cada lista tiene la suya
+    await p.atras();
+    expect(p.url).toBe('/solicitudes');
+    expect(valor(p)).toBe('Luz Abad');
+    expect(p.enviada('GET /solicitudes').parametros['q']).toBe('Luz Abad');
+
+    await p.ir('/tarifario');
+    await p.ir('/solicitudes');
+    expect(valor(p)).toBe('');
+    expect(p.enviada('GET /solicitudes').parametros['q']).toBeUndefined();
+    await p.ir('/tarifario');
+    await p.atras();
+    expect(valor(p)).toBe('');
+  });
+
+  it('no pasa de una persona a otra en el mismo equipo', async () => {
+    const p = await Pantalla.abrir('/visitas', 'CARTERA', respuestas);
+    await p.llenar('q', 'Av. del Maestro');
+    await p.reposo(300);
+    await p.ir('/tarifario');
+    const usuario = { usuario: 'otra', nombre: 'Otra', rol: 'CARTERA', agencia: 'Matriz' } as const;
+    TestBed.inject(Sesion).iniciar('otro-token', usuario, 3600);
+    await p.atras();
+    expect(p.url).toBe('/visitas');
+    expect(valor(p)).toBe('');
+  });
+
+  it('no guarda en el equipo lo buscado', async () => {
+    const p = await Pantalla.abrir('/cartera', 'CARTERA', respuestas);
+    await p.llenar('q', '1100000000');
+    await p.reposo(300);
+    const guardado = [localStorage, sessionStorage, history.state].map((x) => JSON.stringify(x));
+    expect(guardado.join()).not.toContain('1100000000');
   });
 });
 
@@ -214,7 +271,7 @@ describe('visitas de cobranza', () => {
 
     await p.llenar('q', 'timbará');
     await p.reposo(300);
-    expect(p.url).toBe('/visitas?q=timbar%C3%A1');
+    expect(p.url).toBe('/visitas');
     expect(p.raiz.querySelectorAll('tbody tr')).toHaveLength(5);
     await p.llenar('q', 'Loja');
     await p.reposo(300);
