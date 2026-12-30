@@ -136,10 +136,10 @@ class SolicitudServicio {
             bd.ejecutar('UPDATE tb_socio SET actividad_economica = :a WHERE id_socio = :s', [a: actividadPrincipal, s: idSocio])
         }
 
-        // SD-01: sin consentimiento LOPDP vigente (o firmado en este acto) no se registra la solicitud → 403
+        // SD-01: sin consentimiento LOPDP vigente de la versión actual (o firmado en este acto) no se registra la solicitud → 403
         Long idConsentimiento = (f.autorizacion as Map)?.acepta
                 ? consentimientos.firmar(idSocio, canal, f.autorizacion as Map)
-                : socios.consentimientoVigente(idSocio)?.idConsentimiento as Long
+                : socios.consentimientoVigente(idSocio, ConsentimientoServicio.VERSION_TEXTO)?.idConsentimiento as Long
         if (!idConsentimiento) throw ErrorNegocio.sinConsentimiento()
 
         Map decl = (f.declaraciones ?: [:]) as Map
@@ -478,8 +478,8 @@ class SolicitudServicio {
                 throw ErrorNegocio.conflicto('Primero valida los datos internos del socio (CU-2.1).')
             }
             if (idx(s.idSubetapa as String) > idx('2.2')) return [necesitaExternos: false]
-            // Guardián LOPDP (SD-02): se re-verifica el consentimiento antes de cualquier consulta externa
-            if (!socios.consentimientoVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
+            // Guardián LOPDP (SD-02): se re-verifica el consentimiento vigente (versión actual) antes de cualquier consulta externa
+            if (!socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)) throw ErrorNegocio.sinConsentimiento()
             [necesitaExternos: true, cedula: socios.porId(s.idSocio as Long).cedula]
         }
         Map<String, Map> externo = prep.necesitaExternos ? consultarExternosEnParalelo(prep.cedula as String) : null
@@ -555,8 +555,8 @@ class SolicitudServicio {
     private Map consolidar(Long id, Map s, Map<String, Map> externo) {
         Map socio = socios.porId(s.idSocio as Long)
         if (externo != null && idx(s.idSubetapa as String) <= idx('2.2')) {
-            // Re-verifica el consentimiento LOPDP al persistir tras las consultas externas
-            Map consentimiento = socios.consentimientoVigente(s.idSocio as Long)
+            // Re-verifica el consentimiento LOPDP vigente (versión actual) al persistir tras las consultas externas
+            Map consentimiento = socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)
             if (!consentimiento) throw ErrorNegocio.sinConsentimiento()
             Long idCons = consentimiento.idConsentimiento as Long
             bd.ejecutar('DELETE FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
