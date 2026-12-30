@@ -55,7 +55,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, subir_documentos  # noqa: E402
+from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, revocar_autorizaciones, subir_documentos  # noqa: E402
 
 OMITIDAS: list[str] = []
 # Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
@@ -309,6 +309,94 @@ def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
         api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={})
 
 
+def comprobar_vigencia(api: Api, bd: Oracle, asesor: str, id_socio: int, cedula: str, caso: str, esperado: str) -> None:
+    """Contrastar la lista que consume BI con la autorización que la API entrega al asesor."""
+    vista = bd.valor(f"SELECT consentimiento_vigente FROM lst_socios WHERE id_socio = {id_socio}")
+    estado, ficha = api.llamar("GET", f"/core/socios/{cedula}", asesor)
+    if not comprobar(f"AL-30: consulta de ficha ({caso})", estado == 200 and "consentimiento" in ficha, f"HTTP {estado}"):
+        return
+    vigente = "S" if ficha["consentimiento"] else "N"
+    comprobar(f"AL-30: LST_SOCIOS y API coinciden ({caso})", vista == vigente == esperado,
+              f"vista={vista}, API={vigente}, esperado={esperado}")
+
+
+def consentimiento_version_anterior(api: Api, bd: Oracle, token: str, asesor: str,
+                                  id_socio: int, cedula: str, producto: int) -> None:
+    """AL-30 y AL-35: una firma de la versión anterior aún en plazo no habilita una solicitud."""
+    revocar_autorizaciones(api, token)
+    bd.ejecutar(f"""INSERT INTO tb_consentimiento_lopdp
+                      (id_socio, nombres, cedula, canal, version_texto, firma_hash, vigente_hasta, metodo_verificacion)
+                    SELECT id_socio, 'Prueba AL-30', identificacion, 'MOVIL', '2025.1', RPAD('A', 64, 'A'),
+                           TRUNC(SYSDATE) + 1, 'CREDENCIALES' FROM tb_socio WHERE id_socio = {id_socio};""")
+    try:
+        versiones = bd.filas(f"""SELECT version_texto FROM tb_consentimiento_lopdp WHERE id_socio = {id_socio}
+                                 AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)""")
+        if not comprobar("AL-30: solo existe la versión anterior sin vencer", versiones == [["2025.1"]],
+                         f"versiones en Oracle: {versiones}"):
+            return
+        comprobar_vigencia(api, bd, asesor, id_socio, cedula, "versión anterior", "N")
+        contar = f"SELECT COUNT(*) FROM tb_solicitud_credito WHERE id_socio = {id_socio}"
+        antes = int(bd.valor(contar))
+        estado, respuesta = api.llamar("POST", "/solicitudes", asesor, formulario(cedula, producto, 5000, 24, firma=False))
+        codigo = respuesta.get("codigo") if isinstance(respuesta, dict) else None
+        nuevas = int(bd.valor(contar)) - antes
+        comprobar("AL-30: versión anterior sin firma nueva → 403 y cero solicitudes nuevas en Oracle",
+                  estado == 403 and codigo == "SIN_CONSENTIMIENTO_LOPDP" and nuevas == 0,
+                  f"HTTP {estado}, código={codigo}, nuevas={nuevas}")
+    finally:
+        revocar_autorizaciones(api, token)
+
+
+def consentimiento_concurrente(api: Api, bd: Oracle, token: str, id_socio: int, asesor: str, cedula: str) -> None:
+    """AL-30: solo con la socia de demostración y el Oracle desechable del E2E."""
+    ruta = "/movil/consentimientos"
+    version = "2026.1"
+    tabla = f"FROM tb_consentimiento_lopdp WHERE id_socio = {id_socio} AND version_texto = '{version}'"
+    vigentes = tabla + " AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)"
+
+    inicio = threading.Barrier(2, timeout=15)
+
+    def firmar(en_paralelo: bool = False):
+        if en_paralelo:
+            inicio.wait()
+        return api.llamar("POST", ruta, token, {"acepta": True})
+
+    def ids_vigentes(lista):
+        return [str(c["idConsentimiento"]) for c in lista if c["versionTexto"] == version and c["revocado"] is False]
+
+    revocar_autorizaciones(api, token)
+    if not comprobar("AL-30: sin firmas vigentes antes del doble envío", bd.valor("SELECT COUNT(*) " + vigentes) == "0"):
+        return
+
+    with cf.ThreadPoolExecutor(max_workers=2) as pool:
+        envios = [pool.submit(firmar, en_paralelo=True) for _ in range(2)]
+        respuestas = [envio.result() for envio in envios]
+    estados = [estado for estado, _ in respuestas]
+    filas = bd.filas("SELECT id_consentimiento, metodo_verificacion " + vigentes)
+    if not comprobar("AL-30: dos firmas simultáneas crean una autorización vigente en Oracle",
+                     estados == [201, 201] and len(filas) == 1, f"HTTP {estados}, vigentes={len(filas)}"):
+        return
+    anterior, metodo = filas[0]
+    comprobar_vigencia(api, bd, asesor, id_socio, cedula, "doble envío de la versión actual", "S")
+    comprobar("AL-30: el servidor registra el método de la firma móvil", metodo == "CREDENCIALES")
+    comprobar("AL-30: ambos envíos devuelven la misma firma que Oracle",
+              all(ids_vigentes(lista) == [anterior] for _, lista in respuestas))
+
+    estado, lista = api.llamar("POST", f"{ruta}/{anterior}/revocacion", token)
+    restantes = int(bd.valor("SELECT COUNT(*) " + vigentes))
+    if not comprobar("AL-30: revocar deja cero autorizaciones vigentes",
+                     estado == 200 and not ids_vigentes(lista) and restantes == 0,
+                     f"HTTP {estado}, vigentes={restantes}"):
+        return
+    comprobar_vigencia(api, bd, asesor, id_socio, cedula, "revocación", "N")
+    estado, lista = firmar()
+    nuevas = bd.filas("SELECT id_consentimiento, metodo_verificacion " + vigentes)
+    historico = bd.valor(f"SELECT revocado {tabla} AND id_consentimiento = {int(anterior)}")
+    comprobar("AL-30: nueva firma tras revocación conserva el historial",
+              estado == 201 and len(nuevas) == 1 and nuevas[0][0] != anterior
+              and ids_vigentes(lista) == [nuevas[0][0]] and nuevas[0][1] == "CREDENCIALES" and historico == "S")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
@@ -348,6 +436,9 @@ def main() -> int:
     cedula_socia = demo["socio"]["usuario"]
     t_socia = api.login(cedula_socia, clave, app="movil")
     id_socia = int(bd.valor(f"SELECT id_socio FROM tb_socio WHERE identificacion = '{cedula_socia}'"))
+
+    consentimiento_version_anterior(api, bd, t_socia, t["ASESOR"], id_socia, cedula_socia, consumo)
+    consentimiento_concurrente(api, bd, t_socia, id_socia, t["ASESOR"], cedula_socia)
 
     # =========================================================== A. autorización vertical
     matriz = [
