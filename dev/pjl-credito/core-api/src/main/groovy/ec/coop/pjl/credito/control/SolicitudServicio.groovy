@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.control
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorIntegracion
+import ec.coop.pjl.credito.comun.ErrorDevolucionExpediente
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
@@ -71,6 +72,8 @@ class SolicitudServicio {
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
     @Autowired(required = false) PlatformTransactionManager txManager
     static final int MAX_INTENTOS_DACTILAR = 5
+    static final String EVENTO_EXPEDIENTE_VALIDADO = 'Expediente validado'
+    static final String EVENTO_EXPEDIENTE_DEVUELTO = 'Expediente devuelto al asesor'
     static final String DACTILAR_AGOTADO = 'Se agotaron los intentos de código dactilar de esta solicitud. En la agencia, el Jefe de Agencia puede autorizar otros.'
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
@@ -93,7 +96,20 @@ class SolicitudServicio {
     Map expedienteCompleto(Long id) {
         Map e = repo.expediente(id) + repo.detalle(id)
         if (e.estado == 'EN_PROCESO' && idx(e.idSubetapa as String) < idx('1.3')) e.kycIntentosAgotados = intentosDactilarAgotados(id)
+        Map devolucion = devolucionVigente(e.lineaTiempo as List<Map>)
+        if (devolucion) e.devolucionExpediente = devolucion
         e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
+    }
+
+    private static Map devolucionVigente(List<Map> lineaTiempo) {
+        if (!lineaTiempo) return null
+        List<Map> eventos = lineaTiempo.findAll {
+            it.idSubetapa == '5.1' && (it.evento == EVENTO_EXPEDIENTE_VALIDADO || it.evento == EVENTO_EXPEDIENTE_DEVUELTO)
+        }
+        if (!eventos) return null
+        Map ultimo = eventos.last()
+        if (ultimo.evento != EVENTO_EXPEDIENTE_DEVUELTO) return null
+        [devuelto: true, motivo: ultimo.detalle, actor: ultimo.actor, fecha: ultimo.fecha, siguiente: 'DEVUELTO_ASESOR']
     }
 
     /** Oferta que el socio revisa en la app antes de aceptarla, con su seguro de desgravamen (CU-4.3). */
@@ -736,7 +752,7 @@ class SolicitudServicio {
      * revisa sin modificar la ficha del socio en el core y controla situación económica y declaraciones (PEPS).
      * No rehace la capacidad de pago de la etapa 3; con inconsistencias responde 409 y el expediente vuelve al asesor.
      */
-    @Transactional
+    @Transactional(noRollbackFor = ErrorDevolucionExpediente)
     Map validarExpediente(Long id) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
@@ -752,7 +768,7 @@ class SolicitudServicio {
      * firmas validadas con la cédula; deja registrados los pendientes de garantía real y el Monto Esperado.
      * Si el expediente no se validó antes (CU-5.1), lo valida en la misma llamada.
      */
-    @Transactional
+    @Transactional(noRollbackFor = ErrorDevolucionExpediente)
     Map formalizar(Long id, Map f) {
         if (f.version == null) {
             throw ErrorNegocio.regla('Indica la versión de la oferta que deseas formalizar.')
@@ -826,8 +842,13 @@ class SolicitudServicio {
     }
 
     private boolean expedienteValidado(Long id) {
-        (bd.valor("SELECT COUNT(*) n FROM tb_historial_solicitud WHERE id_solicitud = :id AND id_subetapa = '5.1' AND evento = 'Expediente validado'",
-                [id: id]) as Number) > 0
+        ((bd.valor('''SELECT CASE WHEN NVL(MAX(CASE WHEN evento = 'Expediente validado' THEN id_historial END), 0)
+                                     > NVL(MAX(CASE WHEN evento = 'Expediente devuelto al asesor' THEN id_historial END), 0)
+                                  THEN 1 ELSE 0 END n
+                        FROM tb_historial_solicitud
+                       WHERE id_solicitud = :id AND id_subetapa = '5.1'
+                         AND evento IN ('Expediente validado', 'Expediente devuelto al asesor')''',
+                [id: id]) ?: 0) as Number) > 0
     }
 
     private void comprobarExpediente(Long id, Map s) {
@@ -844,11 +865,14 @@ class SolicitudServicio {
         Map decl = bd.uno('SELECT es_pep, declara_licitud FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])
         if (!decl?.declaraLicitud) fallas << 'falta la declaración de licitud de fondos'
         if (fallas) {
-            throw ErrorNegocio.conflicto("El expediente tiene inconsistencias: ${fallas.join('; ')}. Devuélvelo al asesor antes del desembolso.".toString())
+            String detalle = "Expediente devuelto al asesor por inconsistencias: ${fallas.join('; ')}.".toString()
+            bd.avanzarEtapa(id, '5.1', EVENTO_EXPEDIENTE_DEVUELTO, detalle.take(500), UsuarioActual.nombre(), false)
+            bd.auditar(UsuarioActual.usuario(), 'DEVOLVER_EXPEDIENTE', 'SOLICITUD', id, detalle.take(500), UsuarioActual.ip())
+            throw new ErrorDevolucionExpediente("El expediente tiene inconsistencias: ${fallas.join('; ')}. Devuélvelo al asesor antes del desembolso.".toString())
         }
         boolean pep = decl.esPep as boolean
         String instancia = decision?.instancia == 'COMITE' ? 'comité' : decision?.instancia == 'ANALISTA' ? 'analista' : 'fábrica de crédito'
-        bd.avanzarEtapa(id, '5.1', 'Expediente validado',
+        bd.avanzarEtapa(id, '5.1', EVENTO_EXPEDIENTE_VALIDADO,
                 "Aprobación de ${instancia} verificada; ficha del socio revisada en el core; situación económica y declaraciones ${pep ? '(socio PEP, con declaración registrada) ' : ''}conformes.".toString(),
                 UsuarioActual.nombre(), false)
     }
