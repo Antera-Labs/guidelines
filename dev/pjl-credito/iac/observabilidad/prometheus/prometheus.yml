@@ -4,7 +4,11 @@ global:
   scrape_interval: 15s
   evaluation_interval: 1m
   external_labels: { entorno: uat-local }
-rule_files: [/etc/prometheus/reglas-asr.yml]
+rule_files: [/etc/prometheus/reglas-asr.yml, /etc/prometheus/reglas-seguridad.yml]
+# Quién recibe las alertas lo decide Alertmanager con las variables PJL_ALERTAS_* (../alertmanager/arrancar.sh)
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
 scrape_configs:
   - job_name: core-api
     metrics_path: /actuator/prometheus

@@ -256,8 +256,29 @@ services:
     volumes:
       - ./iac/observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
       - ./iac/observabilidad/prometheus/reglas-asr.yml:/etc/prometheus/reglas-asr.yml:ro,z
+      - ./iac/observabilidad/prometheus/reglas-seguridad.yml:/etc/prometheus/reglas-seguridad.yml:ro,z
     ports: ["127.0.0.1:9090:9090"]
-    depends_on: [core-api, otel-collector]
+    depends_on: [core-api, otel-collector, alertmanager]
+
+  # Entrega las alertas. El destinatario sale de PJL_ALERTAS_*: en desarrollo puede faltar (con PJL_ALERTAS_CORREO, el
+  # correo llega al buzón local); en producción el guion no arranca sin él.
+  alertmanager:
+    logging: *registros
+    profiles: ["observabilidad"]
+    image: prom/alertmanager:v0.28.1
+    entrypoint: ["/bin/sh", "/opt/pjl/arrancar.sh"]
+    environment:
+      PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
+      PJL_ALERTAS_CORREO: ${PJL_ALERTAS_CORREO:-}
+      PJL_ALERTAS_REMITENTE: ${PJL_ALERTAS_REMITENTE:-alertas@pjl-credito.test}
+      PJL_ALERTAS_SMTP: ${PJL_ALERTAS_SMTP:-correo:1025}
+      PJL_ALERTAS_SMTP_TLS: ${PJL_ALERTAS_SMTP_TLS:-false}
+      PJL_ALERTAS_SMTP_USUARIO: ${PJL_ALERTAS_SMTP_USUARIO:-}
+      PJL_ALERTAS_SMTP_CLAVE_ARCHIVO: ${PJL_ALERTAS_SMTP_CLAVE_ARCHIVO:-}
+      PJL_ALERTAS_WEBHOOK_ARCHIVO: ${PJL_ALERTAS_WEBHOOK_ARCHIVO:-}
+    volumes:
+      - ./iac/observabilidad/alertmanager/arrancar.sh:/opt/pjl/arrancar.sh:ro,z
+    ports: ["127.0.0.1:9093:9093"]
 
   grafana:
     logging: *registros

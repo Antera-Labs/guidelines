@@ -56,10 +56,34 @@ a = ap.parse_args()
 montaje = f"{OBS.joinpath('prometheus').as_posix()}:/p"
 for args, que in [(["check", "config", "--syntax-only", "prometheus.yml"], "promtool check config"),
                   (["check", "rules", "reglas-asr.yml"], "promtool check rules"),
-                  (["test", "rules", "reglas-asr.test.yml"], "promtool test rules (8 casos)")]:
+                  (["check", "rules", "reglas-seguridad.yml"], "promtool check rules (seguridad)"),
+                  (["test", "rules", "reglas-asr.test.yml", "reglas-seguridad.test.yml"], "promtool test rules")]:
     r = subprocess.run(["docker", "run", "--rm", "--entrypoint", "promtool", "-v", montaje, "-w", "/p", "prom/prometheus:v3.7.3", *args],
                        capture_output=True, text=True)
     ok(r.returncode == 0 and "SUCCESS" in r.stdout + r.stderr, que, (r.stdout + r.stderr).strip().splitlines()[-1][:120])
+
+
+def alertmanager(entorno: dict) -> subprocess.CompletedProcess:
+    """Genera y valida la configuración de Alertmanager con esas variables, sin arrancarlo."""
+    variables = [x for k, v in {**entorno, "PJL_ALERTAS_SOLO_VALIDAR": "si"}.items() for x in ("-e", f"{k}={v}")]
+    guion = OBS / "alertmanager" / "arrancar.sh"
+    return subprocess.run(["docker", "run", "--rm", "--memory", "128m", *variables, "-v", f"{guion.as_posix()}:/arrancar.sh:ro",
+                           "--entrypoint", "/bin/sh", "prom/alertmanager:v0.28.1", "/arrancar.sh"], capture_output=True, text=True)
+
+
+CORREO = {"PJL_ALERTAS_CORREO": "guardia@ejemplo.invalid", "PJL_ALERTAS_REMITENTE": "alertas@ejemplo.invalid",
+          "PJL_ALERTAS_SMTP": "smtp.ejemplo.invalid:587"}
+for entorno, correcto, que in [
+        ({"PJL_ENTORNO": "produccion"}, False, "Alertmanager no arranca en producción sin destinatario"),
+        ({}, False, "sin PJL_ENTORNO se exige destinatario"),
+        ({"PJL_ENTORNO": "desarrollo"}, True, "en desarrollo puede faltar el destinatario"),
+        ({"PJL_ENTORNO": "produccion", **CORREO}, True, "con destinatario por correo, amtool acepta la configuración"),
+        ({"PJL_ENTORNO": "produccion", **CORREO, "PJL_ALERTAS_CORREO": "x@y.invalid'\nreceivers: []"}, False,
+         "un destinatario con caracteres ajenos se rechaza"),
+        ({"PJL_ENTORNO": "produccion", "PJL_ALERTAS_WEBHOOK_ARCHIVO": "/no/existe"}, False, "un secreto ilegible se rechaza")]:
+    r = alertmanager(entorno)
+    ok((r.returncode == 0) == correcto, que, (r.stdout + r.stderr).strip().splitlines()[-1][:120])
+
 tablero = json.loads((OBS / "grafana" / "dashboards" / "pjl-asr.json").read_text(encoding="utf-8"))
 ok(len(tablero["panels"]) == 10 and all(p["targets"] for p in tablero["panels"]), "tablero JSON válido con 10 paneles con consulta")
 
@@ -70,8 +94,9 @@ if a.prometheus:
     ok(salud.get("core-api") == "up" and salud.get("otel-collector") == "up", "Prometheus raspa core-api y el colector OTLP", str(salud))
     _, _, b = get(f"{p}/api/v1/rules")
     reglas = [r["name"] for g in json.loads(b)["data"]["groups"] for r in g["rules"]]
-    definidas = re.findall(r"^\s+- (?:alert|record): (\S+)", (OBS / "prometheus" / "reglas-asr.yml").read_text(encoding="utf-8"), re.M)
-    ok(bool(definidas) and sorted(reglas) == sorted(definidas), "reglas de los ASR cargadas", f"{len(reglas)} de {len(definidas)} reglas")
+    definidas = [n for f in ("reglas-asr.yml", "reglas-seguridad.yml")
+                 for n in re.findall(r"^\s+- (?:alert|record): (\S+)", (OBS / "prometheus" / f).read_text(encoding="utf-8"), re.M)]
+    ok(bool(definidas) and sorted(reglas) == sorted(definidas), "reglas de los ASR y de seguridad cargadas", f"{len(reglas)} de {len(definidas)} reglas")
     for expr, que in [('sum(http_server_requests_seconds_count{application="core-api"})', "métricas HTTP de core-api"),
                       ("sum(pjl_dictamenes_total)", "pjl_dictamenes_total (ASR-04)"),
                       ('sum(pjl_inferencia_seconds_count{ruta="/v1/pd"})', "pjl_inferencia_seconds (ASR-01)"),

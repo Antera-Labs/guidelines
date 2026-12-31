@@ -1,0 +1,58 @@
+# [Objetivo] Alertas de seguridad por umbral. Los umbrales son valores iniciales, no institucionales: los ajusta la
+# cooperativa con su tráfico real. Las métricas las publica core-api; la de la base es la del pool de conexiones.
+# Pruebas: promtool test rules reglas-seguridad.test.yml. El aviso lo entrega Alertmanager (../alertmanager).
+#
+# Un contador con etiquetas puede nacer ya con fallos: «increase» no ve ese primer salto. Por eso cada regla suma
+# también las series que no existían hace 5 o 10 minutos, solo si core-api ya se raspaba entonces (así un Prometheus
+# recién arrancado no toma el acumulado como una ráfaga).
+groups:
+  - name: pjl-seguridad
+    interval: 1m
+    rules:
+      - alert: PjlIngresosFallidos
+        expr: |
+          sum by (canal) (
+            (((pjl_ingresos_fallidos_total unless pjl_ingresos_fallidos_total offset 5m)
+              and on (job, instance) (up offset 5m == 1)) * 1)
+            or increase(pjl_ingresos_fallidos_total[5m])
+          ) > 20
+        labels: { severidad: alta }
+        annotations: { resumen: "Muchos ingresos fallidos por el canal {{ $labels.canal }} en 5 min" }
+      - alert: PjlBloqueosDeCuentas
+        expr: |
+          sum(
+            (((pjl_bloqueos_total unless pjl_bloqueos_total offset 10m)
+              and on (job, instance) (up offset 10m == 1)) * 1)
+            or increase(pjl_bloqueos_total[10m])
+          ) > 3
+        labels: { severidad: alta }
+        annotations: { resumen: "Varias cuentas bloqueadas en 10 min" }
+      - alert: PjlAccesosDenegados
+        expr: |
+          sum(
+            (((pjl_accesos_denegados_total unless pjl_accesos_denegados_total offset 5m)
+              and on (job, instance) (up offset 5m == 1)) * 1)
+            or increase(pjl_accesos_denegados_total[5m])
+          ) > 30
+        labels: { severidad: alta }
+        annotations: { resumen: "Muchos accesos denegados (403) en 5 min" }
+      - alert: PjlLecturasMasivas
+        expr: |
+          sum by (tipo) (
+            (((pjl_lecturas_datos_total unless pjl_lecturas_datos_total offset 10m)
+              and on (job, instance) (up offset 10m == 1)) * 1)
+            or increase(pjl_lecturas_datos_total[10m])
+          ) > 300
+        labels: { severidad: alta }
+        annotations: { resumen: "Lectura masiva de datos ({{ $labels.tipo }}) en 10 min" }
+      # El pool se queda sin conexiones cuando la base no responde. Si cae core-api entero avisa PjlCoreApiCaido.
+      - alert: PjlBaseNoDisponible
+        expr: max by (instance) (hikaricp_connections{job="core-api"}) == 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations: { resumen: "core-api no tiene conexiones con la base de datos" }
+      - alert: PjlBaseSinResponder
+        expr: sum by (instance) (increase(hikaricp_connections_timeout_total{job="core-api"}[5m])) > 0
+        for: 1m
+        labels: { severidad: critica }
+        annotations: { resumen: "Peticiones que no consiguen conexión con la base de datos" }
