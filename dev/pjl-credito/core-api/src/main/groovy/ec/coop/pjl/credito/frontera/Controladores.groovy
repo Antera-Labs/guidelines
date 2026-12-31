@@ -11,6 +11,7 @@ import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.ParametroServicio
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.control.ReporteServicio
+import ec.coop.pjl.credito.control.SesionServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
@@ -51,9 +52,10 @@ class AuthController {
     final RecuperacionClaveServicio recuperacion
     final SocioRepositorio socios
     final Environment env
+    final SesionServicio sesion
 
-    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env) {
-        this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
+    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env, SesionServicio sesion) {
+        this.sesion = sesion; this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
     }
 
     /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
@@ -79,6 +81,17 @@ class AuthController {
 
     @PostMapping('/login')
     Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
+
+    /** Alarga una sesión en uso, hasta su duración máxima. */
+    @PostMapping('/renovar')
+    @PreAuthorize(Acceso.SESION)
+    Map renovar() { sesion.renovar(UsuarioActual.jwt()) }
+
+    /** Cierra la sesión en el servidor: dejan de valer todos los tokens de la cuenta, también en otros dispositivos. */
+    @PostMapping('/salir')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(Acceso.SESION)
+    void salir() { sesion.salir(UsuarioActual.jwt()) }
 
     @GetMapping('/yo')
     @PreAuthorize(Acceso.SESION)

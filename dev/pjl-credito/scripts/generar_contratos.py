@@ -22,6 +22,7 @@ E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 # Códigos adicionales exigidos por la Tabla 7.3 del SAD (además de 401/403/409/422 genéricos)
 EXTRA = {
     ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
+    ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -51,6 +52,8 @@ def e(m, r, t, s, roles, cuerpo=None, codigo="200", sd=""):
 
 # Autenticación y soporte
 e("post", "/auth/login", "Autenticación", "Ingreso: devuelve un JWT RS256", "público", "Login")
+e("post", "/auth/renovar", "Autenticación", "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso", "autenticado")
+e("post", "/auth/salir", "Autenticación", "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos", "autenticado", None, "204")
 e("get", "/auth/yo", "Autenticación", "Datos de la sesión", "autenticado")
 e("get", "/auth/demo", "Autenticación", "Cuentas de demostración (perfil simulador)", "público")
 e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una clave nueva", "público", "Objeto", "202")
@@ -316,7 +319,7 @@ def generar_api_manager():
     """[Objetivo] API Manager: configuración declarativa (formato Kong 3.x, DB-less) derivada de las mismas operaciones.
 
     Una ruta por operación (método + ruta exacta), solo bajo /api/v1: /actuator, /sim y /v3 no se publican. Políticas:
-    X-Correlation-Id, tamaño máximo igual al de core-api (12 MB), límite de peticiones por tipo de acceso y cabeceras
+    X-Correlation-Id, tamaño máximo igual al de los documentos en core-api (12 MB; core-api limita a 64 KB el resto de los cuerpos), límite de peticiones por tipo de acceso y cabeceras
     de seguridad. La autorización por rol sigue en core-api (@PreAuthorize y la regla de URL): los roles van en las
     etiquetas para que el API Manager institucional los use si aplica su propia autorización.
     Los límites de peticiones son valores iniciales de UAT, no institucionales (17-requisitos-institucionales-pendientes).

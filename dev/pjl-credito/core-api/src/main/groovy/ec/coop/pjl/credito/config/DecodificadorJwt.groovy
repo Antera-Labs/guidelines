@@ -6,6 +6,7 @@ import org.springframework.security.oauth2.jwt.BadJwtException
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtException
+import org.springframework.security.oauth2.jwt.JwtValidationException
 
 /**
  * Decodificador JWT del core-api (SAD §12.1 y arquitectura objetivo §8: Identity Server con SSO/OIDC y MFA).
@@ -75,6 +76,8 @@ class DecodificadorJwt implements JwtDecoder {
     Jwt decode(String token) throws JwtException {
         try {
             return local.decode(token)
+        } catch (JwtValidationException e) {
+            throw e   // la firma es del core-api, pero venció o su sesión se cerró: el IdP no tiene nada que decir
         } catch (JwtException e) {
             if (externo == null) throw e
         }

@@ -15,17 +15,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
-import org.springframework.security.oauth2.jwt.JwsHeader
-import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 import java.math.RoundingMode
 import java.security.MessageDigest
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -299,7 +294,7 @@ class AutenticacionServicio {
     private final String hashFicticio
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
-                          RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:480}') long minutos) {
+                          RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:15}') long minutos) {
         this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.bloqueo = bloqueo
         this.avisos = avisos; this.minutos = minutos
         this.hashFicticio = encoder.encode(UUID.randomUUID().toString())
@@ -321,13 +316,7 @@ class AutenticacionServicio {
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
-        Instant ahora = Instant.now()
-        def claims = JwtClaimsSet.builder()
-                .issuer('pjl-core-api').subject(u.usuario as String).issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutos)))
-                .claim('rol', u.rol).claim('nombre', u.nombreCompleto).claim('idUsuario', u.idUsuario)
-                .claim('agencia', u.agencia ?: '')
-        if (u.idSocio) claims.claim('idSocio', u.idSocio)
-        String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build())).tokenValue
+        String token = SesionServicio.emitir(jwt, u, minutos)
         // SAD §12: las claves se guardan con BCrypt; un hash heredado (p. ej. PBKDF2 de los datos de prueba) se
         // reemplaza por uno BCrypt en el primer ingreso correcto.
         if (encoder.upgradeEncoding(u.claveHash as String)) {
@@ -337,7 +326,7 @@ class AutenticacionServicio {
         }
         bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
-        [token: token, expiraEn: minutos * 60,
+        [token: token, expiraEn: minutos * 60, ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
     }
 
