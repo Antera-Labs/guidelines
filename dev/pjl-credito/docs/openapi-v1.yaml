@@ -1018,6 +1018,104 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/cumplimiento":
+    put:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC"
+      description: "Roles: CUMPLIMIENTO. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RevisionCumplimiento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/fecha-nacimiento":
+    put:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada"
+      description: "Roles: JEFE_AGENCIA. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CorreccionFechaNacimiento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/solicitudes/{id}/documentos":
     post:
       tags:
@@ -3051,6 +3149,30 @@ components:
         motivo:
           type: "string"
     DesbloqueoKyc:
+      type: "object"
+      required:
+        - "motivo"
+      properties:
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 400
+    RevisionCumplimiento:
+      type: "object"
+      required:
+        - "resultado"
+        - "motivo"
+      properties:
+        resultado:
+          type: "string"
+          enum:
+            - "DESCARTADA"
+            - "CONFIRMADA"
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 400
+    CorreccionFechaNacimiento:
       type: "object"
       required:
         - "motivo"

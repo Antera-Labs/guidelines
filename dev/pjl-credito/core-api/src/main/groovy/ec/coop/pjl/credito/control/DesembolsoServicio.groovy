@@ -7,6 +7,7 @@ import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.BandejaSalida
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 
@@ -18,6 +19,7 @@ import java.time.LocalDateTime
  * confirmada en Oracle, el core acredita y recién entonces PKG_CREDITO crea el crédito. Mientras esté en ACREDITANDO,
  * repetir el desembolso retoma la misma acreditación: misma clave, cuenta y monto.
  */
+@Slf4j
 @Service
 class DesembolsoServicio {
 
@@ -29,6 +31,7 @@ class DesembolsoServicio {
     final OperacionCoreServicio operaciones
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
+    @Autowired(required = false) AvisoServicio avisos
 
     DesembolsoServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, EvaluacionServicio evaluaciones,
                        CoreBancarioCliente core, OperacionCoreServicio operaciones) {
@@ -43,7 +46,8 @@ class DesembolsoServicio {
         exigirDesembolsable(s)
         String cuenta = s.estado == 'APROBADA' ? cuentaAhorros(s.idSocio as Long) : null
         Map paso = operaciones.enTransaccion { preparar(id, cuenta) }
-        Map r = paso.registrado ?: acreditarYRegistrar(id, paso)
+        Map r = paso.registrado ?: acreditarYRegistrar(id, s.idSocio as Long, paso)
+        avisar(s.idSocio as Long, AvisoServicio.REALIZADO, "SOL-${id}".toString(), r.montoAcreditado as BigDecimal)
         evaluaciones.indicadores?.desembolso(id)
         r + [solicitud: repo.cabecera(id)]
     }
@@ -55,7 +59,7 @@ class DesembolsoServicio {
 
     private String cuentaAhorros(Long idSocio) {
         Map ficha = core.socio(socios.porId(idSocio).cedula as String)
-        String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
+        String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' && it.estado == 'ACTIVA' }?.numero
         if (!cuenta) throw ErrorNegocio.regla('El socio no tiene una cuenta de ahorros activa en el core para acreditar el crédito.')
         cuenta
     }
@@ -86,11 +90,19 @@ class DesembolsoServicio {
     }
 
     /** Pasos 2 y 3. */
-    private Map acreditarYRegistrar(Long id, Map intento) {
+    private Map acreditarYRegistrar(Long id, Long idSocio, Map intento) {
         String cuenta = intento.cuenta
         BigDecimal monto = intento.monto as BigDecimal
-        String comprobante = operaciones.pedir(intento, { core.acreditar(cuenta, monto, "SOL-${id}".toString()) }) {
-            bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA' WHERE id_solicitud = :id AND estado = 'ACREDITANDO'", [id: id])
+        String comprobante
+        boolean rechazada = false
+        try {
+            comprobante = operaciones.pedir(intento, { core.acreditar(cuenta, monto, "SOL-${id}".toString()) }) {
+                rechazada = true
+                bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA' WHERE id_solicitud = :id AND estado = 'ACREDITANDO'", [id: id])
+            }
+        } catch (ErrorNegocio e) {
+            if (rechazada) avisar(idSocio, AvisoServicio.RECHAZADO, "SOL-${id}-${intento.intento}".toString(), monto)
+            throw e
         }
         try {
             operaciones.enTransaccion {
@@ -102,6 +114,15 @@ class DesembolsoServicio {
         } catch (Exception e) {
             throw operaciones.pendienteDeRegistro(intento,
                     'El core ya acreditó el dinero, pero falta registrar el crédito. Reintenta el desembolso: no se acredita otra vez.', e)
+        }
+    }
+
+    /** Aviso al socio después de resuelto el dinero: si falla, solo se registra en el log. */
+    private void avisar(Long idSocio, String resultado, String referencia, BigDecimal monto) {
+        try {
+            avisos?.registrar(idSocio, AvisoServicio.DESEMBOLSO, resultado, referencia, monto != null && monto > 0.0G ? monto : null)
+        } catch (Exception e) {
+            log.warn('No se pudo registrar el aviso del desembolso {}', referencia, e)
         }
     }
 

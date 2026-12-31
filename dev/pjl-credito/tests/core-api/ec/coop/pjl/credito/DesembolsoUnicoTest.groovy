@@ -129,7 +129,7 @@ class DesembolsoUnicoTest {
             @Override
             Map socio(String cedula) {
                 assertFalse(tm.abierta(), 'el core no se consulta con una transacción abierta')
-                [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA]]]
+                [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA, estado: 'ACTIVA']]]
             }
 
             @Override

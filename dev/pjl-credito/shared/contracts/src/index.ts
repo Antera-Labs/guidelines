@@ -46,6 +46,13 @@ export interface Derivacion {
 export interface DesbloqueoKyc {
   motivo: string;
 }
+export interface RevisionCumplimiento {
+  resultado: "DESCARTADA" | "CONFIRMADA";
+  motivo: string;
+}
+export interface CorreccionFechaNacimiento {
+  motivo: string;
+}
 export interface ParametroVersion {
   valor: number;
   origen: "OFICIAL" | "SINTETICO_UAT";
@@ -149,6 +156,8 @@ export const OPERACIONES = {
   "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
   "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)",
   "POST /solicitudes/{id}/kyc/desbloqueo": "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)",
+  "PUT /solicitudes/{id}/cumplimiento": "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC",
+  "PUT /solicitudes/{id}/fecha-nacimiento": "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada",
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
   "PUT /solicitudes/{id}/documentos/{idDocumento}/revision": "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó",
