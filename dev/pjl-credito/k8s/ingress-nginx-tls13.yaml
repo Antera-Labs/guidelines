@@ -15,3 +15,6 @@ data:
   hsts-include-subdomains: "true"
   allow-snippet-annotations: "false"
   annotations-risk-level: High
+  # Límite de peticiones de ingress.yaml: 429 en vez del 503 por defecto. Cuenta por IP: el Service del controlador debe
+  # conservar la del cliente (externalTrafficPolicy: Local); con Cluster todos comparten la IP del nodo y el límite.
+  limit-req-status-code: "429"

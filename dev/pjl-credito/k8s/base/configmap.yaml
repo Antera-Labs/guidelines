@@ -17,13 +17,18 @@ data:
   PJL_APP_URL: https://socio.pjl-credito.coop
   PJL_EXPEDIENTE_DIR: /var/pjl/expediente
   # Proxies de confianza para X-Forwarded-For (regex de IP): el CIDR de pods del clúster, donde viven
-  # los pods de ingress-nginx (kind: 10.244.0.0/16; en el clúster institucional, su CIDR de pods).
+  # los pods de ingress-nginx. Lo pone cada overlay. Vacío: core-api usa la IP de la conexión (la del Ingress, igual
+  # para todos) y apaga por sí solo el tope de fallos por IP, para que nadie deje sin ingreso a los demás.
   # Solo ingress-nginx llega a core-api (NetworkPolicy desde-ingress), e ingress-nginx con
   # use-forwarded-headers=false (por defecto) sobrescribe el header con la IP real del cliente.
-  PJL_PROXIES_CONFIABLES: '10\.244\.\d{1,3}\.\d{1,3}'
-  # Tope de fallos de ingreso por IP, apagado: activarlo (30) solo si ingress-nginx ve la IP real del cliente
-  # (externalTrafficPolicy: Local o PROXY protocol). El bloqueo por cuenta no depende de esto.
-  PJL_ACCESO_MAX_FALLOS_IP: "0"
+  PJL_PROXIES_CONFIABLES: ""
+  # Tope de fallos de ingreso por IP: actúa solo con PJL_PROXIES_CONFIABLES. Necesita que ingress-nginx vea la IP real
+  # del cliente (externalTrafficPolicy: Local o PROXY protocol). El bloqueo por cuenta no depende de esto.
+  PJL_ACCESO_MAX_FALLOS_IP: "30"
+  # Segundo factor al pagar y al aceptar una oferta. Vacío: obligatorio en producción y opcional en los demás entornos
+  PJL_SEGUNDO_FACTOR_OBLIGATORIO: ""
+  # Solicitudes activas a la vez por socio (valor inicial, no institucional)
+  PJL_SOLICITUDES_MAX_ACTIVAS: "3"
   # [Objetivo] Adaptadores reales tras el ESB / API Manager de la cooperativa (contratos institucionales pendientes).
   PJL_CORE_URL: https://esb.pjl-credito.coop/core
   PJL_EXTERNOS_URL: https://esb.pjl-credito.coop/externos
@@ -40,9 +45,11 @@ data:
   PJL_ACTUATOR_EXPOSICION: health,info,prometheus
   PJL_TRAZAS_HABILITADAS: "false"
   # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto hasta recibir los datos del IdP.
-  # No son secretos. Con PJL_IDP_JWK_SET_URI vacía solo se aceptan los tokens propios de core-api.
+  # No son secretos. Con PJL_IDP_JWK_SET_URI vacía solo se aceptan los tokens propios de core-api; con ella, el emisor y
+  # la audiencia son obligatorios y el personal entra solo por el IdP (salvo las cuentas de emergencia).
   PJL_IDP_JWK_SET_URI: ""
   PJL_IDP_EMISOR: ""
+  PJL_IDP_AUDIENCIA: ""
   PJL_IDP_CLAIM_ROL: "rol"
   PJL_IDP_EXIGIR_MFA: "true"
   PJL_IDP_MAPA_GRUPOS: ""
