@@ -71,6 +71,7 @@ class SolicitudServicio {
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
     @Autowired(required = false) PlatformTransactionManager txManager
+    @Autowired DesembolsoServicio desembolsos
     static final int MAX_INTENTOS_DACTILAR = 5
     static final String EVENTO_EXPEDIENTE_VALIDADO = 'Expediente validado'
     static final String EVENTO_EXPEDIENTE_DEVUELTO = 'Expediente devuelto al asesor'
@@ -900,47 +901,8 @@ class SolicitudServicio {
     }
 
     // ================================================================ 5.3 Desembolsar y legalizar (CU-5.3)
-    /**
-     * POST /desembolsos (Oficial de Operaciones): PKG_CREDITO bloquea solicitudes no aprobadas o desistidas y los
-     * desembolsos duplicados, debita el desgravamen parametrizado y cancela la operación de origen en novaciones;
-     * el core acredita el Monto Esperado, que nunca supera el neto (aprobado − desgravamen − saldo de origen). Los eventos
-     * se registran antes de acreditar: después de mover dinero en el core solo queda la auditoría. Si la acreditación
-     * falla, la excepción revierte toda la transacción.
-     */
-    @Transactional
-    Map desembolsar(Long id) {
-        Map s = repo.bloquear(id)
-        if (s.estado == 'DESEMBOLSADA') throw ErrorNegocio.conflicto('La solicitud ya fue desembolsada.')
-        if (s.estado != 'APROBADA') throw ErrorNegocio.conflicto('Solo se desembolsan solicitudes aprobadas.')
-        Map socio = socios.porId(s.idSocio as Long)
-        Map c = core.socio(socio.cedula as String)
-        String cuenta = ((c?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
-        if (!cuenta) throw ErrorNegocio.regla('El socio no tiene una cuenta de ahorros activa en el core para acreditar el crédito.')
-        // Desgravamen (parámetro versionado): en producción sin tasa OFICIAL vigente no se desembolsa (10 §A, A-02)
-        Long idProducto = repo.cabecera(id).idProducto as Long
-        if (evaluaciones.entorno.produccion &&
-                evaluaciones.parametros.faltantesOficiales(idProducto, false, true).contains(ParametroServicio.DESGRAVAMEN)) {
-            throw ErrorNegocio.regla('Desembolso bloqueado: no hay una tasa de desgravamen OFICIAL vigente para el producto (parámetro institucional pendiente).')
-        }
-        BigDecimal saldoOrigen = contabilidad?.saldoOrigen(id) ?: 0.0G      // antes de que PKG_CREDITO cancele la operación de origen
-        def r = bd.llamarNombrado('pkg_credito.desembolsar',
-                [p_id_solicitud: id, p_cuenta: cuenta, p_actor: UsuarioActual.nombre(), p_admite_sintetico: evaluaciones.entorno.admiteSintetico()] as Map<String, Object>,
-                [o_id_credito: Bd.NUMERO])
-        Long idCredito = (r[0] as Number).longValue()
-        String operacion = 'OP-' + idCredito.toString().padLeft(8, '0')
-        Map cond = repo.condicion(id)
-        // PKG_CREDITO siempre deja el Monto Esperado; 0 es válido (novación que solo cancela la operación de origen)
-        BigDecimal acreditar = cond.montoEsperado as BigDecimal
-        bandeja?.registrar('CreditoDesembolsado', id, [idSolicitud: id, idCredito: idCredito, numeroOperacion: operacion,
-                                                       montoAcreditado: acreditar, tipoOperacion: repo.cabecera(id).tipoOperacion ?: 'NUEVA'])
-        contabilidad?.desembolso(idCredito, operacion, cond.montoAprobado as BigDecimal, acreditar, saldoOrigen)
-        Map acreditacion = acreditar > 0.0G ? core.acreditar(cuenta, acreditar, operacion) : null
-        bd.auditar(UsuarioActual.usuario(), 'DESEMBOLSO', 'CREDITO', idCredito,
-                acreditar > 0.0G ? "Comprobante ${acreditacion?.comprobante}" : 'Sin acreditación: el neto es cero', UsuarioActual.ip())
-        evaluaciones.indicadores?.desembolso(id)
-        [idCredito: idCredito, numeroOperacion: operacion, comprobante: acreditacion?.comprobante, montoAcreditado: acreditar,
-         solicitud: repo.cabecera(id)]
-    }
+    /** POST /desembolsos (Oficial de Operaciones). Sin @Transactional a propósito: ver {@link DesembolsoServicio}. */
+    Map desembolsar(Long id) { desembolsos.desembolsar(id) }
 
     /** PUT /desembolsos/{id}/legalizacion (Jefe de Agencia): legalización y carga de pagarés al cierre del día. */
     @Transactional

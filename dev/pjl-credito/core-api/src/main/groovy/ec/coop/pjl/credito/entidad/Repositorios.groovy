@@ -20,14 +20,14 @@ class SolicitudRepositorio {
         if (f.etapa) { where << 'id_etapa = :etapa'; p.etapa = f.etapa as Integer }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
-        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA')"
+        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')"
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
         int limite = Math.min((f.limite ?: 200) as Integer, 500)
         bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
-                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 ELSE 3 END,
+                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 WHEN 'ACREDITANDO' THEN 2 ELSE 3 END,
                              fecha_etapa ASC
                     FETCH FIRST ${limite} ROWS ONLY""", p)
     }

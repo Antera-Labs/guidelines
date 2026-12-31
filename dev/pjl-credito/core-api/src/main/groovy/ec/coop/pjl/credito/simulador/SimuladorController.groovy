@@ -43,6 +43,8 @@ class SimuladorController {
     private final Set<String> sinHistorialUat = ConcurrentHashMap.newKeySet()
     /** Idempotency-Key → respuesta: una operación repetida devuelve la misma respuesta sin volver a mover saldo. */
     private final Map<String, Object> operaciones = new ConcurrentHashMap<>()
+    /** Falla pedida para las próximas operaciones de dinero (solo UAT); vacío = responde con normalidad. */
+    private Map falla = [:]
     private final Path expediente
 
     SimuladorController(@Value('${pjl.integraciones.expediente-dir}') String dir) {
@@ -72,17 +74,57 @@ class SimuladorController {
     @PostMapping('/core/cuentas/{numero}/acreditaciones')
     ResponseEntity<Object> acreditar(@PathVariable String numero, @RequestBody Map cuerpo,
                                      @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        repetida(clave) ?: registrar(clave, {
-            def monto = new BigDecimal(cuerpo.monto.toString())
-            def nuevo = saldos.merge(numero, monto) { a, b -> a + b }
-            ResponseEntity.ok([cuenta: numero, saldo: nuevo, referencia: cuerpo.referencia, comprobante: comprobante(numero, cuerpo)] as Object)
-        })
+        conFalla {
+            repetida(clave) ?: registrar(clave, {
+                def monto = new BigDecimal(cuerpo.monto.toString())
+                def nuevo = saldos.merge(numero, monto) { a, b -> a + b }
+                ResponseEntity.ok([cuenta: numero, saldo: nuevo, monto: monto, referencia: cuerpo.referencia,
+                                   comprobante: comprobante(numero, cuerpo)] as Object)
+            })
+        }
     }
 
     @PostMapping('/core/cuentas/{numero}/debitos')
     ResponseEntity<Object> debitar(@PathVariable String numero, @RequestBody Map cuerpo,
                                    @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        repetida(clave) ?: registrar(clave, { debitarUnaVez(numero, cuerpo) })
+        conFalla { repetida(clave) ?: registrar(clave, { debitarUnaVez(numero, cuerpo) }) }
+    }
+
+    /**
+     * Solo UAT: las próximas «veces» acreditaciones o débitos fallan. LENTA opera y responde tras «ms»; las demás no mueven
+     * dinero: VACIA (204), REDIRIGIDA (302), HTML, OTRA_CUENTA y RECHAZO (422). Cualquier otro modo la quita.
+     */
+    @PutMapping('/core/fallas')
+    synchronized Map marcarFalla(@RequestBody Map f) {
+        falla = f.modo in ['LENTA', 'VACIA', 'REDIRIGIDA', 'HTML', 'OTRA_CUENTA', 'RECHAZO'] ?
+                [modo: f.modo, veces: (f.veces ?: 1) as int, ms: Math.min((f.ms ?: 7000) as long, 30000L)] : [:]
+        log.warn('Simulador UAT: falla del core fijada en {}', falla)
+        falla
+    }
+
+    private synchronized Map tomarFalla() {
+        if (!falla) return [:]
+        Map actual = falla
+        falla = (actual.veces as int) > 1 ? actual + [veces: (actual.veces as int) - 1] : [:]
+        actual
+    }
+
+    private ResponseEntity<Object> conFalla(Closure<ResponseEntity<Object>> operar) {
+        Map f = tomarFalla()
+        switch (f.modo) {
+            case 'LENTA':
+                ResponseEntity<Object> r = operar.call()
+                Thread.sleep(f.ms as long)
+                return r
+            case 'VACIA': return ResponseEntity.noContent().build()
+            case 'REDIRIGIDA': return ResponseEntity.status(HttpStatus.FOUND).header('Location', '/ingreso').build()
+            case 'HTML': return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body('<html><body>Mantenimiento</body></html>' as Object)
+            case 'OTRA_CUENTA': return ResponseEntity.ok([cuenta: '999999999', comprobante: 'CB-OTRA'] as Object)
+            case 'RECHAZO':
+                return ResponseEntity.unprocessableEntity().body(ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY,
+                        'La cuenta no admite movimientos.') as Object)
+            default: return operar.call()
+        }
     }
 
     private ResponseEntity<Object> repetida(String clave) {
@@ -107,7 +149,7 @@ class SimuladorController {
             return ResponseEntity.unprocessableEntity().body(p)
         }
         saldos[numero] = actual - monto
-        ResponseEntity.ok([cuenta: numero, saldo: saldos[numero], referencia: cuerpo.referencia, comprobante: comprobante(numero, cuerpo)])
+        ResponseEntity.ok([cuenta: numero, saldo: saldos[numero], monto: monto, referencia: cuerpo.referencia, comprobante: comprobante(numero, cuerpo)])
     }
 
     private static String comprobante(String numero, Map cuerpo) {

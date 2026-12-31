@@ -14,6 +14,7 @@ import ec.coop.pjl.credito.frontera.MovilController
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.security.authentication.TestingAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
@@ -67,7 +68,7 @@ class PropiedadSocioTest {
         Map socio(String cedula) { [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]] }
 
         @Override
-        Map debitar(String cuenta, BigDecimal monto, String referencia) { bd.efectos << 'debito'; [:] }
+        Map debitar(String cuenta, BigDecimal monto, String referencia) { bd.efectos << 'debito'; [comprobante: 'CB-1'] }
     }
     final SolicitudServicio solicitudes = new SolicitudServicio(bd, repoSolicitudes, socios, null, null, core, null, null, null, null, null)
     final CarteraServicio cartera = new CarteraServicio(bd, repoCartera, null, socios, core)
@@ -76,6 +77,11 @@ class PropiedadSocioTest {
     private static void sesion(Long idSocio) {
         Jwt jwt = Jwt.withTokenValue('t').header('alg', 'none').claim('rol', 'SOCIO').claim('idSocio', idSocio).build()
         SecurityContextHolder.context.authentication = new TestingAuthenticationToken(jwt, null)
+    }
+
+    @BeforeEach
+    void operacionesConElCore() {
+        cartera.operaciones = OperacionesCoreFalsas.servicio(bd, new OperacionesCoreFalsas.Transacciones({ null }, { }))
     }
 
     @AfterEach
@@ -121,7 +127,7 @@ class PropiedadSocioTest {
         sesion(DUENO)
         movil.pagar(AJENO, [monto: 5], CLAVE)
         movil.desistir(AJENO, [estado: 'DESISTIDA'])
-        assertEquals(['pkg_credito.registrar_pago', 'debito'], bd.efectos.findAll { it in ['debito', 'pkg_credito.registrar_pago'] })
+        assertEquals(['pkg_credito.validar_pago', 'debito', 'pkg_credito.registrar_pago'], bd.efectos.findAll { it == 'debito' || it.startsWith('pkg_credito.') && it.endsWith('_pago') })
         assertEquals(1, bd.efectos.count { it.contains("estado = 'DESISTIDA'") })
     }
 }

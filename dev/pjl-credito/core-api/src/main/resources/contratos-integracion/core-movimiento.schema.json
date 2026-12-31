@@ -2,12 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://pjl-credito.coop/contratos-integracion/core-movimiento.schema.json",
   "title": "Core bancario · acreditación o débito (CU-5.3, CU-6)",
-  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
-  "x-version": "1.0.0",
+  "description": "Contrato de respuesta que core-api acepta del sistema externo (v1). monto y referencia son opcionales hasta que la cooperativa confirme que el core los devuelve; si vienen, deben coincidir con lo pedido. Derivado de lo que consume el adaptador; el contrato institucional real debe confirmarlo la cooperativa (17-requisitos-institucionales-pendientes.md).",
+  "x-version": "1.1.0",
   "type": "object",
   "required": [
     "cuenta",
-    "referencia",
     "comprobante"
   ],
   "properties": {
@@ -16,6 +15,9 @@
     },
     "referencia": {
       "type": "string"
+    },
+    "monto": {
+      "type": "number"
     },
     "comprobante": {
       "type": "string"

@@ -11,12 +11,14 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
 import org.springframework.http.client.SimpleClientHttpRequestFactory
 import org.springframework.stereotype.Component
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 
 /**
@@ -109,6 +111,9 @@ class Interruptor {
         }
     }
 
+    /** Suelta la llamada de prueba cuando terminó sin anotar éxito ni falla: la siguiente vuelve a probar. */
+    synchronized void liberar() { pruebaEnCurso = false }
+
     synchronized void exito() {
         fallas = 0; pruebaEnCurso = false; estado = Estado.CERRADO
     }
@@ -128,6 +133,12 @@ class Interruptor {
     }
 }
 
+/** La petición no llegó a salir (interruptor abierto o conexión rechazada): el sistema externo no la recibió. */
+@CompileStatic
+class ErrorNoEnviado extends ErrorIntegracion {
+    ErrorNoEnviado(String sistema, String mensaje, Throwable causa = null) { super(sistema, mensaje, causa) }
+}
+
 /**
  * Base de los clientes de integración: tiempos límite configurables, errores traducidos, reintentos, interruptor,
  * validación de la respuesta contra su contrato, correlación y auditoría con datos enmascarados.
@@ -136,8 +147,8 @@ class Interruptor {
  * Las operaciones que cambian estado (acreditar, debitar, guardar) nunca se reintentan aquí: llevan una cabecera
  * Idempotency-Key (la referencia de la operación) para que el sistema externo descarte duplicados, pero el contrato
  * institucional de idempotencia del core no está publicado (10-dependencias-y-bloqueos.md) y un reintento ciego
- * podría acreditar dos veces. Esas fallas suben como ErrorIntegracion (502) y la operación se repite desde el
- * proceso de negocio, que sí es idempotente (desembolso con 409 ante duplicado; pago desde la app con la misma referencia).
+ * podría acreditar dos veces. Esas fallas suben como ErrorIntegracion (502) y la operación queda en
+ * INT_OPERACION_CORE: solo una persona la reintenta, con la misma clave (OperacionCoreServicio).
  */
 @Slf4j
 abstract class ClienteHttp {
@@ -213,19 +224,39 @@ abstract class ClienteHttp {
         r
     }
 
-    /** POST sin reintento (cambia estado en el sistema externo), con clave de idempotencia y auditado. */
-    protected Map enviar(String ruta, Object cuerpo, Object... vars) {
-        enviarSegun(null, null, ruta, cuerpo, vars)
+    /**
+     * POST de una operación de dinero: sin reintento, con clave de idempotencia y auditado. Solo vale si el sistema la
+     * confirma (ver {@link #exigirConfirmacion}); cualquier otra respuesta es una falla de integración.
+     */
+    protected Map operarDinero(String contrato, String claveIdempotencia, String ruta, String cuenta, BigDecimal monto, String referencia) {
+        Object[] vars = [cuenta] as Object[]
+        Map r = llamar(ruta, vars) {
+            ResponseEntity<Map> respuesta = http.post().uri(ruta, vars).contentType(MediaType.APPLICATION_JSON)
+                    .header('Idempotency-Key', claveIdempotencia)
+                    .body([monto: monto, referencia: referencia]).retrieve().toEntity(Map)
+            String problema = exigirConfirmacion(contrato, respuesta, cuenta, monto, referencia)
+            if (problema) throw new ErrorIntegracion(sistema, problema)
+            respuesta.body
+        }
+        // El contrato institucional aún no obliga a devolver monto y referencia: si faltan, queda anotado
+        List<String> sinInformar = ['monto', 'referencia'].findAll { r[it] == null }
+        auditoria?.registrar(sistema, 'INTEGRACION_OPERACION', ruta, vars,
+                "Idempotency-Key ${claveIdempotencia}${sinInformar ? ' · el sistema no informó ' + sinInformar.join(' ni ') : ''}")
+        r
     }
 
-    protected Map enviarSegun(String contrato, String claveIdempotencia, String ruta, Object cuerpo, Object... vars) {
-        Map r = llamar(ruta, vars) {
-            def peticion = http.post().uri(ruta, vars).contentType(MediaType.APPLICATION_JSON)
-            if (claveIdempotencia) peticion = peticion.header('Idempotency-Key', claveIdempotencia)
-            peticion.body(cuerpo).retrieve().body(Map)
-        }
-        auditoria?.registrar(sistema, 'INTEGRACION_OPERACION', ruta, vars, "Idempotency-Key ${claveIdempotencia ?: '—'}")
-        validar(contrato, r, ruta, vars)
+    /** Motivo por el que la respuesta no confirma la operación pedida, o null si la confirma. Sin valores: va al log. */
+    static String exigirConfirmacion(String contrato, ResponseEntity<Map> respuesta, String cuenta, BigDecimal monto, String referencia) {
+        int codigo = respuesta.statusCode.value()
+        if (!(codigo in [200, 201])) return "La operación no quedó confirmada: HTTP ${codigo}"
+        Map cuerpo = respuesta.body
+        if (!cuerpo) return "La operación no quedó confirmada: HTTP ${codigo} sin cuerpo"
+        List<String> errores = ContratosIntegracion.validar(contrato, cuerpo)
+        if (errores) return "Respuesta fuera del contrato ${contrato}: ${errores.join('; ')}"
+        if (cuerpo.cuenta != cuenta) return 'La respuesta es de otra cuenta'
+        if (cuerpo.referencia != null && cuerpo.referencia != referencia) return 'La respuesta es de otra referencia'
+        if (cuerpo.monto != null && new BigDecimal(cuerpo.monto.toString()).compareTo(monto) != 0) return 'La respuesta trae otro monto'
+        (cuerpo.comprobante as String).trim() ? null : 'La respuesta no trae comprobante'
     }
 
     private Map validar(String contrato, Map respuesta, String ruta, Object[] vars) {
@@ -263,31 +294,50 @@ abstract class ClienteHttp {
     protected <T> T llamar(String ruta, Object[] vars, Closure<T> accion) {
         if (!interruptor.permite()) {
             medir(System.nanoTime(), 'circuito_abierto')
-            throw new ErrorIntegracion(sistema, "Interruptor abierto: ${sistema} falló repetidamente; se reintentará en ${politica.aperturaMs} ms.")
+            throw new ErrorNoEnviado(sistema, "Interruptor abierto: ${sistema} falló repetidamente; se reintentará en ${politica.aperturaMs} ms.")
         }
         long inicio = System.nanoTime()
+        boolean anotada = false                          // el interruptor ya sabe cómo terminó la llamada
         try {
             T r = accion.call()
+            anotada = true
             interruptor.exito()
             medir(inicio, 'ok')
             return r
-        } catch (HttpClientErrorException.UnprocessableContent e) {
-            interruptor.exito()                          // el sistema respondió: es un rechazo de negocio
-            medir(inicio, 'rechazo_negocio')
-            def detalle = e.getResponseBodyAs(Map)?.detail ?: e.message
-            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), detalle as String)
-        } catch (ResourceAccessException e) {
-            fallo(ruta, vars, 'Sin respuesta')
-            medir(inicio, 'sin_respuesta')
-            throw new ErrorIntegracion(sistema, 'Sin respuesta: ' + AuditoriaIntegracion.enmascarar(e.message), e)
-        } catch (HttpServerErrorException e) {
-            fallo(ruta, vars, "HTTP ${e.statusCode.value()}")
-            medir(inicio, 'error_5xx')
-            throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", e)
-        } catch (RestClientResponseException e) {
+        } catch (HttpClientErrorException e) {
+            anotada = true
             interruptor.exito()                          // 4xx: el sistema está disponible
-            medir(inicio, 'error_4xx')
+            String rechazo = e.statusCode.value() == 422 ? motivoRechazo(e) : null
+            medir(inicio, rechazo ? 'rechazo_negocio' : 'error_4xx')
+            if (rechazo) {
+                throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), rechazo)
+            }
             throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", e)
+        } catch (Exception e) {
+            // Sin respuesta, 5xx, HTML, cuerpo cortado o fuera de contrato: ninguna sirve y todas cuentan como falla
+            anotada = true
+            if (e instanceof InterruptedException) Thread.currentThread().interrupt()
+            boolean sinRespuesta = e instanceof ResourceAccessException
+            String causa = sinRespuesta ? 'Sin respuesta' : e instanceof RestClientResponseException ?
+                    "HTTP ${((RestClientResponseException) e).statusCode.value()}" : 'Respuesta no válida'
+            fallo(ruta, vars, causa)
+            medir(inicio, sinRespuesta ? 'sin_respuesta' : e instanceof HttpServerErrorException ? 'error_5xx' : 'respuesta_invalida')
+            if (e instanceof ErrorIntegracion) throw e
+            String detalle = e instanceof RestClientResponseException ? causa : "${causa}: ${AuditoriaIntegracion.enmascarar(e.message)}"
+            if (sinRespuesta && e.cause instanceof ConnectException) throw new ErrorNoEnviado(sistema, detalle, e)
+            throw new ErrorIntegracion(sistema, detalle, e)
+        } finally {
+            if (!anotada) interruptor.liberar()
+        }
+    }
+
+    /** Motivo del rechazo de negocio (422); null si el cuerpo no es el JSON esperado: entonces no lo respondió el sistema. */
+    private static String motivoRechazo(HttpClientErrorException e) {
+        try {
+            Map cuerpo = e.getResponseBodyAs(Map)
+            cuerpo == null ? null : (cuerpo.detail ?: e.message) as String
+        } catch (RestClientException ignored) {
+            null
         }
     }
 
