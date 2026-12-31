@@ -28,6 +28,7 @@ class RelevoAvisosTest {
     static class BdFalsa extends Bd {
         final List<Map> avisos = []
         final List<String> reservas = []
+        long reloj = 0L
 
         BdFalsa() { super(null) }
 
@@ -44,8 +45,8 @@ class RelevoAvisosTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             Map a = avisos.find { it.idAviso == p.id }
-            if (sql.contains("AND estado_correo = 'PENDIENTE'") && (a.estado != 'PENDIENTE' || a.intentos != p.anterior)) return 0
-            a.estado = p.e; a.intentos = p.i; a.espera = p.s
+            if (sql.contains("AND estado_correo = 'PENDIENTE'") && (a.estado != 'PENDIENTE' || (p.reserva && a.proximoIntento != p.reserva))) return 0
+            a.estado = p.e; a.intentos = p.i; a.espera = p.s; a.proximoIntento = ++reloj
             1
         }
     }
@@ -94,11 +95,14 @@ class RelevoAvisosTest {
         alEnviar = { a.estado = 'ENVIADO'; smtp.caido = true }
         relevo(1).relevar(10)
         assertEquals('ENVIADO', a.estado)
+        Map b = aviso()
+        alEnviar = { b.proximoIntento = -1L }
+        relevo(1).relevar(10)
+        assertEquals(['PENDIENTE', 0], [b.estado, b.intentos], 'otra réplica lo volvió a reservar')
         smtp.caido = false
-        a = aviso()
-        alEnviar = { a.intentos = 2 }
-        assertEquals(0, relevo().relevar(10), 'no cuenta lo que ya avanzó otra réplica')
-        assertEquals(['PENDIENTE', 2], [a.estado, a.intentos])
+        b.espera = 0
+        assertEquals(1, relevo().relevar(10))
+        assertEquals('ENVIADO', b.estado, 'lo entregado se anota aunque la reserva haya vencido')
     }
 
     @Test

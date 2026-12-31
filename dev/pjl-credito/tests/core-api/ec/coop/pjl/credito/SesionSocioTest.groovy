@@ -50,7 +50,7 @@ class SesionSocioTest {
         final List<Map> avisos = []
         final List<String> bitacora = []
         final List<String> sentencias = []
-        Closure antesDeCambiar
+        Closure alLeerUsuario
 
         BdFalsa() { super(null) }
 
@@ -80,8 +80,7 @@ class SesionSocioTest {
         int ejecutar(String sql, Map p = [:]) {
             sentencias << sql
             if (sql.contains('AND version_sesion = :v')) {
-                antesDeCambiar?.call()
-                if (cuenta.versionSesion != p.v) return 0
+                if (!cuenta.activo || cuenta.versionSesion != p.v) return 0
             }
             if (sql.contains('INSERT INTO int_aviso')) {
                 avisos << [idAviso: avisos.size() + 1L, idSocio: p.s, tipo: p.t, resultado: p.r, referencia: p.f, monto: p.m,
@@ -123,7 +122,10 @@ class SesionSocioTest {
         @org.springframework.context.annotation.Bean SocioRepositorio socios(Bd bd) {
             new SocioRepositorio(bd) {
                 @Override
-                Map usuario(String u) { u == BD.cuenta.usuario ? new HashMap(BD.cuenta) : null }
+                Map usuario(String u) {
+                    BD.alLeerUsuario?.call()
+                    u == BD.cuenta.usuario ? new HashMap(BD.cuenta) : null
+                }
 
                 @Override
                 Map porId(Long id) { [:] }
@@ -213,11 +215,11 @@ class SesionSocioTest {
     @Test
     void unaSesionCerradaMientrasCambiaLaClaveNoLaCambia() {
         String token = ingresar().token
-        BD.antesDeCambiar = { BD.cuenta.versionSesion++ }
+        BD.alLeerUsuario = { BD.cuenta.versionSesion++ }
         try {
             assertEquals(409, cambiar(token, 'Anterior-2025', NUEVA)[0])
         } finally {
-            BD.antesDeCambiar = null
+            BD.alLeerUsuario = null
         }
         assertEquals('h:Anterior-2025', BD.cuenta.claveHash)
     }

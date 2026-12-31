@@ -690,7 +690,7 @@ export class Expediente {
       datos.append('garantia', this.garantiaDoc.codigo);
       datos.append('valorGarantia', String(this.garantiaDoc.valor));
     }
-    await this.accion(
+    const guardado = await this.accion(
       'subir',
       async () => {
         await this.api.subir(`/solicitudes/${this.id()}/documentos`, datos);
@@ -700,7 +700,7 @@ export class Expediente {
       },
       'Documento guardado en el expediente digital.',
     );
-    this.tipoDoc = this.siguienteTipo(); // con el expediente ya recargado; reset() lo deja en null
+    if (guardado) this.tipoDoc = this.siguienteTipo(); // con el expediente ya recargado; reset() lo deja en null
   }
 
   protected async descargar(d: Exp): Promise<void> {

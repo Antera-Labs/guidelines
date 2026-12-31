@@ -166,8 +166,7 @@ class RelevoBandejaSalida {
                 publicador.publicar(m.carga as Map)
                 int anotados = tx.execute {
                     bd.ejecutar('''UPDATE int_mensaje_salida SET estado = 'PUBLICADO', intentos = :i, publicado = SYS_EXTRACT_UTC(SYSTIMESTAMP),
-                                          ultimo_error = NULL WHERE id_mensaje = :id AND estado = 'PENDIENTE' AND intentos = :anterior''',
-                            [i: intentos, id: m.idMensaje, anterior: m.intentos])
+                                          ultimo_error = NULL WHERE id_mensaje = :id AND estado = 'PENDIENTE' ''', [i: intentos, id: m.idMensaje])
                 } as int
                 publicados += anotados
             } catch (ErrorIntegracion | RuntimeException e) {
@@ -195,18 +194,19 @@ class RelevoBandejaSalida {
             if (m) {
                 bd.ejecutar('''UPDATE int_mensaje_salida SET proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
                                 WHERE id_mensaje = :id''', [s: RESERVA_S, id: id])
+                m.reserva = bd.uno('SELECT proximo_intento FROM int_mensaje_salida WHERE id_mensaje = :id', [id: id]).proximoIntento
             }
             m
         } as Map
     }
 
-    /** Solo si sigue como al reservarlo: un envío lento no deshace lo que otra réplica ya entregó ni un reenvío posterior. */
+    /** Un fallo solo se anota si la reserva sigue vigente: no deshace lo que hizo otra réplica ni un reenvío posterior. */
     private boolean anotar(Map m, String estado, int intentos, long espera, Throwable error) {
         (tx.execute {
             bd.ejecutar('''UPDATE int_mensaje_salida SET estado = :e, intentos = :i, ultimo_error = :err,
                                   proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
-                            WHERE id_mensaje = :id AND estado = 'PENDIENTE' AND intentos = :anterior''',
-                    [anterior: m.intentos, e: estado, i: intentos, err: AuditoriaIntegracion.enmascarar(error.message)?.take(400), s: espera, id: m.idMensaje])
+                            WHERE id_mensaje = :id AND estado = 'PENDIENTE' AND proximo_intento = :reserva''',
+                    [reserva: m.reserva, e: estado, i: intentos, err: AuditoriaIntegracion.enmascarar(error.message)?.take(400), s: espera, id: m.idMensaje])
         } as int) == 1
     }
 

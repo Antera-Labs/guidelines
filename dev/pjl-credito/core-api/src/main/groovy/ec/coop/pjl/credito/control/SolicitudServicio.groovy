@@ -1011,8 +1011,7 @@ class SolicitudServicio {
 
     /** El fallo puede cambiar las condiciones: lo firmado deja de servir y sus documentos no cuentan para desembolsar. */
     private void anularFirmas(Long id) {
-        bd.ejecutar("UPDATE tb_condicion_credito SET contrato_firmado = 'N', pagare_firmado = 'N', garantias_constituidas = 'N', " +
-                'pendientes_garantia = NULL, monto_esperado = NULL WHERE id_solicitud = :id', [id: id])
+        bd.ejecutar("UPDATE tb_condicion_credito SET contrato_firmado = 'N', pagare_firmado = 'N' WHERE id_solicitud = :id", [id: id])
         bd.ejecutar('''UPDATE tb_documento SET estado = 'RECHAZADO', observacion_revision = 'Anulado: el caso volvió al comité antes del desembolso.'
                         WHERE id_solicitud = :id AND tipo IN ('CONTRATO','PAGARE') AND estado <> 'RECHAZADO' ''', [id: id])
         bd.avanzarEtapa(id, '4.2', 'Contrato y pagaré anulados', 'Se firman de nuevo después del fallo del comité.', UsuarioActual.nombre(), false)
@@ -1020,7 +1019,8 @@ class SolicitudServicio {
     }
 
     private void anularAceptacion(Long id, Map c) {
-        bd.ejecutar("UPDATE tb_condicion_credito SET aceptada_socio = 'N', fecha_aceptacion = NULL WHERE id_solicitud = :id", [id: id])
+        bd.ejecutar("UPDATE tb_condicion_credito SET aceptada_socio = 'N', fecha_aceptacion = NULL, garantias_constituidas = 'N', " +
+                'pendientes_garantia = NULL, monto_esperado = NULL WHERE id_solicitud = :id', [id: id])
         String detalle = "v${c.version ?: 1} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} aceptada=${c.fechaAceptacion ?: 'sin fecha'}"
         bd.avanzarEtapa(id, '4.2', 'Aceptación anterior anulada', 'La oferta debe revisarla el comité antes de volver a aceptarse.', UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'ANULAR_ACEPTACION', 'SOLICITUD', id, detalle.toString(), UsuarioActual.ip())
@@ -1323,7 +1323,8 @@ class SolicitudServicio {
         if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'])) {
             throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y ya no admite desistimiento.")
         }
-        if (repo.condicion(id)?.contratoFirmado) throw ErrorNegocio.conflicto('El contrato ya está firmado: la solicitud no puede desistirse.')
+        Map c = repo.condicion(id)
+        if (c?.contratoFirmado || c?.pagareFirmado) throw ErrorNegocio.conflicto('El contrato o el pagaré ya está firmado: la solicitud no puede desistirse.')
         String motivo = (d.motivo as String)?.trim() ?: 'El socio rechazó las condiciones.'
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud desistida', motivo.take(500),

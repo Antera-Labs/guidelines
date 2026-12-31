@@ -882,10 +882,31 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     expect(await subir()).toBe('CONTRATO'); // el que todavía falta
   });
 
-  it('con una sola firma también se puede devolver al comité, y ya no desistir', async () => {
-    const p = await abrir('ANALISTA', { ...aprobada, contratoFirmado: true });
-    expect(p.boton('Derivar al comité (caso firmado)').disabled).toBe(false);
-    expect(p.texto).not.toContain('El socio rechaza las condiciones');
+  it.each(['contratoFirmado', 'pagareFirmado'])(
+    'solo con %s se puede devolver al comité, y ya no desistir',
+    async (firma) => {
+      const p = await abrir('ANALISTA', { ...aprobada, [firma]: true });
+      expect(p.boton('Derivar al comité (caso firmado)').disabled).toBe(false);
+      expect(p.texto).not.toContain('El socio rechaza las condiciones');
+    },
+  );
+
+  it('si la carga falla conserva el tipo elegido', async () => {
+    const p = await abrir('ANALISTA', aprobada, {
+      'POST /solicitudes/9/documentos': fallo(500, 'No se guardó.'),
+    });
+    await p.pulsar('Cargar documentos');
+    const tipo = p.uno<HTMLSelectElement>('#tipo-doc');
+    tipo.value = 'PAGARE';
+    tipo.dispatchEvent(new Event('change'));
+    const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+    const archivo = new File(['x'], 'pagare.pdf', { type: 'application/pdf' });
+    Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+    campo.dispatchEvent(new Event('change'));
+    p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+    await p.reposo();
+    expect(p.texto).toContain('No se guardó.');
+    expect(p.uno<HTMLSelectElement>('#tipo-doc').value).toBe('PAGARE');
   });
 
   it('tras subir el contrato propone el pagaré, y con los dos, el primer tipo', async () => {

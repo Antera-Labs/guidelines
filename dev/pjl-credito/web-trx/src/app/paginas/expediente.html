@@ -585,7 +585,11 @@
                   }})
                 </button>
               }
-              @if (!e['contratoFirmado'] && sesion.puede('ASESOR', 'ANALISTA', 'OPERACIONES')) {
+              @if (
+                !e['contratoFirmado'] &&
+                !e['pagareFirmado'] &&
+                sesion.puede('ASESOR', 'ANALISTA', 'OPERACIONES')
+              ) {
                 @if (!desistiendo()) {
                   <button class="btn btn-fantasma" type="button" (click)="desistiendo.set(true)">
                     El socio rechaza las condiciones

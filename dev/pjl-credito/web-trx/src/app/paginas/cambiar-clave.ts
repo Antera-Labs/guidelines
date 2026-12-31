@@ -130,7 +130,7 @@ export class CambiarClave {
         claveNueva: this.nueva,
       });
       // El token anterior ya no vale: se cierra en el servidor con el que acaba de entregar
-      const anterior = this.sesion.token(); // pudo renovarse mientras respondía
+      const anterior = this.sesion.actual()?.token; // pudo renovarse o vencer mientras respondía
       if (anterior) this.sesion.renovar(anterior, r.token, r.expiraEn);
       this.cerrarSesion({ cambiada: 1, cuenta: usuario });
     } catch (e) {

@@ -516,6 +516,16 @@ class DecisionVigenteTest {
     }
 
     @Test
+    void conSoloElPagareFirmadoNoSeDesisteYElComiteLoAnula() {
+        bd.condicion += [aceptadaSocio: true, contratoFirmado: false, pagareFirmado: true, garantiasConstituidas: true]
+        assertEquals(409, estado { servicio.desistir(ID, [estado: 'DESISTIDA']) })
+        bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
+        servicio.derivarComite(ID, [:])
+        assertEquals(['EN_COMITE', false], [bd.solicitud.estado, bd.condicion.pagareFirmado])
+        assertNotNull(bd.escrituras.find { (it[0] as String).contains("garantias_constituidas = 'N'") })
+    }
+
+    @Test
     void noSeFirmaLoQueConLaInformacionActualNoSePodriaDesembolsar() {
         autenticar('operaciones.uno', 'OPERACIONES', 15L)
         bd.condicion += [aceptadaSocio: true]

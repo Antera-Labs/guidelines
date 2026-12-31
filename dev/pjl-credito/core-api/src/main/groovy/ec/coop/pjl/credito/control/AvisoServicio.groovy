@@ -86,7 +86,7 @@ class RelevoAvisos {
 
     /** Envía hasta {@code lote} avisos pendientes; devuelve cuántos salieron. */
     int relevar(int lote) {
-        reservar(lote).count { Map fila -> entregar(fila.idAviso as Long, (fila.intentos as int) + 1) } as int
+        reservar(lote).count { Map fila -> entregar(fila.idAviso as Long, (fila.intentos as int) + 1, fila.reserva) } as int
     }
 
     private List<Map> reservar(int lote) {
@@ -94,38 +94,42 @@ class RelevoAvisos {
             List<Map> filas = bd.lista('''SELECT id_aviso, intentos FROM int_aviso
                                           WHERE estado_correo = 'PENDIENTE' AND proximo_intento <= SYS_EXTRACT_UTC(SYSTIMESTAMP) AND ROWNUM <= :n
                                           FOR UPDATE SKIP LOCKED''', [n: lote])
-            filas.each { Map f -> posponer(f.idAviso as Long, 'PENDIENTE', f.intentos as int, RESERVA_SEGUNDOS, f.intentos as int) }
+            filas.each { Map f ->
+                posponer(f.idAviso as Long, 'PENDIENTE', f.intentos as int, RESERVA_SEGUNDOS)
+                f.reserva = bd.uno('SELECT proximo_intento FROM int_aviso WHERE id_aviso = :id', [id: f.idAviso]).proximoIntento
+            }
             filas
         } as List<Map>
     }
 
-    private boolean entregar(Long idAviso, int intento) {
+    private boolean entregar(Long idAviso, int intento, Object reserva) {
         try {
             Map a = bd.uno('''SELECT a.tipo, a.resultado, a.referencia, a.monto, a.ocurrido, s.nombres,
                                      NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO' AND u.activo = 'S'), s.correo) AS correo
                                 FROM int_aviso a JOIN tb_socio s ON s.id_socio = a.id_socio WHERE a.id_aviso = :id''', [id: idAviso])
             if (!a?.correo) {
-                posponer(idAviso, 'SIN_CORREO', intento - 1, 0, intento - 1)
+                posponer(idAviso, 'SIN_CORREO', intento - 1, 0, reserva)
                 return false
             }
             if (correo.enviarMovimiento(a.correo as String, a.nombres as String, asunto(a), datos(a))) {
-                return posponer(idAviso, 'ENVIADO', intento, 0, intento - 1)
+                return posponer(idAviso, 'ENVIADO', intento, 0)
             }
         } catch (RuntimeException e) {
             log.error('Aviso {}: no se pudo preparar o enviar ({})', idAviso, e.class.simpleName)
         }
         boolean agotado = intento >= maxIntentos
-        boolean anotado = posponer(idAviso, agotado ? 'FALLIDO' : 'PENDIENTE', intento, esperaSegundos(intento), intento - 1)
+        boolean anotado = posponer(idAviso, agotado ? 'FALLIDO' : 'PENDIENTE', intento, esperaSegundos(intento), reserva)
         if (agotado && anotado) log.error('Aviso {} FALLIDO tras {} intentos', idAviso, intento)
         false
     }
 
-    /** Solo si sigue como al reservarlo: un envío lento no deshace lo que otra réplica ya anotó. */
-    private boolean posponer(Long idAviso, String estado, int intentos, long segundos, int anterior) {
-        bd.ejecutar('''UPDATE int_aviso SET estado_correo = :e, intentos = :i,
+    /** Con reserva, solo si sigue vigente: un fallo tardío no deshace lo que otra réplica ya anotó. */
+    private boolean posponer(Long idAviso, String estado, int intentos, long segundos, Object reserva = null) {
+        String sql = '''UPDATE int_aviso SET estado_correo = :e, intentos = :i,
                               proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
-                        WHERE id_aviso = :id AND estado_correo = 'PENDIENTE' AND intentos = :anterior''',
-                [e: estado, i: intentos, s: segundos, id: idAviso, anterior: anterior]) == 1
+                        WHERE id_aviso = :id AND estado_correo = 'PENDIENTE' '''
+        Map p = [e: estado, i: intentos, s: segundos, id: idAviso]
+        (reserva ? bd.ejecutar(sql + 'AND proximo_intento = :reserva', p + [reserva: reserva]) : bd.ejecutar(sql, p)) == 1
     }
 
     private static String asunto(Map a) { "LorenteScore: ${(TIPOS[a.tipo as String] ?: 'aviso de tu cuenta').toLowerCase()}".toString() }

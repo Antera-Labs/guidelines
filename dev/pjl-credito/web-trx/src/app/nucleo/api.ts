@@ -249,8 +249,15 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
       if (e.status === 403) {
         // En una descarga el error llega como Blob
         void (async () => {
-          const texto = e.error instanceof Blob ? await e.error.text() : JSON.stringify(e.error);
-          if (!texto?.includes('"CLAVE_VENCIDA"')) return;
+          let cuerpo = e.error;
+          if (cuerpo instanceof Blob) {
+            try {
+              cuerpo = JSON.parse(await cuerpo.text());
+            } catch {
+              return;
+            }
+          }
+          if (cuerpo?.codigo !== 'CLAVE_VENCIDA') return;
           sesion.exigirCambioDeClave();
           await router.navigate(['/cambiar-clave']);
         })();

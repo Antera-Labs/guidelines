@@ -52,6 +52,7 @@ class BandejaSalidaEventosTest {
         final List<Map<String, Object>> auditorias = []
         String sqlSeleccion
         long seq = 1L
+        long reloj = 0L
 
         BdOutbox() { super(null) }
 
@@ -88,10 +89,12 @@ class BandejaSalidaEventosTest {
                 Map m = mensajes.find { it.idMensaje == (p.id as Long) }
                 if (sql.contains("AND estado = 'FALLIDO'")) {
                     if (m?.estado != 'FALLIDO') return 0
-                    m.putAll([estado: 'PENDIENTE', intentos: 0, ultimoError: null])
+                    m.putAll([estado: 'PENDIENTE', intentos: 0, ultimoError: null, proximoIntento: ++reloj])
                     return 1
                 }
-                if (sql.contains('AND intentos = :anterior') && (m?.estado != 'PENDIENTE' || m.intentos != p.anterior)) return 0
+                if (sql.contains("AND estado = 'PENDIENTE'") && m?.estado != 'PENDIENTE') return 0
+                if (p.reserva && m.proximoIntento != p.reserva) return 0
+                m?.proximoIntento = ++reloj
                 if (m && sql.contains('estado =')) {      // la reserva solo mueve el próximo intento
                     if (sql.contains("estado = 'PUBLICADO'")) {
                         m.estado = 'PUBLICADO'
@@ -245,12 +248,14 @@ class BandejaSalidaEventosTest {
     void unEnvioLentoNoDeshaceLoQueYaAnotoOtraReplica() {
         def bd = new BdOutbox()
         new BandejaSalida(bd, true).registrar('DatosConsolidados', 1L, [idSolicitud: 1])
-        def lento = relevoQue(bd) { Map sobre ->
-            bd.mensajes[0].putAll([estado: 'PENDIENTE', intentos: 3])
+        RelevoBandejaSalida lento
+        lento = relevoQue(bd) { Map sobre ->
+            bd.mensajes[0].putAll([estado: 'FALLIDO', intentos: 8])
+            lento.reenviar(1L, 'Destino corregido por soporte')
             throw new IllegalStateException('respuesta tardía')
         }
         lento.relevar(10)
-        assertEquals(['PENDIENTE', 3], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
+        assertEquals(['PENDIENTE', 0], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
         def entregado = relevoQue(bd) { Map sobre -> bd.mensajes[0].putAll([estado: 'PUBLICADO', intentos: 4]) }
         assertEquals(0, entregado.relevar(10), 'no cuenta lo que ya entregó otra réplica')
         assertEquals(['PUBLICADO', 4], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
