@@ -121,13 +121,20 @@ export function Inicio() {
                     · {proximo.numeroOperacion}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primario"
-                  onClick={() => setPagando(proximo)}
-                >
-                  Pagar cuota
-                </button>
+                {ahorro ? (
+                  <button
+                    type="button"
+                    className="btn btn-primario"
+                    onClick={() => setPagando(proximo)}
+                  >
+                    Pagar cuota
+                  </button>
+                ) : (
+                  <p className="suave">
+                    Para pagar desde la app necesitas una cuenta de ahorros activa. También puedes
+                    pagar en una agencia.
+                  </p>
+                )}
               </section>
             )}
 

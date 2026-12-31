@@ -246,9 +246,14 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
         sesion.vencer();
         void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       }
-      if (e.status === 403 && e.error?.codigo === 'CLAVE_VENCIDA') {
-        sesion.exigirCambioDeClave();
-        void router.navigate(['/cambiar-clave']);
+      if (e.status === 403) {
+        // En una descarga el error llega como Blob
+        void (async () => {
+          const texto = e.error instanceof Blob ? await e.error.text() : JSON.stringify(e.error);
+          if (!texto?.includes('"CLAVE_VENCIDA"')) return;
+          sesion.exigirCambioDeClave();
+          await router.navigate(['/cambiar-clave']);
+        })();
       }
       return throwError(() => e);
     }),

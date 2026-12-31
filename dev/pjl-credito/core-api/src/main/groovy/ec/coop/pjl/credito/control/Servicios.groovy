@@ -454,6 +454,7 @@ class AutenticacionServicio {
         Map u = socios.usuario(actual.subject)
         if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
         Long id = u.idUsuario as Long
+        long version = (actual.getClaim(SesionServicio.VERSION) as Number).longValue()
         String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
         if (!encoder.matches(claveActual, u.claveHash as String)) {
             boolean recienBloqueada = bloqueo.registrarFallo(id)
@@ -468,8 +469,8 @@ class AutenticacionServicio {
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(claveNueva, u.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la actual.')
         int cambiadas = bd.ejecutar('''UPDATE tb_usuario SET clave_hash = :h, clave_cambiada = LOCALTIMESTAMP, version_sesion = version_sesion + 1
-                                        WHERE id_usuario = :id AND clave_hash = :anterior AND version_sesion = :v''',
-                [h: encoder.encode(claveNueva), id: id, anterior: u.claveHash, v: (u.versionSesion ?: 0L) as Long])
+                                        WHERE id_usuario = :id AND activo = 'S' AND clave_hash = :anterior AND version_sesion = :v''',
+                [h: encoder.encode(claveNueva), id: id, anterior: u.claveHash, v: version])
         if (cambiadas != 1) throw ErrorNegocio.conflicto('Tu clave o tu sesión cambiaron mientras tanto. Ingresa de nuevo.')
         // Igual que al recuperarla: no quedan enlaces pendientes ni huellas enroladas con la clave anterior
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: id])
@@ -481,7 +482,7 @@ class AutenticacionServicio {
         } else {
             avisos.avisarCambioDeClave(u.nombreCompleto as String, u.correo as String)
         }
-        Map sesionNueva = u + [versionSesion: ((u.versionSesion ?: 0L) as Long) + 1]
+        Map sesionNueva = u + [versionSesion: version + 1]
         [token: SesionServicio.emitir(jwt, sesionNueva, minutos), expiraEn: minutos * 60]
     }
 

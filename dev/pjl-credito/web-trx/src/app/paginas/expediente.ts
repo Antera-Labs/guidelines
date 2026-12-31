@@ -674,7 +674,7 @@ export class Expediente {
     this.archivo = (ev.target as HTMLInputElement).files?.[0] ?? null;
   }
 
-  protected subir(form: HTMLFormElement) {
+  protected async subir(form: HTMLFormElement): Promise<void> {
     if (!this.archivo) {
       this.errorAccion.set('Elige un archivo PDF o una imagen.');
       return;
@@ -690,17 +690,17 @@ export class Expediente {
       datos.append('garantia', this.garantiaDoc.codigo);
       datos.append('valorGarantia', String(this.garantiaDoc.valor));
     }
-    return this.accion(
+    await this.accion(
       'subir',
       async () => {
         await this.api.subir(`/solicitudes/${this.id()}/documentos`, datos);
         this.archivo = null;
         this.garantiaDoc = { codigo: '', valor: null };
         form.reset();
-        this.tipoDoc = this.siguienteTipo(); // reset() lo deja en null
       },
       'Documento guardado en el expediente digital.',
     );
+    this.tipoDoc = this.siguienteTipo(); // con el expediente ya recargado; reset() lo deja en null
   }
 
   protected async descargar(d: Exp): Promise<void> {

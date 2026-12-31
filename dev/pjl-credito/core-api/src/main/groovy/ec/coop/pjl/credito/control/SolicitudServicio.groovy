@@ -975,7 +975,7 @@ class SolicitudServicio {
         Map s = repo.bloquear(id)
         boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
-        boolean montoAlto = s.estado == 'APROBADA' && (!c || (c.contratoFirmado ? impideDesembolsar(id, s, c) : pideComite(id, s, c)))
+        boolean montoAlto = s.estado == 'APROBADA' && (!c || (c.contratoFirmado || c.pagareFirmado ? impideDesembolsar(id, s, c) : pideComite(id, s, c)))
         if (!zonaGris && !montoAlto) {
             throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris, los aprobados sin condiciones y las ofertas que con la información actual requieren su fallo.')
         }
@@ -1011,7 +1011,8 @@ class SolicitudServicio {
 
     /** El fallo puede cambiar las condiciones: lo firmado deja de servir y sus documentos no cuentan para desembolsar. */
     private void anularFirmas(Long id) {
-        bd.ejecutar("UPDATE tb_condicion_credito SET contrato_firmado = 'N', pagare_firmado = 'N' WHERE id_solicitud = :id", [id: id])
+        bd.ejecutar("UPDATE tb_condicion_credito SET contrato_firmado = 'N', pagare_firmado = 'N', garantias_constituidas = 'N', " +
+                'pendientes_garantia = NULL, monto_esperado = NULL WHERE id_solicitud = :id', [id: id])
         bd.ejecutar('''UPDATE tb_documento SET estado = 'RECHAZADO', observacion_revision = 'Anulado: el caso volvió al comité antes del desembolso.'
                         WHERE id_solicitud = :id AND tipo IN ('CONTRATO','PAGARE') AND estado <> 'RECHAZADO' ''', [id: id])
         bd.avanzarEtapa(id, '4.2', 'Contrato y pagaré anulados', 'Se firman de nuevo después del fallo del comité.', UsuarioActual.nombre(), false)

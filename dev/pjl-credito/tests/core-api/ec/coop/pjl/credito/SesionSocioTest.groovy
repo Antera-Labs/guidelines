@@ -50,6 +50,7 @@ class SesionSocioTest {
         final List<Map> avisos = []
         final List<String> bitacora = []
         final List<String> sentencias = []
+        Closure antesDeCambiar
 
         BdFalsa() { super(null) }
 
@@ -78,6 +79,10 @@ class SesionSocioTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             sentencias << sql
+            if (sql.contains('AND version_sesion = :v')) {
+                antesDeCambiar?.call()
+                if (cuenta.versionSesion != p.v) return 0
+            }
             if (sql.contains('INSERT INTO int_aviso')) {
                 avisos << [idAviso: avisos.size() + 1L, idSocio: p.s, tipo: p.t, resultado: p.r, referencia: p.f, monto: p.m,
                            ocurrido: LocalDateTime.now(), leido: null]
@@ -203,6 +208,18 @@ class SesionSocioTest {
         assertEquals(200, pedir(get('/api/v1/auth/yo'), cuerpo.token as String)[0])
         assertEquals('CLAVE', BD.avisos.last().tipo)
         assertTrue(BD.bitacora.contains('CAMBIAR_CLAVE'))
+    }
+
+    @Test
+    void unaSesionCerradaMientrasCambiaLaClaveNoLaCambia() {
+        String token = ingresar().token
+        BD.antesDeCambiar = { BD.cuenta.versionSesion++ }
+        try {
+            assertEquals(409, cambiar(token, 'Anterior-2025', NUEVA)[0])
+        } finally {
+            BD.antesDeCambiar = null
+        }
+        assertEquals('h:Anterior-2025', BD.cuenta.claveHash)
     }
 
     @Test

@@ -177,7 +177,8 @@ class ValidacionesServidorTest {
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
                     return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 850, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM v_tarifario')) {
                     return [[idProducto: 1L, nombre: 'Consumo', segmento: 'CONSUMO', subsegmento: 'Consumo',
@@ -306,7 +307,8 @@ class ValidacionesServidorTest {
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
                     return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM tb_validacion_kyc')) {
                     return [[resultado: 'APROBADO', listaUafe: 'SATISFACTORIO', listaOfac: 'SATISFACTORIO', listaOnu: 'SATISFACTORIO']]
@@ -612,7 +614,8 @@ class ValidacionesServidorTest {
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
                     return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM tb_actividad_economica')) {
                     return [[condicion: 'EMPLEADO_PRIVADO', afiliacion: 'IESS', tiempoTrabajoMeses: 24]]

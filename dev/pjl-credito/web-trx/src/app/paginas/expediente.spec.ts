@@ -878,8 +878,34 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       documentos: [{ ...DOCUMENTOS[0], tipo: 'PAGARE' }],
     });
     expect(await subir()).toBe('PAGARE');
-    expect(p.texto).not.toContain('Sube el contrato y el pagaré firmados');
+    expect(p.texto).toContain('Sube el contrato y el pagaré firmados'); // falta el contrato
     expect(await subir()).toBe('CONTRATO'); // el que todavía falta
+  });
+
+  it('con una sola firma también se puede devolver al comité, y ya no desistir', async () => {
+    const p = await abrir('ANALISTA', { ...aprobada, contratoFirmado: true });
+    expect(p.boton('Derivar al comité (caso firmado)').disabled).toBe(false);
+    expect(p.texto).not.toContain('El socio rechaza las condiciones');
+  });
+
+  it('tras subir el contrato propone el pagaré, y con los dos, el primer tipo', async () => {
+    const p = await abrir('ANALISTA', aprobada, { 'POST /solicitudes/9/documentos': {} });
+    await p.pulsar('Cargar documentos');
+    const subir = async (tipos: string[]) => {
+      const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+      const archivo = new File(['x'], 'firmado.pdf', { type: 'application/pdf' });
+      Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+      campo.dispatchEvent(new Event('change'));
+      p.respuestas['GET /solicitudes/9'] = expediente({
+        ...aprobada,
+        documentos: tipos.map((tipo) => ({ ...DOCUMENTOS[0], tipo })),
+      });
+      p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+      await p.reposo();
+      return p.uno<HTMLSelectElement>('#tipo-doc').value;
+    };
+    expect(await subir(['CONTRATO'])).toBe('PAGARE');
+    expect(await subir(['CONTRATO', 'PAGARE'])).toBe('CEDULA');
   });
 
   it('sin permiso para leer la cartera no se ofrece abrir el crédito', async () => {
@@ -1056,11 +1082,14 @@ describe('expediente: contrato y pagaré', () => {
     expect(p.uno<HTMLSelectElement>('#tipo-doc').value).toBe('CONTRATO');
   });
 
-  it('el analista puede devolver al comité un caso firmado; Operaciones no', async () => {
+  it('el analista puede devolver al comité un caso firmado', async () => {
     const POST = 'POST /decisiones/9/comite';
     const p = await abrir('ANALISTA', firmada, { [POST]: {} });
     await p.pulsar('Derivar al comité (caso firmado)');
     expect(p.veces(POST)).toBe(1);
+  });
+
+  it('Operaciones no devuelve al comité un caso firmado', async () => {
     const o = await abrir('OPERACIONES', firmada);
     expect(o.texto).not.toContain('Derivar al comité');
   });

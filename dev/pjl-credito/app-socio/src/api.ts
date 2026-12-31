@@ -166,7 +166,7 @@ export async function api<T>(
       window.location.assign('/ingreso?vencida=1');
     }
     // Venció con la sesión abierta o tras ingresar con huella: solo queda cambiarla
-    if (r.status === 403 && detalle?.codigo === 'CLAVE_VENCIDA' && !sesion?.debeCambiarClave) {
+    if (r.status === 403 && detalle?.codigo === 'CLAVE_VENCIDA') {
       exigirCambioDeClave();
       window.dispatchEvent(new Event(CLAVE_VENCIDA));
     }

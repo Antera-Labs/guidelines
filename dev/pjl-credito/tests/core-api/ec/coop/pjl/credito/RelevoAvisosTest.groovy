@@ -44,7 +44,7 @@ class RelevoAvisosTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             Map a = avisos.find { it.idAviso == p.id }
-            if (sql.contains("AND estado_correo = 'PENDIENTE'") && a.estado != 'PENDIENTE') return 0
+            if (sql.contains("AND estado_correo = 'PENDIENTE'") && (a.estado != 'PENDIENTE' || a.intentos != p.anterior)) return 0
             a.estado = p.e; a.intentos = p.i; a.espera = p.s
             1
         }
@@ -94,6 +94,11 @@ class RelevoAvisosTest {
         alEnviar = { a.estado = 'ENVIADO'; smtp.caido = true }
         relevo(1).relevar(10)
         assertEquals('ENVIADO', a.estado)
+        smtp.caido = false
+        a = aviso()
+        alEnviar = { a.intentos = 2 }
+        assertEquals(0, relevo().relevar(10), 'no cuenta lo que ya avanzó otra réplica')
+        assertEquals(['PENDIENTE', 2], [a.estado, a.intentos])
     }
 
     @Test

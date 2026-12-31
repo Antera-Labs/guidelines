@@ -100,6 +100,19 @@ BEGIN
   EXECUTE IMMEDIATE 'SELECT mora_pendiente FROM v_tabla_amortizacion WHERE id_credito = :1 AND numero = 1' INTO v_mora USING v_judicial;
   exige(v_mora = interes_mora(v_cuota.capital, 40) - 0.20, 'abonar centavos a diario no detiene ni infla la mora');
 
+  -- ---------------------------------------------------------------- abono a capital, luego solo a mora y otra vez a capital
+  preparar(v_judicial);
+  leer_cuota(v_judicial);
+  pkg_credito.registrar_pago(v_judicial, interes_mora(v_cuota.capital, 10) + v_cuota.interes + 5, 'VENTANILLA', 'MORA-D1', 'prueba', v_pago,
+                             CAST(v_hoy - 30 AS TIMESTAMP));
+  pkg_credito.registrar_pago(v_judicial, 0.01, 'VENTANILLA', 'MORA-D2', 'prueba', v_pago, CAST(v_hoy - 20 AS TIMESTAMP));
+  EXECUTE IMMEDIATE 'SELECT mora_pendiente FROM v_tabla_amortizacion WHERE id_credito = :1 AND numero = 1' INTO v_mora USING v_judicial;
+  exige(v_mora = interes_mora(v_cuota.capital - 5, 30) - 0.01, 'un pago que solo cubre mora se descuenta aunque antes bajara el capital');
+  pkg_credito.registrar_pago(v_judicial, interes_mora(v_cuota.capital - 5, 20) - 0.01 + 5, 'VENTANILLA', 'MORA-D3', 'prueba', v_pago,
+                             CAST(v_hoy - 10 AS TIMESTAMP));
+  leer_cuota(v_judicial);
+  exige(v_cuota.capital_pagado = 10 AND v_cuota.mora_generada = v_cuota.mora_pagada, 'el siguiente abono a capital no cobra dos veces la mora');
+
   -- ---------------------------------------------------------------- cobranza judicial se conserva
   preparar(v_judicial);
   UPDATE tb_credito SET estado = 'JUDICIAL' WHERE id_credito = v_judicial;

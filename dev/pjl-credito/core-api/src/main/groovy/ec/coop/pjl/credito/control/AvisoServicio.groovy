@@ -94,7 +94,7 @@ class RelevoAvisos {
             List<Map> filas = bd.lista('''SELECT id_aviso, intentos FROM int_aviso
                                           WHERE estado_correo = 'PENDIENTE' AND proximo_intento <= SYS_EXTRACT_UTC(SYSTIMESTAMP) AND ROWNUM <= :n
                                           FOR UPDATE SKIP LOCKED''', [n: lote])
-            filas.each { Map f -> posponer(f.idAviso as Long, 'PENDIENTE', f.intentos as int, RESERVA_SEGUNDOS) }
+            filas.each { Map f -> posponer(f.idAviso as Long, 'PENDIENTE', f.intentos as int, RESERVA_SEGUNDOS, f.intentos as int) }
             filas
         } as List<Map>
     }
@@ -105,27 +105,27 @@ class RelevoAvisos {
                                      NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO' AND u.activo = 'S'), s.correo) AS correo
                                 FROM int_aviso a JOIN tb_socio s ON s.id_socio = a.id_socio WHERE a.id_aviso = :id''', [id: idAviso])
             if (!a?.correo) {
-                posponer(idAviso, 'SIN_CORREO', intento - 1, 0)
+                posponer(idAviso, 'SIN_CORREO', intento - 1, 0, intento - 1)
                 return false
             }
             if (correo.enviarMovimiento(a.correo as String, a.nombres as String, asunto(a), datos(a))) {
-                posponer(idAviso, 'ENVIADO', intento, 0)
-                return true
+                return posponer(idAviso, 'ENVIADO', intento, 0, intento - 1)
             }
         } catch (RuntimeException e) {
             log.error('Aviso {}: no se pudo preparar o enviar ({})', idAviso, e.class.simpleName)
         }
         boolean agotado = intento >= maxIntentos
-        posponer(idAviso, agotado ? 'FALLIDO' : 'PENDIENTE', intento, esperaSegundos(intento))
-        if (agotado) log.error('Aviso {} FALLIDO tras {} intentos', idAviso, intento)
+        boolean anotado = posponer(idAviso, agotado ? 'FALLIDO' : 'PENDIENTE', intento, esperaSegundos(intento), intento - 1)
+        if (agotado && anotado) log.error('Aviso {} FALLIDO tras {} intentos', idAviso, intento)
         false
     }
 
-    private void posponer(Long idAviso, String estado, int intentos, long segundos) {
+    /** Solo si sigue como al reservarlo: un envío lento no deshace lo que otra réplica ya anotó. */
+    private boolean posponer(Long idAviso, String estado, int intentos, long segundos, int anterior) {
         bd.ejecutar('''UPDATE int_aviso SET estado_correo = :e, intentos = :i,
                               proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
-                        WHERE id_aviso = :id AND estado_correo = 'PENDIENTE' ''',
-                [e: estado, i: intentos, s: segundos, id: idAviso])
+                        WHERE id_aviso = :id AND estado_correo = 'PENDIENTE' AND intentos = :anterior''',
+                [e: estado, i: intentos, s: segundos, id: idAviso, anterior: anterior]) == 1
     }
 
     private static String asunto(Map a) { "LorenteScore: ${(TIPOS[a.tipo as String] ?: 'aviso de tu cuenta').toLowerCase()}".toString() }

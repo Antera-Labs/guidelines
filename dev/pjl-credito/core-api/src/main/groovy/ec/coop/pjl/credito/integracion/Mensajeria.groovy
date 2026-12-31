@@ -164,19 +164,20 @@ class RelevoBandejaSalida {
             int intentos = (m.intentos as int) + 1
             try {
                 publicador.publicar(m.carga as Map)
-                tx.execute {
+                int anotados = tx.execute {
                     bd.ejecutar('''UPDATE int_mensaje_salida SET estado = 'PUBLICADO', intentos = :i, publicado = SYS_EXTRACT_UTC(SYSTIMESTAMP),
-                                          ultimo_error = NULL WHERE id_mensaje = :id AND estado = 'PENDIENTE' ''', [i: intentos, id: m.idMensaje])
-                }
-                publicados++
+                                          ultimo_error = NULL WHERE id_mensaje = :id AND estado = 'PENDIENTE' AND intentos = :anterior''',
+                            [i: intentos, id: m.idMensaje, anterior: m.intentos])
+                } as int
+                publicados += anotados
             } catch (ErrorIntegracion | RuntimeException e) {
                 if (esCaida(e)) {
                     anotar(m, 'PENDIENTE', m.intentos as int, esperaCaidaS, e)
                     break                                       // el resto del lote no espera a un ESB caído
                 }
                 boolean agotado = intentos >= maxIntentos
-                anotar(m, agotado ? 'FALLIDO' : 'PENDIENTE', intentos, esperaSegundos(intentos), e)
-                if (agotado) {
+                boolean anotado = anotar(m, agotado ? 'FALLIDO' : 'PENDIENTE', intentos, esperaSegundos(intentos), e)
+                if (agotado && anotado) {
                     auditoria.registrar('el ESB', 'MENSAJE_FALLIDO', "/eventos/${m.idMensaje}", null, e.message)
                     log.error('Mensaje {} FALLIDO tras {} intentos: {}', m.idMensaje, intentos, AuditoriaIntegracion.enmascarar(e.message))
                 }
@@ -199,14 +200,14 @@ class RelevoBandejaSalida {
         } as Map
     }
 
-    /** Solo si sigue pendiente: un envío lento no deshace lo que otra réplica ya entregó. */
-    private void anotar(Map m, String estado, int intentos, long espera, Throwable error) {
-        tx.execute {
+    /** Solo si sigue como al reservarlo: un envío lento no deshace lo que otra réplica ya entregó ni un reenvío posterior. */
+    private boolean anotar(Map m, String estado, int intentos, long espera, Throwable error) {
+        (tx.execute {
             bd.ejecutar('''UPDATE int_mensaje_salida SET estado = :e, intentos = :i, ultimo_error = :err,
                                   proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
-                            WHERE id_mensaje = :id AND estado = 'PENDIENTE' ''',
-                    [e: estado, i: intentos, err: AuditoriaIntegracion.enmascarar(error.message)?.take(400), s: espera, id: m.idMensaje])
-        }
+                            WHERE id_mensaje = :id AND estado = 'PENDIENTE' AND intentos = :anterior''',
+                    [anterior: m.intentos, e: estado, i: intentos, err: AuditoriaIntegracion.enmascarar(error.message)?.take(400), s: espera, id: m.idMensaje])
+        } as int) == 1
     }
 
     /** true si el ESB no llegó a decidir sobre el mensaje. Un 408, 425, 429 o un 422 ilegible tampoco son un rechazo. */

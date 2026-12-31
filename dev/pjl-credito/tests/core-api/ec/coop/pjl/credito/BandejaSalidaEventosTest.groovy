@@ -91,6 +91,7 @@ class BandejaSalidaEventosTest {
                     m.putAll([estado: 'PENDIENTE', intentos: 0, ultimoError: null])
                     return 1
                 }
+                if (sql.contains('AND intentos = :anterior') && (m?.estado != 'PENDIENTE' || m.intentos != p.anterior)) return 0
                 if (m && sql.contains('estado =')) {      // la reserva solo mueve el próximo intento
                     if (sql.contains("estado = 'PUBLICADO'")) {
                         m.estado = 'PUBLICADO'
@@ -238,6 +239,21 @@ class BandejaSalidaEventosTest {
         assertEquals(1, relevo.relevar(10))
         2.times { relevo.relevar(10) }
         assertEquals(['FALLIDO', 'PUBLICADO'], bd.mensajes*.estado)
+    }
+
+    @Test
+    void unEnvioLentoNoDeshaceLoQueYaAnotoOtraReplica() {
+        def bd = new BdOutbox()
+        new BandejaSalida(bd, true).registrar('DatosConsolidados', 1L, [idSolicitud: 1])
+        def lento = relevoQue(bd) { Map sobre ->
+            bd.mensajes[0].putAll([estado: 'PENDIENTE', intentos: 3])
+            throw new IllegalStateException('respuesta tardía')
+        }
+        lento.relevar(10)
+        assertEquals(['PENDIENTE', 3], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
+        def entregado = relevoQue(bd) { Map sobre -> bd.mensajes[0].putAll([estado: 'PUBLICADO', intentos: 4]) }
+        assertEquals(0, entregado.relevar(10), 'no cuenta lo que ya entregó otra réplica')
+        assertEquals(['PUBLICADO', 4], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
     }
 
     @Test

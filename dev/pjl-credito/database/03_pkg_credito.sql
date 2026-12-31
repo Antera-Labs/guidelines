@@ -130,7 +130,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF p_mora_hasta IS NULL THEN
       RETURN GREATEST(0, mora_cuota(p_capital_pendiente, p_tasa, p_venc, v_fecha) - p_mora_pagada);
     END IF;
-    RETURN GREATEST(0, p_mora_generada - p_mora_pagada) + mora_cuota(p_capital_pendiente, p_tasa, p_mora_hasta, v_fecha);
+    -- Lo pagado se descuenta del total: un abono que no llegó a capital pudo cubrir parte del tramo que aún corre
+    RETURN GREATEST(0, p_mora_generada + mora_cuota(p_capital_pendiente, p_tasa, p_mora_hasta, v_fecha) - p_mora_pagada);
   END mora_pendiente;
 
   -- -------------------------------------------------------------------
