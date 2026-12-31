@@ -10,17 +10,22 @@ set -euo pipefail
 
 # Nombres permitidos aunque coincidan con un patrón: plantillas sin valores y
 # la llave de depuración que genera React Native (pública por diseño).
+nombre() {
+  local base="${1##*/}"
+  printf '%s' "${base,,}"
+}
+
 permitido() {
-  case "$(basename "$1")" in
-    .env.example | .env.sample | .env.template | .env.*.example | debug.keystore) return 0 ;;
+  case "$(nombre "$1")" in
+    .env.example | .env.sample | .env.template | .env.*.example | release.env.example | secretos.ejemplo.env | debug.keystore) return 0 ;;
   esac
   return 1
 }
 
 # Por qué es sensible cada patrón (se muestra en el error).
 motivo() {
-  case "$(basename "$1")" in
-    .env | .env.*) echo "variables de entorno con valores reales (solo se versiona .env.example)" ;;
+  case "$(nombre "$1")" in
+    .env | .env.* | *.env) echo "variables de entorno con valores reales (solo se versiona .env.example)" ;;
     *.pem | *.key | *.p12 | *.pfx | id_rsa* | id_ed25519*) echo "llave privada o certificado" ;;
     *.jks | *.keystore) echo "keystore de firma" ;;
     *.dmp | *.bak | *.sql.gz | *.dump) echo "volcado o respaldo de base de datos (datos personales, LOPDP)" ;;
@@ -29,13 +34,17 @@ motivo() {
 }
 
 encontrados=0
-while IFS= read -r archivo; do
+while IFS= read -r -d '' archivo; do
   permitido "$archivo" && continue
   if razon="$(motivo "$archivo")"; then
-    echo "::error file=$archivo::No se versiona: $razon. Quítalo con git rm --cached y, si tenía secretos, rótalos."
+    # Escapes de los comandos de Actions: un nombre no puede partir la anotación.
+    anotado="${archivo//'%'/%25}"
+    anotado="${anotado//$'\r'/%0D}"
+    anotado="${anotado//$'\n'/%0A}"
+    echo "::error file=$anotado::No se versiona: $razon. Quítalo con git rm --cached y, si tenía secretos, rótalos."
     encontrados=$((encontrados + 1))
   fi
-done < <(git ls-files)
+done < <(git -c core.quotepath=false ls-files -z)
 
 {
   echo "### Archivos sensibles"
