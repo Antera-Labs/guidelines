@@ -111,3 +111,20 @@ INSERT INTO par_definicion VALUES ('VIGENCIA_CONSULTAS_DIAS', 'Días que valen l
 INSERT INTO par_definicion VALUES ('INGRESO_MAXIMO_MENSUAL', 'Ingreso mensual máximo que admite el producto en la solicitud',
   'USD', 1, 1000000, 'PRODUCTO', 'N', 'Rige solo el tope técnico pjl.decision.ingreso-maximo-tecnico.', 'Riesgos');
 COMMIT;
+INSERT INTO par_definicion SELECT 'CONSERVACION_SIN_CREDITO_MESES', 'Meses que se conserva el expediente de una solicitud cerrada sin crédito antes de eliminar sus datos personales',
+  'meses desde el cierre', 1, 600, 'GLOBAL', 'N', 'No se elimina ningún dato, ni por plazo ni por pedido del titular.', 'Legal'
+  FROM dual WHERE NOT EXISTS (SELECT 1 FROM par_definicion WHERE codigo = 'CONSERVACION_SIN_CREDITO_MESES');
+INSERT INTO lop_texto (tipo, version, contenido, huella)
+  SELECT 'AUTORIZACION', '2026.2', c, LOWER(RAWTOHEX(STANDARD_HASH(c, 'SHA256'))) FROM (SELECT 'Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián Lorente Ltda.» para que consulte mi información en la central de riesgo y en el buró de crédito, mientras esta autorización esté vigente, con el fin de evaluar mis solicitudes y dar seguimiento a mis créditos.' || CHR(10) || CHR(10) ||
+    'En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el tratamiento de mis datos de identidad, contacto, actividad económica, crediticios y transaccionales. La evaluación usa un cálculo automático; puedo pedir que una persona revise el resultado.' || CHR(10) || CHR(10) ||
+    'Vigencia: 24 meses. Puedo revocarla cuando quiera desde la app o en una agencia. Si la revoco, mis solicitudes en trámite quedan suspendidas, sin que eso cuente como un rechazo.' AS c FROM dual)
+   WHERE NOT EXISTS (SELECT 1 FROM lop_texto WHERE tipo = 'AUTORIZACION' AND version = '2026.2');
+INSERT INTO lop_texto (tipo, version, contenido, huella)
+  SELECT 'AVISO', '2026.2', c, LOWER(RAWTOHEX(STANDARD_HASH(c, 'SHA256'))) FROM (SELECT 'Responsable: Cooperativa de Ahorro y Crédito «Padre Julián Lorente Ltda.».' || CHR(10) || CHR(10) ||
+    'Para qué usamos tus datos: identificarte, evaluar tus solicitudes de crédito, administrar tus créditos y cumplir las obligaciones legales de la cooperativa.' || CHR(10) || CHR(10) ||
+    'Qué datos usamos: identidad, contacto, actividad económica, situación financiera, los documentos que cargas y tu información en el buró y la central de riesgo. La verificación con huella o rostro ocurre en tu teléfono: no recibimos ni guardamos tu biometría.' || CHR(10) || CHR(10) ||
+    'Decisiones automáticas: un cálculo propone el resultado de tu solicitud. Puedes pedir que una persona lo revise.' || CHR(10) || CHR(10) ||
+    'Tus derechos: acceder a tus datos, corregirlos, eliminarlos, oponerte a su uso, recibir una copia y revocar tu autorización. Pídelo desde tu perfil en la app o en cualquier agencia; respondemos en un plazo de 15 días.' || CHR(10) || CHR(10) ||
+    'Este texto es provisional hasta que la cooperativa apruebe el definitivo.' AS c FROM dual)
+   WHERE NOT EXISTS (SELECT 1 FROM lop_texto WHERE tipo = 'AVISO' AND version = '2026.2');
+COMMIT;

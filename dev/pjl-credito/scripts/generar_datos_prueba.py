@@ -670,6 +670,7 @@ def main():
     id_kyc = id_doc = id_ref = id_bien = id_act = id_cony = id_cext = id_eval = id_dec = id_hist = id_vector = 0
     creditos = []
     consent_de_socio = {}
+    consent_reciente = {}
     for sol_id, p in enumerate(plan, start=1):
         s = p["socio"]
         meta = p["meta"]
@@ -711,13 +712,20 @@ def main():
                 id_consent += 1
                 cid = id_consent
                 consent_de_socio[s["id"]] = cid
+                # Una sola autorización vigente por socio: la más reciente
+                previo = consent_reciente.get(s["id"])
+                if previo is None or t0 < previo[1]:
+                    if previo:
+                        w(f"UPDATE tb_consentimiento_lopdp SET reemplazado = 'S' WHERE id_consentimiento = {previo[0]};")
+                    consent_reciente[s["id"]] = (cid, t0)
                 firma = hashlib.sha256(f"{s['cedula']}|{sol_id}|{CLAVE_DEMO}".encode()).hexdigest()
                 w(insert("tb_consentimiento_lopdp", {
                     "id_consentimiento": cid, "id_socio": s["id"], "nombres": f"{s['nombres']} {s['ap1']} {s['ap2']}",
                     "cedula": s["cedula"], "celular": s["celular"], "correo": s["correo"], "actividad_economica": s["arq"][2],
-                    "canal": "MOVIL" if canal == "MOVIL" else "AGENCIA", "firma_hash": firma,
+                    "canal": "MOVIL" if canal == "MOVIL" else "AGENCIA", "version_texto": "2026.2", "firma_hash": firma,
                     "ip_origen": "10.20.1." + str(R.randint(2, 250)) if canal == "AGENCIA" else "190.95." + str(R.randint(1, 250)) + "." + str(R.randint(1, 250)),
                     "fecha_otorgamiento": Raw(hace(t0 - 0.01)), "vigente_hasta": Raw(f"ADD_MONTHS(TRUNC(SYSDATE) - {int(t0)}, 24)"),
+                    **({} if consent_reciente[s["id"]][0] == cid else {"reemplazado": "S"}),
                 }))
         etapa_final = "5.2" if meta == "6.1" else ("4.1" if rechazada and hasta == "4.1" else hasta)
         estado = ("RECHAZADA" if rechazada else "EN_COMITE" if meta == "4.2" else
@@ -812,7 +820,7 @@ def main():
             "cuentas_por_pagar": round(ctx["pasivos"] * 0.2, 2),
             "deudas_sfn_microcredito": round(ctx["pasivos"] * 0.5, 2) if independiente else 0.0,
             "deudas_sfn_consumo": round(ctx["pasivos"] * 0.3, 2) if independiente else round(ctx["pasivos"] * 0.8, 2),
-            "otros_pasivos": round(ctx["pasivos"] - round(ctx["pasivos"] * 0.2, 2) - (round(ctx["pasivos"] * 0.5, 2) if independiente else 0.0) - (round(ctx["pasivos"] * 0.3, 2) if independiente else round(ctx["pasivos"] * 0.8, 2)), 2),
+            "otros_pasivos": max(0.0, round(ctx["pasivos"] - round(ctx["pasivos"] * 0.2, 2) - (round(ctx["pasivos"] * 0.5, 2) if independiente else 0.0) - (round(ctx["pasivos"] * 0.3, 2) if independiente else round(ctx["pasivos"] * 0.8, 2)), 2)),
             "sueldo": 0.0 if independiente else (0.0 if arq[0] == "JUBILADO" else principal),
             "pension_jubilacion": principal if arq[0] == "JUBILADO" else 0.0,
             "ingreso_ventas": principal if independiente else 0.0, "sueldo_conyuge": d["conyuge_ing"],

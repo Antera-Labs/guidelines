@@ -12,6 +12,7 @@ const bio = '2026-12-26_biometria_webauthn_dactilar';
 const val = '2026-12-29_validaciones_datos_y_cobranza';
 const ope = '2026-12-30_operaciones_core_y_sesion';
 const car = '2026-12-31_cartera_avisos_y_decision';
+const acc = '2027-01-01_accesos_y_datos_personales';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -32,6 +33,9 @@ const specs = [
   ['PJL_COV_CAR_MIG', car],
   ['PJL_COV_CAR_REV', car + '_rollback'],
   ['PJL_COV_CAR_VAL', car + '_validacion'],
+  ['PJL_COV_ACC_MIG', acc],
+  ['PJL_COV_ACC_REV', acc + '_rollback'],
+  ['PJL_COV_ACC_VAL', acc + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -293,6 +297,10 @@ COMMIT;`));
     console.log(sql(`UPDATE tb_cuota SET mora_generada = 0, mora_hasta = NULL;
 COMMIT;`));
     for (const name of ['PJL_COV_CAR_REV', 'PJL_COV_CAR_MIG', 'PJL_COV_CAR_VAL']) {
+      console.log(sql(profiled(byName.get(name))));
+    }
+    // Migración 2027-01-01: ida, vuelta y validación sobre el esquema ya migrado.
+    for (const name of ['PJL_COV_ACC_REV', 'PJL_COV_ACC_MIG', 'PJL_COV_ACC_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }
     const names = units.map(u => "'" + u.name + "'").join(',');
