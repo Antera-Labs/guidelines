@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertNull
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
@@ -64,6 +65,12 @@ class AntivirusTest {
         }
         int cerrado = new ServerSocket(0).withCloseable { it.localPort }
         assertEquals(503, assertThrows(ErrorNegocio) { new ClamAv('127.0.0.1', cerrado, 500).amenaza('x'.bytes) }.estado.value())
+    }
+
+    @Test
+    void soloSeAdmiteEnLaPropiaMaquina() {
+        assertThrows(IllegalStateException) { new ClamAv('10.0.0.5', 3310, 500) }
+        assertNotNull(new ClamAv('localhost', 3310, 500))
     }
 
     @Test

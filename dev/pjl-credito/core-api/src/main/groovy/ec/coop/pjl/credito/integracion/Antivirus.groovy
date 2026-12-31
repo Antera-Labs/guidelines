@@ -15,7 +15,10 @@ interface Antivirus {
     String amenaza(byte[] contenido)
 }
 
-/** ClamAV por su protocolo INSTREAM. Sin PJL_ANTIVIRUS_HOST queda apagado y se anota al arrancar. */
+/**
+ * ClamAV por su protocolo INSTREAM. Sin PJL_ANTIVIRUS_HOST queda apagado y se anota al arrancar. El protocolo no cifra: solo se
+ * admite la propia máquina (127.0.0.1; en Kubernetes, un contenedor del mismo pod), para que el documento no salga a la red.
+ */
 @Slf4j
 @Component
 @CompileStatic
@@ -29,6 +32,9 @@ class ClamAv implements Antivirus {
     ClamAv(@Value('${pjl.antivirus.host:}') String host, @Value('${pjl.antivirus.puerto:3310}') int puerto,
            @Value('${pjl.antivirus.tiempo-ms:5000}') int tiempoMs) {
         this.host = host?.trim(); this.puerto = puerto; this.tiempoMs = tiempoMs
+        if (this.host && !InetAddress.getByName(this.host).loopbackAddress) {
+            throw new IllegalStateException('PJL_ANTIVIRUS_HOST debe ser la propia máquina (127.0.0.1): el protocolo del antivirus no cifra los documentos.')
+        }
         if (!this.host) log.warn('Antivirus apagado: los documentos se guardan sin revisar (falta PJL_ANTIVIRUS_HOST).')
     }
 
@@ -39,13 +45,15 @@ class ClamAv implements Antivirus {
         try {
             respuesta = consultar(contenido)
         } catch (IOException e) {
-            throw noDisponible(e.class.simpleName)
+            log.error('El antivirus no respondió', e)
+            throw noDisponible()
         }
         if (respuesta == 'stream: OK') return null
         if (respuesta.startsWith('stream: ') && respuesta.endsWith(' FOUND')) {
-            return respuesta.substring('stream: '.length(), respuesta.length() - ' FOUND'.length())
+            return respuesta.substring('stream: '.length(), respuesta.length() - ' FOUND'.length()).replaceAll(/[^\w.\-]/, '_')
         }
-        throw noDisponible(respuesta ?: 'sin respuesta')
+        log.error('El antivirus no terminó la revisión: contestó un error o nada')
+        throw noDisponible()
     }
 
     private String consultar(byte[] contenido) {
@@ -68,8 +76,7 @@ class ClamAv implements Antivirus {
         }
     }
 
-    private static ErrorNegocio noDisponible(String causa) {
-        log.error('El antivirus no revisó el archivo: {}', causa)
+    private static ErrorNegocio noDisponible() {
         new ErrorNegocio(HttpStatus.SERVICE_UNAVAILABLE, 'ANTIVIRUS_NO_DISPONIBLE', 'No pudimos revisar el archivo. Intenta de nuevo en unos minutos.')
     }
 }

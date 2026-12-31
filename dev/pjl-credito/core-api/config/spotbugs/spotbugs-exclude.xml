@@ -52,4 +52,11 @@
     <Method name="~(cartera|alertas)"/>
     <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
   </Match>
+  <!-- El protocolo de clamd no admite TLS, pero la conexión no sale de la máquina: el constructor de ClamAv solo
+       acepta una dirección de loopback y lo comprueba AntivirusTest. Falso positivo revisado. -->
+  <Match>
+    <Class name="ec.coop.pjl.credito.integracion.ClamAv"/>
+    <Method name="consultar"/>
+    <Bug pattern="UNENCRYPTED_SOCKET"/>
+  </Match>
 </FindBugsFilter>
