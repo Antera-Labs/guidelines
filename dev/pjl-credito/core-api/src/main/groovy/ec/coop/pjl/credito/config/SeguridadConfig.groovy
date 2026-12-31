@@ -46,6 +46,7 @@ import java.security.interfaces.RSAPublicKey
  * Seguridad: JWT RS256 (SAD §12.1) comparado con la cuenta en cada petición (VigenciaSesion), roles por claim "rol", CORS para las dos apps.
  * - /api/v1/movil/**  solo SOCIO
  * - /api/v1/info/**   público (información de la nube privada)
+ * - /api/v1/textos/*  público (autorización y aviso de privacidad)
  * - resto de /api/v1  personal de la cooperativa
  * core-api firma con la clave privada y valida con la pública; otro servicio (API Manager, Identity
  * Server) puede validar los tokens solo con la pública.
@@ -136,6 +137,7 @@ class SeguridadConfig {
                 a.requestMatchers(HttpMethod.GET, '/api/v1/auth/demo').permitAll()
                 a.requestMatchers(HttpMethod.POST, '/api/v1/auth/recuperar', '/api/v1/auth/recuperar/**').permitAll()
                 a.requestMatchers('/api/v1/info/**').permitAll()
+                a.requestMatchers(HttpMethod.GET, '/api/v1/textos/*').permitAll()
                 if (simulador) a.requestMatchers('/sim/**').permitAll()
                 a.requestMatchers('/api/v1/movil/**').hasRole('SOCIO')
                 a.requestMatchers('/api/v1/auth/**').authenticated()

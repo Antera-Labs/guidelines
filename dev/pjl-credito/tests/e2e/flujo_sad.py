@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import hashlib
 import json
 import sys
 import threading
@@ -114,6 +115,19 @@ def revocar_autorizaciones(api: Api, token: str) -> None:
             api.llamar("POST", f"/movil/consentimientos/{c['idConsentimiento']}/revocacion", token)
 
 
+# La firma nombra el texto que se leyó: leer_autorizacion la completa con la versión y la huella publicadas
+FIRMA: dict = {"acepta": True}
+
+
+def leer_autorizacion(api: Api) -> dict:
+    """GET /textos/AUTORIZACION sin sesión; devuelve el texto."""
+    st, texto = api.llamar("GET", "/textos/AUTORIZACION")
+    if st != 200:
+        raise RuntimeError(f"No se pudo leer el texto de la autorización: {st} {texto}")
+    FIRMA.update(versionTexto=texto["version"], huellaTexto=texto["huella"])
+    return texto
+
+
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 
 
@@ -128,7 +142,7 @@ def formulario(cedula: str, producto: int, monto: float, plazo: int, firma: bool
         "declaraciones": {"esPep": False, "declaraLicitud": True},
     }
     if firma:
-        f["autorizacion"] = {"acepta": True}
+        f["autorizacion"] = dict(FIRMA)
     return f
 
 
@@ -206,6 +220,12 @@ def main() -> int:
     comprobar("Sesiones JWT RS256 para cada rol del personal", {"ASESOR", "ANALISTA", "COMITE", "OPERACIONES", "JEFE_AGENCIA", "CUMPLIMIENTO"} <= set(t),
               ", ".join(sorted(t)))
 
+    # ---------------------------------------------------------------- textos públicos
+    texto = leer_autorizacion(api)
+    st, aviso = api.llamar("GET", "/textos/AVISO")
+    comprobar("LOPDP: la autorización y el aviso de privacidad se leen sin sesión y su huella es la del contenido",
+              st == 200 and all(hashlib.sha256(x["contenido"].encode()).hexdigest() == x["huella"] for x in (texto, aviso)), f"{st} {texto['version']}")
+
     # ---------------------------------------------------------------- seguridad básica
     st, _ = api.llamar("GET", "/solicitudes")
     comprobar("Sin token → 401", st == 401, str(st))
@@ -242,7 +262,7 @@ def main() -> int:
             comprobar("SD-01: sin consentimiento LOPDP vigente → 403 (tras revocar desde la app)", st == 403,
                       f"{st} {(r or {}).get('codigo') if isinstance(r, dict) else r}")
         finally:
-            api.llamar("POST", "/movil/consentimientos", t_demo, {"acepta": True})
+            api.llamar("POST", "/movil/consentimientos", t_demo, FIRMA)
 
     # ---------------------------------------------------------------- CU-1.1 datos inválidos → 422 que nombra el dato
     completa = formulario(socio_principal, consumo["idProducto"], 5000, 24, firma=True)
@@ -398,12 +418,12 @@ def main() -> int:
                   st == 403 and r.get("codigo") == "SIN_CONSENTIMIENTO_LOPDP" and despues == antes,
                   f"{st} {(r or {}).get('codigo')} · solicitudes {antes} → {despues}")
 
-        st, r = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": True}, "declaraLicitud": None})
+        st, r = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": FIRMA, "declaraLicitud": None})
         despues = len(api.llamar("GET", "/movil/solicitudes", t_socio)[1])
         comprobar("App del socio: sin declarar la licitud de los fondos → 422 y no se registra la solicitud",
                   st == 422 and "origen lícito" in str(r) and despues == antes, f"{st} · solicitudes {antes} → {despues}")
 
-        st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": {"acepta": True}})
+        st, sm = api.llamar("POST", "/movil/solicitudes", t_socio, pedido | {"autorizacion": FIRMA})
         propia = api.llamar("GET", f"/movil/solicitudes/{sm['idSolicitud']}", t_socio)[1] if st == 201 else {}
         comprobar("App del socio: firma y envía → 201, y ve su solicitud en la etapa 1",
                   st == 201 and propia.get("idEtapa") == 1 and propia.get("canal") == "MOVIL",

@@ -210,6 +210,56 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-textos-tipo
+        methods: [GET]
+        paths: ["~/api/v1/textos/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-publico, rol-publico]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-socios-id-consentimiento-revocacion
+        methods: [POST]
+        paths: ["~/api/v1/socios/[^/]+/consentimiento/revocacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-JEFE_AGENCIA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-pedidos-titular
+        methods: [GET]
+        paths: ["~/api/v1/pedidos-titular$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CUMPLIMIENTO, rol-JEFE_AGENCIA, rol-COMITE]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-pedidos-titular
+        methods: [POST]
+        paths: ["~/api/v1/pedidos-titular$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-JEFE_AGENCIA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-pedidos-titular-id-respuesta
+        methods: [PUT]
+        paths: ["~/api/v1/pedidos-titular/[^/]+/respuesta$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-CUMPLIMIENTO, rol-COMITE]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
       - name: get-panel
         methods: [GET]
         paths: ["~/api/v1/panel$"]
@@ -803,6 +853,46 @@ services:
       - name: post-movil-consentimientos-id-revocacion
         methods: [POST]
         paths: ["~/api/v1/movil/consentimientos/[^/]+/revocacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-pedidos
+        methods: [GET]
+        paths: ["~/api/v1/movil/pedidos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-pedidos
+        methods: [POST]
+        paths: ["~/api/v1/movil/pedidos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-pedidos-id
+        methods: [GET]
+        paths: ["~/api/v1/movil/pedidos/[^/]+$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-movil-datos
+        methods: [GET]
+        paths: ["~/api/v1/movil/datos$"]
         strip_path: false
         preserve_host: true
         protocols: [https]
