@@ -6,6 +6,7 @@ import '@fontsource-variable/manrope';
 import './estilos/tokens.css';
 import './estilos/app.css';
 import { Marco, ProveedorAvisos, RequiereSesion } from './componentes/Base';
+import { GuardiaSesion } from './componentes/GuardiaSesion';
 import { Ingreso } from './paginas/Ingreso';
 import { Desbloquear } from './paginas/Desbloquear';
 import { Inicio } from './paginas/Inicio';
@@ -22,6 +23,7 @@ function Raiz() {
   return (
     <>
       <ScrollRestoration />
+      <GuardiaSesion />
       <Outlet />
     </>
   );
