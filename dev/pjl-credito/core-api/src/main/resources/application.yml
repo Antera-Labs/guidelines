@@ -130,7 +130,7 @@ pjl:
 management:
   endpoint:
     health:
-      # Grupos liveness/readiness para las sondas de Kubernetes (k8s/core-api.yaml)
+      # Grupos liveness/readiness para las sondas de Kubernetes (k8s/base/core-api.yaml)
       probes:
         enabled: true
   health:

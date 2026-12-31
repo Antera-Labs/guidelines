@@ -33,7 +33,7 @@ pipeline() {
   [ "${PIPESTATUS[0]}" = 0 ] || return 1
   dk rhysd/actionlint:1.7.12 -color=false || return 1
   dk rhysd/actionlint:1.7.12 -color=false $P/.github/workflows/build-test.yml || return 1
-  dk koalaman/shellcheck:v0.11.0 devops/*.sh devops/scripts/*.sh $P/deployments/kind-local/verificar.sh $P/tests/ci/reproducir_ci_local.sh $P/tests/dast/ejecutar_zap.sh $P/tests/database/migraciones_test.sh
+  dk koalaman/shellcheck:v0.11.0 devops/*.sh devops/scripts/*.sh $P/deployments/kind-local/verificar.sh $P/tests/ci/reproducir_ci_local.sh $P/tests/dast/ejecutar_zap.sh $P/tests/database/migraciones_test.sh $P/tests/database/datos_prueba_test.sh
 }
 seguridad() { bash devops/scripts/archivos-sensibles.sh; }
 ui() {
@@ -72,8 +72,9 @@ producto() {
       < <(find web-trx app-socio -name tokens.css -not -path '*/node_modules/*')
     docker compose -f docker-compose.yml config -q
     python3 scripts/generar_contratos.py --verificar
-    kubectl kustomize k8s > "${TMPDIR:-/tmp}/pjl-k8s.yaml"
-    docker run --rm -v "$(cd "${TMPDIR:-/tmp}" && (pwd -W 2>/dev/null || pwd)):/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.33.0 /w/pjl-k8s.yaml
+    k8s="$(mkdir -p "${TMPDIR:-/tmp}/pjl-k8s" && cd "${TMPDIR:-/tmp}/pjl-k8s" && (pwd -W 2>/dev/null || pwd))"
+    python3 tests/iac/validar_k8s.py --salida "$k8s"
+    docker run --rm -v "$k8s:/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.33.0 /w
     python3 scripts/generar_bpmn.py --verificar
     python3 scripts/generar_diagramas_sad.py --verificar | tail -2
     python3 tests/iac/validar_bpmn.py | tail -3

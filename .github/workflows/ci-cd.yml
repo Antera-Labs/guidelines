@@ -302,13 +302,15 @@ jobs:
           if [[ -f scripts/generar_contratos.py ]]; then python3 scripts/generar_contratos.py --verificar; fi
 
       # SAD §9: los manifiestos de k8s/ se renderizan con kustomize y se validan contra los esquemas
-      # de Kubernetes. Es validación de YAML: no prueba un despliegue.
+      # de Kubernetes. Es validación de YAML: no prueba un despliegue. validar_k8s.py comprueba además que
+      # producción no incluya la Oracle ni los datos de prueba de UAT.
       - name: Manifiestos de Kubernetes válidos
         run: |
           [[ -f k8s/kustomization.yaml ]] || exit 0
-          kubectl kustomize k8s > "$RUNNER_TEMP/k8s.yaml"
-          docker run --rm -v "$RUNNER_TEMP:/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 \
-            -strict -summary -kubernetes-version 1.33.0 /w/k8s.yaml
+          mkdir -p "$RUNNER_TEMP/k8s"
+          python3 tests/iac/validar_k8s.py --salida "$RUNNER_TEMP/k8s"
+          docker run --rm -v "$RUNNER_TEMP/k8s:/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -kubernetes-version 1.33.0 /w
 
       # Arquitectura objetivo [Objetivo] preparada en iac/: se valida sin aprovisionar nada ni generar costos.
       - name: BPMN, diagramas del SAD y API Manager sincronizados con el código
@@ -450,6 +452,11 @@ jobs:
         run: |
           docker compose exec -T oracle bash -c \
             "cd /opt/pjl/sql && sqlplus -s SCORE_PJL/\"\${APP_USER_PASSWORD}\"@//localhost/FREEPDB1 @migraciones/2026-12-14_sad_v2_1_0_validacion.sql"
+
+      # El Compose de desarrollo carga los datos de prueba; una base nueva sin PJL_DATOS_PRUEBA queda sin cuentas.
+      - name: Sin PJL_DATOS_PRUEBA no hay cuentas de demostración
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/database/datos_prueba_test.sh', matrix.prod.dir)) != ''
+        run: bash tests/database/datos_prueba_test.sh sin
 
       - name: Pruebas E2E CU-01 a CU-06
         if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/e2e/flujo_sad.py', matrix.prod.dir)) != ''
