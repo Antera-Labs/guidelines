@@ -223,12 +223,16 @@ SELECT id_producto, codigo, segmento, subsegmento, nombre, rango_ventas, monto_m
 -- =====================================================================
 
 -- LST_SOCIOS: ficha mínima del socio y estado de su autorización LOPDP (CU-01, CU-5.1)
+-- AL-30: mantener la versión alineada con SocioRepositorio.VERSION_CONSENTIMIENTO.
 CREATE OR REPLACE VIEW lst_socios AS
 SELECT so.id_socio, so.numero_socio, so.identificacion AS cedula,
        so.nombres || ' ' || so.apellido_paterno || NVL2(so.apellido_materno, ' ' || so.apellido_materno, '') AS socio,
        so.agencia, so.celular, so.correo, so.estado, so.fecha_ingreso,
        CASE WHEN EXISTS (SELECT 1 FROM tb_consentimiento_lopdp cl
-                          WHERE cl.id_socio = so.id_socio AND cl.revocado = 'N' AND cl.vigente_hasta >= SYSDATE)
+                          WHERE cl.id_socio = so.id_socio
+                            AND cl.version_texto = '2026.1'
+                            AND cl.revocado = 'N'
+                            AND cl.vigente_hasta >= TRUNC(SYSDATE))
             THEN 'S' ELSE 'N' END AS consentimiento_vigente,
        (SELECT COUNT(*) FROM tb_credito c WHERE c.id_socio = so.id_socio AND c.estado <> 'CANCELADO') AS creditos_activos
   FROM tb_socio so;
