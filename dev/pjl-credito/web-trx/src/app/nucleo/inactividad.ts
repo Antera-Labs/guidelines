@@ -109,7 +109,11 @@ export class GuardiaSesion {
 
   private revisar(): void {
     const s = this.sesion.actual();
-    if (!s) return;
+    if (!s) {
+      // Cerrada por otra vía (la rechazó el servidor o la persona salió): el aviso no queda sobre el ingreso
+      this.aviso.set(false);
+      return;
+    }
     const quieta = Date.now() - this.sesion.ultimoUso;
     if (quieta >= INACTIVIDAD_MS) {
       // Un envío ya hecho (un pago, un documento) se deja terminar
@@ -118,6 +122,13 @@ export class GuardiaSesion {
       this.api.salir();
       this.sesion.vencer();
       void this.router.navigate(['/ingreso'], { queryParams: { inactiva: 1 } });
+      return;
+    }
+    if (!this.sesion.token()) {
+      if (this.sesion.envios > 0) return;
+      this.aviso.set(false);
+      this.sesion.vencer();
+      void this.router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       return;
     }
     const avisa = quieta >= INACTIVIDAD_MS - AVISO_MS;
@@ -141,7 +152,7 @@ export class GuardiaSesion {
     this.revisar();
     if (!this.sesion.token()) return;
     this.sesion.usar();
-    this.ocultar();
+    this.revisar(); // cierra el aviso y renueva ya: al token le puede quedar menos de un segundo
   }
 
   private mostrar(): void {

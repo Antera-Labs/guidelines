@@ -23,6 +23,7 @@ import groovy.json.JsonSlurper
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.jdbc.CannotGetJdbcConnectionException
 import org.springframework.mock.env.MockEnvironment
 import org.springframework.mock.web.MockServletContext
 import org.springframework.security.crypto.password.PasswordEncoder
@@ -36,6 +37,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 import org.springframework.web.servlet.config.annotation.EnableWebMvc
 
 import java.security.KeyPair
+import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -51,11 +53,13 @@ class SesionTest {
                             activo: true, versionSesion: 0L, ultimoAcceso: null]
         final List<String> bitacora = []
         int consultas = 0
+        boolean caida = false
 
         BdFalsa() { super(null) }
 
         @Override
         Map uno(String sql, Map p = [:]) {
+            if (caida) throw new CannotGetJdbcConnectionException('jdbc:oracle:thin:@//base-interna', new SQLException('ORA-12541 TB_USUARIO'))
             if (sql.contains('tb_recuperacion_clave')) return cuenta + [idRecuperacion: 1L]
             consultas++
             p.id == 7L ? cuenta : null
@@ -158,6 +162,20 @@ class SesionTest {
         }
         BD.cuenta.activo = 'N'
         assertEquals(401, yo(t))
+    }
+
+    @Test
+    void siOracleNoRespondeEs503SinElDetalle() {
+        String token = ingresar().token
+        BD.caida = true
+        try {
+            def r = mvc.perform(get('/api/v1/auth/yo').header('Authorization', "Bearer ${token}")).andReturn().response
+            assertEquals([503, 'BASE_DE_DATOS'], [r.status, (new JsonSlurper().parseText(r.contentAsString) as Map).codigo])
+            assertTrue(!r.contentAsString.contains('ORA-') && !r.contentAsString.contains('jdbc'))
+        } finally {
+            BD.caida = false
+        }
+        assertEquals(200, yo(token))
     }
 
     @Test

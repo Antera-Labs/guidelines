@@ -389,7 +389,7 @@ CREATE TABLE tb_documento (
   fecha_revision        TIMESTAMP,
   observacion_revision  VARCHAR2(400),
   CONSTRAINT ck_doc_revision CHECK ((revisado_por IS NULL AND fecha_revision IS NULL)
-    OR (revisado_por IS NOT NULL AND fecha_revision IS NOT NULL AND revisado_por <> cargado_por)),
+    OR (revisado_por IS NOT NULL AND fecha_revision IS NOT NULL AND LOWER(revisado_por) <> LOWER(cargado_por))),
   CONSTRAINT ck_doc_garantia_par CHECK ((garantia IS NULL AND valor_garantia IS NULL)
     OR (garantia IS NOT NULL AND valor_garantia IS NOT NULL AND tipo = 'RESPALDO_GARANTIA'))
 );

@@ -334,8 +334,16 @@ class EvaluacionServicio {
         BigDecimal deudaVerificada = [n(buro.deudaTotal), n(central.deudaTotal), propias.saldoReportado].max()
         List<Map> inconsistencias = [diferencia('deuda total', n(sf.totalPasivos), deudaVerificada),
                                      diferencia('cuota mensual', n(sf.gastosFinancieros), cuotaVerificada)].findAll()
-        BigDecimal cuotas = cuotaVerificada.max(n(sf.gastosFinancieros)) + (propias.cuotaReciente as BigDecimal) + (propias.cuotaOfertas as BigDecimal)
-        BigDecimal pasivos = deudaVerificada.max(n(sf.totalPasivos)) + (propias.saldoReciente as BigDecimal) + (propias.enTramite as BigDecimal)
+        // Al novar, lo externo y lo declarado aún incluyen la operación que se cancela: se resta para no contarla junto a la nueva.
+        // Una fuente que informa menos que esa operación no puede incluirla, y ahí no se resta nada.
+        Map origen = operacionReportada(excluirCredito, s.idSocio as Long)
+        def sinOrigen = { Object total, Object propio -> n(total) >= n(propio) ? n(total) - n(propio) : n(total) }
+        BigDecimal cuotaExterna = ([buro.cuotaMensualSfn, central.cuotaMensualSfn, sf.gastosFinancieros].collect { sinOrigen(it, origen.cuotaMensual) } +
+                [n(propias.cuotaReportada)]).max()
+        BigDecimal deudaExterna = ([buro.deudaTotal, central.deudaTotal, sf.totalPasivos].collect { sinOrigen(it, origen.saldoCapital) } +
+                [n(propias.saldoReportado)]).max()
+        BigDecimal cuotas = cuotaExterna + (propias.cuotaReciente as BigDecimal) + (propias.cuotaOfertas as BigDecimal)
+        BigDecimal pasivos = deudaExterna + (propias.saldoReciente as BigDecimal) + (propias.enTramite as BigDecimal)
         LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
         int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
         int perfil = perfilLaboral(actividades)
@@ -415,6 +423,14 @@ class EvaluacionServicio {
         ev
     }
 
+    /** Operación de origen que las fuentes externas ya deben incluir; vacío si no hay o si se desembolsó hace poco. */
+    private Map operacionReportada(Long idCredito, Long idSocio) {
+        if (idCredito == null) return [:]
+        bd.uno('''SELECT saldo_capital, cuota_mensual FROM tb_credito
+                   WHERE id_credito = :c AND id_socio = :s AND estado <> 'CANCELADO' AND fecha_desembolso <= TRUNC(SYSDATE) - :d''',
+                [c: idCredito, s: idSocio, d: diasSinReporte]) ?: [:]
+    }
+
     private BigDecimal suma(String sql, Map p) { (bd.valor(sql, p) ?: 0.0G) as BigDecimal }
 
     /**
@@ -467,7 +483,7 @@ class EvaluacionServicio {
 
     /** ¿La oferta, sumada a lo que el socio ya debe o tiene en trámite, supera el umbral de aprobación automática? */
     boolean excedeUmbral(Long id, Map s, Map condicion) {
-        MotorScoring.Entrada e = armarEntrada(id, s, socios.porId(s.idSocio as Long)).entrada as MotorScoring.Entrada
+        MotorScoring.Entrada e = armarEntrada(id, s, socios.porId(s.idSocio as Long), s.idCreditoOrigen as Long).entrada as MotorScoring.Entrada
         (condicion.montoAprobado as BigDecimal) + e.exposicionPrevia > motor.p.umbralAutomatico
     }
 

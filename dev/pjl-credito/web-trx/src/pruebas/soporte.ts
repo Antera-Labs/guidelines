@@ -6,10 +6,10 @@ import {
   withInterceptors,
 } from '@angular/common/http';
 import { Location } from '@angular/common';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
-import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, throwError } from 'rxjs';
+import { App } from '../app/app';
 import { routes } from '../app/app.routes';
 import { Rol, interceptorAutenticacion } from '../app/nucleo/api';
 
@@ -36,7 +36,7 @@ export const fallo = (estado: number, detalle?: string) => new Fallo(estado, det
 export class Pantalla {
   readonly peticiones: Peticion[] = [];
   readonly inesperadas: string[] = [];
-  private harness!: RouterTestingHarness;
+  private vista!: ComponentFixture<App>;
 
   private constructor(readonly respuestas: Record<string, Respuesta>) {}
 
@@ -55,7 +55,7 @@ export class Pantalla {
         provideHttpClient(withInterceptors([interceptorAutenticacion, p.red])),
       ],
     });
-    p.harness = await RouterTestingHarness.create();
+    p.vista = TestBed.createComponent(App); // el componente raíz real, con lo que vigila todas las rutas
     await p.ir(ruta);
     return p;
   }
@@ -97,14 +97,14 @@ export class Pantalla {
     return TestBed.inject(Router).url;
   }
   get raiz(): HTMLElement {
-    return this.harness.fixture.nativeElement;
+    return this.vista.nativeElement;
   }
   get texto(): string {
     return (this.raiz.textContent ?? '').replace(/\s+/g, ' ');
   }
 
   async ir(ruta: string): Promise<void> {
-    await this.harness.navigateByUrl(ruta);
+    await TestBed.inject(Router).navigateByUrl(ruta);
     await this.reposo();
   }
 
@@ -120,7 +120,7 @@ export class Pantalla {
     if (ms) await new Promise((r) => setTimeout(r, ms));
     for (let i = 0; i < 4; i++) {
       await new Promise((r) => setTimeout(r));
-      this.harness.detectChanges();
+      this.vista.detectChanges();
     }
   }
 

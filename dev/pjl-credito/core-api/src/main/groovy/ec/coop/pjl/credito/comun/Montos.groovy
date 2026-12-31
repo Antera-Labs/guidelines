@@ -24,13 +24,14 @@ final class Montos {
 
     private Montos() {}
 
-    static BigDecimal leer(Object valor, String campo, int decimales = DECIMALES, boolean admiteNegativo = false) {
-        decimal(valor, campo, decimales, admiteNegativo, CIFRAS_MONTO)
+    static BigDecimal leer(Object valor, String campo, int decimales = DECIMALES, boolean admiteNegativo = false, int cifras = CIFRAS_MONTO) {
+        decimal(valor, campo, decimales, admiteNegativo, cifras)
     }
 
-    static Integer entero(Object valor, String campo) {
+    static Integer entero(Object valor, String campo, int maximo = Integer.MAX_VALUE) {
         BigDecimal n = decimal(valor, campo, DECIMALES, false, CIFRAS_MONTO)
         if (n == null) return null
+        if (n > BigDecimal.valueOf((long) maximo)) throw fueraDeRango(campo)
         try {
             return n.intValueExact()
         } catch (ArithmeticException ignored) {

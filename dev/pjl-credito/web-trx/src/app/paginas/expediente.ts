@@ -334,8 +334,8 @@ export class Expediente {
   protected async datosExternos() {
     this.trabajando.set('motor');
     this.errorAccion.set(null);
+    const id = this.id();
     try {
-      const id = this.id();
       const r = await this.api.post<{ resultado: Exp | null }>(`/solicitudes/${id}/datos-externos`);
       const evaluada = r.resultado ?? (await this.esperarDictamen(id));
       if (!this.activo || id !== this.id()) return;
@@ -353,9 +353,10 @@ export class Expediente {
         d === 'RECHAZADO' ? 'info' : 'ok',
       );
     } catch (err) {
-      this.errorAccion.set(mensajeError(err));
+      if (id === this.id()) this.errorAccion.set(mensajeError(err));
     } finally {
-      this.trabajando.set(null);
+      // Si ya se abrió otro expediente, conserva su propio estado
+      if (id === this.id()) this.trabajando.set(null);
     }
   }
 

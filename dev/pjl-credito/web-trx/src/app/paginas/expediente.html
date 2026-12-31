@@ -366,9 +366,7 @@
             } @else {
               <p class="suave">El analista de crédito define las condiciones.</p>
             }
-            @if (
-              !e['aceptadaSocio'] && !e['contratoFirmado'] && sesion.puede('ANALISTA', 'RIESGO')
-            ) {
+            @if (!e['montoAprobado'] && sesion.puede('ANALISTA', 'RIESGO')) {
               <div class="sig-form">
                 <button
                   class="btn"
@@ -509,6 +507,18 @@
               @if (!e['aceptadaSocio'] && sesion.es('ANALISTA')) {
                 <button class="btn" type="button" (click)="ajustando.set(true)">
                   Ajustar condiciones
+                </button>
+              }
+              @if (
+                !e['aceptadaSocio'] && !e['contratoFirmado'] && sesion.puede('ANALISTA', 'RIESGO')
+              ) {
+                <button
+                  class="btn"
+                  type="button"
+                  (click)="derivarComite()"
+                  [disabled]="!!trabajando()"
+                >
+                  <pjl-icono nombre="comite" /> Derivar al comité (monto alto)
                 </button>
               }
               @if (sesion.puede('ASESOR', 'ANALISTA', 'OPERACIONES')) {

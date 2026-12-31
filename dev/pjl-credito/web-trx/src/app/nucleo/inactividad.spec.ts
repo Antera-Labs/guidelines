@@ -35,7 +35,7 @@ afterEach(() => vi.useRealTimers());
 
 describe('sesión sin uso', () => {
   it('se cierra en el navegador y en el servidor, y lo explica', async () => {
-    conSesion();
+    conSesion(30 * MIN); // con el token aún vigente el servidor puede cerrarla
     const p = await Pantalla.abrir('/panel', null, { ...BASE });
     pasan(INACTIVIDAD_MIN * MIN);
     tocar(); // un gesto al volver no la revive
@@ -46,17 +46,55 @@ describe('sesión sin uso', () => {
     expect(leer()).toBeNull();
   });
 
-  it('avisa antes y deja seguir', async () => {
+  it('avisa antes, deja seguir y renueva el token en el acto', async () => {
     conSesion();
-    const p = await Pantalla.abrir('/panel', null, { ...BASE });
+    const p = await Pantalla.abrir('/panel', null, {
+      ...BASE,
+      'POST /auth/renovar': { token: 'nuevo', expiraEn: 900 },
+    });
     pasan((INACTIVIDAD_MIN - 0.5) * MIN);
     await volver(p);
     expect(p.uno('[role=alertdialog]').textContent).toContain('¿Sigues trabajando?');
     await p.pulsar('Seguir trabajando');
     expect(p.raiz.querySelector('[role=alertdialog]')).toBeNull();
+    expect(p.enviada('POST /auth/renovar').autorizacion).toBe('Bearer viejo');
+    await vi.waitFor(() => expect(leer().token).toBe('nuevo'));
     pasan(2 * MIN);
     await volver(p);
     expect(p.url).toBe('/panel');
+    expect(p.inesperadas).toEqual([]);
+  });
+
+  it('también se cierra en la pantalla de carga, antes de entrar al panel', async () => {
+    conSesion();
+    const p = await Pantalla.abrir('/cargando', null, { ...BASE, 'GET /auth/yo': {} });
+    pasan(INACTIVIDAD_MIN * MIN);
+    await volver(p);
+    await vi.waitFor(() => expect(p.url).toBe('/ingreso?inactiva=1'), 3000);
+    expect(leer()).toBeNull();
+  });
+
+  it('si el servidor rechaza la sesión con el aviso abierto, el aviso no queda sobre el ingreso', async () => {
+    conSesion(20 * MIN);
+    const p = await Pantalla.abrir('/panel', null, { ...BASE });
+    pasan((INACTIVIDAD_MIN - 0.5) * MIN);
+    p.respuestas['POST /auth/renovar'] = fallo(401);
+    await volver(p);
+    expect(p.raiz.querySelector('[role=alertdialog]')).not.toBeNull();
+    await p.pulsar('Seguir trabajando');
+    await vi.waitFor(() => expect(p.url).toBe('/ingreso?vencida=1'), 3000);
+    await volver(p);
+    expect(p.raiz.querySelector('[role=alertdialog]')).toBeNull();
+  });
+
+  it('un token vencido cierra la sesión aunque no se cumpla el plazo sin uso', async () => {
+    conSesion(5 * MIN);
+    const p = await Pantalla.abrir('/panel', null, { ...BASE });
+    pasan(6 * MIN);
+    await volver(p);
+    await vi.waitFor(() => expect(p.url).toBe('/ingreso?vencida=1'), 3000);
+    expect(leer()).toBeNull();
+    expect(p.veces('POST /auth/salir')).toBe(0);
   });
 
   it('guarda la solicitud abierta antes de cerrar y la recupera al volver', async () => {

@@ -86,7 +86,7 @@ class ManejoErrores {
         t.stackTrace.find { it.className.startsWith('ec.coop.pjl.credito.') && !it.className.startsWith('ec.coop.pjl.credito.entidad.Bd') } ?: 'origen desconocido'
     }
 
-    private static SQLException causaSql(Throwable t) {
+    static SQLException causaSql(Throwable t) {
         while (t != null) {
             if (t instanceof SQLException) return (SQLException) t
             t = t.cause

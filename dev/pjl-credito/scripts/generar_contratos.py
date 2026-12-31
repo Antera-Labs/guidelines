@@ -329,7 +329,7 @@ def generar_api_manager():
     etiquetas para que el API Manager institucional los use si aplica su propia autorización.
     Los límites de peticiones son valores iniciales de UAT, no institucionales (17-requisitos-institucionales-pendientes).
     """
-    limites = {"publico": 30, "socio": 120, "personal": 600}
+    limites = {"publico": 30, "socio": 120, "personal": 600, "autenticado": 600}
     l = ["# [Objetivo] API Manager · configuración declarativa Kong 3.x (DB-less), una de las implementaciones posibles.",
          "# Generado por scripts/generar_contratos.py desde las mismas operaciones del OpenAPI: no editar a mano.",
          "# Verificación: python3 -I tests/iac/validar_api_manager.py [--kong] (kong config parse y prueba en vivo).",
@@ -344,7 +344,7 @@ def generar_api_manager():
          "    routes:"]
     vistos = set()
     for m, r, t, s, roles, cuerpo, codigo, sd in E:
-        acceso = "publico" if roles == "público" else "socio" if roles == "SOCIO" else "personal"
+        acceso = "publico" if roles == "público" else "socio" if roles == "SOCIO" else "autenticado" if roles == "autenticado" else "personal"
         base = (m + "-" + re.sub(r"[{}]", "", r).strip("/").replace("/", "-")).lower()
         nombre = base
         while nombre in vistos:
@@ -357,7 +357,7 @@ def generar_api_manager():
               "        strip_path: false",
               "        preserve_host: true",
               "        protocols: [https]",
-              f"        tags: [acceso-{acceso}, {', '.join('rol-' + x.strip() for x in roles.split(',')) if acceso == 'personal' else 'rol-' + ('SOCIO' if acceso == 'socio' else 'publico')}]",
+              f"        tags: [acceso-{acceso}, {', '.join('rol-' + x.strip() for x in roles.split(',')) if acceso in ('personal', 'autenticado') else 'rol-' + ('SOCIO' if acceso == 'socio' else 'publico')}]",
               "        plugins:",
               "          - name: rate-limiting",
               f"            config: {{ minute: {limites[acceso]}, policy: local, limit_by: ip, fault_tolerant: true }}"]

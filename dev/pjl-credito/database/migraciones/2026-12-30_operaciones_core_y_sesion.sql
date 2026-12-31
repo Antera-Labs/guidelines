@@ -26,7 +26,7 @@ BEGIN
   columna('TB_DOCUMENTO', 'OBSERVACION_REVISION', 'observacion_revision VARCHAR2(400)');
   SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_DOC_REVISION';
   IF n = 0 THEN
-    EXECUTE IMMEDIATE 'ALTER TABLE tb_documento ADD CONSTRAINT ck_doc_revision CHECK ((revisado_por IS NULL AND fecha_revision IS NULL) OR (revisado_por IS NOT NULL AND fecha_revision IS NOT NULL AND revisado_por <> cargado_por))';
+    EXECUTE IMMEDIATE 'ALTER TABLE tb_documento ADD CONSTRAINT ck_doc_revision CHECK ((revisado_por IS NULL AND fecha_revision IS NULL) OR (revisado_por IS NOT NULL AND fecha_revision IS NOT NULL AND LOWER(revisado_por) <> LOWER(cargado_por)))';
   END IF;
   SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_SOL_ESTADO' AND search_condition_vc LIKE '%ACREDITANDO%';
   IF n = 0 THEN

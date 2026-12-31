@@ -45,7 +45,7 @@ interface Condicion {
 }
 type Detalle = SolicitudResumen & {
   condicion: Condicion | null;
-  documentos: { tipo: string; nombreArchivo: string }[];
+  documentos: { tipo: string; nombreArchivo: string; estado?: string }[];
   kyc: { resultado: string } | null;
   lineaTiempo: Evento[];
 };
@@ -530,11 +530,15 @@ function Documentos({
 }) {
   const aviso = useAviso();
   const [subiendo, setSubiendo] = useState<string | null>(null);
-  const tipos = s.documentos.map((d) => d.tipo);
-  const tiene = (t: string) =>
-    t === 'RUC_RISE'
-      ? tipos.some((x) => ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(x))
-      : tipos.includes(t);
+  const deTipo = (t: string) =>
+    s.documentos.filter((d) =>
+      t === 'RUC_RISE'
+        ? ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(d.tipo)
+        : d.tipo === t,
+    );
+  // Uno rechazado en la revisión no cuenta: el servidor pide otro antes de evaluar
+  const tiene = (t: string) => deTipo(t).some((d) => d.estado !== 'RECHAZADO');
+  const rechazado = (t: string) => !tiene(t) && deTipo(t).length > 0;
   const completos = DOCS.every((d) => tiene(d.tipo));
   const [doc, setDoc] = useState(DOCS[0]);
   const [eligiendo, setEligiendo] = useState(false);
@@ -602,6 +606,9 @@ function Documentos({
             >
               {d.texto}
               {tiene(d.tipo) && <span className="docs-estado">Documento recibido</span>}
+              {rechazado(d.tipo) && (
+                <span className="docs-estado">No pudimos aceptarlo. Súbelo de nuevo.</span>
+              )}
             </span>
             {!tiene(d.tipo) && (
               <button

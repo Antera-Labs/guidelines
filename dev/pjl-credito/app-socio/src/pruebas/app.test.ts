@@ -788,6 +788,27 @@ describe('seguimiento de la solicitud', () => {
     await app.ver('La evaluación termina en unos minutos.');
   });
 
+  it('un documento rechazado se pide de nuevo y no deja enviar', async () => {
+    const app = await abrir({
+      idSubetapa: '1.3',
+      documentos: [
+        { tipo: 'CEDULA', estado: 'RECHAZADO' },
+        { tipo: 'PLANILLA_SERVICIO', estado: 'VALIDADO' },
+        { tipo: 'ROL_PAGOS', estado: 'RECIBIDO' },
+      ],
+    });
+    await app.ver('Sube tus documentos');
+    const filas = [...app.raiz.querySelectorAll('.docs li')];
+    expect(filas[0].textContent).toContain('Súbelo de nuevo');
+    expect(filas[0].querySelector('button')).not.toBeNull();
+    expect(filas[1].textContent).toContain('Documento recibido');
+    expect(filas[2].textContent).toContain('Documento recibido');
+    const enviar = [...app.raiz.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Enviar a evaluación'),
+    );
+    expect(enviar?.disabled).toBe(true);
+  });
+
   it('solo «Tomar una foto» usa la cámara y, si se cancela, se puede elegir otra opción', async () => {
     const app = await abrir({ idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }] });
     await app.ver('Sube tus documentos');

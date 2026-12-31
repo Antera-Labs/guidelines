@@ -132,6 +132,15 @@ class MontosEntradaTest {
         assertEquals([[], []], [documentos, bd.escrituras])
     }
 
+    @Test
+    void loQueNoCabeEnLaColumnaTampocoLlegaAOracle() {
+        rechazado(json(put('/api/v1/cobranzas/1'), '{"accion":"LLAMADA","resultado":"CONTACTADO","montoCompromiso":99999999999}'), 'compromiso')
+        def fallo = [dictamen: 'APROBADO', motivo: 'Capacidad de pago suficiente', acta: 'A-1', montoAprobado: 3000, plazo: 12]
+        rechaza('votos a favor') { solicitudes.resolverComite(9L, fallo + [votosFavor: 100]) }
+        rechaza('votos en contra') { solicitudes.resolverComite(9L, fallo + [votosFavor: 3, votosContra: 100]) }
+        assertEquals([], bd.escrituras)
+    }
+
     private static void rechaza(String campo, Closure accion) {
         String m = assertTimeoutPreemptively(Duration.ofSeconds(5), {
             try { accion(); 'aceptado' } catch (ErrorNegocio e) { e.message }

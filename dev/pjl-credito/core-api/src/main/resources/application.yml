@@ -12,7 +12,7 @@ server:
     remoteip:
       internal-proxies: '${PJL_PROXIES_CONFIABLES:127\.0\.0\.1|0:0:0:0:0:0:0:1}'
   error:
-    include-message: always
+    include-message: never   # los errores previstos llevan su detalle desde ManejoErrores
 
 spring:
   application:

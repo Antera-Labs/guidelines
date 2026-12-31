@@ -4,7 +4,6 @@ import { filter } from 'rxjs';
 import { Api, LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
 import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
-import { GuardiaSesion } from './nucleo/inactividad';
 import { Icono } from './ui/icono';
 
 interface ItemNav {
@@ -66,7 +65,7 @@ function leerPlegado(): boolean {
 @Component({
   selector: 'pjl-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, GuardiaSesion],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono],
   host: { '[class.plegado]': 'colapsado()' },
   template: `
     <a class="salto" href="#contenido">Saltar al contenido</a>
@@ -133,7 +132,6 @@ function leerPlegado(): boolean {
     }
     <main id="contenido" tabindex="-1"><router-outlet /></main>
 
-    <pjl-guardia-sesion />
     <section class="avisos" aria-live="polite" aria-label="Avisos">
       @for (a of avisos.lista(); track a.id) {
         <div class="aviso" [class]="'aviso ' + a.tipo" role="status">

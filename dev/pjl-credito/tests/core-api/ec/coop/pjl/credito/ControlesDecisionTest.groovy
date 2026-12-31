@@ -69,6 +69,8 @@ class ControlesDecisionTest {
         BigDecimal saldoPropio = 0.0G, saldoReciente = 0.0G, cuotaPropia = 0.0G, cuotaReciente = 0.0G
         BigDecimal enTramite = 0.0G, cuotaOfertas = 0.0G, pignorado = 0.0G
         BigDecimal capitalNano = 0.0G
+        /** Operación de origen, ya reportada a las fuentes externas. */
+        Map origen
         int equivalentes = 0
         /** Estado de la otra solicitud del socio: solo cuenta en las consultas que lo incluyen. */
         String estadoOtra = 'APROBADA'
@@ -94,6 +96,7 @@ class ControlesDecisionTest {
                                     estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']] : []
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 3L]]
+            if (sql.contains('FROM tb_credito') && p.c != null) return origen ? [origen] : []
             if (sql.contains('garantia AS codigo')) return garantia ? [garantia] : []
             if (sql.contains('FROM tb_documento')) return p.d ? documentos.findAll { it.idDocumento == p.d } : documentos
             if (sql.contains('FROM tb_condicion_credito')) return condicion ? [condicion] : []
@@ -266,7 +269,13 @@ class ControlesDecisionTest {
         // La garantía que contó en la evaluación debe seguir respaldada
         bd.evaluacion = [detalle: [garantia: [codigo: 'A13', valor: 60000.0G]]]
         assertThrows(ErrorDevolucionExpediente) { servicio.validarExpediente(9L) }
-        bd.garantia = [codigo: 'A13', valor: 60000.0G]
+        bd.documentos << BdControles.doc(4L, 'RESPALDO_GARANTIA', 'VALIDADO') + [garantia: 'A13', valorGarantia: 59999.0G]
+        assertThrows(ErrorDevolucionExpediente) { servicio.validarExpediente(9L) }
+        bd.documentos[3].valorGarantia = 60000.0G
+        servicio.validarExpediente(9L)
+        // Se evaluó con prenda y después se validó también una hipoteca: la prenda sigue respaldada
+        bd.evaluacion = [detalle: [garantia: [codigo: 'A12', valor: 9000.0G]]]
+        bd.documentos << BdControles.doc(5L, 'RESPALDO_GARANTIA', 'VALIDADO') + [garantia: 'A12', valorGarantia: 9000.0G]
         servicio.validarExpediente(9L)
     }
 
@@ -298,6 +307,30 @@ class ControlesDecisionTest {
         bd.saldoReciente = 1500.0G; bd.cuotaReciente = 50.0G
         e = armar().entrada as MotorScoring.Entrada
         assertEquals([10500, 350], [e.pasivos as int, e.cuotaSfn as int])
+    }
+
+    @Test
+    void alNovarNoSeCuentaLaOperacionQueSeCancela() {
+        bd.buro += [deudaTotal: 9000.0G, cuotaMensualSfn: 300.0G]
+        bd.situacion += [totalPasivos: 8000.0G, gastosFinancieros: 280.0G]
+        bd.origen = [saldoCapital: 5000.0G, cuotaMensual: 240.0G]
+        def socio = new SocioRepositorio(bd).porId(7L)
+        def con = { Long origen -> evaluaciones.armarEntrada(9L, bd.solicitud, socio, origen).entrada as MotorScoring.Entrada }
+        assertEquals([9000, 300], [con(null).pasivos as int, con(null).cuotaSfn as int])
+        assertEquals([4000, 60], [con(31L).pasivos as int, con(31L).cuotaSfn as int])
+        // Una fuente que informa menos que la operación no la incluye: ahí no se resta
+        Map buro = bd.buro
+        bd.buro += [deudaTotal: 0.0G, cuotaMensualSfn: 0.0G]
+        bd.situacion += [totalPasivos: 4000.0G, gastosFinancieros: 100.0G]
+        assertEquals([4000, 100], [con(31L).pasivos as int, con(31L).cuotaSfn as int])
+        bd.buro = buro
+        bd.situacion += [totalPasivos: 8000.0G, gastosFinancieros: 280.0G]
+        // Nunca por debajo de los demás créditos propios
+        bd.saldoPropio = 4500.0G; bd.cuotaPropia = 90.0G
+        assertEquals([4500, 90], [con(31L).pasivos as int, con(31L).cuotaSfn as int])
+        // Desembolsada hace poco: las fuentes externas aún no la incluyen y no se resta
+        bd.origen = null
+        assertEquals([9000, 300], [con(31L).pasivos as int, con(31L).cuotaSfn as int])
     }
 
     @Test

@@ -522,8 +522,9 @@ class SolicitudServicio {
         // La garantía que contó en la decisión debe conservar su respaldo, salvo que el comité haya decidido sabiendo que lo perdió
         Map evaluada = ((bd.uno('SELECT detalle FROM tb_evaluacion WHERE id_solicitud = :id', [id: id])?.detalle ?: [:]) as Map).garantia as Map
         if (evaluada?.codigo in GARANTIAS_RESPALDADAS) {
-            Map vigente = repo.garantiaRespaldada(id)
-            boolean respaldada = vigente?.codigo == evaluada.codigo && (vigente.valor as BigDecimal) >= (evaluada.valor as BigDecimal)
+            // Se busca el mismo respaldo: que después se valide otro de mayor prelación no lo invalida
+            boolean respaldada = docs.any { it.tipo == 'RESPALDO_GARANTIA' && it.estado == 'VALIDADO' && it.garantia == evaluada.codigo &&
+                    (it.valorGarantia as BigDecimal) >= (evaluada.valor as BigDecimal) }
             if (!respaldada && !comiteDecidioTrasRechazo(id)) faltan << 'la garantía evaluada ya no tiene un respaldo validado'
         }
         faltan
@@ -743,7 +744,7 @@ class SolicitudServicio {
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
         boolean montoAlto = s.estado == 'APROBADA' && (!c || (!c.aceptadaSocio && !c.contratoFirmado && evaluaciones.excedeUmbral(id, s, c)))
         if (!zonaGris && !montoAlto) {
-            throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris o aprobados aún sin condiciones.')
+            throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris, los aprobados sin condiciones y las ofertas sin aceptar que superan el límite automático.')
         }
         String motivo = (d?.motivo as String)?.trim() ?: (zonaGris ? 'Dictamen de la matriz: sujeto a verificación.' : 'Monto alto: requiere fallo del comité.')
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_COMITE' WHERE id_solicitud = :id", [id: id])
@@ -767,12 +768,13 @@ class SolicitudServicio {
         if (!idEvaluacion) throw ErrorNegocio.conflicto('La solicitud no tiene evaluación del motor (SD-03).')
         BigDecimal monto = r.montoAprobado != null ? Montos.leer(r.montoAprobado, 'monto aprobado') : s.montoSolicitado as BigDecimal
         Integer plazo = r.plazo != null ? Montos.entero(r.plazo, 'plazo') : s.plazoMeses as Integer
+        Integer favor = Montos.entero(r.votosFavor, 'votos a favor', 99), contra = Montos.entero(r.votosContra, 'votos en contra', 99)   // NUMBER(2)
         if (dictamen == 'APROBADO') evaluaciones.validarAprobacion(id, s, monto, plazo)
         bd.insertar('tb_decision', [
             id_evaluacion: idEvaluacion, id_solicitud: id, instancia: 'COMITE', veredicto_maestro: dictamen,
             monto_aprobado: dictamen == 'APROBADO' ? monto : null, plazo: dictamen == 'APROBADO' ? plazo : null,
             cumple_politica: dictamen == 'APROBADO', cruce_score_monto: null, motivo: motivo.take(600), acta_comite: acta.take(120),
-            votos_favor: Montos.entero(r.votosFavor, 'votos a favor'), votos_contra: Montos.entero(r.votosContra, 'votos en contra'), id_usuario: UsuarioActual.idUsuario(),
+            votos_favor: favor, votos_contra: contra, id_usuario: UsuarioActual.idUsuario(),
             usuario_dec: UsuarioActual.usuario().take(120),
         ])
         if (dictamen == 'APROBADO') {

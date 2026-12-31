@@ -246,7 +246,7 @@ class CarteraServicio {
                 throw ErrorNegocio.regla('La fecha de compromiso no es válida (formato AAAA-MM-DD).')
             }
         }
-        BigDecimal montoCompromiso = Montos.leer(g.montoCompromiso?.toString()?.trim() ? g.montoCompromiso : null, 'monto del compromiso')
+        BigDecimal montoCompromiso = Montos.leer(g.montoCompromiso?.toString()?.trim() ? g.montoCompromiso : null, 'monto del compromiso', Montos.DECIMALES, false, 10)   // NUMBER(12,2)
         if (g.accion == 'ACUERDO_PAGO') {
             LocalDate hoy = LocalDate.now(ZoneId.of('America/Guayaquil'))
             if (!fechaCompromiso.isAfter(hoy)) {

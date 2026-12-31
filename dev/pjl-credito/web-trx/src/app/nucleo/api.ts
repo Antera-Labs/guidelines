@@ -113,10 +113,11 @@ export class Sesion {
   private readonly estado = signal<EstadoSesion | null>(leer());
   readonly actual = this.estado.asReadonly();
   readonly usuario = computed(() => this.estado()?.usuario ?? null);
-  readonly token = computed(() => {
+  /** Función y no `computed`: el vencimiento depende del reloj, que no avisa cambios. */
+  readonly token = (): string | null => {
     const s = this.estado();
     return s && s.expira > Date.now() ? s.token : null;
-  });
+  };
   /** Lo buscado en cada lista (ver `busqueda.ts`). Se borra al salir y al ingresar: no pasa a otra persona. */
   readonly busquedas = new Map<string, string>();
 

@@ -381,6 +381,22 @@ describe('expediente: decisión (etapa 4)', () => {
     expect(p.enviada('POST /decisiones/9/comite').cuerpo).toEqual({ motivo: 'Cuota alta' });
   });
 
+  it('Riesgos puede derivar por monto una oferta con condiciones y sin aceptar', async () => {
+    const oferta = {
+      idEtapa: 5,
+      idSubetapa: '5.1',
+      estado: 'APROBADA',
+      dictamen: 'APROBADO',
+      montoAprobado: 18000,
+      plazoAprobado: 24,
+      cuotaMensual: 900,
+      aceptadaSocio: false,
+      contratoFirmado: false,
+    };
+    const p = await abrir('RIESGO', oferta);
+    expect(p.texto).toContain('Derivar al comité (monto alto)');
+  });
+
   it('el fallo del comité exige motivo y acta', async () => {
     const p = await abrir(
       'COMITE',

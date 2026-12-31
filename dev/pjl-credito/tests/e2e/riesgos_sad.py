@@ -1118,10 +1118,11 @@ END;
         comprobar("Pago mayor que lo adeudado → 422 sin tocar la cuenta", st == 422 and estado_pago() == (saldo_0, pagos_0 + 3), f"{st} {estado_pago()}")
 
     # =========================================================== E. respaldo KISS GLM v15
-    def socio_libre() -> str:
-        return bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+    def socio_libre(sin_creditos: bool = False) -> str:
+        return bd.valor(f"""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                            WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
-                           AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+                           AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio
+                                             AND {"c.estado <> 'CANCELADO'" if sin_creditos else "c.dias_mora > 0"})""")
 
     # =========================================================== socio sin historial en el buró (ADR 0008)
     cedula_sb = socio_libre()
@@ -1209,7 +1210,8 @@ END;
               and float(monto_inicial) == limite and float(final) == limite - 1,
               f"HTTP={igual}/{inicial}/{menor}/{mayor}/{corto}, capital={monto_inicial}/{final}")
 
-    sid_nc, res = sin_buro(socio_libre(), 25, 50, 1, sueldo=220)
+    # Sin otras cuotas: el único límite que falla es la capacidad
+    sid_nc, res = sin_buro(socio_libre(sin_creditos=True), 25, 50, 1, sueldo=220)
     det = res.get("detalle") or {}
     comprobar("Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación",
               res.get("dictamen") == "RECHAZADO" and det.get("veredicto") == "RECHAZO POR CAPACIDAD" and res.get("pd") is None, f"{res.get('motivo')}")

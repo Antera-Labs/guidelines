@@ -261,7 +261,10 @@ def main() -> int:
     st, k = api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_principal)})
     comprobar("CU-1.2 KYC sin coincidencias → 200", st == 200 and k["resultado"] in ("APROBADO", "OBSERVADO"), f"{st} {k.get('resultado')}")
     codigos = subir_documentos(api, t["ASESOR"], sid)
-    comprobar("CU-1.3 documentos → 201", all(c == 201 for c in codigos), str(codigos))
+    # El inmueble declarado respalda el crédito solo con su avalúo cargado y validado
+    codigos.append(api.llamar("POST", f"/solicitudes/{sid}/documentos", t["ASESOR"], multipart={
+        "tipo": "RESPALDO_GARANTIA", "garantia": "A13", "valorGarantia": "95000", "archivo": ("avaluo.pdf", PDF, "application/pdf")})[0])
+    comprobar("CU-1.3 documentos y respaldo de la garantía → 201", all(c == 201 for c in codigos), str(codigos))
     exp = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1] or {}
     ruta_doc = f"/solicitudes/{sid}/documentos/{exp['documentos'][0]['idDocumento']}/revision"
     roles = {x: api.llamar("PUT", ruta_doc, t[x], {"resultado": "VALIDADO"})[0] for x in ("ASESOR", "ADMIN")}
@@ -269,7 +272,7 @@ def main() -> int:
     comprobar("CU-1.3 revisión de documentos: ASESOR y ADMIN → 403; rechazar sin observación → 422",
               set(roles.values()) == {403} and sin_motivo == 422, f"{roles} {sin_motivo}")
     codigos = revisar_documentos(api, t["ANALISTA"], sid)
-    comprobar("CU-1.3 el analista valida los documentos que cargó el asesor → 200", codigos == [200] * 3, str(codigos))
+    comprobar("CU-1.3 el analista valida los documentos que cargó el asesor → 200", codigos == [200] * 4, str(codigos))
     st, _ = api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
     comprobar("CU-2.1 datos internos → 200", st == 200, str(st))
     inicio = time.perf_counter()

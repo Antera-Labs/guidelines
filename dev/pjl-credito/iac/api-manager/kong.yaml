@@ -26,7 +26,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-autenticado]
+        tags: [acceso-autenticado, rol-autenticado]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -36,7 +36,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-autenticado]
+        tags: [acceso-autenticado, rol-autenticado]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -46,7 +46,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-autenticado]
+        tags: [acceso-autenticado, rol-autenticado]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
