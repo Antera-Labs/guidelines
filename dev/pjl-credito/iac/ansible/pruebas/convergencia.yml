@@ -1,6 +1,8 @@
 ---
 # Prueba local del rol en un contenedor desechable (conexión local): converge, verifica y comprueba idempotencia.
-# No toca ningún servidor. El firewall y la recarga del listener se omiten (no hay firewalld ni Oracle en el contenedor).
+# No toca ningún servidor. El reinicio del listener y la recarga del firewall se omiten (no hay firewalld ni Oracle en el
+# contenedor); «lsnrctl status» se sustituye por un guion que anuncia lo que dice listener.ora. Con
+#   -e prueba_escucha_en=0.0.0.0   el sustituto anuncia otra dirección y la corrida debe FALLAR.
 - name: Convergencia del rol oracle_endurecimiento
   hosts: localhost
   connection: local
@@ -11,9 +13,31 @@
     oracle_endurecimiento_grupo: root
     oracle_endurecimiento_wallet_root: /tmp/pjl-wallet
     red_kubernetes_cidr: 198.51.100.0/24
-    oracle_endurecimiento_gestionar_firewall: false
+    oracle_endurecimiento_recargar_firewall: false
+    oracle_endurecimiento_firewalld_zonas: /tmp/pjl-firewalld
+    prueba_escucha_en: ""
     oracle_endurecimiento_recargar_listener: false
     oracle_endurecimiento_ip_escucha: 10.20.30.40
+  pre_tasks:
+    - name: Carpetas del sustituto
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: ["{{ oracle_home }}/bin", "{{ oracle_home }}/network/admin", /tmp/pjl-firewalld]
+    - name: Sustituto de lsnrctl
+      ansible.builtin.copy:
+        dest: "{{ oracle_home }}/bin/lsnrctl"
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          echo "Listening Endpoints Summary..."
+          sed -n 's/.*(PROTOCOL = \([A-Z]*\))(HOST = \([^)]*\))(PORT = \([0-9]*\)).*/\1 \2 \3/p' "{{ oracle_home }}/network/admin/listener.ora" |
+          while read -r protocolo host puerto; do
+            otra="{{ prueba_escucha_en }}"
+            echo "  (DESCRIPTION=(ADDRESS=(PROTOCOL=$(echo "$protocolo" | tr A-Z a-z))(HOST=${otra:-$host})(PORT=$puerto)))"
+          done
+          echo "The command completed successfully"
   roles:
     - role: oracle_endurecimiento
   post_tasks:
@@ -25,6 +49,10 @@
       ansible.builtin.stat:
         path: /tmp/pjl-wallet/tde
       register: wallet
+    - name: Leer la zona del firewall
+      ansible.builtin.slurp:
+        src: /tmp/pjl-firewalld/pjl-oracle.xml
+      register: zona
     - name: Verificar el resultado
       ansible.builtin.assert:
         that:
@@ -32,4 +60,7 @@
           - "'SQLNET.CRYPTO_CHECKSUM_SERVER = REQUIRED' in (sqlnet.content | b64decode)"
           - wallet.stat.isdir and wallet.stat.mode == '0700'
           - "'(HOST = 10.20.30.40)(PORT = 1521)' in lookup('ansible.builtin.file', '/tmp/pjl-oracle-home/network/admin/listener.ora')"
+          - "'DESCRIPTION_LIST' in lookup('ansible.builtin.file', '/tmp/pjl-oracle-home/network/admin/listener.ora')"
+          - "'<source address=\"198.51.100.0/24\"/>' in (zona.content | b64decode)"
+          - "'<port protocol=\"tcp\" port=\"1521\"/>' in (zona.content | b64decode)"
         quiet: true

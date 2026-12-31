@@ -1,0 +1,18 @@
+# Generado por Ansible (rol oracle_endurecimiento): el archivo completo; los cambios a mano se pierden.
+LISTENER =
+  (DESCRIPTION_LIST =
+    (DESCRIPTION =
+{% if oracle_endurecimiento_tcp_habilitado | bool %}
+      (ADDRESS = (PROTOCOL = TCP)(HOST = {{ oracle_endurecimiento_ip_escucha }})(PORT = {{ oracle_endurecimiento_puerto }}))
+{% endif %}
+{% if oracle_endurecimiento_puerto_tcps | string | length > 0 %}
+      (ADDRESS = (PROTOCOL = TCPS)(HOST = {{ oracle_endurecimiento_ip_escucha }})(PORT = {{ oracle_endurecimiento_puerto_tcps }}))
+{% endif %}
+    )
+  )
+{% if oracle_endurecimiento_puerto_tcps | string | length > 0 %}
+
+SSL_CLIENT_AUTHENTICATION = FALSE
+WALLET_LOCATION =
+  (SOURCE = (METHOD = FILE)(METHOD_DATA = (DIRECTORY = {{ oracle_endurecimiento_tcps_wallet }})))
+{% endif %}
