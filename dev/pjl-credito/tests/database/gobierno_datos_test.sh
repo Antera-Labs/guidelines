@@ -34,6 +34,9 @@ echo '== AL-30: integridad de persistencia del consentimiento =='
 run_sql "$(cat tests/database/consentimiento_integridad.sql)"
 echo '== Dinero pedido al core: neto acreditado y pagos reservados =='
 run_sql "$(cat tests/database/operaciones_core.sql)"
+echo '== Mora, novación y monitoreo simultáneo con un pago =='
+run_sql "$(cat tests/database/mora_y_novacion.sql)"
+bash tests/database/monitoreo_concurrente_test.sh "$C"
 echo '== AL-31: validación y ciclo de migración de auditoría =='
 # Fila sintética persistente, sin datos personales (sólo en esta base desechable).
 run_sql "INSERT INTO tb_auditoria (usuario,accion,entidad,detalle) VALUES ('prueba_dba','AL31_PRUEBA','TB_AUDITORIA','sintético');

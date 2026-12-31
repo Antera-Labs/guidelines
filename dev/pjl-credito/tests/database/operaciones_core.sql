@@ -62,7 +62,6 @@ BEGIN
    WHERE NOT EXISTS (SELECT 1 FROM tb_credito k WHERE k.id_solicitud = s.id_solicitud);
   exige(v_origen IS NOT NULL AND v_otro IS NOT NULL AND v_sol < v_sol2, 'datos de prueba disponibles');
   novacion(v_sol, v_origen);
-  novacion(v_sol2, v_origen);
 
   -- Un pago pedido al core impide calcular el neto de la novación
   INSERT INTO int_operacion_core (clave_idempotencia, tipo, id_credito, cuenta, monto, actor)
@@ -86,7 +85,8 @@ BEGIN
     FROM tb_condicion_credito WHERE id_solicitud = v_sol;
   INSERT INTO int_operacion_core (clave_idempotencia, tipo, id_solicitud, cuenta, monto, tasa_desgravamen, actor)
   VALUES ('ACR-SOL-PRUEBA', 'ACREDITACION', v_sol, '123456789', v_ayer, v_tasa, 'prueba');
-  exige(codigo(neto(v_sol2, v_hoy)) = -20021, 'otra solicitud no puede cancelar el mismo origen a la vez');
+  exige(codigo('UPDATE tb_solicitud_credito SET estado = ''APROBADA'', tipo_operacion = ''NOVACION'', id_credito_origen = ' || v_origen ||
+               ' WHERE id_solicitud = ' || v_sol2 || ';') = -1, 'otra solicitud no puede cancelar el mismo origen a la vez');
   exige(codigo('pkg_credito.registrar_pago(' || v_origen || ', 1, ''VENTANILLA'', ''X'', ''prueba'', x);') = -20021,
         'el origen no admite pagos mientras se acredita');
   exige(codigo('pkg_credito.desembolsar(' || v_sol || ', ''123456789'', ''prueba'', x, NULL, ''S'');') = -20021,
@@ -101,6 +101,7 @@ BEGIN
   SELECT k.valor_desgravamen, c.monto_aprobado INTO n, v_monto FROM tb_credito k JOIN tb_condicion_credito c ON c.id_solicitud = k.id_solicitud
    WHERE k.id_credito = v_credito;
   exige(n = ROUND(v_monto * v_tasa, 2), 'el desgravamen usa la tasa con que se pidió la acreditación, aunque haya cambiado');
+  novacion(v_sol2, v_origen);
   exige(codigo(neto(v_sol2, v_hoy)) = -20021, 'un origen ya cancelado no se vuelve a novar');
 
   -- Lo debitado en el core queda reservado: otro pago no puede impedir que se registre
