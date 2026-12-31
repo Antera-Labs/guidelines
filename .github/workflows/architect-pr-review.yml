@@ -4,7 +4,10 @@ name: Architect PR Review
 # Seguridad y privacidad:
 # - No hace checkout ni ejecuta código del PR (cero riesgo de ejecución arbitraria).
 # - Nunca coloca secretos en URLs, logs ni comentarios (GEMINI_API_KEY va por header x-goog-api-key).
-# - Bloquea y redacta cualquier posible secreto/archivo sensible antes de llamar a Gemini.
+# - Detecta y redacta patrones conocidos de secretos (llaves PEM, tokens GitHub/Google/AWS, JWT,
+#   contraseñas explícitas) y PII (cédulas, correos, teléfonos) antes de recortar o llamar a Gemini.
+# - Para Jira (AL-*), verifica únicamente si la clave existe sin publicar títulos ni estados en el
+#   repositorio público ni enviarlos a Gemini (ISO 27002 5.14 y 8.12).
 # - Nunca auto-aprueba ni ejecuta merge: opera en modo asesor (COMMENT) usando únicamente
 #   GITHUB_TOKEN (sin PAT personal en Secrets) para evitar riesgos de impersonación o prompt injection.
 #   La aprobación oficial (APPROVED) permanece siempre bajo control humano del Arquitecto.
@@ -168,14 +171,34 @@ jobs:
               { label: 'Clave API Google/Gemini', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
               { label: 'Clave AWS', re: /\bAKIA[0-9A-Z]{16}\b/g },
               { label: 'JWT hardcodeado', re: /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/g },
+              { label: 'Contraseña explícita', re: /\b(?:password|passwd|clave_prod|api_secret|client_secret)\s*[:=]\s*["'][^"'\r\n]{6,}["']/gi },
+            ];
+            const piiPatterns = [
+              { label: 'Correo', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
+              { label: 'Teléfono', re: /(?:\+593[\s-]?9\d{8}|\b09\d{8}\b)/g },
+              { label: 'Cédula', re: /\b(?:0[1-9]|1\d|2[0-4]|30)[0-5]\d{7}\b/g },
             ];
 
-            function redactSecrets(text) {
+            function redactSensitive(text) {
               let out = String(text || '');
               for (const p of secretPatterns) {
                 out = out.replace(p.re, `[REDACTED:${p.label}]`);
               }
+              for (const p of piiPatterns) {
+                out = out.replace(p.re, `[REDACTED:${p.label}]`);
+              }
               return out;
+            }
+
+            // Neutraliza menciones, imágenes y enlaces en salidas generadas por IA (OWASP A05:2025)
+            function sanitizeAiText(text, maxLen = 1200) {
+              return String(text || '')
+                .replace(/!\[([^\]]*)\]\([^)]*\)/g, '[imagen omitida: $1]')
+                .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/gi, '$1')
+                .replace(/https?:\/\/[^\s)>\]]+/gi, '[enlace omitido]')
+                .replace(/(^|[\s(])@([A-Za-z0-9_-]+)/g, '$1`@ $2`')
+                .slice(0, maxLen)
+                .trim();
             }
 
             for (const f of files) {
@@ -194,26 +217,28 @@ jobs:
               }
             }
 
-            // 4. Trazabilidad Jira (AL-*)
+            // 4. Trazabilidad Jira (AL-*): solo verifica existencia de la clave, sin exponer título ni estado en público (ISO 27002 5.14 y 8.12)
             const jiraText = `${pr.title || ''} ${headRef} ${pr.body || ''}`;
             const jiraKeys = [...new Set(jiraText.match(/\bAL-\d+\b/g) || [])];
-            const jiraSummaries = [];
+            const jiraChecks = [];
 
             if (isSameRepo && jiraKeys.length > 0 && process.env.JIRA_EMAIL && process.env.JIRA_API_TOKEN) {
               const auth = Buffer.from(`${process.env.JIRA_EMAIL}:${process.env.JIRA_API_TOKEN}`).toString('base64');
               for (const key of jiraKeys.slice(0, 5)) {
                 try {
-                  const res = await fetch(`${process.env.JIRA_BASE_URL}/rest/api/3/issue/${encodeURIComponent(key)}?fields=summary,status`, {
+                  const res = await fetch(`${process.env.JIRA_BASE_URL}/rest/api/3/issue/${encodeURIComponent(key)}?fields=key`, {
                     headers: { Authorization: `Basic ${auth}`, Accept: 'application/json' },
                   });
                   if (res.ok) {
-                    const data = await res.json();
-                    jiraSummaries.push(`- **${key}** (${data.fields?.status?.name || 'N/A'}): ${data.fields?.summary || ''}`);
+                    jiraChecks.push(`- **${key}:** existe en Jira`);
+                  } else if (res.status === 404) {
+                    jiraChecks.push(`- **${key}:** no encontrado en Jira`);
+                    warnings.push(`El ticket Jira \`${key}\` no existe o no es accesible.`);
                   } else {
-                    warnings.push(`No se pudo consultar el ticket Jira \`${key}\` (HTTP ${res.status}).`);
+                    warnings.push(`No se pudo verificar la existencia del ticket Jira \`${key}\` (HTTP ${res.status}).`);
                   }
                 } catch {
-                  warnings.push(`Error de red al consultar el ticket Jira \`${key}\`.`);
+                  warnings.push(`Error de red al verificar el ticket Jira \`${key}\`.`);
                 }
               }
             } else if (jiraKeys.length > 0 && (!process.env.JIRA_EMAIL || !process.env.JIRA_API_TOKEN)) {
@@ -253,7 +278,7 @@ jobs:
             if (isSameRepo && process.env.GEMINI_API_KEY && !hasSecretFinding) {
               const diffSnippet = files
                 .filter((f) => !isSensitivePath(f.filename))
-                .map((f) => `### ${f.filename} (+${f.additions}/-${f.deletions})\n${redactSecrets((f.patch || '').slice(0, 3500))}`)
+                .map((f) => `### ${f.filename} (+${f.additions}/-${f.deletions})\n${redactSensitive(f.patch || '').slice(0, 3500)}`)
                 .join('\n\n')
                 .slice(0, 30000);
 
@@ -279,10 +304,10 @@ jobs:
               ].join('\n');
 
               const userPayload = [
-                `PR #${prNumber}: ${redactSecrets(pr.title)}`,
+                `PR #${prNumber}: ${redactSensitive(pr.title)}`,
                 `Rama: ${headRef} -> ${baseRef}`,
                 `Archivos (${files.length}): ${files.map((f) => `${f.filename} (+${f.additions}/-${f.deletions})`).join(', ')}`,
-                `Jira:\n${jiraSummaries.join('\n') || jiraKeys.join(', ') || 'Ninguno'}`,
+                `Claves Jira referenciadas en el PR: ${jiraKeys.join(', ') || 'Ninguna'}`,
                 '',
                 'DIFF (sanitizado):',
                 diffSnippet,
@@ -310,20 +335,20 @@ jobs:
                   const parsed = JSON.parse(raw);
                   aiBlocking = Boolean(parsed.blocking);
                   aiReview = {
-                    resumen: String(parsed.resumen || parsed.summary || '').slice(0, 1200),
-                    arquitectura: String(parsed.arquitectura || '').slice(0, 1200),
-                    seguridadCumplimiento: String(parsed.seguridadCumplimiento || '').slice(0, 1200),
-                    trazabilidadJira: String(parsed.trazabilidadJira || '').slice(0, 1200),
+                    resumen: sanitizeAiText(parsed.resumen || parsed.summary || '', 1200),
+                    arquitectura: sanitizeAiText(parsed.arquitectura || '', 1200),
+                    seguridadCumplimiento: sanitizeAiText(parsed.seguridadCumplimiento || '', 1200),
+                    trazabilidadJira: sanitizeAiText(parsed.trazabilidadJira || '', 1200),
                   };
                   if (Array.isArray(parsed.hallazgosBloqueantes)) {
                     for (const item of parsed.hallazgosBloqueantes.slice(0, 15)) {
-                      const clean = String(item || '').slice(0, 400);
+                      const clean = sanitizeAiText(item, 400);
                       if (clean) findings.push(clean);
                     }
                   }
                   if (Array.isArray(parsed.notasMenores)) {
                     for (const item of parsed.notasMenores.slice(0, 15)) {
-                      const clean = String(item || '').slice(0, 400);
+                      const clean = sanitizeAiText(item, 400);
                       if (clean) warnings.push(clean);
                     }
                   }
@@ -374,9 +399,10 @@ jobs:
               if (aiReview.seguridadCumplimiento) detalles.push(`- **Seguridad y cumplimiento (OWASP / LOPDP / SEPS):** ${aiReview.seguridadCumplimiento}`);
               if (aiReview.trazabilidadJira) detalles.push(`- **Trazabilidad Jira:** ${aiReview.trazabilidadJira}`);
               if (detalles.length > 0) bodyLines.push('### Evaluación Técnica', ...detalles, '');
+              bodyLines.push('> *Nota: esta evaluación fue generada automáticamente por IA (Gemini) como apoyo y puede contener errores; la decisión final corresponde a la revisión humana del Arquitecto.*', '');
             }
-            if (jiraSummaries.length > 0) {
-              bodyLines.push('### Tickets consultados en Jira', ...jiraSummaries, '');
+            if (jiraChecks.length > 0) {
+              bodyLines.push('### Verificación de claves Jira', ...jiraChecks, '');
             }
             if (findings.length > 0) {
               bodyLines.push('### Hallazgos bloqueantes', ...findings.map((f) => `- ❌ ${f}`), '');
