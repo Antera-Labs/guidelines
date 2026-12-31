@@ -85,6 +85,35 @@ describe('crédito en cartera', () => {
     expect(p.texto).toContain('Ese comprobante ya respalda otro pago.');
   });
 
+  it('tras una respuesta dudosa bloquea los datos y no envía dos veces', async () => {
+    const POST = 'POST /cartera/7/pagos';
+    const p = await Pantalla.abrir('/cartera/7', 'OPERACIONES', {
+      'GET /cartera/7': credito(),
+      [POST]: fallo(503),
+    });
+    const fijos = () =>
+      ['#monto-pago', '#comprobante'].map((s) => p.uno<HTMLInputElement>(s).readOnly);
+    await p.llenar('comprobante', 'V-001');
+    const form = p.uno('#comprobante').closest('form')!;
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await p.reposo();
+    expect(p.veces(POST)).toBe(1);
+    expect(fijos()).toEqual([true, true]);
+    expect(p.texto).toContain('No sabemos si el pago quedó registrado');
+    const primera = p.enviada(POST).cuerpo.clave;
+
+    p.respuestas[POST] = fallo(422, 'El pago supera lo adeudado.');
+    await p.pulsar('Registrar pago');
+    expect(p.enviada(POST).cuerpo.clave).toBe(primera);
+    expect(fijos()).toEqual([false, false]); // rechazado: ya se puede corregir
+
+    p.respuestas[POST] = {};
+    await p.llenar('comprobante', 'V-002');
+    await p.pulsar('Registrar pago');
+    expect(p.enviada(POST).cuerpo.clave).not.toBe(primera);
+  });
+
   it('el gestor propone el recaudo de su caso; no registra pagos', async () => {
     const POST = 'POST /cartera/7/recaudos';
     const asignada = { idGestion: 3, estado: 'ASIGNADA', gestor: 'Gestor' };

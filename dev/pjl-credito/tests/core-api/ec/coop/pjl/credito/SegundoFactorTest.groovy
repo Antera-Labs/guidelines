@@ -87,6 +87,21 @@ class SegundoFactorTest {
     }
 
     @Test
+    void unaConfirmacionFallidaGastaElReto() {
+        Map buena = confirmar('PAGO', 5, 112)
+        exige(1L, 'PAGO', 5L, 112.00G, [idReto: buena.idReto, asercion: [:]])
+        exige(1L, 'PAGO', 5L, 112.00G, buena)
+    }
+
+    @Test
+    void siCambiaLaOfertaHayQueConfirmarDeNuevo() {
+        Map f = confirmar('ACEPTACION', 9, 5000)
+        env.estadoUsuario.versionOferta = 2
+        exige(1L, 'ACEPTACION', 9L, 5000.00G, f)
+        servicio.exigir(1L, 'ACEPTACION', 9L, 5000.00G, confirmar('ACEPTACION', 9, 5000))
+    }
+
+    @Test
     void conCredencialSiempreSeExigeYSinEllaDependeDelEntorno() {
         exige(1L, 'PAGO', 5L, 112.00G, null)
         env.creds.clear()
@@ -95,7 +110,8 @@ class SegundoFactorTest {
         exige(1L, 'PAGO', 5L, 112.00G, null, nuevo('true'))
         nuevo('false', 'produccion').exigir(1L, 'PAGO', 5L, 112.00G, null)   // no lanza
         assertThrows(IllegalStateException) { nuevo('quizas') }
-        assertEquals(422, assertThrows(ErrorNegocio) { servicio.opciones(1L, [operacion: 'PAGO', referencia: 5, monto: 112]) }.estado.value())
+        def e = assertThrows(ErrorNegocio) { servicio.opciones(1L, [operacion: 'PAGO', referencia: 5, monto: 112]) }
+        assertEquals([403, 'SEGUNDO_FACTOR_REQUERIDO'], [e.estado.value(), e.codigo])
     }
 
     @Test

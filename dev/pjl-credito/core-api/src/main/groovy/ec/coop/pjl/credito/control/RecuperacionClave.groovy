@@ -199,7 +199,7 @@ class RecuperacionClaveServicio {
         exigirIp(ip)
         Map r = vigente(token, DESBLOQUEO)
         if (!r || !marcarUsado(r)) {
-            bloqueo?.falloDesde(ENLACE + ip)
+            bloqueo?.falloDesde(ENLACE + (ip ?: '-'))
             throw enlaceVencido()
         }
         bd.ejecutar('UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [id: r.idUsuario])
@@ -250,7 +250,7 @@ class RecuperacionClaveServicio {
 
     /** Deja el motivo en la bitácora, sin el token ni su hash. A quien lo intenta se le responde siempre lo mismo. */
     private void auditarRechazo(String token, String ip) {
-        bloqueo?.falloDesde(ENLACE + ip)
+        bloqueo?.falloDesde(ENLACE + (ip ?: '-'))
         Map r = bienFormado(token) ? bd.uno('''SELECT r.usado, u.id_usuario, u.usuario, u.activo
                     FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario
                    WHERE r.hash_token = :h''', [h: sha256(token)]) : null

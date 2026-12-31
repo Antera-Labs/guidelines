@@ -39,6 +39,8 @@ class MotorNanocredito {
     /** Evaluación sin PD determinada: distingue en Oracle las filas cuyos indicadores de riesgo no existen. */
     static final String MODELO_SIN_PD = 'nano-digital-v2-sin-pd'
     static final String MOTIVO_SIN_PD = 'El buró no tiene historial del socio: la PD no se puede determinar y el caso requiere verificación manual.'
+    /** Único rechazo del nanocrédito que depende del puntaje: el comité puede aprobarlo si el socio lo impugna. */
+    static final String RECHAZO_PUNTAJE = 'RECHAZO POR PUNTAJE'
     static final double PESO_INTERNA = 0.60d, PESO_BURO = 0.40d
     /** Módulo v2, dimensión «Buró externo»: −5 puntos con más de 3 consultas en los últimos 30 días. */
     static final int MAX_CONSULTAS_30D = 3, PENALIZACION_CONSULTAS = 5
@@ -81,18 +83,20 @@ class MotorNanocredito {
     /** CU-4.2 y CU-4.3 conservan el límite evaluado y comprueban el plazo y la cuota de la oferta. */
     static void validarOferta(Map ev, MotorScoring.Entrada e, Map producto, BigDecimal tasa) {
         Map det = ev.detalle as Map
-        boolean sinPd = ev.modelo == MODELO_SIN_PD
-        BigDecimal limite = (sinPd ? det?.cupo?.flujo : det?.cupo?.final) as BigDecimal
-        if (limite == null || limite <= 0) throw ErrorNegocio.regla('No hay capacidad por flujo acreditada para el Nanocrédito.')
+        // Sin nivel decide el comité y el tope es el flujo: sin historial en el buró, o un rechazo por puntaje que el socio impugnó
+        boolean porPuntaje = det?.veredicto == RECHAZO_PUNTAJE
+        boolean sinNivel = ev.modelo == MODELO_SIN_PD || porPuntaje
+        BigDecimal limite = (sinNivel ? det?.cupo?.flujo : det?.cupo?.final) as BigDecimal
+        if (!porPuntaje && (limite == null || limite <= 0)) throw ErrorNegocio.regla('No hay capacidad por flujo acreditada para el Nanocrédito.')
 
         Map p = parametros(producto)
         List<Map> niveles = p.niveles as List<Map>
-        if (!sinPd) {
+        if (!sinNivel) {
             niveles = niveles.findAll { it.nivel == det.puntaje?.nivel }
             if (!niveles || e.plazo > (det.cupo.plazoNivel as int)) throw ErrorNegocio.regla('El plazo excede el permitido por el nivel evaluado.')
         }
         BigDecimal actual = niveles.collect { porFlujo(e.ingresos, tasa, e.plazo, it) }.max()
-        limite = limite.min(actual)
+        limite = porPuntaje ? actual : limite.min(actual)
         if (e.monto > limite) throw ErrorNegocio.regla("El Nanocrédito admite hasta USD ${limite} por flujo y cupo al plazo indicado.")
 
         if (cuotaFrancesa(e.monto, tasa, e.plazo) > topesDeCuota(e, p.filtros as Map).values().min()) {
@@ -179,7 +183,7 @@ class MotorNanocredito {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
             motivo = "No cumple la elegibilidad del Nanocrédito: ${fallidos.join(', ')}.".toString()
         } else if (!nivel && !sinBuro) {
-            dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR PUNTAJE'
+            dictamen = 'RECHAZADO'; veredicto = RECHAZO_PUNTAJE
             motivo = "Puntaje ${puntaje} bajo el corte mínimo de ${p.puntaje_corte}.".toString()
         } else if (cupo < montoMin) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR CAPACIDAD'

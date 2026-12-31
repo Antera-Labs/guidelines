@@ -19,7 +19,7 @@ import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
 import { ErrorOperacion } from '../componentes/ErrorOperacion';
 import { FirmarAutorizacion } from '../componentes/TextosLegales';
 import { dinero, fechaHora, pct } from '../formato';
-import { RevisionDeRechazo } from './Derechos';
+import { RevisionDeRechazo, type Impugnacion } from './Derechos';
 
 interface Evento {
   idHistorial: number;
@@ -52,6 +52,8 @@ type Detalle = SolicitudResumen & {
   documentos: { tipo: string; nombreArchivo: string; estado?: string }[];
   kyc: { resultado: string } | null;
   lineaTiempo: Evento[];
+  /** Si el rechazo admite la revisión de una persona, y la que ya se pidió. */
+  impugnacion?: Impugnacion;
 };
 
 const DOCS = [
@@ -378,7 +380,7 @@ function PasoSiguiente({
           t="Tu solicitud no fue aprobada"
           d="Tu asesor te contactará para revisar alternativas, como un monto o un plazo diferente."
         />
-        <RevisionDeRechazo idSolicitud={s.idSolicitud} />
+        <RevisionDeRechazo idSolicitud={s.idSolicitud} impugnacion={s.impugnacion} />
       </>
     );
   if (s.estado === 'SUSPENDIDA')

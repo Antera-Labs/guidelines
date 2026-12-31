@@ -581,6 +581,17 @@ class MotorScoringTest {
     }
 
     @Test
+    void nanoUnRechazoPorPuntajeQueElComiteApruebaSeLimitaPorElFlujo() {
+        Map producto = producto25(), ev = nano.evaluar(cargaAlta(), producto)
+        ev.detalle.veredicto = MotorNanocredito.RECHAZO_PUNTAJE
+        ev.detalle.cupo.final = 0.0G
+        assertTrue(motor.condiciones(ev, cargaAlta(monto: 60.0G, plazo: 3), producto, []).cuota > 0)
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, cargaAlta(monto: 500.0G, plazo: 1), producto, []) }
+        ev.detalle.veredicto = 'RECHAZO POR ELEGIBILIDAD'
+        assertThrows(ErrorNegocio) { motor.condiciones(ev, cargaAlta(monto: 60.0G, plazo: 3), producto, []) }
+    }
+
+    @Test
     void soloLosFallosTransitoriosSeReintentanSinLimite() {
         [new org.springframework.dao.CannotAcquireLockException('bloqueo'), new org.springframework.dao.QueryTimeoutException('lento'),
          new org.springframework.dao.DataAccessResourceFailureException('Oracle caído'), new org.springframework.dao.RecoverableDataAccessException('reconectar'),

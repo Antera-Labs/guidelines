@@ -90,6 +90,7 @@ class SolicitudServicio {
     @Autowired(required = false) Antivirus antivirus
     @Autowired(required = false) PlatformTransactionManager txManager
     @Autowired DesembolsoServicio desembolsos
+    @Autowired(required = false) DerechosTitularServicio derechos
     @Autowired SegundoFactorServicio segundoFactor
     /** Solicitudes activas a la vez por socio. Valor inicial, no institucional. */
     @Value('${pjl.solicitudes.max-activas:3}') int maxActivas = 3
@@ -154,6 +155,7 @@ class SolicitudServicio {
         if (kyc?.motivoRevision && UsuarioActual.rol() == 'CUMPLIMIENTO') e.motivoRevision = kyc.motivoRevision
         Map devolucion = devolucionVigente(e.lineaTiempo as List<Map>)
         if (devolucion) e.devolucionExpediente = devolucion
+        if (derechos) e.putAll(derechos.paraExpediente(id, e.idSocio as Long))
         e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
     }
 
@@ -592,6 +594,7 @@ class SolicitudServicio {
         if (resultado == 'DESCARTADA') {
             bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_PROCESO' WHERE id_solicitud = :id", [id: id])
             bd.avanzarEtapa(id, '1.2', 'Revisión completada', 'Para continuar, repite la verificación de identidad.', 'Sistema')
+            if (socios.autorizacionRevocada(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, id, '1.2')
         } else {
             cerrar(id, 'RECHAZADO')
             bd.avanzarEtapa(id, '1.2', 'Solicitud no aprobada', 'La solicitud no puede continuar.', 'Sistema')
@@ -672,8 +675,8 @@ class SolicitudServicio {
      * CU-1.3. El respaldo de garantía puede traer la garantía que sustenta («extend» del SAD): código del módulo v15 (A11
      * garante personal, A12 prenda, A13 hipoteca) y valor o cobertura. Solo lo registra el personal de la cooperativa y
      * solo cuenta en el colateral cuando otra persona valida el documento ({@link #revisarDocumento}).
+     * El archivo se revisa antes de abrir la transacción: el antivirus no retiene la solicitud ni una conexión.
      */
-    @Transactional
     List<Map> registrarDocumento(Long id, String tipo, MultipartFile archivo, String garantia = null, BigDecimal valorGarantia = null) {
         if (!(tipo in TIPOS_DOCUMENTO)) throw ErrorNegocio.regla('Tipo de documento no válido.')
         if (UsuarioActual.rol() == 'SOCIO' && !(tipo in DOCUMENTOS_DEL_SOCIO)) {
@@ -682,6 +685,17 @@ class SolicitudServicio {
         if (!archivo || archivo.empty) throw ErrorNegocio.regla('Adjunta un archivo.')
         String mime = archivo.contentType ?: 'application/octet-stream'
         if (!(mime in MIME_PERMITIDOS)) throw ErrorNegocio.regla('Formato no permitido. Usa PDF, JPG, PNG o WEBP.')
+        byte[] bytes = archivo.bytes
+        if (tipoReal(bytes) != mime) throw archivoNoValido('El contenido del archivo no corresponde a su formato. Usa un PDF, JPG, PNG o WEBP.')
+        String amenaza = antivirus?.amenaza(bytes)
+        if (amenaza) {
+            log.warn('Solicitud {}: el antivirus rechazó un documento {} ({})', id, tipo, amenaza)
+            throw archivoNoValido('El archivo no pasó la revisión de seguridad. Usa otro.')
+        }
+        enTransaccion { guardarDocumento(id, tipo, archivo.originalFilename, bytes, mime, garantia, valorGarantia) }
+    }
+
+    private List<Map> guardarDocumento(Long id, String tipo, String original, byte[] bytes, String mime, String garantia, BigDecimal valorGarantia) {
         Map s = repo.bloquear(id)
         exigirSinSuspender(s)
         // Un crédito ya desembolsado sin contrato o pagaré cargados los recibe antes de legalizarlo
@@ -700,18 +714,11 @@ class SolicitudServicio {
             }
         }
         Map socio = socios.porId(s.idSocio as Long)
-        byte[] bytes = archivo.bytes
-        if (tipoReal(bytes) != mime) throw archivoNoValido('El contenido del archivo no corresponde a su formato. Usa un PDF, JPG, PNG o WEBP.')
-        String amenaza = antivirus?.amenaza(bytes)
-        if (amenaza) {
-            log.warn('Solicitud {}: el antivirus rechazó un documento {} ({})', id, tipo, amenaza)
-            throw archivoNoValido('El archivo no pasó la revisión de seguridad. Usa otro.')
-        }
         String ext = EXTENSION[mime]
         String nombre = "${tipo.toLowerCase().replace('_', '-')}-${System.currentTimeMillis()}.${ext}"
         String uri = nube.guardarDocumento(socio.cedula as String, id, nombre, bytes, mime)
         bd.insertar('tb_documento', [
-            id_solicitud : id, tipo: tipo, nombre_archivo: nombreSeguro(archivo.originalFilename, nombre, ext),
+            id_solicitud : id, tipo: tipo, nombre_archivo: nombreSeguro(original, nombre, ext),
             tipo_mime    : mime, tamano_bytes: bytes.length, uri_expediente: uri,
             hash_sha256  : MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString(),
             cargado_por  : UsuarioActual.usuario().take(40), garantia: garantia ?: null, valor_garantia: valorGarantia,
@@ -1150,7 +1157,10 @@ class SolicitudServicio {
     private Map guardarOferta(Long id, Map a) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
+        separacion.exigirOtraPersona(id, [SeparacionFunciones.FALLO], 'definir las condiciones')
         separacion.exigirSinInteres(id, true)
+        separacion.exigirCedulasAjenas([a?.detalleGarantia])      // el garante que se nombra ahora todavía no está guardado
+        exigirAutorizacion(s)
         Map decision = decisionFinal(id)
         if (decision?.veredictoMaestro != 'APROBADO') {
             throw ErrorNegocio.conflicto('El caso está en zona gris: las condiciones se definen solo después del fallo aprobatorio del comité.')
@@ -1198,8 +1208,13 @@ class SolicitudServicio {
         }
     }
 
+    private void exigirAutorizacion(Map s) {
+        if (socios && !socios.autorizacionVigente(s.idSocio as Long)) throw ErrorNegocio.sinConsentimiento()
+    }
+
     /** Antes de aceptar o desembolsar: la oferta no pasa del dictamen final y el socio todavía supera los filtros. */
     private void comprobarOferta(Long id, Map s, Map c, Long origen) {
+        exigirAutorizacion(s)
         Map d = decisionFinal(id)
         boolean excede = (d?.montoAprobado != null && (c.montoAprobado as BigDecimal) > (d.montoAprobado as BigDecimal)) ||
                 (d?.plazo != null && (c.plazoMeses as Integer) > (d.plazo as Integer))
@@ -1212,6 +1227,7 @@ class SolicitudServicio {
     /** POST /movil/solicitudes/{id}/aceptacion: el socio acepta la oferta desde la app mientras operaciones valida el expediente. */
     Map aceptarOferta(Long id, Long idSocio, Integer version, Map confirmacion = null) {
         if (version == null) throw ErrorNegocio.regla('Indica la versión de la oferta que deseas aceptar.')
+        exigirSinSuspender(bd.uno('SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id]))       // antes de gastar la biometría o consultar a las fuentes
         // El monto confirmado es el de esta versión: si cambia, cambia la versión y el registro la vuelve a comprobar bajo bloqueo
         Map oferta = ofertaVigente(id, version)
         segundoFactor.exigir(idSocio, SegundoFactorServicio.ACEPTACION, id, oferta.montoAprobado as BigDecimal, confirmacion)

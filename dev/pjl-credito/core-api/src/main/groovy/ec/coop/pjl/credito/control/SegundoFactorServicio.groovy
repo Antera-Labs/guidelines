@@ -27,6 +27,7 @@ class SegundoFactorServicio {
 
     static final String PAGO = 'PAGO'
     static final String ACEPTACION = 'ACEPTACION'
+    private static final String SIN_BIOMETRIA = 'Para esta operación, activa primero la biometría de tu dispositivo.'
 
     private final Bd bd
     private final BiometriaWebAuthnServicio biometria
@@ -53,6 +54,7 @@ class SegundoFactorServicio {
         Long referencia = Montos.identificador(datos.referencia, 'referencia')
         BigDecimal monto = Montos.leer(datos.monto, 'monto')
         if (referencia == null || monto == null || monto.signum() == 0) throw ErrorNegocio.regla('Indica la referencia y el monto de la operación.')
+        if (biometria.listarCredenciales(idSocio).empty) throw requerido(SIN_BIOMETRIA)
         Map<String, Object> opciones = biometria.opcionesTransaccion(idSocio, clave(operacion, referencia, monto))
         [idReto: opciones.challenge, opciones: opciones] as Map<String, Object>
     }
@@ -64,7 +66,7 @@ class SegundoFactorServicio {
             boolean conCredencial = !biometria.listarCredenciales(idSocio).empty
             if (!conCredencial && !obligatorio) return
             throw requerido(conCredencial ? 'Confirma esta operación con la biometría de tu dispositivo.'
-                    : 'Para esta operación, activa primero la biometría de tu dispositivo.')
+                    : SIN_BIOMETRIA)
         }
         String detalle = clave(operacion, referencia, monto)
         try {
@@ -75,8 +77,11 @@ class SegundoFactorServicio {
         bd.auditar(UsuarioActual.usuario(), 'SEGUNDO_FACTOR', 'SOCIO', idSocio, detalle, UsuarioActual.ip())
     }
 
-    private static String clave(String operacion, Long referencia, BigDecimal monto) {
-        "${operacion}|${referencia}|${monto.setScale(2, RoundingMode.HALF_UP).toPlainString()}".toString()
+    /** La aceptación queda ligada a la versión de la oferta: si cambian la tasa o el plazo, la confirmación anterior no sirve. */
+    private String clave(String operacion, Long referencia, BigDecimal monto) {
+        String version = operacion == ACEPTACION
+                ? "|v${bd.uno('SELECT version FROM tb_condicion_credito WHERE id_solicitud = :id', [id: referencia])?.version ?: 1}" : ''
+        "${operacion}|${referencia}|${monto.setScale(2, RoundingMode.HALF_UP).toPlainString()}${version}".toString()
     }
 
     private static ErrorNegocio requerido(String mensaje) {

@@ -81,6 +81,9 @@ describe('mis derechos', () => {
     await app.llenar('¿Qué quieres pedir?', 'RECTIFICACION');
     await app.pulsar('Enviar pedido');
     await app.ver('Cuéntanos el motivo de tu pedido.');
+    await app.llenar('Motivo', ' Mi casa ');
+    await app.pulsar('Enviar pedido');
+    await app.ver('Mínimo 10 caracteres.');
     expect(app.veces(PEDIR)).toBe(0);
     await app.llenar('Motivo', ' Mi dirección cambió ');
     await app.pulsar('Enviar pedido');
@@ -126,6 +129,18 @@ describe('mis derechos', () => {
       idSolicitud: 8,
       motivo: 'Cambió mi ingreso',
     });
+  });
+
+  it('no ofrece una solicitud que ya tiene su revisión pedida', async () => {
+    const app = await abrir({
+      'GET /movil/solicitudes': [
+        { idSolicitud: 8, numero: 'SC-8', producto: 'Consumo', estado: 'RECHAZADA' },
+      ],
+      'GET /movil/pedidos': [pedido({ tipo: 'IMPUGNACION', idSolicitud: 8 })],
+    });
+    await app.llenar('¿Qué quieres pedir?', 'IMPUGNACION');
+    await app.ver('No tienes solicitudes rechazadas');
+    expect(app.texto).not.toContain('SC-8');
   });
 
   it('sin solicitudes rechazadas lo explica y no deja enviar', async () => {
@@ -235,15 +250,16 @@ describe('contacto y usuario', () => {
     await app.llenar('Usuario nuevo', '12345');
     await app.llenar('Clave actual', 'Pjl.2026');
     await app.pulsar('Guardar usuario');
-    await app.ver('De 4 a 40 caracteres');
+    await app.ver('De 4 a 40 caracteres: letras sin tilde');
+    await app.ver('no solo números');
     expect(app.veces(GUARDAR)).toBe(0);
     await app.llenar('Usuario nuevo', 'luz.prueba');
     await app.pulsar('Guardar usuario');
     await app.ver('Ese usuario ya existe.');
-    app.respuestas[GUARDAR] = {};
+    app.respuestas[GUARDAR] = { alias: 'luz.del.servidor' };
     app.respuestas['GET /auth/yo'] = { alias: 'luz.prueba' };
     await app.pulsar('Guardar usuario');
-    await app.ver('Desde ahora ingresas con luz.prueba');
+    await app.ver('Desde ahora ingresas con luz.del.servidor');
     await app.ver('Tu usuario es luz.prueba');
     expect(app.enviada(GUARDAR).cuerpo).toEqual({ alias: 'luz.prueba', claveActual: 'Pjl.2026' });
   });

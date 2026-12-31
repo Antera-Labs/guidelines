@@ -197,10 +197,14 @@ function Usuario() {
   const [clave, setClave] = useState('');
   const [falta, setFalta] = useState<string | null>(null);
   const guardar = useMutation({
-    mutationFn: () => api('/movil/alias', { metodo: 'PUT', cuerpo: { alias, claveActual: clave } }),
-    onSuccess: () => {
+    mutationFn: () =>
+      api<{ alias: string }>('/movil/alias', {
+        metodo: 'PUT',
+        cuerpo: { alias, claveActual: clave },
+      }),
+    onSuccess: (r) => {
       void cliente.invalidateQueries({ queryKey: ['yo'] });
-      aviso(`Desde ahora ingresas con ${alias}.`);
+      aviso(`Desde ahora ingresas con ${r.alias}.`);
       setAlias('');
       setClave('');
     },
@@ -209,7 +213,7 @@ function Usuario() {
   function enviar(e: FormEvent) {
     e.preventDefault();
     const problema = !esAlias(alias)
-      ? 'De 4 a 40 caracteres: letras, números, puntos o guiones, y al menos una letra.'
+      ? 'De 4 a 40 caracteres: letras sin tilde, números, punto o guion, y no solo números.'
       : !clave
         ? 'Escribe tu clave actual.'
         : null;

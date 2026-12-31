@@ -28,11 +28,13 @@ class ClamAv implements Antivirus {
 
     final String host
     final int puerto, tiempoMs
+    private final InetAddress direccion      // la comprobada al arrancar: no se vuelve a resolver el nombre
 
     ClamAv(@Value('${pjl.antivirus.host:}') String host, @Value('${pjl.antivirus.puerto:3310}') int puerto,
            @Value('${pjl.antivirus.tiempo-ms:5000}') int tiempoMs) {
         this.host = host?.trim(); this.puerto = puerto; this.tiempoMs = tiempoMs
-        if (this.host && !InetAddress.getByName(this.host).loopbackAddress) {
+        this.direccion = this.host ? InetAddress.getByName(this.host) : null
+        if (direccion != null && !direccion.loopbackAddress) {
             throw new IllegalStateException('PJL_ANTIVIRUS_HOST debe ser la propia máquina (127.0.0.1): el protocolo del antivirus no cifra los documentos.')
         }
         if (!this.host) log.warn('Antivirus apagado: los documentos se guardan sin revisar (falta PJL_ANTIVIRUS_HOST).')
@@ -59,7 +61,7 @@ class ClamAv implements Antivirus {
     private String consultar(byte[] contenido) {
         Socket s = new Socket()
         try {
-            s.connect(new InetSocketAddress(host, puerto), tiempoMs)
+            s.connect(new InetSocketAddress(direccion, puerto), tiempoMs)
             s.soTimeout = tiempoMs
             def salida = new DataOutputStream(new BufferedOutputStream(s.outputStream))
             salida.write('zINSTREAM\0'.getBytes(StandardCharsets.US_ASCII))

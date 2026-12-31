@@ -577,15 +577,27 @@ class EvaluacionServicio {
      */
     void exigirSinImpedimentos(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
         validarCapacidadAlAceptar(id, s, condicion, excluirCredito, decision?.instancia == 'COMITE')
-        String actual = dictamenActual(id, s, condicion, excluirCredito)
-        if (actual == 'RECHAZADO') throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
+        Map ev = evaluacionActual(id, s, condicion, excluirCredito)
+        String actual = ev.dictamen
+        if (actual == 'RECHAZADO' && !revisadoPorComite(id, ev, decision)) {
+            throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
+        }
         if (actual == 'SUJETO_VERIFICACION' && !cubiertoPorComite(id, decision)) {
             throw ErrorNegocio.conflicto('Con la información actual el caso requiere verificación: derívalo al comité.')
         }
     }
 
     boolean requiereVerificacion(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
-        !cubiertoPorComite(id, decision) && dictamenActual(id, s, condicion, excluirCredito) == 'SUJETO_VERIFICACION'
+        !cubiertoPorComite(id, decision) && evaluacionActual(id, s, condicion, excluirCredito).dictamen == 'SUJETO_VERIFICACION'
+    }
+
+    /**
+     * El socio impugnó un rechazo automático y el comité lo aprobó: el mismo rechazo por riesgo o puntaje no vuelve a impedirlo.
+     * Los filtros objetivos (edad, mora, listas y capacidad) sí, y también un riesgo que empeoró después de otro dictamen.
+     */
+    private boolean revisadoPorComite(Long id, Map ev, Map decision) {
+        (ev.detalle as Map)?.veredicto in [MotorScoring.RECHAZO_RIESGO, MotorNanocredito.RECHAZO_PUNTAJE] &&
+                cubiertoPorComite(id, decision) && resultado(id)?.dictamen == 'RECHAZADO'
     }
 
     /** El fallo del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
@@ -598,10 +610,10 @@ class EvaluacionServicio {
     }
 
     /**
-     * El dictamen que daría hoy la matriz sobre la oferta, que puede ser menor que lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
+     * La evaluación que daría hoy la matriz sobre la oferta, que puede ser menor que lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
      * que solo cambian los datos.
      */
-    private String dictamenActual(Long id, Map s, Map condicion, Long excluirCredito) {
+    private Map evaluacionActual(Long id, Map s, Map condicion, Long excluirCredito) {
         Map oferta = s + [montoSolicitado: condicion.montoAprobado, plazoMeses: condicion.plazoMeses]
         Map datos = armarEntrada(id, oferta, socios.porId(s.idSocio as Long), excluirCredito)
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
@@ -614,7 +626,7 @@ class EvaluacionServicio {
             boolean delModelo = previa?.pdInterna != null && previa.modelo != null && previa.modelo != MotorScoring.MODELO_GLM
             ev = motor.evaluar(e, delModelo ? [pd: previa.pdInterna, modelo: previa.modelo] : null)
         }
-        controlar(ev, e, producto).dictamen
+        controlar(ev, e, producto)
     }
 
     /**

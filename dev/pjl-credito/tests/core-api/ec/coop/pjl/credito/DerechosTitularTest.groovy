@@ -12,7 +12,6 @@ import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
 import ec.coop.pjl.credito.control.DerechosTitularServicio
 import ec.coop.pjl.credito.control.ParametroServicio
-import ec.coop.pjl.credito.control.SeparacionFunciones
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
@@ -22,7 +21,6 @@ import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.dao.DuplicateKeyException
-import org.springframework.http.HttpStatus
 import org.springframework.security.authentication.TestingAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.oauth2.jwt.Jwt
@@ -46,13 +44,14 @@ class DerechosTitularTest {
         final List<String> auditorias = []
         Map pedido
         List<Map> solicitudes = []
-        boolean eliminable = true, impugnable = true, participo = false, repetido = false, abierto = false
+        boolean eliminable = true, impugnable = true, participo = false, interes = false, repetido = false, abierto = false
+        Closure alSuprimir
 
         BdFalsa() { super(null) }
 
         @Override Map uno(String sql, Map p = [:]) {
             consultas << [sql, p]
-            if (sql.contains('FROM dual')) return participo ? [si: 1] : null
+            if (sql.contains('cedula_propia')) return [cedulaPropia: '1100000099']
             if (sql.contains("estado = 'RECIBIDO'") && sql.startsWith('SELECT 1 AS si FROM lop_pedido')) return abierto ? [si: 1] : null
             if (sql.contains("d.instancia = 'MATRIZ_AUTOMATICA'")) return impugnable ? [si: 1] : null
             if (sql.contains('SELECT 1 AS si')) return eliminable ? [si: 1] : null
@@ -63,18 +62,27 @@ class DerechosTitularTest {
         }
         @Override List<Map> lista(String sql, Map p = [:]) {
             consultas << [sql, p]
+            if (sql.contains("'CREACION' AS paso")) return participo ? [[paso: 'FALLO', idUsuario: 3L]] : []
+            if (sql.contains('cedula_conyuge')) return [[cedulaSocio: '1100000007', detalleGarantia: interes ? 'Garante 110000009-9' : null]]
+            if (sql.contains('FROM lop_archivo_borrar')) return porBorrar().collect { [uri: it.uri, idSolicitud: it.id_solicitud] }
             if (sql.contains('uri_expediente')) return [[uriExpediente: "nube-privada://expediente/1100000007/${p.id}/a.pdf".toString()]]
             sql.contains('AND NOT EXISTS (SELECT 1 FROM lop_supresion') ? solicitudes : []
         }
-        @Override int ejecutar(String sql, Map p = [:]) { sentencias << sql; 1 }
+        @Override int ejecutar(String sql, Map p = [:]) {
+            if (sql.contains('lop_archivo_borrar')) insertadas.removeAll { it.uri == p.uri } else sentencias << sql
+            1
+        }
         @Override Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
             if (repetido) throw new DuplicateKeyException('uk_lop_pedido_abierto')
             insertadas << (fila + [tabla: tabla])
+            if (tabla == 'lop_supresion') alSuprimir?.call(fila.id_solicitud)
             if (tabla == 'lop_pedido') pedido = [idPedido: 5L, idSocio: fila.id_socio, tipo: fila.tipo, estado: 'RECIBIDO']
             5L
         }
         @Override void avanzarEtapa(Long id, String subetapa, String evento, String detalle, String actor) { sentencias << "ETAPA ${subetapa}".toString() }
         @Override void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { auditorias << accion }
+
+        List<Map> porBorrar() { insertadas.findAll { it.tabla == 'lop_archivo_borrar' } }
 
         List<String> borradas() { sentencias.findAll { it.startsWith('DELETE') } }
     }
@@ -93,6 +101,8 @@ class DerechosTitularTest {
     BigDecimal meses
     String estado = 'RECHAZADA'
     String agencia = 'Loja Centro'
+    String cedula = '1100000007'
+    boolean revocada = false
 
     private DerechosTitularServicio servicio(Closure alBorrar = { String uri -> archivos << uri }) {
         def prueba = this
@@ -100,7 +110,8 @@ class DerechosTitularTest {
             @Override Map bloquear(Long id) { [idSolicitud: id, idSocio: 7L, estado: prueba.estado] }
         }
         def socios = new SocioRepositorio(bd) {
-            @Override Map porId(Long id) { [idSocio: id, agencia: 'Loja Centro'] }
+            @Override Map porId(Long id) { [idSocio: id, agencia: 'Loja Centro', cedula: prueba.cedula] }
+            @Override boolean autorizacionRevocada(Long id) { prueba.revocada }
             @Override String agenciaDelUsuario(Long idUsuario) { prueba.agencia }
         }
         def parametros = new ParametroServicio(null, null) {
@@ -240,17 +251,14 @@ class DerechosTitularTest {
         assertEquals([409, 'MISMA_PERSONA'], falla { servicio().responder(5L, acepta()) })
         assertEquals([], bd.sentencias)
         bd.participo = false
-        def conInteres = servicio()
-        conInteres.separacion = new SeparacionFunciones(bd) {
-            @Override void exigirSinInteres(Long idSolicitud, boolean decision) {
-                throw new ErrorNegocio(HttpStatus.CONFLICT, 'CONFLICTO_INTERES', "Solicitud ${idSolicitud}, decisión ${decision}")
-            }
-        }
-        assertEquals([409, 'CONFLICTO_INTERES'], falla { conInteres.responder(5L, acepta()) })
+        bd.interes = true
+        assertEquals([409, 'CONFLICTO_INTERES'], falla { servicio().responder(5L, acepta()) })
         assertEquals([], bd.sentencias)
+        bd.interes = false
         servicio().responder(5L, acepta())
         assertTrue(bd.sentencias.any { it.contains("estado = 'EN_COMITE'") })
         assertTrue(bd.sentencias.contains('ETAPA 4.2'))
+        assertFalse(bd.sentencias.any { it.contains('SUSPENDIDA') })
         assertTrue(bd.auditorias.contains('REABRIR_POR_IMPUGNACION'))
         assertEquals([], bd.insertadas.findAll { it.tabla == 'tb_decision' })
         bd.sentencias.clear()
@@ -258,6 +266,26 @@ class DerechosTitularTest {
         assertFalse(bd.sentencias.any { it.contains('EN_COMITE') })
         estado = 'EN_COMITE'
         assertEquals([409, 'ESTADO_INVALIDO'], falla { servicio().responder(5L, acepta()) })
+    }
+
+    @Test
+    void siRevocoSuAutorizacionElCasoReabiertoEsperaALaNuevaFirma() {
+        entrar('COMITE')
+        revocada = true
+        bd.pedido = [idPedido: 5L, tipo: 'IMPUGNACION', idSolicitud: 9L, idSocio: 7L, estado: 'RECIBIDO']
+        servicio().responder(5L, acepta())
+        assertTrue(bd.sentencias.findIndexOf { it.contains("estado = 'EN_COMITE'") } < bd.sentencias.findIndexOf { it.contains("estado = 'SUSPENDIDA'") })
+    }
+
+    @Test
+    void nadieTramitaSuPropioPedido() {
+        cedula = '1100000099'
+        entrar('ASESOR')
+        assertEquals([409, 'CONFLICTO_INTERES'], falla { servicio().registrarEnAgencia([idSocio: 7, tipo: 'ACCESO', respaldo: 'Formulario 001-2027']) })
+        entrar('CUMPLIMIENTO')
+        bd.pedido = [idPedido: 5L, tipo: 'ACCESO', idSocio: 7L, estado: 'RECIBIDO']
+        assertEquals([409, 'CONFLICTO_INTERES'], falla { servicio().responder(5L, acepta()) })
+        assertEquals([[], []], [bd.sentencias, bd.insertadas])
     }
 
     @Test
@@ -292,7 +320,9 @@ class DerechosTitularTest {
         assertEquals(2, servicio().aplicarConservacion())
         assertEquals(2 * DerechosTitularServicio.TABLAS_EXPEDIENTE.size(), bd.borradas().size())
         assertTrue(DerechosTitularServicio.TABLAS_EXPEDIENTE.containsAll(['tb_conyuge', 'tb_referencia', 'tb_documento']))
-        assertEquals(2, archivos.size())
+        assertTrue(bd.sentencias.any { it.contains('detalle_garantia = NULL') })
+        assertEquals([], archivos)              // la nube no se toca hasta confirmar
+        assertEquals([2, 2, 0], [servicio().borrarArchivos(), archivos.size(), bd.porBorrar().size()])
         assertEquals(['PLAZO', 'PLAZO'], bd.insertadas.findAll { it.tabla == 'lop_supresion' }*.causa)
         assertFalse(bd.sentencias.any { it.contains('tb_auditoria') })
         assertFalse(DerechosTitularServicio.TABLAS_EXPEDIENTE.any {
@@ -331,18 +361,29 @@ class DerechosTitularTest {
     void siRetiranElPlazoAMitadDeLaCorridaNoSeEliminaMas() {
         meses = 12G
         bd.solicitudes = [[idSolicitud: 1L], [idSolicitud: 2L], [idSolicitud: 3L]]
-        assertEquals(1, servicio { String uri -> archivos << uri; meses = null }.aplicarConservacion())
-        assertEquals(1, archivos.size())
+        bd.alSuprimir = { meses = null }
+        assertEquals(1, servicio().aplicarConservacion())
+        assertEquals(1, bd.porBorrar().size())
         assertEquals(1, bd.insertadas.count { it.tabla == 'lop_supresion' })
     }
 
     @Test
-    void siLaNubeFallaEnUnExpedienteSeRevierteYLosDemasSiguen() {
+    void siFallaUnExpedienteSeRevierteYLosDemasSiguen() {
         meses = 12G
         bd.solicitudes = [[idSolicitud: 1L], [idSolicitud: 2L]]
-        int n = servicio { String uri -> if (uri.contains('/1/')) throw new ErrorIntegracion('nube', 'caída') }.aplicarConservacion()
-        assertEquals(1, n)
+        bd.alSuprimir = { Object id -> if (id == 1L) throw new IllegalStateException('base caída') }
+        assertEquals(1, servicio().aplicarConservacion())
         assertEquals([1, 1], [tm.revertidas, tm.confirmadas])
+    }
+
+    @Test
+    void unArchivoQueLaNubeNoBorroSeReintenta() {
+        meses = 12G
+        bd.solicitudes = [[idSolicitud: 1L], [idSolicitud: 2L]]
+        servicio().aplicarConservacion()
+        assertEquals(1, servicio { String uri -> if (uri.contains('/1/')) throw new ErrorIntegracion('nube', 'caída') }.borrarArchivos())
+        assertEquals([1L], bd.porBorrar()*.id_solicitud)
+        assertEquals([1, 0], [servicio().borrarArchivos(), bd.porBorrar().size()])
     }
 
     @Test

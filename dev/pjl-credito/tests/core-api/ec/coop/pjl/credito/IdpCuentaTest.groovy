@@ -125,12 +125,12 @@ class IdpCuentaTest {
         [['pwd', 'otp'], ['pwd', 'hwk'], ['PWD', 'OTP'], ['pin', 'face'], ['mfa']].each {
             assertEquals('ana', decodificador.decode(token(amr: it)).subject, "${it}")
         }
-        [['otp'], ['hwk'], ['pwd'], ['otp', 'hwk'], ['pwd', 'pin'], ['pwd', 'desconocido'], []].each { rechazado(amr: it) }
+        [['otp'], ['hwk'], ['pwd'], ['otp', 'hwk'], ['pwd', 'pin'], ['pwd', 'sms'], ['pwd', 'tel'], ['kba', 'otp'], ['pwd', 'desconocido'], []].each { rechazado(amr: it) }
     }
 
     @Test
     void laIdentidadSaleDeLaCuentaEnlazadaYNoDelToken() {
-        Jwt jwt = decodificador.decode(token(idUsuario: 99, nombre: 'Otra', agencia: 'Norte', idSocio: 5, ver: 0, ingreso: 1, rol: 'ADMIN'))
+        Jwt jwt = decodificador.decode(token(idUsuario: 99, nombre: 'Otra', agencia: 'Norte', idSocio: 5, ver: 0, ingreso: 1))
         assertEquals([7L, 'Ana Vega', 'Matriz', 'COBRANZA', 'ana', 'IDP'],
                 [jwt.getClaim('idUsuario'), jwt.getClaim('nombre'), jwt.getClaim('agencia'), jwt.getClaim('rol'), jwt.subject, jwt.getClaim('origen')])
         ['idSocio', 'ver', 'ingreso'].each { assertNull(jwt.getClaim(it), it) }
@@ -147,6 +147,11 @@ class IdpCuentaTest {
     void unDatoConOtraFormaSeRechazaSinError() {
         rechazado(amr: [a: 1])
         rechazado(rol: [a: 1])
+    }
+
+    @Test
+    void elRolDelIdpDebeSerElDeLaCuenta() {
+        ['ADMIN', 'ANALISTA'].each { rechazado(rol: it) }
     }
 
     @Test

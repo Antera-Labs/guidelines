@@ -14,7 +14,7 @@ from . import variables as V
 
 ARCHIVO_MODELO = "pd_xgb.json"
 ARCHIVO_METADATOS = "metadatos.json"
-CRITERIOS_VALIDACION = {"auc_minima", "mejora_auc_sobre_glm", "error_calibracion_max", "pendiente_calibracion", "auc_minima_por_grupo"}
+CRITERIOS_VALIDACION = {"auc_minima", "mejora_auc_sobre_glm", "error_calibracion_max", "pendiente_calibracion", "auc_minima_por_grupo", "separado_por_socio"}
 
 log = logging.getLogger("uvicorn.error")
 
@@ -78,10 +78,10 @@ class ModeloPD:
         opciones = [V.normalizar(presentes | dict(zip(faltan, c))) for c in itertools.product(*(V.OPCIONES[f] for f in faltan))]
         ix = [V.NOMBRES.index(v) for v in self.variables]
         dm = xgb.DMatrix(np.array([V.vector(o) for o in opciones], dtype=float)[:, ix], feature_names=self.variables)
-        # Aportes en log-odds ya calibrados; la última columna es el sesgo. Su suma es el logit de la PD.
-        aportes = self.booster.predict(dm, pred_contribs=True) * self.pendiente
-        riesgo = aportes.sum(axis=1)
-        contrib = (aportes[riesgo.argmin()] + aportes[riesgo.argmax()]) / 2
+        riesgo = self.booster.predict(dm, output_margin=True) * self.pendiente
+        # Aportes en log-odds ya calibrados, solo de los dos extremos: es el cálculo caro. La última columna es el sesgo; su suma es el logit
+        extremos = [int(riesgo.argmin()), int(riesgo.argmax())]
+        contrib = (self.booster.predict(dm.slice(extremos), pred_contribs=True) * self.pendiente).mean(axis=0)
         n = opciones[0] | {f: V.SIN_DATO for f in faltan}
         contrib[-1] += self.intercepto
         pd = 1 / (1 + float(np.exp(-contrib.sum())))

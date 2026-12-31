@@ -6,7 +6,7 @@ Diferencias con entrenar.py (que separa al azar):
   - Orden temporal aproximado: el consolidado no trae fecha de otorgamiento. El número de préstamo es
     «serie + secuencia» y dentro de cada serie la proporción de operaciones vigentes crece con la secuencia.
     El 20 % final de cada serie es la prueba; nada posterior entra al entrenamiento.
-  - Datos personales: el archivo se rechaza si trae una columna de teléfono, correo, identificación o nombre.
+  - Datos personales: el archivo se rechaza si trae una columna de teléfono, correo, identificación, nombre o domicilio.
   - Separación por socio: la columna «Grupo Socio» trae un código sin significado que la cooperativa asigna antes
     de entregar el archivo; un grupo no queda en los dos lados. Sin ella cada operación va sola y el informe no
     puede dar por apto al candidato: el mismo socio podría estar en el entrenamiento y en la prueba.
@@ -26,7 +26,6 @@ import datetime as dt
 import json
 import math
 import re
-import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -38,13 +37,9 @@ from sklearn.model_selection import GroupKFold
 from pjl_scoring import variables as V
 from pjl_scoring.modelo import ARCHIVO_METADATOS, ARCHIVO_MODELO, huella
 
-from .entrenar import COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO
+from .entrenar import COLUMNA_GRUPO, COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO, rechazar_datos_personales
 
 SEMILLA = 20261202
-COLUMNA_GRUPO = "Grupo Socio"
-# Palabras que delatan una columna de contacto o identidad (cabecera sin tildes, en minúsculas)
-PERSONALES = re.compile(r"\b(tel\w*|fono\w*|cel|celular\w*|movil\w*|whatsapp|correo\w*|e ?mail\w*|mail\w*|cedula\w*|ci|identifica\w*|identidad|ruc|dni|nui"
-                        r"|pasaporte\w*|nombre\w*|apellido\w*)\b")
 
 # Criterios de aceptación, fijados antes de ejecutar la validación.
 CRITERIOS = {
@@ -53,6 +48,7 @@ CRITERIOS = {
     "error_calibracion_max": 0.02,
     "pendiente_calibracion": (0.8, 1.2),
     "auc_minima_por_grupo": 0.60,
+    "separado_por_socio": True,  # sin separar por socio las métricas pueden ser optimistas
 }
 
 # GLM v15 (hoja Evaluador_Scoring_v15, E17:F36). Solo los términos que el consolidado permite calcular.
@@ -77,15 +73,6 @@ def meses_transcurridos(saldo: float, monto: float, plazo: float, i: float = 0.1
     f = min(max(saldo / monto, 0.0), 1.0)
     resto = 1 - f * (1 - (1 + i) ** -plazo)
     return plazo + math.log(resto) / math.log(1 + i)
-
-
-def rechazar_datos_personales(cabecera: list[str]) -> None:
-    """Se detiene antes de leer ninguna fila; el mensaje solo nombra las columnas."""
-    simple = lambda c: re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode().lower())
-    hay = [c for c in cabecera if PERSONALES.search(simple(c))]
-    if hay:
-        raise SystemExit(f"El consolidado trae columnas de contacto o identidad: {hay}. Quítalas antes de entregarlo; "
-                         f"para separar por socio usa un código sin significado en «{COLUMNA_GRUPO}».")
 
 
 def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dict]:
@@ -132,6 +119,8 @@ def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dic
         y.append(malo)
         numero = int(str(f[i_num]).split("-")[0])
         series.append((numero // 10**6, numero % 10**6))
+        if i_grupo is not None and not grupo:
+            raise SystemExit(f"Hay filas sin «{COLUMNA_GRUPO}»: complétalas o quita la columna.")
         grupos.append(grupo or f"operacion {len(grupos)}")
     return X, np.array(y), np.array(series), np.unique(grupos, return_inverse=True)[1], dict(fuera)
 
@@ -230,7 +219,7 @@ def por_grupo(X: list[dict], y: np.ndarray, p: np.ndarray, umbral: float) -> dic
     return r
 
 
-def evaluar_criterios(m: dict, ic: dict, sesgo: dict) -> dict:
+def evaluar_criterios(m: dict, ic: dict, sesgo: dict, por_socio: bool) -> dict:
     """Criterio por criterio (doc 24). El candidato es apto solo si cumple todos."""
     lo, hi = CRITERIOS["pendiente_calibracion"]
     return {
@@ -239,6 +228,7 @@ def evaluar_criterios(m: dict, ic: dict, sesgo: dict) -> dict:
         "error_calibracion_max": m["error_calibracion"] <= CRITERIOS["error_calibracion_max"],
         "pendiente_calibracion": lo <= m["pendiente_calibracion"] <= hi,
         "auc_minima_por_grupo": min(v["auc"] for gr in sesgo.values() for v in gr.values()) >= CRITERIOS["auc_minima_por_grupo"],
+        "separado_por_socio": por_socio,
     }
 
 
@@ -247,11 +237,6 @@ def _trae_grupo(ruta: str) -> bool:
 
     cabecera = next(openpyxl.load_workbook(ruta, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
     return COLUMNA_GRUPO in {str(c).strip() for c in cabecera if c}
-
-
-def es_apto(cumple: dict, por_socio: bool) -> bool:
-    """Sin separar por socio las métricas pueden ser optimistas: no bastan para dar por apto al candidato."""
-    return por_socio and all(cumple.values())
 
 
 def main() -> None:
@@ -292,14 +277,14 @@ def main() -> None:
     ic = bootstrap(y[pru], grupos[pru], pp, sigmoide(zp))
     sesgo = por_grupo(Xp, y[pru], pp, u)
     m = res["sin_cuota"]
-    cumple = evaluar_criterios(m, ic, sesgo)
+    cumple = evaluar_criterios(m, ic, sesgo, por_socio)
     informe = {
         "fecha": dt.date.today().isoformat(), "definicion_impago": f"mora máxima >= {DIAS_IMPAGO} días o {', '.join(sorted(ESTADOS_IMPAGO))}",
         "muestra": {"usadas": len(y), "impagos": int(y.sum()), "excluidas": fuera, "socios_aproximados": int(len(np.unique(grupos)))},
         "separacion": {"entrenamiento": int(ent.sum()), "impago_entrenamiento": float(y[ent].mean()), "prueba": int(pru.sum()),
                        "impago_prueba": float(y[pru].mean()), "retiradas_por_socio_en_prueba": int((~ent & ~pru).sum()),
                        "series": int(len(np.unique(series[:, 0]))), "por_socio": por_socio},
-        "resultados": res, "intervalos": ic, "por_grupo": sesgo, "criterios": CRITERIOS, "cumple": cumple, "apto": es_apto(cumple, por_socio),
+        "resultados": res, "intervalos": ic, "por_grupo": sesgo, "criterios": CRITERIOS, "cumple": cumple, "apto": all(cumple.values()),
     }
     redondo = lambda o: ({k: redondo(v) for k, v in o.items()} if isinstance(o, dict) else [redondo(v) for v in o] if isinstance(o, (list, tuple))
                          else bool(o) if isinstance(o, np.bool_) else round(o, 4) if isinstance(o, float) else o)

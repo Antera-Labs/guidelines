@@ -104,6 +104,9 @@ export function FirmarAutorizacion({ boton, alFirmar }: { boton: string; alFirma
     onSuccess: () => {
       void cliente.invalidateQueries({ queryKey: ['consentimientos'] });
       void cliente.invalidateQueries({ queryKey: ['inicio'] });
+      // Firmar retoma las solicitudes que estaban en pausa
+      void cliente.invalidateQueries({ queryKey: ['solicitud'] });
+      void cliente.invalidateQueries({ queryKey: ['solicitudes'] });
       aviso('Firmaste tu autorización.');
       alFirmar?.();
     },

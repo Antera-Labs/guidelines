@@ -221,6 +221,7 @@ export class Pedidos implements OnInit {
   protected readonly socio = signal<{ idSocio: number; nombre: string } | null>(null);
   protected readonly buscando = signal(false);
   protected readonly errorSocio = signal<string | null>(null);
+  private busqueda = 0;
 
   ngOnInit(): void {
     if (this.lee) void this.cargar();
@@ -276,6 +277,7 @@ export class Pedidos implements OnInit {
 
   protected async responder(p: PedidoTitular): Promise<void> {
     const respuesta = this.respuesta.trim();
+    if (this.enviando()) return;
     if (respuesta.length < 10) {
       this.errorEnvio.set('Escribe la respuesta para el socio. Mínimo 10 caracteres.');
       return;
@@ -304,10 +306,12 @@ export class Pedidos implements OnInit {
       this.errorSocio.set('Escribe la cédula de 10 dígitos.');
       return;
     }
+    const turno = ++this.busqueda;
     this.buscando.set(true);
     try {
       const { core, ficha } = await this.api.get<Record<string, any>>(`/core/socios/${cedula}`);
-      if (cedula !== this.cedula.trim()) return; // cambió mientras llegaba
+      // Cambió la cédula o hay otra búsqueda mientras llegaba
+      if (turno !== this.busqueda || cedula !== this.cedula.trim()) return;
       if (!ficha?.idSocio) {
         this.errorSocio.set('El socio todavía no tiene una ficha en este sistema.');
         return;
@@ -318,9 +322,9 @@ export class Pedidos implements OnInit {
       this.socio.set({ idSocio: ficha.idSocio, nombre });
       this.enfocar('#t-socio');
     } catch (e) {
-      this.errorSocio.set(mensajeError(e));
+      if (turno === this.busqueda) this.errorSocio.set(mensajeError(e));
     } finally {
-      this.buscando.set(false);
+      if (turno === this.busqueda) this.buscando.set(false);
     }
   }
 }

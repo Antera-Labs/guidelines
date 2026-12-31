@@ -62,8 +62,9 @@ function usePedir(alPedir: () => void) {
   const aviso = useAviso();
   return useMutation({
     mutationFn: (cuerpo: NuevoPedido) => api<PedidoTitular>('/movil/pedidos', { cuerpo }),
-    onSuccess: () => {
+    onSuccess: (_, { idSolicitud }) => {
       void cliente.invalidateQueries({ queryKey: ['pedidos'] });
+      if (idSolicitud) void cliente.invalidateQueries({ queryKey: ['solicitud', idSolicitud] });
       alPedir();
       aviso('Recibimos tu pedido.');
     },
@@ -124,7 +125,12 @@ export function Derechos() {
     queryKey: ['solicitudes'],
     queryFn: () => api<SolicitudResumen[]>('/movil/solicitudes'),
   });
-  const rechazadas = solicitudes.data?.filter((s) => s.estado === 'RECHAZADA') ?? [];
+  const rechazadas =
+    solicitudes.data?.filter(
+      (s) =>
+        s.estado === 'RECHAZADA' &&
+        !pedidos.data?.some((p) => p.tipo === 'IMPUGNACION' && p.idSolicitud === s.idSolicitud),
+    ) ?? [];
   const [tipo, setTipo] = useState<TipoPedido | ''>('');
   const [idSolicitud, setIdSolicitud] = useState('');
   const [motivo, setMotivo] = useState('');
@@ -157,8 +163,8 @@ export function Derechos() {
       ? 'Elige qué quieres pedir.'
       : impugna && !idSolicitud
         ? 'Elige la solicitud que quieres que revisemos.'
-        : derecho.motivo && !motivo.trim()
-          ? 'Cuéntanos el motivo de tu pedido.'
+        : derecho.motivo && motivo.trim().length < 10
+          ? 'Cuéntanos el motivo de tu pedido. Mínimo 10 caracteres.'
           : null;
     setFalta(problema);
     pedir.reset();
@@ -303,17 +309,25 @@ export function Derechos() {
   );
 }
 
+/** Lo que el detalle de una solicitud dice sobre su revisión. */
+export interface Impugnacion {
+  disponible: boolean;
+  pedido: PedidoTitular | null;
+}
+
 /** Junto a un rechazo: informa el derecho a la revisión y permite pedirla o seguirla. */
-export function RevisionDeRechazo({ idSolicitud }: { idSolicitud: number }) {
-  const pedidos = usePedidos();
+export function RevisionDeRechazo({
+  idSolicitud,
+  impugnacion,
+}: {
+  idSolicitud: number;
+  impugnacion?: Impugnacion;
+}) {
   const [abierto, setAbierto] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [falta, setFalta] = useState<string | null>(null);
   const pedir = usePedir(() => setAbierto(false));
-  const propio =
-    pedidos.data?.find((p) => p.tipo === 'IMPUGNACION' && p.idSolicitud === idSolicitud) ??
-    pedir.data;
-  if (pedidos.isPending) return <Esqueleto alto={48} n={1} />;
+  const propio = impugnacion?.pedido ?? pedir.data;
   if (propio)
     return (
       <div className="lista-texto">
@@ -321,12 +335,15 @@ export function RevisionDeRechazo({ idSolicitud }: { idSolicitud: number }) {
         <EstadoPedido p={propio} />
       </div>
     );
+  if (!impugnacion?.disponible) return null;
 
   function enviar(e: FormEvent) {
     e.preventDefault();
     const m = motivo.trim();
-    setFalta(m ? null : 'Cuéntanos por qué no estás de acuerdo.');
-    if (m) pedir.mutate({ tipo: 'IMPUGNACION', idSolicitud, motivo: m });
+    const corto = m.length < 10;
+    setFalta(corto ? 'Cuéntanos por qué no estás de acuerdo. Mínimo 10 caracteres.' : null);
+    pedir.reset();
+    if (!corto) pedir.mutate({ tipo: 'IMPUGNACION', idSolicitud, motivo: m });
   }
   return (
     <>

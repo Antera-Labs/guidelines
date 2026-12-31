@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, mensajeError } from '../nucleo/api';
 import type { TipoPedido } from '../nucleo/contratos';
@@ -67,6 +67,8 @@ export class RegistroPedido {
   readonly idSocio = input.required<number>();
   /** Solicitud rechazada que el socio puede pedir que revise una persona. */
   readonly rechazada = input<number | null>(null);
+  /** Se registró la revisión de un rechazo: el expediente ya no la admite. */
+  readonly registrado = output<void>();
   protected readonly tipos = TIPOS;
   protected readonly enviando = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -79,14 +81,15 @@ export class RegistroPedido {
   }
 
   protected async registrar(): Promise<void> {
+    if (this.enviando()) return;
     const motivo = this.motivo.trim();
     const respaldo = this.respaldo.trim();
     if (this.exigeMotivo() && motivo.length < 10) {
       this.error.set('Escribe el motivo del socio (mínimo 10 caracteres).');
       return;
     }
-    if (!respaldo) {
-      this.error.set('Escribe el respaldo firmado por el socio.');
+    if (respaldo.length < 5) {
+      this.error.set('Escribe el respaldo firmado por el socio (mínimo 5 caracteres).');
       return;
     }
     this.enviando.set(true);
@@ -103,6 +106,10 @@ export class RegistroPedido {
       this.avisos.mostrar(
         'Pedido registrado. El socio recibe la respuesta en un plazo de 15 días.',
       );
+      if (this.tipo === 'IMPUGNACION') {
+        this.tipo = 'ACCESO';
+        this.registrado.emit();
+      }
     } catch (e) {
       this.error.set(mensajeError(e));
     } finally {

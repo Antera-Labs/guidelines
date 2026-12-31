@@ -1,3 +1,5 @@
+import { HttpErrorResponse, HttpResponse } from '@angular/common/http';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Rol } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
@@ -199,6 +201,26 @@ describe('pedidos del titular', () => {
     expect(p.texto).toContain('Pedido registrado');
   });
 
+  it('una búsqueda anterior no pisa la que sigue en curso', async () => {
+    const primera = new Subject<HttpResponse<unknown>>();
+    const segunda = new Subject<HttpResponse<unknown>>();
+    const cola = [primera, segunda];
+    const p = await Pantalla.abrir('/pedidos-titular', 'ASESOR', {
+      'GET /core/socios/1100000007': () => cola.shift(),
+    });
+    await p.llenar('cedula-pedido', '1100000007');
+    const buscar = async () => {
+      p.uno('form').dispatchEvent(new Event('submit', { cancelable: true }));
+      await p.reposo();
+    };
+    await buscar();
+    await buscar();
+    primera.error(new HttpErrorResponse({ status: 500 }));
+    await p.reposo();
+    expect(p.boton('Buscar socio').disabled).toBe(true);
+    expect(p.texto).not.toContain('El servidor respondió 500.');
+  });
+
   it('avisa si la bandeja falla y permite reintentar', async () => {
     const p = await Pantalla.abrir('/pedidos-titular', 'CUMPLIMIENTO', { [LISTA]: fallo(500) });
     expect(p.texto).toContain('El servidor respondió 500.');
@@ -228,6 +250,8 @@ describe('trámites del socio en el expediente', () => {
         correo: 'luz@ejemplo.test',
         celular: '0990000000',
         idConsentimiento: 3,
+        autorizacionAbierta: true,
+        impugnacion: { disponible: false, pedido: null },
         documentos: [],
         decisiones: [],
         lineaTiempo: [],
@@ -305,16 +329,60 @@ describe('trámites del socio en el expediente', () => {
     p.respuestas['GET /solicitudes/9'] = {
       ...(p.respuestas['GET /solicitudes/9'] as object),
       estado: 'SUSPENDIDA',
-      idConsentimiento: null,
+      autorizacionAbierta: false, // la solicitud conserva su idConsentimiento
     };
     await p.pulsar('Sí, revocar');
     expect(p.enviada(POST).cuerpo).toEqual({ respaldo: 'Acta 20' });
     expect(p.texto).toContain('Solicitud en pausa');
+    expect(p.raiz.querySelector('#respaldo-revocacion')).toBeNull();
+    expect(p.texto).toContain('Sin autorización firmada');
+  });
+
+  it('el respaldo tiene al menos 5 caracteres', async () => {
+    const p = await abrir('ASESOR');
+    await p.llenar('respaldo-revocacion', 'A-1');
+    await p.pulsar('Revocar la autorización');
+    expect(p.texto).toContain('mínimo 5 caracteres');
+    expect(p.raiz.textContent).not.toContain('Sí, revocar');
+    await p.llenar('respaldo-pedido', 'A-1');
+    await p.pulsar('Registrar pedido');
+    expect(p.veces('POST /pedidos-titular')).toBe(0);
+  });
+
+  it('un doble envío registra el pedido una sola vez', async () => {
+    const POST = 'POST /pedidos-titular';
+    const p = await abrir('ASESOR', {}, { [POST]: {} });
+    await p.llenar('respaldo-pedido', 'Carta 16');
+    const form = p.uno('pjl-registro-pedido form');
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    await p.reposo();
+    expect(p.veces(POST)).toBe(1);
+  });
+
+  it('al pasar a otro expediente no conserva lo escrito sobre el socio anterior', async () => {
+    const p = await abrir('ASESOR');
+    p.respuestas['GET /solicitudes/10'] = {
+      ...(p.respuestas['GET /solicitudes/9'] as object),
+      idSolicitud: 10,
+      idSocio: 11,
+    };
+    await p.llenar('respaldo-revocacion', 'Acta 20');
+    await p.pulsar('Revocar la autorización');
+    await p.llenar('motivo-pedido', 'Cambió su dirección');
+    await p.ir('/solicitudes/10');
+    expect(p.uno<HTMLInputElement>('#respaldo-revocacion').value).toBe('');
+    expect(p.uno<HTMLTextAreaElement>('#motivo-pedido').value).toBe('');
+    expect(p.texto).not.toContain('Sí, revocar');
   });
 
   it('registra la revisión de un rechazo desde el expediente', async () => {
     const POST = 'POST /pedidos-titular';
-    const p = await abrir('JEFE_AGENCIA', { estado: 'RECHAZADA' }, { [POST]: {} });
+    const p = await abrir(
+      'JEFE_AGENCIA',
+      { estado: 'RECHAZADA', impugnacion: { disponible: true, pedido: null } },
+      { [POST]: {} },
+    );
     await p.llenar('tipo-pedido', 'IMPUGNACION');
     await p.llenar('motivo-pedido', 'Cambió su ingreso');
     await p.llenar('respaldo-pedido', 'Carta 16');
@@ -326,10 +394,11 @@ describe('trámites del socio en el expediente', () => {
       motivo: 'Cambió su ingreso',
       respaldo: 'Carta 16',
     });
+    expect(p.veces('GET /solicitudes/9')).toBe(2);
   });
 
-  it('la revisión solo se ofrece en una solicitud rechazada', async () => {
-    const p = await abrir('ASESOR');
+  it('la revisión no se ofrece en un rechazo que no la admite', async () => {
+    const p = await abrir('ASESOR', { estado: 'RECHAZADA' });
     const tipos = [...p.uno<HTMLSelectElement>('#tipo-pedido').options].map((o) => o.value);
     expect(tipos).toContain('ACCESO');
     expect(tipos).not.toContain('IMPUGNACION');
@@ -352,6 +421,7 @@ describe('acciones de negocio sin administración', () => {
     lineaTiempo: [],
     factores: [],
     tieneConsentimiento: true,
+    autorizacionAbierta: true,
   };
   const ofertada = { montoAprobado: 500, plazoAprobado: 6, versionOferta: 1 };
   it.each([
@@ -381,7 +451,7 @@ describe('acciones de negocio sin administración', () => {
     const paso = p.uno('.siguiente');
     expect(paso.querySelector('form, input')).toBeNull();
     const botones = [...paso.querySelectorAll('button')].map((b) => b.textContent?.trim());
-    expect(botones.filter((b) => b !== 'Subir documentos')).toEqual([]);
+    expect(botones).toEqual([]);
   });
 
   it('ADMIN no crea solicitudes ni registra pagos o cobranza', async () => {

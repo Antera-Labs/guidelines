@@ -254,6 +254,9 @@ export function Perfil() {
     onSuccess: (lista) => {
       cliente.setQueryData(['consentimientos'], lista);
       void cliente.invalidateQueries({ queryKey: ['inicio'] });
+      // Revocar pone en pausa las solicitudes en curso
+      void cliente.invalidateQueries({ queryKey: ['solicitud'] });
+      void cliente.invalidateQueries({ queryKey: ['solicitudes'] });
       setRevocar(null);
       aviso('Autorización revocada.');
     },
@@ -302,6 +305,10 @@ export function Perfil() {
     },
   });
   const botonConfirmar = useFocoAlTerminar(confirmarLopdpBio.status);
+  // Vigente es la que dice el inicio: una vencida o de una versión anterior ya no sirve y se firma otra
+  const vigente = (c: Consentimiento) =>
+    enUso(c) &&
+    (!inicio.data || inicio.data.consentimiento?.idConsentimiento === c.idConsentimiento);
 
   return (
     <div className="pagina">
@@ -412,8 +419,8 @@ export function Perfil() {
           <ul className="lista tarjeta">
             {permisos.data.map((c) => (
               <li key={c.idConsentimiento}>
-                <span className={`icono-redondo ${enUso(c) ? '' : 'apagado'}`}>
-                  {enUso(c) ? (
+                <span className={`icono-redondo ${vigente(c) ? '' : 'apagado'}`}>
+                  {vigente(c) ? (
                     <ShieldCheck size={20} aria-hidden />
                   ) : (
                     <ShieldOff size={20} aria-hidden />
@@ -426,7 +433,9 @@ export function Perfil() {
                       ? `Revocada el ${fechaLarga(c.fechaRevocacion)}`
                       : c.reemplazado
                         ? 'Reemplazada por una más reciente'
-                        : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`}
+                        : vigente(c)
+                          ? `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`
+                          : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · ya no está vigente`}
                   </span>
                   <span className="muted">
                     Versión {c.versionTexto} · {verificacion(c)}
@@ -434,21 +443,24 @@ export function Perfil() {
                 </span>
                 {enUso(c) && (
                   <div className="pila">
-                    {conBiometria && !c.verificadoBiometria && !!credencialesBio.data?.length && (
-                      <button
-                        ref={
-                          c.idConsentimiento === confirmarLopdpBio.variables
-                            ? botonConfirmar
-                            : undefined
-                        }
-                        type="button"
-                        className="btn btn-chico"
-                        disabled={confirmarLopdpBio.isPending}
-                        onClick={() => confirmarLopdpBio.mutate(c.idConsentimiento)}
-                      >
-                        <Fingerprint size={14} aria-hidden /> Confirmar
-                      </button>
-                    )}
+                    {conBiometria &&
+                      vigente(c) &&
+                      !c.verificadoBiometria &&
+                      !!credencialesBio.data?.length && (
+                        <button
+                          ref={
+                            c.idConsentimiento === confirmarLopdpBio.variables
+                              ? botonConfirmar
+                              : undefined
+                          }
+                          type="button"
+                          className="btn btn-chico"
+                          disabled={confirmarLopdpBio.isPending}
+                          onClick={() => confirmarLopdpBio.mutate(c.idConsentimiento)}
+                        >
+                          <Fingerprint size={14} aria-hidden /> Confirmar
+                        </button>
+                      )}
                     <button
                       type="button"
                       className="btn btn-chico btn-peligro"
@@ -464,7 +476,7 @@ export function Perfil() {
         ) : (
           <p className="tarjeta vacia-texto">No has firmado autorizaciones.</p>
         )}
-        {permisos.data && !permisos.data.some(enUso) && (
+        {permisos.data && !permisos.data.some(vigente) && (
           <div className="tarjeta">
             <FirmarAutorizacion boton="Firmar autorización" />
           </div>

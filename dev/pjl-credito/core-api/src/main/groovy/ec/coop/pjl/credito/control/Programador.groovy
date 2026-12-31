@@ -136,6 +136,15 @@ class Programador {
         }
     }
 
+    @Scheduled(fixedDelayString = '${pjl.programador.archivos-ms:60000}', initialDelayString = '${pjl.programador.archivos-ms:60000}')
+    void borrarArchivosEliminados() {
+        try {
+            derechos?.borrarArchivos()
+        } catch (Exception e) {
+            log.error('No se pudieron leer los archivos por borrar', e)
+        }
+    }
+
     /** Lo que ya quedó marcado hoy no se repite: el candado lo descarta. */
     @Scheduled(fixedDelayString = '${pjl.programador.reintento-ms:300000}', initialDelayString = '${pjl.programador.reintento-inicio-ms:300000}')
     void reintentarCierreDiario() {

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.config.SeguridadConfig
 import ec.coop.pjl.credito.control.CarteraServicio
+import ec.coop.pjl.credito.control.ConsentimientoServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -20,6 +21,7 @@ import ec.coop.pjl.credito.frontera.CarteraController
 import ec.coop.pjl.credito.frontera.DecisionController
 import ec.coop.pjl.credito.frontera.FormalizacionController
 import ec.coop.pjl.credito.frontera.PanelController
+import ec.coop.pjl.credito.frontera.PedidoTitularController
 import ec.coop.pjl.credito.frontera.SolicitudController
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
@@ -99,7 +101,8 @@ class AlcancePersonalTest {
     final SolicitudServicio servicio = new SolicitudServicio(bd, solicitudes, socios, catalogo, null, core, null, null, null, null, null)
     final CarteraServicio cartera = new CarteraServicio(bd, creditos, catalogo, socios, core)
     final MockMvc mvc = MockMvcBuilders.standaloneSetup(new SolicitudController(servicio, solicitudes), new DecisionController(servicio),
-            new FormalizacionController(servicio), new CarteraController(cartera, creditos), new PanelController(catalogo, creditos, solicitudes, core, socios))
+            new FormalizacionController(servicio), new CarteraController(cartera, creditos), new PanelController(catalogo, creditos, solicitudes, core, socios),
+            new PedidoTitularController(null, new ConsentimientoServicio(bd, socios)))
             .setControllerAdvice(new ManejoErrores()).build()
 
     /** Cuerpo que supera las comprobaciones previas de cada ruta, para que decida el alcance. */
@@ -111,6 +114,7 @@ class AlcancePersonalTest {
         'put /cobranzas/{id}'                     : [accion: 'LLAMADA', resultado: 'CONTACTADO'],
         'put /desembolsos/{id}/legalizacion'      : [:],
         'post /alertas/{id}/atencion'             : [:],
+        'post /socios/{id}/consentimiento/revocacion': [respaldo: 'FORM-001'],
     ]
     /** Rutas con otra prueba propia de alcance, porque su servicio es otro. */
     static final List<String> EN_OTRA_PRUEBA = ['post /cartera/{id}/recaudos', 'post /socios/{id}/contacto', 'post /socios/{id}/contacto/confirmacion']

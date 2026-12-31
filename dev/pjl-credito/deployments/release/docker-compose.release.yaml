@@ -127,6 +127,8 @@ configs:
         ~^/api/v1/textos/ operacion;
         ~^/api/v1/(movil/)?pedidos operacion;
         ~^/api/v1/movil/datos$$ operacion;
+        ~^/api/v1/movil/alias$$ operacion;
+        ~^/api/v1/(movil|socios/[^/]+)/contacto operacion;
       }
       # Una clave vacía no se cuenta
       map $$limite_ruta $$limite_acceso { default ""; acceso $$binary_remote_addr; }

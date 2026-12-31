@@ -859,7 +859,7 @@
                   datos y el motor aplica filtros, capacidad de pago, score y matriz de decisión.
                 }
               </p>
-              @if (!e['tieneConsentimiento']) {
+              @if (!e['autorizacionAbierta']) {
                 <p class="falta">
                   <pjl-icono nombre="candado" [tam]="16" /> El socio aún no firma la autorización
                   LOPDP: sin ella no se consulta el buró.
@@ -897,7 +897,7 @@
               }
             </div>
             <div class="acciones">
-              @if (sub() === '1.3') {
+              @if (sub() === '1.3' && sesion.actua('ASESOR', 'ANALISTA')) {
                 <button class="btn" type="button" (click)="verVista('documentos')">
                   <pjl-icono nombre="subir" /> Subir documentos
                 </button>
@@ -1612,7 +1612,7 @@
           <div class="form-papel">
             <section>
               <h3>Autorización LOPDP</h3>
-              @if (e['idConsentimiento']) {
+              @if (e['idConsentimiento'] && e['autorizacionAbierta']) {
                 <dl class="datos">
                   <div>
                     <dt>Firmada</dt>
@@ -1636,7 +1636,10 @@
             </section>
             @if (sesion.actua('ASESOR', 'JEFE_AGENCIA') && e['idSocio']) {
               <section>
-                <pjl-tramites-socio [expediente]="e" (cambiado)="cargar()" />
+                <!-- Otro expediente es otro socio: nada de lo escrito pasa de uno a otro -->
+                @for (x of [e]; track x['idSolicitud']) {
+                  <pjl-tramites-socio [expediente]="x" (cambiado)="cargar()" />
+                }
               </section>
             }
             <section>

@@ -42,8 +42,11 @@ import java.time.temporal.ChronoUnit
 class ConsentimientoServicio {
 
     static final String VERSION_TEXTO = SocioRepositorio.VERSION_CONSENTIMIENTO
-    /** Con la acreditación pedida al core (ACREDITANDO) o el crédito desembolsado no se suspende: hay dinero en juego. */
-    static final List<String> SUSPENDIBLES = ['EN_PROCESO', 'BLOQUEADA', 'EN_COMITE', 'APROBADA'].asImmutable()
+    /**
+     * Con la acreditación pedida al core (ACREDITANDO) o el crédito desembolsado no se suspende: hay dinero en juego. Tampoco
+     * mientras Cumplimiento revisa el caso (BLOQUEADA): ese control es una obligación legal y no depende de la autorización.
+     */
+    static final List<String> SUSPENDIBLES = ['EN_PROCESO', 'EN_COMITE', 'APROBADA'].asImmutable()
     static final int MINIMO_RESPALDO = 5, MAXIMO_RESPALDO = 120
     static final String EN_DESEMBOLSO = 'Los créditos desembolsados y los desembolsos ya pedidos al core continúan: la cooperativa debe administrar esas obligaciones.'
 
@@ -108,6 +111,7 @@ class ConsentimientoServicio {
     @Transactional
     Map revocarEnAgencia(Long idSocio, Map datos) {
         exigirDeSuAgencia(idSocio)
+        new SeparacionFunciones(bd).exigirCedulasAjenas([socios.porId(idSocio).cedula])
         String respaldo = respaldoObligatorio(datos)
         socios.bloquear(idSocio)
         if (!abiertas(idSocio)) throw ErrorNegocio.noEncontrado('La autorización vigente')
@@ -128,36 +132,40 @@ class ConsentimientoServicio {
         respaldo
     }
 
-    private List<Long> abiertas(Long idSocio) {
+    /** Autorizaciones sin revocar ni reemplazar. */
+    List<Long> abiertas(Long idSocio) {
         bd.lista("SELECT id_consentimiento FROM tb_consentimiento_lopdp WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N'", [s: idSocio])
                 .collect { (it.idConsentimiento as Number).longValue() }
     }
 
+    /** La solicitud espera, en el estado en que está, a que el socio firme de nuevo. */
+    static void suspender(Bd bd, Long id, String subetapa) {
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado_previo = estado, estado = 'SUSPENDIDA' WHERE id_solicitud = :id", [id: id])
+        bd.avanzarEtapa(id, subetapa, 'Solicitud suspendida',
+                'Revocaste tu autorización de datos. No es un rechazo: si la firmas de nuevo, la solicitud continúa donde estaba.', 'Sistema')
+    }
+
     private Map cerrar(Long idSocio, String origen) {
+        List<Long> cerradas = abiertas(idSocio)
         int n = bd.ejecutar('''UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
                                 WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N' ''', [s: idSocio])
         List<Map> enTramite = bd.lista('''SELECT id_solicitud, id_subetapa, estado FROM tb_solicitud_credito
                                            WHERE id_socio = :s AND estado IN (:estados) ORDER BY id_solicitud FOR UPDATE''',
                 [s: idSocio, estados: SUSPENDIBLES + ['ACREDITANDO']])
         List<Map> suspendidas = enTramite.findAll { it.estado in SUSPENDIBLES }
-        suspendidas.each { Map s ->
-            Long id = (s.idSolicitud as Number).longValue()
-            bd.ejecutar("UPDATE tb_solicitud_credito SET estado_previo = estado, estado = 'SUSPENDIDA' WHERE id_solicitud = :id", [id: id])
-            bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud suspendida',
-                    'Revocaste tu autorización de datos. No es un rechazo: si la firmas de nuevo, la solicitud continúa donde estaba.', 'Sistema')
-        }
+        suspendidas.each { Map s -> suspender(bd, (s.idSolicitud as Number).longValue(), s.idSubetapa as String) }
         List<Long> ids = suspendidas.collect { (it.idSolicitud as Number).longValue() }
         List<Long> enDesembolso = enTramite.findAll { it.estado == 'ACREDITANDO' }.collect { (it.idSolicitud as Number).longValue() }
         bd.auditar(UsuarioActual.usuario(), 'REVOCAR_CONSENTIMIENTO', 'SOCIO', idSocio,
                 "${origen}. Autorizaciones cerradas: ${n}. Solicitudes suspendidas: ${ids ?: 'ninguna'}".toString(), UsuarioActual.ip())
-        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Revocación ${Instant.now().toEpochMilli()}".toString())
+        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Revocación ${cerradas.max()}".toString())
         [autorizacionesCerradas: n, solicitudesSuspendidas: ids, solicitudesEnDesembolso: enDesembolso,
          mensaje: (ids ? 'Tus solicitudes en trámite quedaron suspendidas, sin contar como un rechazo. ' : '') + EN_DESEMBOLSO]
     }
 
     /** Vuelven al estado en que estaban; las que esperaban la evaluación las retoma el programador. */
     private void reanudar(Long idSocio) {
-        bd.lista("SELECT id_solicitud, id_subetapa FROM tb_solicitud_credito WHERE id_socio = :s AND estado = 'SUSPENDIDA' FOR UPDATE", [s: idSocio]).each { Map s ->
+        bd.lista("SELECT id_solicitud, id_subetapa FROM tb_solicitud_credito WHERE id_socio = :s AND estado = 'SUSPENDIDA' ORDER BY id_solicitud FOR UPDATE", [s: idSocio]).each { Map s ->
             Long id = (s.idSolicitud as Number).longValue()
             bd.ejecutar("UPDATE tb_solicitud_credito SET estado = estado_previo, estado_previo = NULL WHERE id_solicitud = :id AND estado = 'SUSPENDIDA'", [id: id])
             bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud reanudada', 'Firmaste de nuevo tu autorización de datos.', 'Sistema')
@@ -250,7 +258,7 @@ class CarteraServicio {
         Map previo = bd.uno('SELECT id_pago, id_credito, monto, referencia, comprobante FROM tb_pago WHERE clave_idempotencia = :clave', [clave: clave])
         if (previo) {
             boolean mismo = (previo.idCredito as Long) == idCredito && (previo.monto as BigDecimal).compareTo(monto) == 0 && previo.comprobante == comprobante
-            if (!mismo) throw ErrorNegocio.conflicto('Esa clave ya se usó en otro pago. Actualiza la página antes de registrar uno nuevo.')
+            if (!mismo) throw claveRepetida()
             return [idPago: previo.idPago, referencia: previo.referencia, monto: monto, comprobante: comprobante, credito: repo.credito(idCredito)]
         }
         exigirComprobanteLibre(comprobante, idRecaudo)
@@ -259,8 +267,8 @@ class CarteraServicio {
         try {
             bd.ejecutar('UPDATE tb_pago SET comprobante = :comprobante, clave_idempotencia = :clave WHERE id_pago = :id',
                     [comprobante: comprobante, clave: clave, id: pago.idPago])
-        } catch (DuplicateKeyException ignored) {      // el mismo número entró a la vez en otro crédito: se deshace este pago
-            throw comprobanteRepetido()
+        } catch (DuplicateKeyException e) {      // la misma clave o el mismo número entró a la vez en otro crédito: se deshace este pago
+            throw e.message?.toUpperCase(Locale.ROOT)?.contains('UK_PAGO_CLAVE') ? claveRepetida() : comprobanteRepetido()
         }
         pago + [comprobante: comprobante]
     }
@@ -272,6 +280,10 @@ class CarteraServicio {
                               SELECT 1 FROM cob_recaudo WHERE comprobante = :comprobante AND estado <> 'RECHAZADO' AND id_recaudo <> :propio''',
                 [comprobante: comprobante, propio: idRecaudo ?: 0L])
         if (usado) throw comprobanteRepetido()
+    }
+
+    private static ErrorNegocio claveRepetida() {
+        ErrorNegocio.conflicto('Esa clave ya se usó en otro pago. Actualiza la página antes de registrar uno nuevo.')
     }
 
     static ErrorNegocio comprobanteRepetido() {

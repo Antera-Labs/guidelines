@@ -4,9 +4,9 @@
 # SeguridadConfig (core-api). Sin configuration-snippet: obligaría a admitir directivas libres en todo el controlador.
 # Cuerpo máximo de 64 KB; pjl-ingress-documentos lo sube a 12 MB bajo /solicitudes, donde se cargan los documentos, y
 # core-api (FiltroTamano) vuelve a limitar a 64 KB lo que no sea esa carga.
-# Ritmo por IP (limit-rpm, valores iniciales): pjl-ingress-limites cubre el ingreso, la simulación, los textos y los pedidos;
-# pjl-ingress-documentos, las solicitudes, donde están la verificación de identidad, el envío y los documentos. Exige que
-# el controlador vea la IP real del cliente (ver ingress-nginx-tls13.yaml).
+# Ritmo por IP (limit-rpm, valores iniciales): pjl-ingress-acceso cubre el ingreso, aparte para que otras rutas no agoten su
+# cuenta; pjl-ingress-limites, la simulación, los textos, los pedidos, el alias y el contacto; pjl-ingress-documentos, las
+# solicitudes, donde están la verificación de identidad, el envío y los documentos. Exige que el controlador vea la IP real del cliente (ver ingress-nginx-tls13.yaml).
 # TLS 1.3 y HSTS se fijan en el controlador ingress-nginx (ingress-nginx-tls13.yaml, aplicado por el equipo de plataforma).
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -63,7 +63,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: pjl-ingress-limites
+  name: pjl-ingress-acceso
   annotations:
     nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
@@ -81,14 +81,40 @@ spec:
       http:
         paths:
           - { path: /api/v1/auth, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+    - host: socio.pjl-credito.coop
+      http:
+        paths:
+          - { path: /api/v1/auth, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pjl-ingress-limites
+  annotations:
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64k
+    nginx.ingress.kubernetes.io/enable-cors: "false"
+    nginx.ingress.kubernetes.io/limit-rpm: "120"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "1"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [trx.pjl-credito.coop, socio.pjl-credito.coop]
+      secretName: pjl-tls
+  rules:
+    - host: trx.pjl-credito.coop
+      http:
+        paths:
           - { path: /api/v1/info/simulacion, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/textos, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/pedidos-titular, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
     - host: socio.pjl-credito.coop
       http:
         paths:
-          - { path: /api/v1/auth, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/info/simulacion, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/textos, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/movil/pedidos, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
           - { path: /api/v1/movil/datos, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+          - { path: /api/v1/movil/alias, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }
+          - { path: /api/v1/movil/contacto, pathType: Prefix, backend: { service: { name: core-api, port: { number: 8080 } } } }

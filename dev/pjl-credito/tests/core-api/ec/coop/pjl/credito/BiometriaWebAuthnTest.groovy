@@ -83,7 +83,7 @@ class BiometriaWebAuthnTest {
         List<Map<String, Object>> creds = []
         List<Map<String, Object>> retos = []
         List<Map<String, Object>> auditoria = []
-        Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null]
+        Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null, versionOferta: 1]
 
         Bd bdFake = new Bd(null) {
             @Override
@@ -98,6 +98,7 @@ class BiometriaWebAuthnTest {
                             ? creds.find { it.credentialId == params.cid && it.activa == 'S' }
                             : creds.find { it.credentialId == params.cid }
                 }
+                if (sql.contains('tb_condicion_credito')) return [version: estadoUsuario.versionOferta] as Map<String, Object>
                 if (sql.contains('tb_usuario')) {
                     Map<String, Object> u = [
                         idUsuario     : 9L,
@@ -156,8 +157,9 @@ class BiometriaWebAuthnTest {
                     return 1
                 }
                 if (sql.startsWith('UPDATE tb_credencial_webauthn SET sign_count')) {
-                    def c = creds.find { it.idCredencial == params.id }
-                    if (c) c.signCount = params.sc
+                    def c = creds.find { it.idCredencial == params.id && (it.signCount ?: 0) == params.previo }
+                    if (!c) return 0
+                    c.signCount = params.sc
                     return 1
                 }
                 1

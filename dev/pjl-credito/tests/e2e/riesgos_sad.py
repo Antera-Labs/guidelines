@@ -686,7 +686,7 @@ def main() -> int:
 
     # =========================================================== C. CU-6.2 cobranza
     # El caso temprano termina en DEMANDA (crédito JUDICIAL): se toma el crédito en mora no judicial con más días
-    temprana = bd.valor("""SELECT id_credito FROM tb_credito WHERE estado IN ('VIGENTE','VENCIDO')
+    temprana = bd.valor("""SELECT id_credito FROM tb_credito WHERE estado IN ('VIGENTE','VENCIDO') AND saldo_capital >= 100
                            ORDER BY dias_mora DESC, id_credito FETCH FIRST 1 ROWS ONLY""")
     preventiva = bd.valor("SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE' AND dias_mora = 0")
     id_gestor = bd.valor(f"SELECT id_usuario FROM tb_usuario WHERE usuario = '{usuarios['COBRANZA']}'")
@@ -1437,7 +1437,7 @@ END;
         ruta_nube = f"{a.api}/sim/nube/{uri.split('://', 1)[1]}"
         original_antes = tiene_original(ruta_nube)
         st, _ = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["CUMPLIMIENTO"], si)
-        original_despues = tiene_original(ruta_nube)
+        original_despues = not esperar(lambda: not tiene_original(ruta_nube), 90, 3)     # lo borra el programador
         sup = bd.filas(f"SELECT causa, id_pedido, filas, archivos FROM lop_supresion WHERE id_solicitud = {sid_in}")
         comprobar("Eliminación con política (sintética, invisible en producción): se borran los datos y los archivos del expediente, y queda la constancia",
                   st_v == 200 and oficial in (None, "") and st == 200 and eliminables(sid_in) == "0" and (original_antes, original_despues) == (True, False)

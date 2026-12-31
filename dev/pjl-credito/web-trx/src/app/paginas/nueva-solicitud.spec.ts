@@ -244,6 +244,17 @@ describe('nueva solicitud', () => {
       expect(p.texto).toContain('Autorizo la consulta de prueba.');
     });
 
+    it('un borrador con la firma marcada la pierde si el texto no carga', async () => {
+      const p = await enPaso(8);
+      await p.llenar('aut', true);
+      await p.reposo(900);
+      const [b] = JSON.parse(sessionStorage.getItem(CLAVE) ?? '[]');
+      await p.ir('/panel');
+      p.respuestas['GET /textos/AUTORIZACION'] = fallo(503);
+      await p.ir(`/solicitudes/nueva?borrador=${b.id}`);
+      expect(casilla(p).checked).toBe(false);
+    });
+
     it('sin firma no envía versión ni huella', async () => {
       const p = await enPaso(8, { 'POST /solicitudes': fallo(422, 'Falta un dato.') });
       await p.llenar('lic', true);
@@ -277,7 +288,8 @@ describe('nueva solicitud', () => {
       await p.llenar('aut', true);
       await p.pulsar('Registrar solicitud');
       expect(p.texto).toContain('El socio revocó su autorización.');
-      expect(p.texto).toContain('Desmarca la autorización para registrar la solicitud');
+      expect(p.texto).toContain('El socio debe firmar primero en la app');
+      expect(p.texto).not.toContain('Desmarca la autorización');
     });
 
     it('el contacto de un socio registrado no se cambia aquí', async () => {

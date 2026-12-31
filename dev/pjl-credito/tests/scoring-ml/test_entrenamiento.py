@@ -90,13 +90,14 @@ def test_la_validacion_excluye_lo_que_no_puede_juzgar(consolidado):
 
 
 @pytest.mark.parametrize("columna", ["Teléfono 2", "Celular", "Correo Electrónico", "E-mail", "Cédula", "Nro. Identificación", "RUC",
-                                     "Nombre del Socio", "NOMBRES", "Apellidos"])
+                                     "Nombre del Socio", "NOMBRES", "Apellidos", "Dirección domicilio"])
 def test_la_validacion_rechaza_columnas_de_contacto_o_identidad(tmp_path, columna):
     r, x = random.Random(1), E.generar_sintetico(1, 1)[0][0]
     ruta = guardar(tmp_path / "t.xlsx", [CABECERA + [columna], fila(1_000_001, x, True, r) + ["VALOR-RESERVADO"]])
-    with pytest.raises(SystemExit) as e:
-        VAL.leer(ruta)
-    assert columna in str(e.value) and "VALOR-RESERVADO" not in str(e.value)
+    for leer in (VAL.leer, E.leer_consolidado):
+        with pytest.raises(SystemExit) as e:
+            leer(ruta)
+        assert columna in str(e.value) and "VALOR-RESERVADO" not in str(e.value)
 
 
 def test_el_grupo_de_socio_es_un_codigo_y_no_un_dato_personal(tmp_path):
@@ -115,7 +116,9 @@ def test_sin_grupo_de_socio_cada_operacion_va_sola_y_no_hay_candidato_apto(tmp_p
     assert len(set(VAL.leer(guardar(tmp_path / "con.xlsx", filas))[3])) == 1
     sin = VAL.leer(guardar(tmp_path / "sin.xlsx", [f[:i] + f[i + 1:] for f in filas]))
     assert len(set(sin[3])) == 3
-    assert VAL.es_apto({"c": True}, por_socio=True) and not VAL.es_apto({"c": True}, por_socio=False)
+    filas[2][i] = None
+    with pytest.raises(SystemExit, match="sin «Grupo Socio»"):
+        VAL.leer(guardar(tmp_path / "vacia.xlsx", filas))
 
 
 def test_meses_transcurridos_de_una_tabla_francesa():

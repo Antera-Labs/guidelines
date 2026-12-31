@@ -72,6 +72,7 @@ class ConsentimientoLopdpTest {
                 .claim('rol', rol)
                 .claim('nombre', 'María Fernanda')
                 .claim('idUsuario', 50L)
+                .claim('agencia', 'Loja Centro')
                 .claim('idSocio', idSocio)
                 .build()
         SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority('ROLE_' + rol)])
@@ -129,10 +130,10 @@ class ConsentimientoLopdpTest {
             if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
                 return [[idSolicitud: 91L, idSocio: 7L, idProducto: 1L, idEtapa: 2, idSubetapa: subetapaSolicitud,
                          estado: 'EN_PROCESO', dictamen: null, idConsentimiento: filas ? filas.last().idConsentimiento : null,
-                         montoSolicitado: 2000.0G, plazoMeses: 12]]
+                         montoSolicitado: 2000.0G, plazoMeses: 12, agencia: 'Loja Centro']]
             }
             if (sql.contains('FROM v_bandeja_solicitudes') || sql.contains('FROM v_expediente_solicitud')) {
-                return [[idSolicitud: 91L, estado: 'EN_PROCESO', idSubetapa: subetapaSolicitud]]
+                return [[idSolicitud: 91L, estado: 'EN_PROCESO', idSubetapa: subetapaSolicitud, agencia: 'Loja Centro']]
             }
             if (sql.contains('FROM tb_documento')) {
                 return documentos.collect { new LinkedHashMap<>(it) }
@@ -448,17 +449,17 @@ class ConsentimientoLopdpTest {
         [60L, 61L].each { Long id ->
             bd.filas << [idConsentimiento: id, idSocio: 7L, versionTexto: '2026.2', vigenteHasta: LocalDate.now().plusMonths(12), revocado: 'N', reemplazado: 'N']
         }
-        List<String> estados = ['EN_PROCESO', 'BLOQUEADA', 'EN_COMITE', 'APROBADA', 'ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA']
+        List<String> estados = ['EN_PROCESO', 'EN_COMITE', 'APROBADA', 'BLOQUEADA', 'ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA']
         estados.eachWithIndex { String e, int i -> bd.solicitudes[i + 1L] = [estado: e] }
 
         assertEquals([404, 'NO_ENCONTRADO'], fallo { servicio.revocar(7L, 999L) })
         List<Map> lista = servicio.revocar(7L, 60L)
 
         assertEquals(0, bd.filas.count { it.revocado == 'N' })
-        assertEquals(['SUSPENDIDA'] * 4 + ['ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA'], bd.solicitudes.values()*.estado)
-        assertEquals(estados.take(4), bd.solicitudes.values().take(4)*.estadoPrevio)
+        assertEquals(['SUSPENDIDA'] * 3 + ['BLOQUEADA', 'ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA'], bd.solicitudes.values()*.estado)
+        assertEquals(estados.take(3), bd.solicitudes.values().take(3)*.estadoPrevio)
         Map cerrada = lista.find { it.idConsentimiento == 60L }
-        assertEquals([1L, 2L, 3L, 4L], cerrada.solicitudesSuspendidas)
+        assertEquals([1L, 2L, 3L], cerrada.solicitudesSuspendidas)
         assertEquals([5L], cerrada.solicitudesEnDesembolso)
         assertTrue((cerrada.mensaje as String).contains('desembolso'), cerrada.mensaje as String)
 

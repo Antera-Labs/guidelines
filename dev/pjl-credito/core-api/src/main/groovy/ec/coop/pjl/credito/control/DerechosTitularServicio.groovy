@@ -76,12 +76,13 @@ class DerechosTitularServicio {
     final ConsentimientoServicio consentimientos
     final TransactionTemplate nuevaTransaccion
     @Autowired(required = false) AvisoServicio avisos
-    @Autowired(required = false) SeparacionFunciones separacion
+    private final SeparacionFunciones separacion
 
     DerechosTitularServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, ParametroServicio parametros, NubePrivadaCliente nube,
                             ConsentimientoServicio consentimientos, PlatformTransactionManager tm) {
         this.bd = bd; this.repo = repo; this.socios = socios; this.parametros = parametros; this.nube = nube
         this.consentimientos = consentimientos
+        this.separacion = new SeparacionFunciones(bd)
         this.nuevaTransaccion = new TransactionTemplate(tm)
         this.nuevaTransaccion.propagationBehavior = TransactionDefinition.PROPAGATION_REQUIRES_NEW
     }
@@ -104,6 +105,11 @@ class DerechosTitularServicio {
          pedido    : bd.uno("SELECT ${COLUMNAS} FROM lop_pedido p WHERE p.id_solicitud = :id".toString(), [id: idSolicitud])]
     }
 
+    /** Lo que el personal necesita en el expediente para ofrecer los trámites del titular. */
+    Map paraExpediente(Long idSolicitud, Long idSocio) {
+        [autorizacionAbierta: consentimientos.abiertas(idSocio) as boolean, impugnacion: impugnacion(idSolicitud)]
+    }
+
     @Transactional
     Map registrar(Long idSocio, Map d) { abrir(idSocio, d, 'MOVIL', REGISTRA_SOCIO, null) }
 
@@ -113,6 +119,7 @@ class DerechosTitularServicio {
         Long idSocio = identificador(d?.idSocio, 'idSocio')
         if (idSocio == null) throw ErrorNegocio.regla('Indica el socio (idSocio).')
         consentimientos.exigirDeSuAgencia(idSocio)
+        separacion.exigirCedulasAjenas([socios.porId(idSocio)?.cedula])
         abrir(idSocio, d, 'AGENCIA', UsuarioActual.usuario().take(40), ConsentimientoServicio.respaldoObligatorio(d))
     }
 
@@ -238,7 +245,13 @@ class DerechosTitularServicio {
         if (!respuesta || respuesta.length() < MINIMO_TEXTO || respuesta.length() > MAXIMO_TEXTO) {
             throw ErrorNegocio.regla("Escribe la respuesta motivada para el socio (entre ${MINIMO_TEXTO} y ${MAXIMO_TEXTO} caracteres).")
         }
-        if (p.tipo == 'IMPUGNACION') exigirOtraPersona(p.idSolicitud as Long)
+        if (p.tipo == 'IMPUGNACION') {
+            separacion.exigirOtraPersona(p.idSolicitud as Long, [SeparacionFunciones.CREACION, SeparacionFunciones.FALLO, SeparacionFunciones.CONDICIONES],
+                    'responder la impugnación')
+            separacion.exigirSinInteres(p.idSolicitud as Long, true)
+        } else {
+            separacion.exigirCedulasAjenas([socios.porId(p.idSocio as Long)?.cedula])
+        }
         // La respuesta se guarda antes del efecto: así la impugnación deja de estar pendiente. Si el efecto falla, se revierte todo.
         bd.ejecutar('''UPDATE lop_pedido SET estado = 'RESUELTO', resultado = :r, respuesta = :t, id_usuario = :i, respondido_por = :u,
                               fecha_respuesta = LOCALTIMESTAMP WHERE id_pedido = :id''',
@@ -251,16 +264,6 @@ class DerechosTitularServicio {
         bd.uno("${BANDEJA} WHERE p.id_pedido = :id".toString(), [id: idPedido])
     }
 
-    /** Quien falló el caso, fijó sus condiciones o tiene un interés en él no resuelve la impugnación. */
-    private void exigirOtraPersona(Long idSolicitud) {
-        Map propia = bd.uno('''SELECT 1 AS si FROM dual
-                                WHERE EXISTS (SELECT 1 FROM tb_decision WHERE id_solicitud = :id AND id_usuario = :u)
-                                   OR EXISTS (SELECT 1 FROM tb_condicion_credito WHERE id_solicitud = :id AND definido_por = :u)''',
-                [id: idSolicitud, u: UsuarioActual.idUsuario()])
-        if (propia) throw SeparacionFunciones.mismaPersona('Ya participaste en la decisión de esta solicitud: otra persona debe responder la impugnación.')
-        separacion?.exigirSinInteres(idSolicitud, true)
-    }
-
     private void llevarAlComite(Long idSolicitud) {
         Map s = repo.bloquear(idSolicitud)
         if (s.estado != 'RECHAZADA') throw ErrorNegocio.conflicto('La solicitud ya no está rechazada.')
@@ -268,6 +271,8 @@ class DerechosTitularServicio {
                 [id: idSolicitud])
         bd.avanzarEtapa(idSolicitud, '4.2', 'Revisión pedida por el socio', 'El comité revisará de nuevo la decisión.', UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'REABRIR_POR_IMPUGNACION', 'SOLICITUD', idSolicitud, 'RECHAZADA → EN_COMITE', UsuarioActual.ip())
+        // Si después del rechazo revocó su autorización, el comité espera a que la firme de nuevo
+        if (socios.autorizacionRevocada(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, idSolicitud, '4.2')
     }
 
     private void eliminarDelSocio(Long idSocio, Long idPedido) {
@@ -311,8 +316,8 @@ class DerechosTitularServicio {
     }
 
     /**
-     * Elimina el expediente de una solicitud y deja constancia. Los archivos se borran al final: si la nube falla se revierten
-     * las filas y se repite, porque borrar un archivo que ya no está no es un error.
+     * Elimina el expediente de una solicitud y deja constancia. Los archivos quedan anotados y los borra
+     * {@link #borrarArchivos} después de confirmar: la nube no se puede revertir con Oracle.
      * @return false si otra réplica ya lo hizo o dejó de ser eliminable.
      */
     private boolean suprimir(Long id, String causa, Long idPedido, String politica) {
@@ -322,10 +327,28 @@ class DerechosTitularServicio {
         int filas = TABLAS_EXPEDIENTE.sum { String t -> bd.ejecutar("DELETE FROM ${t} WHERE id_solicitud = :id".toString(), [id: id]) } as int
         bd.ejecutar('''UPDATE tb_solicitud_credito SET destino = 'Eliminado', observaciones = NULL, croquis_casa_lat = NULL, croquis_casa_lng = NULL,
                               croquis_negocio_lat = NULL, croquis_negocio_lng = NULL WHERE id_solicitud = :id''', [id: id])
+        bd.ejecutar('UPDATE tb_condicion_credito SET detalle_garantia = NULL, pendientes_garantia = NULL WHERE id_solicitud = :id', [id: id])
+        archivos.each { bd.insertar('lop_archivo_borrar', [uri: it, id_solicitud: id]) }
         bd.insertar('lop_supresion', [id_solicitud: id, causa: causa, id_pedido: idPedido, politica: politica.take(80), filas: filas, archivos: archivos.size()])
         bd.auditar(UsuarioActual.usuario(), 'SUPRESION_DATOS', 'SOLICITUD', id, "Causa ${causa}; ${filas} filas y ${archivos.size()} archivos; ${politica}".toString(),
                 UsuarioActual.ip())
-        archivos.each { nube.borrarDocumento(it) }
         true
+    }
+
+    /**
+     * Borra de la nube los archivos de los expedientes eliminados, sin transacción abierta. Lo que falle se repite en la próxima
+     * vuelta; borrar uno que ya no está no es un error, así que varias réplicas no se estorban.
+     */
+    int borrarArchivos() {
+        bd.lista('SELECT uri, id_solicitud FROM lop_archivo_borrar ORDER BY creado FETCH FIRST 200 ROWS ONLY').count { Map f ->
+            try {
+                nube.borrarDocumento(f.uri as String)
+                bd.ejecutar('DELETE FROM lop_archivo_borrar WHERE uri = :uri', [uri: f.uri])
+                true
+            } catch (Exception e) {     // sin el detalle: la dirección lleva la cédula
+                log.error('Un archivo de la solicitud {} sigue en la nube ({}); se reintenta.', f.idSolicitud, e.class.simpleName)
+                false
+            }
+        } as int
     }
 }

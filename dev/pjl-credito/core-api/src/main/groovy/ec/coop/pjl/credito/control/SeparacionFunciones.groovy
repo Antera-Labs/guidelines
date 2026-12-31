@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus
 class SeparacionFunciones {
 
     static final String CREACION = 'CREACION', FALLO = 'FALLO', CONDICIONES = 'CONDICIONES'
+    private static final String SIN_CEDULA = 'La cuenta del personal no tiene cédula registrada: no se comprobó el conflicto de interés.'
 
     final Bd bd
 
@@ -93,14 +94,17 @@ class SeparacionFunciones {
                                              WHERE s.id_solicitud = :id''', [id: idSolicitud]))
         } else if (decision) {
             bd.auditar(UsuarioActual.usuario(), 'CONFLICTO_NO_VERIFICABLE', 'SOLICITUD', idSolicitud,
-                    'La cuenta del personal no tiene cédula registrada: no se comprobó el conflicto de interés.', UsuarioActual.ip())
+                    SIN_CEDULA, UsuarioActual.ip())
         }
     }
 
     void exigirSinInteresEnCredito(Long idCredito) {
         if (!personal()) return
         String propia = cedulaPropia()
-        if (!propia) return
+        if (!propia) {
+            bd.auditar(UsuarioActual.usuario(), 'CONFLICTO_NO_VERIFICABLE', 'CREDITO', idCredito, SIN_CEDULA, UsuarioActual.ip())
+            return
+        }
         exigirAjenas(propia, bd.lista('''SELECT so.identificacion AS cedula_socio, y.cedula AS cedula_conyuge, q.detalle_garantia
                                           FROM tb_credito k JOIN tb_socio so ON so.id_socio = k.id_socio
                                           LEFT JOIN tb_conyuge y ON y.id_solicitud = k.id_solicitud

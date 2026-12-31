@@ -355,6 +355,12 @@ class SocioRepositorio {
                    ORDER BY id_consentimiento DESC FETCH FIRST 1 ROWS ONLY''', [id: idSocio])?.revocado in [true, 'S']
     }
 
+    /** ¿Tiene una autorización sin revocar y dentro de su plazo, con cualquier versión del texto? */
+    boolean autorizacionVigente(Long idSocio) {
+        bd.uno('''SELECT 1 AS si FROM tb_consentimiento_lopdp WHERE id_socio = :id AND revocado = 'N' AND reemplazado = 'N'
+                     AND vigente_hasta >= TRUNC(SYSDATE)''', [id: idSocio]) != null
+    }
+
     /** Agencia del usuario del personal, leída de su cuenta. */
     String agenciaDelUsuario(Long idUsuario) {
         bd.uno('SELECT agencia FROM tb_usuario WHERE id_usuario = :u', [u: idUsuario])?.agencia as String

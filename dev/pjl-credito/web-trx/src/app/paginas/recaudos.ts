@@ -8,7 +8,7 @@ import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 
 type Accion = 'confirmacion' | 'rechazo';
-const ESTADOS: { valor: Recaudo['estado']; texto: string }[] = [
+const ESTADOS: { valor: RecaudoRegistrado['estado']; texto: string }[] = [
   { valor: 'PROPUESTO', texto: 'Por confirmar' },
   { valor: 'CONFIRMADO', texto: 'Confirmados' },
   { valor: 'RECHAZADO', texto: 'Rechazados' },
@@ -169,7 +169,7 @@ export class Recaudos implements OnInit {
   private readonly enfocar = enfocador();
   protected readonly resuelve = inject(Sesion).es('OPERACIONES');
   protected readonly estados = ESTADOS;
-  protected readonly estado = signal<Recaudo['estado']>('PROPUESTO');
+  protected readonly estado = signal<RecaudoRegistrado['estado']>('PROPUESTO');
   protected readonly filas = signal<RecaudoRegistrado[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly elegido = signal<{ recaudo: RecaudoRegistrado; accion: Accion } | null>(null);
@@ -181,7 +181,7 @@ export class Recaudos implements OnInit {
     void this.cargar();
   }
 
-  protected ver(estado: Recaudo['estado']): void {
+  protected ver(estado: RecaudoRegistrado['estado']): void {
     this.estado.set(estado);
     void this.cargar();
   }
@@ -192,7 +192,7 @@ export class Recaudos implements OnInit {
     this.filas.set(null);
     this.error.set(null);
     try {
-      const filas = await this.api.get<Recaudo[]>('/recaudos', { estado });
+      const filas = await this.api.get<RecaudoRegistrado[]>('/recaudos', { estado });
       if (estado === this.estado()) this.filas.set(filas);
     } catch (e) {
       if (estado === this.estado()) this.error.set(mensajeError(e));

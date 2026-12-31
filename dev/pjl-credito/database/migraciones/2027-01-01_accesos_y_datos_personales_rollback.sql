@@ -1,6 +1,6 @@
 -- =====================================================================
 --  Reversión de 2027-01-01_accesos_y_datos_personales.sql. No borra datos: se detiene (ORA-20932) si hay pedidos, constancias,
---  recaudos, cambios de contacto, solicitudes suspendidas, avisos nuevos o autorizaciones firmadas con el texto nuevo.
+--  recaudos, archivos por borrar, cédulas del personal, cambios de contacto, solicitudes suspendidas, avisos nuevos o autorizaciones firmadas con el texto nuevo.
 --  Orden: 1) core-api anterior, 2) 03_pkg_credito.sql y 04_vistas.sql de la versión anterior, 3) este archivo. Idempotente.
 --  El hash de clave retirado de la copia no se repone.
 -- =====================================================================
@@ -32,14 +32,19 @@ BEGIN
   vacio('recaudos', 'COB_RECAUDO', 'ID_RECAUDO', '1 = 1');
   vacio('cambios de contacto', 'SOC_CAMBIO_CONTACTO', 'ID_CAMBIO', '1 = 1');
   vacio('solicitudes suspendidas', 'TB_SOLICITUD_CREDITO', 'ESTADO_PREVIO', 'estado_previo IS NOT NULL');
-  vacio('pagos con comprobante o clave', 'TB_PAGO', 'CLAVE_IDEMPOTENCIA', 'clave_idempotencia IS NOT NULL OR comprobante IS NOT NULL');
+  vacio('archivos por borrar de la nube', 'LOP_ARCHIVO_BORRAR', 'URI', '1 = 1');
+  vacio('pagos con clave', 'TB_PAGO', 'CLAVE_IDEMPOTENCIA', 'clave_idempotencia IS NOT NULL');
+  vacio('pagos con comprobante', 'TB_PAGO', 'COMPROBANTE', 'comprobante IS NOT NULL');
   vacio('autorizaciones con el texto nuevo', 'TB_CONSENTIMIENTO_LOPDP', 'HUELLA_TEXTO', 'huella_texto IS NOT NULL');
-  vacio('cuentas enlazadas, con alias o de emergencia', 'TB_USUARIO', 'SUB_IDP', q'[sub_idp IS NOT NULL OR alias IS NOT NULL OR emergencia = 'S']');
+  vacio('cuentas enlazadas al proveedor de identidad', 'TB_USUARIO', 'SUB_IDP', 'sub_idp IS NOT NULL');
+  vacio('cuentas con alias', 'TB_USUARIO', 'ALIAS', 'alias IS NOT NULL');
+  vacio('cuentas de emergencia', 'TB_USUARIO', 'EMERGENCIA', q'[emergencia = 'S']');
+  vacio('cuentas con la cédula del personal', 'TB_USUARIO', 'CEDULA', 'cedula IS NOT NULL');
   vacio('avisos nuevos', 'INT_AVISO', 'ID_AVISO', q'[tipo IN ('CONTACTO','AUTORIZACION','PEDIDO')]');
   vacio('valores de la conservación', 'PAR_VALOR', 'CODIGO', q'[codigo = 'CONSERVACION_SIN_CREDITO_MESES']');
   DELETE FROM par_definicion WHERE codigo = 'CONSERVACION_SIN_CREDITO_MESES';
   COMMIT;
-  FOR x IN (SELECT table_name FROM user_tables WHERE table_name IN ('LOP_SUPRESION','LOP_PEDIDO','LOP_TEXTO','COB_RECAUDO','SOC_CAMBIO_CONTACTO')
+  FOR x IN (SELECT table_name FROM user_tables WHERE table_name IN ('LOP_ARCHIVO_BORRAR','LOP_SUPRESION','LOP_PEDIDO','LOP_TEXTO','COB_RECAUDO','SOC_CAMBIO_CONTACTO')
              ORDER BY CASE table_name WHEN 'LOP_SUPRESION' THEN 0 ELSE 1 END) LOOP
     EXECUTE IMMEDIATE 'DROP TABLE ' || x.table_name || ' PURGE';
   END LOOP;

@@ -157,7 +157,11 @@ import { RegistroPedido } from './registro-pedido';
     }
 
     <h4>Registrar un pedido sobre sus datos</h4>
-    <pjl-registro-pedido [idSocio]="idSocio()" [rechazada]="rechazada()" />
+    <pjl-registro-pedido
+      [idSocio]="idSocio()"
+      [rechazada]="rechazada()"
+      (registrado)="cambiado.emit()"
+    />
   `,
   styles: `
     h4 {
@@ -175,9 +179,9 @@ export class TramitesSocio {
   readonly cambiado = output<void>();
   protected readonly idSocio = computed<number>(() => this.expediente()['idSocio']);
   protected readonly correo = computed<string | null>(() => this.expediente()['correo'] || null);
-  protected readonly autorizado = computed(() => !!this.expediente()['idConsentimiento']);
+  protected readonly autorizado = computed(() => !!this.expediente()['autorizacionAbierta']);
   protected readonly rechazada = computed<number | null>(() =>
-    this.expediente()['estado'] === 'RECHAZADA' ? this.expediente()['idSolicitud'] : null,
+    this.expediente()['impugnacion']?.disponible ? this.expediente()['idSolicitud'] : null,
   );
 
   protected readonly enviando = signal(false);
@@ -192,6 +196,7 @@ export class TramitesSocio {
   protected respaldo = '';
 
   private async enviar(error: typeof this.errorContacto, fn: () => Promise<void>): Promise<void> {
+    if (this.enviando()) return;
     this.enviando.set(true);
     error.set(null);
     try {
@@ -260,8 +265,8 @@ export class TramitesSocio {
 
   protected pedirRevocacion(): void {
     if (this.confirmando()) return;
-    if (!this.respaldo.trim()) {
-      this.errorRevocacion.set('Escribe el respaldo firmado por el socio.');
+    if (this.respaldo.trim().length < 5) {
+      this.errorRevocacion.set('Escribe el respaldo firmado por el socio (mínimo 5 caracteres).');
       return;
     }
     this.errorRevocacion.set(null);

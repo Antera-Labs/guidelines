@@ -342,6 +342,7 @@ export class NuevaSolicitud implements OnInit {
       this.revisarFirma();
     } catch (e) {
       this.errorTexto.set(mensajeError(e));
+      this.revisarFirma();
     }
   }
 
@@ -356,11 +357,12 @@ export class NuevaSolicitud implements OnInit {
     this.marcar();
   }
 
-  /** La firma de un borrador deja de valer si el texto cambió desde entonces. */
+  /** La firma de un borrador deja de valer si el texto cambió desde entonces o no se puede cargar. */
   private revisarFirma(): void {
     const t = this.texto();
     const a = this.m['autorizacion'];
-    if (t && a['acepta'] && a['huellaTexto'] !== t.huella) this.firmar(false);
+    const distinto = t ? a['huellaTexto'] !== t.huella : !!this.errorTexto();
+    if (a['acepta'] && distinto) this.firmar(false);
   }
 
   protected tocar() {
@@ -664,7 +666,7 @@ export class NuevaSolicitud implements OnInit {
       this.errorGeneral.set(
         mensajeError(err) +
           (revocada
-            ? ' Desmarca la autorización para registrar la solicitud; el socio la firma en la app.'
+            ? ' El socio debe firmar primero en la app. La solicitud queda en borrador: regístrala después sin marcar la firma en agencia.'
             : ''),
       );
       if (codigoError(err) === 'TEXTO_DESACTUALIZADO') {

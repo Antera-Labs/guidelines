@@ -67,6 +67,8 @@ class DecisionVigenteTest {
         List<Map> documentos = ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
         Map kyc = [resultado: 'APROBADO', listaUafe: 'SATISFACTORIO', listaOfac: 'SATISFACTORIO', listaOnu: 'SATISFACTORIO', idUsuario: 11L]
         boolean consentimiento = true
+        Map evaluacion
+        Map situacion = [totalIngresos: 1800.0G, sueldo: 1800.0G, totalEgresos: 500.0G, gastosFinancieros: 0.0G, totalActivos: 60000.0G, totalPasivos: 1000.0G]
         int kycAprobados = 0
         BigDecimal enTramite = 0.0G
         BigDecimal parametroVigencia
@@ -101,8 +103,9 @@ class DecisionVigenteTest {
             if (sql.contains('FROM tb_documento')) return documentos
             if (sql.contains('FROM tb_condicion_credito')) return condicion ? [condicion] : []
             if (sql.contains('FROM tb_decision')) return decision ? [decision] : []
+            if (sql.contains('FROM tb_evaluacion')) return evaluacion ? [evaluacion] : []
             if (sql.contains('FROM tb_situacion_financiera')) {
-                return [[totalIngresos: 1800.0G, sueldo: 1800.0G, totalEgresos: 500.0G, gastosFinancieros: 0.0G, totalActivos: 60000.0G, totalPasivos: 1000.0G]]
+                return [situacion]
             }
             if (sql.contains('FROM tb_datos_internos')) {
                 return [[antiguedadMeses: 60, saldoAhorros: 800.0G, saldoCertificados: 100.0G, saldoPlazoFijo: 0.0G, creditosCancelados: 3, maxDiasMoraHistorico: 0]]
@@ -542,6 +545,29 @@ class DecisionVigenteTest {
         Map loSolicitado = bd.condicion + [montoAprobado: 45000.0G, plazoMeses: 60]
         assertEquals(409, estado { evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, loSolicitado, null, bd.decision) })
         evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, bd.decision)
+    }
+
+    @Test
+    void elComiteApruebaUnRechazoPorRiesgoImpugnadoPeroNoUnFiltroObjetivo() {
+        bd.situacion += [totalActivos: 1000.0G, totalPasivos: 900.0G]
+        bd.consultas = bd.consultas.collect { it.fuente == 'BURO_CREDITO' ? it + [scoreBuro: 300] : it }
+        Map d = bd.decision + [instancia: 'COMITE']
+        def exige = { Map decision -> evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, decision) }
+        assertEquals(409, estado { exige(d) })                      // el dictamen que vio el comité no era un rechazo
+        bd.evaluacion = [dictamen: 'RECHAZADO']
+        assertEquals(409, estado { exige(bd.decision) })            // no lo decidió el comité
+        exige(d)
+        bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
+        assertEquals(409, estado { exige(d) })
+    }
+
+    @Test
+    void sinAutorizacionVigenteNoSeAceptaNiSeDefinenCondiciones() {
+        bd.consentimiento = false
+        [{ servicio.aceptarOferta(ID, 7L, 1) }, { servicio.definirCondiciones(ID, [:]) }, { servicio.desembolsar(ID) }].each { Closure c ->
+            assertEquals(403, estado(c))
+        }
+        assertEquals([], desembolsados)
     }
 
     @Test

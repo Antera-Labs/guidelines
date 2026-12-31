@@ -191,7 +191,7 @@ BUENO = ({"roc_auc": 0.74, "error_calibracion": 0.015, "pendiente_calibracion": 
 
 def test_el_candidato_se_aprueba_solo_si_cumple_todos_los_criterios():
     m, ic, sesgo = BUENO
-    r = VAL.evaluar_criterios(m, ic, sesgo)
+    r = VAL.evaluar_criterios(m, ic, sesgo, True)
     assert set(r) == set(VAL.CRITERIOS) == CRITERIOS_VALIDACION and all(r.values())
     fallos = {
         "auc_minima": (m | {"roc_auc": 0.69}, ic, sesgo),
@@ -201,7 +201,8 @@ def test_el_candidato_se_aprueba_solo_si_cumple_todos_los_criterios():
         "auc_minima_por_grupo": (m, ic, {"segmento": {"CONSUMO": {"auc": 0.59}}}),
     }
     for criterio, caso in fallos.items():
-        assert [k for k, v in VAL.evaluar_criterios(*caso).items() if not v] == [criterio]
+        assert [k for k, v in VAL.evaluar_criterios(*caso, True).items() if not v] == [criterio]
+    assert [k for k, v in VAL.evaluar_criterios(m, ic, sesgo, False).items() if not v] == ["separado_por_socio"]
 
 
 def test_calibracion_y_subconjunto_de_variables(tmp_path):

@@ -30,6 +30,7 @@ const expediente = (cambios: Record<string, unknown> = {}) => ({
   factores: [],
   consultas: [],
   tieneConsentimiento: true,
+  autorizacionAbierta: true,
   ...cambios,
 });
 const abrir = (rol: Rol, cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
@@ -84,7 +85,7 @@ describe('expediente: etapas 1 a 3', () => {
   it('sin los documentos no se habilitan los datos internos; subirlos exige archivo y valor de garantía', async () => {
     const p = await abrir(
       'ANALISTA',
-      { idSubetapa: '1.3', tieneConsentimiento: false },
+      { idSubetapa: '1.3', autorizacionAbierta: false },
       { 'POST /solicitudes/9/documentos': {}, 'POST /solicitudes/9/datos-internos': {} },
     );
     expect(p.texto).toContain('El socio aún no firma la autorización');

@@ -28,11 +28,12 @@ import java.time.Instant
  * institucional (pjl.seguridad.idp.*), acepta además sus tokens, y solo para el personal:
  *   · firma verificada con el JWKS del IdP, emisor (iss) exacto, audiencia (aud) de este sistema, vencimiento (exp) y
  *     una vida de 60 minutos como máximo;
- *   · la cuenta es la que tiene ese «sub» en tb_usuario.sub_idp, activa y del personal: de ella salen el usuario, el rol
- *     y la agencia. Sin cuenta enlazada no hay acceso;
+ *   · la cuenta es la que tiene ese «sub» en tb_usuario.sub_idp, activa y del personal: de ella salen el usuario y la
+ *     agencia. Sin cuenta enlazada no hay acceso;
  *   · el rol sale del claim configurado y debe ser un rol del personal de shared-core-security. Si el IdP entrega
  *     grupos de LDAP / AD en lugar de roles, pjl.seguridad.idp.mapa-grupos los traduce («grupo=ROL;…»); esa tabla
  *     la define la cooperativa (no se inventa: vacía por defecto) y un usuario en grupos de dos roles se rechaza;
+ *   · ese rol debe ser el mismo de la cuenta: si no coinciden no hay acceso, y quitar el rol en cualquiera de los dos basta;
  *   · el rol SOCIO no se acepta por esta vía: /movil/** exige el idSocio que solo pone el core-api;
  *   · con exigirMfa, el claim amr debe incluir «mfa» o dos métodos de tipo distinto (algo que se sabe, se tiene o se es).
  * El token externo se normaliza al esquema interno para que el resto del sistema no cambie. Solo se le consulta al IdP por
@@ -46,10 +47,10 @@ class DecodificadorJwt implements JwtDecoder {
     static final int CONEXION_MS = 2000
     static final int LECTURA_MS = 3000
     private static final Duration HOLGURA = Duration.ofSeconds(60)
-    /** Métodos de autenticación (RFC 8176) por tipo de factor. Uno que no está aquí no cuenta. */
+    /** Métodos de autenticación (RFC 8176) por tipo de factor. Uno que no está aquí no cuenta: ni las preguntas (kba) ni el SMS o la llamada. */
     private static final Map<String, List<String>> FACTORES = [
-            conocimiento: ['pwd', 'pin', 'kba'],
-            posesion    : ['otp', 'hwk', 'swk', 'sms', 'tel', 'sc'],
+            conocimiento: ['pwd', 'pin'],
+            posesion    : ['otp', 'hwk', 'swk', 'sc'],
             inherencia  : ['fpt', 'face', 'iris', 'retina', 'vbm']]
 
     private final JwtDecoder local
@@ -159,6 +160,7 @@ class DecodificadorJwt implements JwtDecoder {
         if (!cuenta || !(cuenta.activo in [true, 'S']) || !rolPersonal(cuenta.rol as String)) {
             throw new BadJwtException('La identidad del IdP no está enlazada a una cuenta activa del personal')
         }
+        if (rol != cuenta.rol) throw new BadJwtException('El rol del IdP no coincide con el de la cuenta del personal')
         Jwt.withTokenValue(jwt.tokenValue)
                 .headers { it.putAll(jwt.headers) }
                 .issuer(emisor).subject(cuenta.usuario as String).issuedAt(jwt.issuedAt).expiresAt(jwt.expiresAt)

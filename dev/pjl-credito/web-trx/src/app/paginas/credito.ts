@@ -8,6 +8,7 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, LEE_EXPEDIENTE, Sesion, errorAlAbrir, mensajeError } from '../nucleo/api';
@@ -156,6 +157,7 @@ type Mapa = Record<string, any>;
                         min="0.01"
                         step="0.01"
                         name="monto"
+                        [readonly]="datosFijos()"
                         [(ngModel)]="montoPago"
                       />
                     </div>
@@ -173,9 +175,16 @@ type Mapa = Record<string, any>;
                       name="comprobante"
                       maxlength="40"
                       autocomplete="off"
+                      [readonly]="datosFijos()"
                       [(ngModel)]="comprobante"
                     />
                   </div>
+                  @if (dudoso()) {
+                    <p class="falta" role="status">
+                      No sabemos si el pago quedó registrado. Reintenta con los mismos datos o
+                      recarga la página para comprobarlo.
+                    </p>
+                  }
                   <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
                     @if (trabajando() === 'pago') {
                       <span class="giro"></span>
@@ -490,6 +499,9 @@ export class Credito {
   protected comprobante = '';
   /** Identifica el pago: se conserva mientras no haya respuesta, para que un reintento no lo registre dos veces. */
   private clavePago = '';
+  /** El último envío quedó sin respuesta: la clave solo sirve para repetirlo tal cual. */
+  protected readonly dudoso = signal(false);
+  protected readonly datosFijos = computed(() => this.dudoso() || this.trabajando() === 'pago');
   protected readonly pendiente = computed<Mapa | null>(
     () => (this.c()?.['gestiones'] ?? []).find((g: Mapa) => g['estado'] === 'ASIGNADA') ?? null,
   );
@@ -561,9 +573,11 @@ export class Credito {
   private otroPago() {
     this.comprobante = '';
     this.clavePago = '';
+    this.dudoso.set(false);
   }
 
   protected async cobrar(): Promise<void> {
+    if (this.trabajando()) return;
     const comprobante = this.comprobante.trim();
     if (!comprobante) {
       this.errorAccion.set('Escribe el número del comprobante entregado al socio.');
@@ -576,8 +590,7 @@ export class Credito {
       'pago',
       async () => {
         if (propone) await this.api.post(`/cartera/${this.id()}/recaudos`, datos);
-        else
-          await this.api.post(`/cartera/${this.id()}/pagos`, { ...datos, clave: this.clavePago });
+        else await this.pagar(datos);
         this.otroPago();
       },
       propone
@@ -585,6 +598,21 @@ export class Credito {
         : 'Pago registrado y aplicado a la tabla de amortización.',
     );
   }
+  private async pagar(datos: { monto: number | null; comprobante: string }) {
+    try {
+      await this.api.post(`/cartera/${this.id()}/pagos`, { ...datos, clave: this.clavePago });
+    } catch (e) {
+      const estado = e instanceof HttpErrorResponse ? e.status : 0;
+      if (estado === 0 || estado >= 500) this.dudoso.set(true);
+      else if (estado !== 429) {
+        // Rechazado: no se registró, y lo que se corrija es otro pago
+        this.clavePago = '';
+        this.dudoso.set(false);
+      }
+      throw e;
+    }
+  }
+
   protected gestionar() {
     return this.hacer(
       'gestion',

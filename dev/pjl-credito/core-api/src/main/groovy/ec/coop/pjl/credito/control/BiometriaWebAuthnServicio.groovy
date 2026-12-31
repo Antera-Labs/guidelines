@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
@@ -277,7 +278,13 @@ class BiometriaWebAuthnServicio {
     /** Comprueba la confirmación de una operación; cualquier falla es un ErrorNegocio y gasta el reto. */
     void verificarTransaccion(Long idSocio, String operacion, Map segundoFactor) {
         Object asercion = segundoFactor.asercion
-        verificarAsercion(asercion instanceof Map ? (Map) asercion : [:], idSocio, TRANSACCION, operacion, segundoFactor.idReto as String)
+        String idReto = segundoFactor.idReto as String
+        try {
+            verificarAsercion(asercion instanceof Map ? (Map) asercion : [:], idSocio, TRANSACCION, operacion, idReto)
+        } catch (ErrorNegocio e) {
+            if (idReto) auditoriaSeguridad.consumirReto(idReto, idSocio, TRANSACCION, operacion)
+            throw e
+        }
     }
 
     private Map<String, Object> opcionesPara(String challenge, String proposito, List<Map<String, Object>> creds) {
@@ -312,11 +319,11 @@ class BiometriaWebAuthnServicio {
         Long idSocio = (cred.idSocio as Number).longValue()
 
         if (prop == 'CONSENTIMIENTO_LOPDP') {
-            Long idC = datos.idConsentimiento ? (datos.idConsentimiento as Number).longValue() : null
+            Long idC = Montos.identificador(datos.idConsentimiento, 'autorización')
             if (idC) {
                 bd.ejecutar('''UPDATE tb_consentimiento_lopdp
                                   SET verificado_biometria = 'S', metodo_verificacion = :m
-                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' ''',
+                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' AND reemplazado = 'N' ''',
                         [m: cred.metodoBiometrico, c: idC, s: idSocio])
             }
             bd.auditar(u.usuario as String, 'BIOMETRIA_LOPDP', 'SOCIO', idSocio,
@@ -437,8 +444,13 @@ class BiometriaWebAuthnServicio {
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
 
-        bd.ejecutar('UPDATE tb_credencial_webauthn SET sign_count = :sc, ultimo_uso = LOCALTIMESTAMP WHERE id_credencial = :id',
-                [sc: signCount, id: cred.idCredencial])
+        // Condicionado al contador leído: dos usos simultáneos de la misma firma no pasan los dos
+        int n = bd.ejecutar('UPDATE tb_credencial_webauthn SET sign_count = :sc, ultimo_uso = LOCALTIMESTAMP WHERE id_credencial = :id AND NVL(sign_count, 0) = :previo',
+                [sc: signCount, id: cred.idCredencial, previo: prevCount])
+        if (n != 1) {
+            auditarFallo(u.usuario as String, idSocio, 'VERIF_SIGNCOUNT_SIMULTANEO')
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
+        }
         [cred: cred, cuenta: u]
     }
 

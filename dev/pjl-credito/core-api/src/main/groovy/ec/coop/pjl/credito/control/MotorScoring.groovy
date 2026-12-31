@@ -31,6 +31,8 @@ class MotorScoring {
     static final String VERSION_VARIABLES = 'vars-pjl-v3'
     static final String MODELO_GLM = 'glm-kiss-v15'
     static final List<List> CORTES = [['A', 720], ['B', 650], ['C', 580], ['D', 500], ['E', 0]]
+    /** Único rechazo que depende solo del riesgo estimado: el comité puede aprobarlo si el socio lo impugna. */
+    static final String RECHAZO_RIESGO = 'RECHAZADO: RIESGO EXCEDE APETITO SIN COMPENSACIÓN DE PRICING'
     static final String VEREDICTO_SIN_BURO = 'ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ'
     static final String MOTIVO_SIN_BURO = 'El buró no tiene historial del socio: la PD maestra usa solo la PD interna y el caso requiere verificación manual.'
     static final double ENDEUDAMIENTO_MAXIMO = 0.70d
@@ -455,7 +457,7 @@ class MotorScoring {
             return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C\'s)',
                     motivo  : "${i5} bajo el mínimo de 65: el comité debe reforzar la garantía.".toString()]
         }
-        [dictamen: 'RECHAZADO', veredicto: 'RECHAZADO: RIESGO EXCEDE APETITO SIN COMPENSACIÓN DE PRICING',
+        [dictamen: 'RECHAZADO', veredicto: RECHAZO_RIESGO,
          motivo  : 'La PD maestra excede el apetito de riesgo y la TNA óptima supera el techo legal de la tasa.']
     }
 

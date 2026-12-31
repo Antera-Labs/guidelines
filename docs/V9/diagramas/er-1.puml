@@ -133,6 +133,11 @@ class lop_supresion <<complementaria>> {
   {field} politica: VARCHAR2(80)
   {field} fecha: TIMESTAMP
 }
+class lop_archivo_borrar <<complementaria>> {
+  {field} uri: VARCHAR2(400) «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} creado: TIMESTAMP
+}
 class soc_cambio_contacto <<entity>> {
   {field} id_cambio: NUMBER «PK»
   {field} id_socio: NUMBER «FK»
@@ -156,10 +161,12 @@ tb_solicitud_credito -[hidden]down- tb_historial_solicitud
 tb_consentimiento_lopdp -[hidden]down- tb_producto_credito
 lop_texto -[hidden]right- lop_pedido
 lop_pedido -[hidden]right- lop_supresion
-lop_supresion -[hidden]right- soc_cambio_contacto
+lop_supresion -[hidden]right- lop_archivo_borrar
+lop_archivo_borrar -[hidden]right- soc_cambio_contacto
 tb_subetapa -[hidden]down- lop_texto
 tb_historial_solicitud -[hidden]down- lop_pedido
 tb_producto_credito -[hidden]down- lop_supresion
+tb_producto_credito -[hidden]down- lop_archivo_borrar
 tb_producto_credito -[hidden]down- soc_cambio_contacto
 tb_usuario "1" -[norank]- "0..*" tb_recuperacion_clave
 tb_socio "0..1" -[norank]- "0..*" tb_usuario
@@ -179,5 +186,6 @@ tb_solicitud_credito "0..1" -[norank]- "0..*" lop_pedido
 tb_usuario "0..1" -[norank]- "0..*" lop_pedido
 tb_solicitud_credito "1" -[norank]- "0..1" lop_supresion
 lop_pedido "0..1" -[norank]- "0..*" lop_supresion
+tb_solicitud_credito "1" -[norank]- "0..*" lop_archivo_borrar
 tb_socio "1" -[norank]- "0..*" soc_cambio_contacto
 @enduml
