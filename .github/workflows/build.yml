@@ -40,10 +40,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      ui: ${{ steps.detect.outputs.ui }}
-      servicios: ${{ steps.detect.outputs.servicios }}
-      python: ${{ steps.detect.outputs.python }}
-      productos: ${{ steps.detect.outputs.productos }}
+      ui: ${{ steps.apps.outputs.ui }}
+      servicios: ${{ steps.detect.outputs.servicios || '[]' }}
+      python: ${{ steps.detect.outputs.python || '[]' }}
+      productos: ${{ steps.detect.outputs.productos || '[]' }}
       imagenes: ${{ steps.imagenes.outputs.lista }}
       sha: ${{ steps.imagenes.outputs.sha }}
     steps:
@@ -58,15 +58,27 @@ jobs:
           TODOS: "true"
         run: bash devops/scripts/detect-projects.sh
 
+      # Las apps sin script build (la nativa) no publican bundle. El detector
+      # es el del tag: los anteriores no declaran build y se compilan.
+      - name: Apps con build
+        id: apps
+        env:
+          UI: ${{ steps.detect.outputs.ui || '[]' }}
+        run: |
+          ui="$(jq -c '[.[] | select(.build != false)]' <<<"$UI")"
+          echo "ui=$ui" >> "$GITHUB_OUTPUT"
+
       # Imagen por cada app o servicio con Dockerfile.
       - name: Imágenes
         id: imagenes
         env:
-          UI: ${{ steps.detect.outputs.ui }}
-          SERVICIOS: ${{ steps.detect.outputs.servicios }}
-          PYTHON: ${{ steps.detect.outputs.python }}
+          UI: ${{ steps.detect.outputs.ui || '[]' }}
+          SERVICIOS: ${{ steps.detect.outputs.servicios || '[]' }}
+          PYTHON: ${{ steps.detect.outputs.python || '[]' }}
         run: |
-          echo "lista=$(jq -cn --argjson a "$UI" --argjson b "$SERVICIOS" --argjson c "$PYTHON" '[$a[], $b[], $c[] | select(.imagen) | {dir, nombre}]')" >> "$GITHUB_OUTPUT"
+          # Asignación aparte: dentro de un echo, un fallo de jq no detendría el paso.
+          lista="$(jq -cn --argjson a "$UI" --argjson b "$SERVICIOS" --argjson c "$PYTHON" '[$a[], $b[], $c[] | select(.imagen) | {dir, nombre}]')"
+          echo "lista=$lista" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   ui:
@@ -205,20 +217,40 @@ jobs:
 
       # Una versión publicada es inmutable: si el tag ya existe en GHCR (p. ej.
       # un rollback que reconstruye artefactos faltantes) se reutiliza su digest
-      # en vez de subir otra imagen con la misma etiqueta.
+      # en vez de subir otra imagen con la misma etiqueta. Solo se reutiliza lo
+      # que firmó este workflow desde main para este commit: la firma cubre el
+      # digest y, con él, la etiqueta de revisión de la imagen.
       - name: ¿Ya está publicada?
         id: existe
         env:
           IMAGEN: ${{ steps.nombre.outputs.imagen }}
+          SHA: ${{ needs.detect.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          if digest="$(docker buildx imagetools inspect "$IMAGEN:$TAG" --format '{{.Manifest.Digest}}' 2>/dev/null)"; then
-            echo "::notice::$IMAGEN:$TAG ya existe ($digest): se reutiliza."
+          errores="$RUNNER_TEMP/consulta.err"
+          if digest="$(docker buildx imagetools inspect "$IMAGEN:$TAG" --format '{{.Manifest.Digest}}' 2>"$errores")"; then
+            gh attestation verify "oci://$IMAGEN@$digest" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/build.yml" \
+              --source-ref refs/heads/main --deny-self-hosted-runners || {
+              echo "::error::$IMAGEN:$TAG existe sin una firma válida de build.yml. Revisa su origen y bórrala de GHCR antes de reintentar."
+              exit 1
+            }
+            docker pull --quiet "$IMAGEN@$digest"
+            revision="$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGEN@$digest")"
+            if [[ "$revision" != "$SHA" ]]; then
+              echo "::error::$IMAGEN:$TAG es del commit $revision y $TAG apunta a $SHA."
+              exit 1
+            fi
+            echo "::notice::$IMAGEN:$TAG ya existe ($digest) y está firmada: se reutiliza."
             echo "existe=true" >> "$GITHUB_OUTPUT"
             echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          else
+          elif grep -qE '^ERROR: .*: not found$' "$errores"; then
             echo "existe=false" >> "$GITHUB_OUTPUT"
+          else
+            cat "$errores" >&2
+            echo "::error::No se pudo consultar $IMAGEN:$TAG: no se asume que falte."
+            exit 1
           fi
 
       - name: Construir
@@ -255,16 +287,17 @@ jobs:
           exit-code: "1"
           format: table
 
-      - name: Publicar en GHCR
+      # La etiqueta de versión va al final, ya firmada: si la firma falla, el
+      # reintento no la encuentra y vuelve a construir, escanear y firmar.
+      - name: Subir la imagen a GHCR
         id: publicar
         if: steps.existe.outputs.existe != 'true'
         env:
           IMAGEN: ${{ steps.nombre.outputs.imagen }}
           SHA: ${{ needs.detect.outputs.sha }}
         run: |
-          docker push "$IMAGEN:$TAG"
           docker push "$IMAGEN:$SHA"
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEN:$TAG")"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEN:$SHA")"
           echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/attest-build-provenance@v4
@@ -273,6 +306,12 @@ jobs:
           subject-name: ${{ steps.nombre.outputs.imagen }}
           subject-digest: ${{ steps.publicar.outputs.digest }}
           push-to-registry: true
+
+      - name: Publicar la etiqueta de la versión
+        if: steps.existe.outputs.existe != 'true'
+        env:
+          IMAGEN: ${{ steps.nombre.outputs.imagen }}
+        run: docker push "$IMAGEN:$TAG"
 
       # Referencia con digest para imagenes.txt del Release (lo que usará el deploy).
       - name: Referencia de la imagen
