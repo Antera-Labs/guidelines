@@ -1,0 +1,74 @@
+# REEMPLAZAR gatewayClassName por la clase del controlador elegido
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: pjl-gateway
+spec:
+  gatewayClassName: reemplazar
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes: { namespaces: { from: Same } }
+    - name: https-trx
+      protocol: HTTPS
+      port: 443
+      hostname: trx.pjl-credito.coop
+      tls: { mode: Terminate, certificateRefs: [{ kind: Secret, name: pjl-tls }] }
+      allowedRoutes: { namespaces: { from: Same } }
+    - name: https-socio
+      protocol: HTTPS
+      port: 443
+      hostname: socio.pjl-credito.coop
+      tls: { mode: Terminate, certificateRefs: [{ kind: Secret, name: pjl-tls }] }
+      allowedRoutes: { namespaces: { from: Same } }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: redirigir-a-https
+spec:
+  parentRefs: [{ name: pjl-gateway, sectionName: http }]
+  hostnames: [trx.pjl-credito.coop, socio.pjl-credito.coop]
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { scheme: https, statusCode: 301 }
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-trx
+spec:
+  parentRefs: [{ name: pjl-gateway, sectionName: https-trx }]
+  hostnames: [trx.pjl-credito.coop]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api } }]
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier: { set: [{ name: Strict-Transport-Security, value: "max-age=31536000; includeSubDomains" }] }
+      backendRefs: [{ name: core-api, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier: { set: [{ name: Strict-Transport-Security, value: "max-age=31536000; includeSubDomains" }] }
+      backendRefs: [{ name: web-trx, port: 80 }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: app-socio
+spec:
+  parentRefs: [{ name: pjl-gateway, sectionName: https-socio }]
+  hostnames: [socio.pjl-credito.coop]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: /api } }]
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier: { set: [{ name: Strict-Transport-Security, value: "max-age=31536000; includeSubDomains" }] }
+      backendRefs: [{ name: core-api, port: 8080 }]
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier: { set: [{ name: Strict-Transport-Security, value: "max-age=31536000; includeSubDomains" }] }
+      backendRefs: [{ name: app-socio, port: 80 }]
