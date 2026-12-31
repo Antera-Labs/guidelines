@@ -13,7 +13,9 @@ set -eu
 error() { echo "alertmanager: $1" >&2; exit 1; }
 # Una sola línea y solo los caracteres esperados: el valor se escribe dentro del YAML
 valida() {
-  [ "$(printf '%s' "$2" | wc -l)" -eq 0 ] && printf '%s' "$2" | grep -Eq "^($3)\$" || error "$1 no tiene un valor válido"
+  if [ "$(printf '%s' "$2" | wc -l)" -ne 0 ] || ! printf '%s' "$2" | grep -Eq "^($3)\$"; then
+    error "$1 no tiene un valor válido"
+  fi
 }
 
 entorno=${PJL_ENTORNO:-produccion}
