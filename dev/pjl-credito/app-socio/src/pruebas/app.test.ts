@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App, fallo } from './soporte';
+import { App, cerrarApps, fallo } from './soporte';
 
 const SESION = 'pjl.movil.sesion';
 const CEDULA = '1100000007'; // sintética: solo cumple el dígito verificador
@@ -82,7 +82,10 @@ const AUTORIZACION = {
 const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
 
 beforeEach(() => sessionStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  await cerrarApps();
+  vi.unstubAllGlobals();
+});
 
 describe('ingreso', () => {
   it('sin sesión lleva al ingreso, valida los datos y entra', async () => {
@@ -162,6 +165,83 @@ describe('ingreso', () => {
   it('un 401 borra la sesión del navegador', async () => {
     await App.abrir('/', { 'GET /movil/inicio': fallo(401) });
     await vi.waitFor(() => expect(sessionStorage.getItem(SESION)).toBeNull());
+  });
+
+  it.each([
+    ['cerrar sesión', async (app: App) => app.pulsar('Cerrar sesión')],
+    [
+      'vencer la sesión',
+      async (app: App) => {
+        sessionStorage.removeItem(SESION);
+        await app.pulsar('Inicio');
+      },
+    ],
+  ])('tras %s, otro socio no ve los datos del anterior', async (_caso, terminar) => {
+    let responder!: (datos: unknown) => void;
+    const app = await App.abrir('/', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'POST /auth/login': { token: 'de-rosa', expiraEn: 60, usuario: { nombre: 'Rosa' } },
+    });
+    await app.ver('Hola, Luz');
+    await app.ver('$300.00');
+    await app.pulsar('Perfil');
+    await app.ver('No has firmado autorizaciones.'); // el perfil ya pidió sus datos con la sesión de Luz
+    await terminar(app);
+    await app.ver('Tu crédito, en tu teléfono');
+
+    app.respuestas['GET /movil/inicio'] = () => new Promise((r) => (responder = r));
+    await app.llenar('Cédula', '1100000015');
+    await app.llenar('Clave', 'Otra.1');
+    await app.pulsar('Ingresar');
+    await vi.waitFor(() =>
+      expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa'),
+    );
+    // Mientras responde la red no queda nada de Luz en la pantalla
+    expect(app.texto).not.toContain('Luz');
+    expect(app.texto).not.toContain('$300.00');
+
+    const { socio, cuentas } = inicio();
+    responder(
+      inicio({
+        socio: { ...socio, nombres: 'Rosa Elena' },
+        cuentas: [{ ...cuentas[0], saldo: 75 }],
+      }),
+    );
+    await app.ver('Hola, Rosa');
+    await app.ver('$75.00');
+    // Al salir no se pide nada sin sesión: un 401 mostraría «Tu sesión terminó»
+    expect(app.peticiones.filter((p) => p.clave.includes('/movil/') && !p.autorizacion)).toEqual(
+      [],
+    );
+  });
+
+  it('al salir no quedan datos en memoria, aunque no se vuelva a ingresar', async () => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulaciones': SIMULACION,
+    });
+    await app.ver('Luz María');
+    await app.pulsar('Cerrar sesión');
+    await app.ver('Tu crédito, en tu teléfono');
+    app.respuestas['GET /movil/inicio'] = () => new Promise(() => undefined);
+    // Otra sesión en la misma pestaña, sin pasar por el formulario
+    sessionStorage.setItem(
+      SESION,
+      JSON.stringify({ token: 'de-rosa', usuario: {}, expira: Date.now() + 60_000 }),
+    );
+    await app.pulsar('Simula');
+    await app.pulsar('Inicio');
+    await vi.waitFor(() => expect(location.pathname).toBe('/'));
+    await app.reposo();
+    expect(app.texto).not.toContain('Luz');
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
   });
 
   it('una sesión vencida o ilegible no cuenta como sesión', async () => {
@@ -619,22 +699,24 @@ describe('seguimiento de la solicitud', () => {
     const enviar = () =>
       [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes('Enviar a'));
     expect(enviar()?.disabled).toBe(true);
-    const campo = app.uno<HTMLInputElement>('.docs li:not(.ok) input[type=file]');
+    const campo = app.uno<HTMLInputElement>('input[type=file][accept="application/pdf"]');
     const abrirSelector = vi.spyOn(campo, 'click').mockImplementation(() => undefined);
-    await app.pulsar('Subir');
-    expect(abrirSelector).toHaveBeenCalledOnce();
 
     const subir = async () => {
+      await app.pulsar('Subir Planilla');
+      await app.pulsar('Elegir un PDF');
       const archivo = new File(['x'], 'luz.pdf', { type: 'application/pdf' });
       Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
       campo.dispatchEvent(new Event('change', { bubbles: true }));
       await app.reposo();
     };
     await subir();
+    expect(abrirSelector).toHaveBeenCalledOnce();
     await app.ver('El archivo supera 10 MB.');
     const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
     expect(reintentar.disabled).toBe(false);
     expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
+    await vi.waitFor(() => expect(document.activeElement).toBe(reintentar)); // listo para reintentar
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
@@ -642,11 +724,42 @@ describe('seguimiento de la solicitud', () => {
     });
     await subir();
     await app.ver('Documento guardado.');
+    // El foco pasa a la fila, que ya no tiene botón, y su texto dice el estado sin depender del color ni del icono
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Planilla de luz o aguaDocumento recibido'),
+    );
     const datos = app.enviada('POST /movil/solicitudes/9/documentos').cuerpo as FormData;
     expect(datos.get('tipo')).toBe('PLANILLA_SERVICIO');
     await vi.waitFor(() => expect(enviar()?.disabled).toBe(false));
     await app.pulsar('Enviar a evaluación');
     await app.ver('La evaluación termina en unos minutos.');
+  });
+
+  it('solo «Tomar una foto» usa la cámara y, si se cancela, se puede elegir otra opción', async () => {
+    const app = await abrir({ idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }] });
+    await app.ver('Sube tus documentos');
+    const filas = [...app.raiz.querySelectorAll('.docs li')].map((li) => li.textContent);
+    expect(filas[0]).toContain('Documento recibido');
+    expect(filas[1]).not.toContain('Documento recibido');
+
+    await app.pulsar('Subir RUC');
+    const hoja = app.uno('[role=dialog]:not([inert])');
+    expect(hoja.getAttribute('aria-label')).toBe('Subir RUC o RISE, o tu rol de pagos');
+    expect(hoja.closest('.contenido-inicio')).toBeNull(); // ahí el menú inferior taparía la última opción
+    const [camara, galeria, pdf] = [
+      ...hoja.querySelectorAll<HTMLInputElement>('input[type=file]'),
+    ].map((e) => ({ usaCamara: e.hasAttribute('capture'), acepta: e.accept }));
+    expect(camara.usaCamara).toBe(true);
+    expect(galeria).toEqual({ usaCamara: false, acepta: 'image/jpeg,image/png,image/webp' });
+    // Va solo: si el campo aceptara también imágenes, Android podría pedir el permiso de cámara
+    expect(pdf).toEqual({ usaCamara: false, acepta: 'application/pdf' });
+
+    // Al negar el permiso o cancelar, el campo cambia sin archivo: la hoja sigue abierta y no se envía nada
+    const campo = hoja.querySelector<HTMLInputElement>('input[capture]')!;
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+    await app.reposo();
+    expect(app.uno('[role=dialog]:not([inert])').textContent).toContain('Elegir un PDF');
+    expect(app.veces('POST /movil/solicitudes/9/documentos')).toBe(0);
   });
 
   it.each([
@@ -689,7 +802,8 @@ describe('seguimiento de la solicitud', () => {
     expect(red).toHaveBeenCalledOnce();
     responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
     await app.ver('Reintenta el rechazo.');
-    expect(aceptar?.disabled).toBe(false);
+    // Siguen bloqueados mientras se recarga la solicitud
+    await vi.waitFor(() => expect(aceptar?.disabled).toBe(false), { timeout: 4000 });
     expect(rechazar?.disabled).toBe(false);
   });
   it.each([
@@ -760,30 +874,90 @@ describe('seguimiento de la solicitud', () => {
     expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
   });
 
-  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
-    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
-    const app = await abrir(
-      { ...oferta, condicion: CONDICION },
-      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
-    );
-    await app.pulsar('Revisar y aceptar');
-    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
-      ...oferta,
-      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+  describe('si cambian las condiciones de la oferta', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const OFERTA = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const ACEPTAR = 'POST /movil/solicitudes/9/aceptacion';
+    const CASILLA = 'Revisé las nuevas condiciones';
+    const AVISO = 'Tu asesor cambió las condiciones';
+    const version = (n: number, montoAprobado: number) =>
+      solicitud({ ...OFERTA, condicion: { ...CONDICION, montoAprobado, version: n } });
+    const boton = (app: App, texto: string) =>
+      [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes(texto))!;
+    const abrirOferta = async (mas: Record<string, unknown> = {}) => {
+      const app = await abrir({ ...OFERTA, condicion: CONDICION }, mas);
+      await app.pulsar('Revisar y aceptar');
+      expect(app.texto).not.toContain(CASILLA);
+      return app;
+    };
+
+    it('tras el 409 carga la nueva y pide confirmar antes de aceptarla', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      await app.pulsar('Acepto la oferta');
+      await app.ver(AVISO);
+      await app.ver('$700.00');
+      expect(app.texto).not.toContain('Las condiciones cambiaron.'); // era de la oferta anterior
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(false);
+
+      // Cerrar y volver a abrir no se salta la confirmación
+      await app.pulsar('Cerrar');
+      await app.pulsar('Revisar y aceptar');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+
+      app.respuestas[ACEPTAR] = {};
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.veces(ACEPTAR)).toBe(2);
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 2 });
     });
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Las condiciones cambiaron.');
-    await app.ver('$700.00');
 
-    // El error no sigue ahí al volver a abrir la oferta
-    await app.pulsar('Cerrar');
-    await app.pulsar('Revisar y aceptar');
-    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+    it('no deja decidir mientras se carga la oferta nueva', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      let abrirPaso!: () => void;
+      const paso = new Promise<void>((resolve) => (abrirPaso = resolve));
+      const red = globalThis.fetch;
+      vi.stubGlobal('fetch', async (url: string, o: RequestInit) => {
+        if (o.method === 'GET') await paso;
+        return red(url, o);
+      });
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Las condiciones cambiaron.');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(true);
+      boton(app, 'Acepto la oferta').click();
+      abrirPaso();
+      await app.ver(AVISO);
+      expect(app.veces(ACEPTAR)).toBe(1);
+    });
 
-    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Oferta aceptada.');
-    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
+    it('también avisa si la oferta cambia al volver a la app, sin error', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: {} });
+      const ahora = Date.now();
+      const reloj = vi.spyOn(Date, 'now').mockReturnValue(ahora);
+      const volver = async (n: number, monto: number, segundos: number) => {
+        app.respuestas['GET /movil/solicitudes/9'] = version(n, monto);
+        reloj.mockReturnValue(ahora + segundos * 1000);
+        window.dispatchEvent(new Event('visibilitychange'));
+        await app.ver(`$${monto}.00`);
+      };
+      await volver(2, 700, 60);
+      await app.ver(AVISO);
+      await app.pulsar(CASILLA);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(false);
+
+      // La confirmación vale solo para la versión que se revisó
+      await volver(3, 600, 120);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 3 });
+    });
   });
 });
 
@@ -823,7 +997,7 @@ describe('perfil', () => {
 
   it.each([
     ['CREDENCIALES', false, 'verificada con tus credenciales'],
-    ['PRESENCIAL', false, 'verificada en la agencia'],
+    ['PRESENCIAL', false, 'firmada en la agencia'],
     ['HUELLA', true, 'verificada con huella o rostro'],
     [null, false, 'sin método de verificación registrado'],
   ])('muestra la versión y la verificación %s', async (metodo, biometria, texto) => {
@@ -1007,5 +1181,96 @@ describe('biometría en interfaz (ADR 0009)', () => {
     await app.pulsar('Dar de baja');
     await app.ver('dado de baja');
     vi.unstubAllGlobals();
+  });
+
+  const INGLES = 'An unknown error occurred while talking to the credential manager.';
+  const RETO = { challenge: 'YWJjZA', rpId: 'localhost', allowCredentials: [] };
+  const sensor = (metodos: Record<string, unknown>) => {
+    vi.stubGlobal('PublicKeyCredential', {
+      isUserVerifyingPlatformAuthenticatorAvailable: () => Promise.resolve(true),
+    });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: metodos });
+  };
+
+  it('si la huella falla al ingresar, lo dice en español y deja lista la clave', async () => {
+    sensor({
+      get: vi.fn().mockRejectedValueOnce(new DOMException(INGLES, 'NotReadableError')),
+    });
+    const app = await App.abrir(
+      '/ingreso',
+      {
+        'POST /auth/biometria/verificar/opciones': RETO,
+        'POST /auth/login': { token: 't', expiraEn: 60, usuario: { nombre: 'Luz' } },
+        'GET /movil/inicio': inicio(),
+      },
+      false,
+    );
+    await app.llenar('Cédula', CEDULA);
+    await app.pulsar('Ingresar con huella o rostro');
+    await app.ver('Ingresa con tu clave.');
+    expect(app.texto).not.toContain(INGLES);
+    const clave = app.uno<HTMLInputElement>('input[autocomplete=current-password]');
+    expect(document.activeElement).toBe(clave);
+    expect(clave.getAttribute('aria-invalid')).toBe('false'); // no es un error de lo que escribió
+    const descripcion = document.getElementById(clave.getAttribute('aria-describedby')!);
+    expect(descripcion?.textContent).toContain('Ingresa con tu clave.');
+    // Entra con cédula y clave, sin otro código
+    await app.escribir(clave, 'Demo.1');
+    clave.form!.requestSubmit();
+    await app.ver('Hola, Luz');
+    expect(app.enviada('POST /auth/login').cuerpo).toEqual({
+      usuario: CEDULA,
+      clave: 'Demo.1',
+      app: 'movil',
+    });
+    expect(app.veces('POST /auth/biometria/verificar/validar')).toBe(0);
+  });
+
+  it('si no se puede activar o confirmar en el perfil, avisa, no cambia nada y sigue la sesión', async () => {
+    const credencial = {
+      rawId: bytes('c'),
+      response: { clientDataJSON: bytes('{}'), getPublicKey: () => bytes('spki') },
+    };
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException(INGLES, 'NotReadableError'))
+      .mockResolvedValue(credencial);
+    sensor({ create, get: () => Promise.reject(new DOMException(INGLES, 'NotAllowedError')) });
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [{ ...AUTORIZACION, revocado: false }],
+      'GET /auth/biometria/credenciales': [{ idCredencial: 1, dispositivo: 'Otro teléfono' }],
+      'POST /auth/biometria/registro/opciones': {
+        ...RETO,
+        rp: {},
+        user: { id: 'YQ' },
+        excludeCredentials: [],
+      },
+      'POST /auth/biometria/registro/verificar': fallo(
+        401,
+        'Debes confirmar tu clave actual.',
+        'NO_AUTORIZADO',
+      ),
+      'POST /auth/biometria/verificar/opciones': RETO,
+    });
+    const alerta = () => app.uno('[role=alert]').textContent;
+    await app.llenar('Confirma tu clave actual', 'Otra.2026');
+    await app.pulsar('Registrar otro dispositivo');
+    await app.ver('Puedes seguir ingresando con tu clave.');
+    expect(alerta()).toContain('no pudo activar la huella');
+    expect(document.activeElement?.textContent).toContain('Registrar otro dispositivo');
+    expect(app.veces('POST /auth/biometria/registro/verificar')).toBe(0);
+
+    // Con el sensor listo pero la clave equivocada, el 401 es de la clave y no cierra la sesión
+    await app.pulsar('Registrar otro dispositivo');
+    await app.ver('Debes confirmar tu clave actual.');
+    expect(sessionStorage.getItem(SESION)).not.toBeNull();
+
+    await app.pulsar('Confirmar');
+    await app.ver('Tu autorización sigue vigente.');
+    expect(document.activeElement?.textContent).toContain('Confirmar');
+    expect(app.texto).toContain('verificada con tus credenciales');
+    expect(app.texto).not.toContain(INGLES);
+    expect(app.veces('POST /auth/biometria/verificar/validar')).toBe(0);
   });
 });
