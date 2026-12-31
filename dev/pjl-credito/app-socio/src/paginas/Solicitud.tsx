@@ -66,12 +66,20 @@ const ORIGENES = [
   { texto: 'Elegir un PDF', icono: FileText, acepta: 'application/pdf', camara: false },
 ];
 
+const evaluando = (s: Detalle) =>
+  s.estado === 'EN_PROCESO' && s.idSubetapa === '3.1' && !s.dictamen;
+
 export function Solicitud() {
   const { id } = useParams();
   const cliente = useQueryClient();
   const aviso = useAviso();
   const clave = ['solicitud', Number(id)];
-  const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
+  // La evaluación corre en segundo plano: se vuelve a consultar hasta que aparece el dictamen
+  const q = useQuery({
+    queryKey: clave,
+    queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`),
+    refetchInterval: ({ state }) => (state.data && evaluando(state.data) ? 3000 : false),
+  });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
   // La oferta puede cambiar con la hoja abierta: por un 409 al aceptar o al recargarse cuando el socio vuelve a la app
   const [versionAbierta, setVersionAbierta] = useState<number>();
@@ -464,6 +472,13 @@ function PasoSiguiente({
       </>
     );
   }
+  if (evaluando(s))
+    return (
+      <Texto
+        t="Estamos evaluando tu solicitud"
+        d="Ya recibimos tus datos. El resultado aparecerá aquí en unos minutos."
+      />
+    );
   if (sub === '1.3')
     return <Documentos s={s} onEnviar={onEnviar} ocupado={ocupado} alSubir={alSubir} />;
   return (
