@@ -6,8 +6,10 @@ Diferencias con entrenar.py (que separa al azar):
   - Orden temporal aproximado: el consolidado no trae fecha de otorgamiento. El número de préstamo es
     «serie + secuencia» y dentro de cada serie la proporción de operaciones vigentes crece con la secuencia.
     El 20 % final de cada serie es la prueba; nada posterior entra al entrenamiento.
-  - Separación por socio: el consolidado no trae identificador de socio. Se agrupan las operaciones que
-    comparten teléfono o correo (con sal aleatoria, solo en memoria) y un grupo no queda en los dos lados.
+  - Datos personales: el archivo se rechaza si trae una columna de teléfono, correo, identificación o nombre.
+  - Separación por socio: la columna «Grupo Socio» trae un código sin significado que la cooperativa asigna antes
+    de entregar el archivo; un grupo no queda en los dos lados. Sin ella cada operación va sola y el informe no
+    puede dar por apto al candidato: el mismo socio podría estar en el entrenamiento y en la prueba.
   - Madurez: una operación vigente y al día solo cuenta como buena si ya transcurrió, según su saldo,
     la mitad del plazo o 12 meses. Las demás se excluyen: aún no se sabe cómo terminan.
   - Fugas: saldo, estado, días de mora, dirección y contacto no son predictores. «Monto Cuota» tampoco:
@@ -24,7 +26,7 @@ import datetime as dt
 import json
 import math
 import re
-import secrets
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -39,7 +41,10 @@ from pjl_scoring.modelo import ARCHIVO_METADATOS, ARCHIVO_MODELO, huella
 from .entrenar import COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO
 
 SEMILLA = 20261202
-MAX_CONTACTO_COMPARTIDO = 20  # un contacto repetido en más operaciones es genérico (agencia, relleno): no identifica a un socio
+COLUMNA_GRUPO = "Grupo Socio"
+# Palabras que delatan una columna de contacto o identidad (cabecera sin tildes, en minúsculas)
+PERSONALES = re.compile(r"\b(tel\w*|fono\w*|cel|celular\w*|movil\w*|whatsapp|correo\w*|e ?mail\w*|mail\w*|cedula\w*|ci|identifica\w*|identidad|ruc|dni|nui"
+                        r"|pasaporte\w*|nombre\w*|apellido\w*)\b")
 
 # Criterios de aceptación, fijados antes de ejecutar la validación.
 CRITERIOS = {
@@ -74,20 +79,32 @@ def meses_transcurridos(saldo: float, monto: float, plazo: float, i: float = 0.1
     return plazo + math.log(resto) / math.log(1 + i)
 
 
+def rechazar_datos_personales(cabecera: list[str]) -> None:
+    """Se detiene antes de leer ninguna fila; el mensaje solo nombra las columnas."""
+    simple = lambda c: re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode().lower())
+    hay = [c for c in cabecera if PERSONALES.search(simple(c))]
+    if hay:
+        raise SystemExit(f"El consolidado trae columnas de contacto o identidad: {hay}. Quítalas antes de entregarlo; "
+                         f"para separar por socio usa un código sin significado en «{COLUMNA_GRUPO}».")
+
+
 def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dict]:
     import openpyxl
 
     filas = openpyxl.load_workbook(ruta, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True)
     cab = {str(c).strip(): i for i, c in enumerate(next(filas)) if c}
+    rechazar_datos_personales(list(cab))
     ix = {k: cab[c] for k, c in COLUMNAS.items()}
-    i_num, i_saldo, i_tel, i_mail = cab["Nro Prestamo"], cab["Saldo"], cab["Teléfono 2"], cab["Correo Electrónico"]
-    sal = secrets.token_hex(16)
-    X, y, series, contactos = [], [], [], []
+    i_num, i_saldo, i_grupo = cab["Nro Prestamo"], cab["Saldo"], cab.get(COLUMNA_GRUPO)
+    X, y, series, grupos = [], [], [], []
     fuera: collections.Counter = collections.Counter()
     vistas = set()
     for f in filas:
         if not f[i_num]:
             continue
+        grupo = str(f[i_grupo] or "").strip() if i_grupo is not None else ""
+        if "@" in grupo or re.fullmatch(r"\d{7,13}", grupo):
+            raise SystemExit(f"«{COLUMNA_GRUPO}» debe traer un código sin significado, no una identificación ni un contacto.")
         estado = str(f[ix["estado"]] or "").strip().upper()
         if estado not in CON_HISTORIAL:
             fuera["sin_historial_de_pago"] += 1
@@ -102,11 +119,10 @@ def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dic
             if meses_transcurridos(float(f[i_saldo] or 0), monto, plazo) < min(12.0, plazo / 2):
                 fuera["vigente_sin_madurar"] += 1
                 continue
-        huella = hash((sal, f[1:]))
-        if huella in vistas:
+        if f[1:] in vistas:
             fuera["duplicada_salvo_numero"] += 1
             continue
-        vistas.add(huella)
+        vistas.add(f[1:])
         producto = str(f[ix["producto"]] or "").strip().upper()
         tipo = str(f[ix["tipo"]] or "").upper()
         segmento = SEGMENTO_PRODUCTO.get(producto) or ("CONSUMO" if "CONSUMO" in tipo else "MICROCREDITO")
@@ -116,29 +132,8 @@ def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dic
         y.append(malo)
         numero = int(str(f[i_num]).split("-")[0])
         series.append((numero // 10**6, numero % 10**6))
-        tel = re.sub(r"\D", "", str(f[i_tel] or ""))
-        mail = str(f[i_mail] or "").strip().lower()
-        contactos.append((hash((sal, "t", tel)) if len(tel) >= 7 else None, hash((sal, "m", mail)) if "@" in mail else None))
-    return X, np.array(y), np.array(series), agrupar(contactos), dict(fuera)
-
-
-def agrupar(contactos: list[tuple]) -> np.ndarray:
-    """Componentes conexas por contacto compartido: aproxima al socio (u hogar)."""
-    veces = collections.Counter(c for par in contactos for c in par if c is not None)
-    padre = list(range(len(contactos)))
-
-    def raiz(i: int) -> int:
-        while padre[i] != i:
-            padre[i] = padre[padre[i]]
-            i = padre[i]
-        return i
-
-    primero: dict = {}
-    for i, par in enumerate(contactos):
-        for c in par:
-            if c is not None and veces[c] <= MAX_CONTACTO_COMPARTIDO:
-                padre[raiz(i)] = raiz(primero.setdefault(c, i))
-    return np.array([raiz(i) for i in range(len(contactos))])
+        grupos.append(grupo or f"operacion {len(grupos)}")
+    return X, np.array(y), np.array(series), np.unique(grupos, return_inverse=True)[1], dict(fuera)
 
 
 def separar(series: np.ndarray, grupos: np.ndarray, fraccion: float = 0.2) -> tuple[np.ndarray, np.ndarray]:
@@ -247,6 +242,18 @@ def evaluar_criterios(m: dict, ic: dict, sesgo: dict) -> dict:
     }
 
 
+def _trae_grupo(ruta: str) -> bool:
+    import openpyxl
+
+    cabecera = next(openpyxl.load_workbook(ruta, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
+    return COLUMNA_GRUPO in {str(c).strip() for c in cabecera if c}
+
+
+def es_apto(cumple: dict, por_socio: bool) -> bool:
+    """Sin separar por socio las métricas pueden ser optimistas: no bastan para dar por apto al candidato."""
+    return por_socio and all(cumple.values())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--excel", required=True)
@@ -254,6 +261,7 @@ def main() -> None:
     a = ap.parse_args()
 
     X, y, series, grupos, fuera = leer(a.excel)
+    por_socio = _trae_grupo(a.excel)
     ent, pru = separar(series, grupos)
     base = [c for c in V.NOMBRES if c not in ("cuota", "cuota_sobre_monto")]
     variantes = {
@@ -290,8 +298,8 @@ def main() -> None:
         "muestra": {"usadas": len(y), "impagos": int(y.sum()), "excluidas": fuera, "socios_aproximados": int(len(np.unique(grupos)))},
         "separacion": {"entrenamiento": int(ent.sum()), "impago_entrenamiento": float(y[ent].mean()), "prueba": int(pru.sum()),
                        "impago_prueba": float(y[pru].mean()), "retiradas_por_socio_en_prueba": int((~ent & ~pru).sum()),
-                       "series": int(len(np.unique(series[:, 0])))},
-        "resultados": res, "intervalos": ic, "por_grupo": sesgo, "criterios": CRITERIOS, "cumple": cumple, "apto": all(cumple.values()),
+                       "series": int(len(np.unique(series[:, 0]))), "por_socio": por_socio},
+        "resultados": res, "intervalos": ic, "por_grupo": sesgo, "criterios": CRITERIOS, "cumple": cumple, "apto": es_apto(cumple, por_socio),
     }
     redondo = lambda o: ({k: redondo(v) for k, v in o.items()} if isinstance(o, dict) else [redondo(v) for v in o] if isinstance(o, (list, tuple))
                          else bool(o) if isinstance(o, np.bool_) else round(o, 4) if isinstance(o, float) else o)

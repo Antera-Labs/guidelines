@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import logging
 from pathlib import Path
@@ -70,11 +71,18 @@ class ModeloPD:
         return faltan
 
     def predecir(self, solicitud: dict) -> dict:
-        n = V.normalizar(solicitud)
-        completo = dict(zip(V.NOMBRES, V.vector(n)))
-        dm = xgb.DMatrix(np.array([[completo[v] for v in self.variables]], dtype=float), feature_names=self.variables)
+        # Sin edad, estado civil o provincia se evalúan todos sus valores y se toma el punto medio entre el menor y el mayor
+        # riesgo: el dato que falta no favorece ni perjudica. Con los datos completos hay una sola combinación.
+        faltan = V.ausentes(solicitud)
+        presentes = {k: v for k, v in solicitud.items() if V.CAMPO_ORIGEN.get(k, k) not in faltan}
+        opciones = [V.normalizar(presentes | dict(zip(faltan, c))) for c in itertools.product(*(V.OPCIONES[f] for f in faltan))]
+        ix = [V.NOMBRES.index(v) for v in self.variables]
+        dm = xgb.DMatrix(np.array([V.vector(o) for o in opciones], dtype=float)[:, ix], feature_names=self.variables)
         # Aportes en log-odds ya calibrados; la última columna es el sesgo. Su suma es el logit de la PD.
-        contrib = self.booster.predict(dm, pred_contribs=True)[0] * self.pendiente
+        aportes = self.booster.predict(dm, pred_contribs=True) * self.pendiente
+        riesgo = aportes.sum(axis=1)
+        contrib = (aportes[riesgo.argmin()] + aportes[riesgo.argmax()]) / 2
+        n = opciones[0] | {f: V.SIN_DATO for f in faltan}
         contrib[-1] += self.intercepto
         pd = 1 / (1 + float(np.exp(-contrib.sum())))
         por_variable: dict[str, float] = {}
@@ -106,6 +114,8 @@ class ModeloPD:
 
 
 def _mostrar(var: str, valor: object) -> str:
+    if valor == V.SIN_DATO:
+        return V.SIN_DATO
     if var in ("monto", "cuota"):
         return f"${valor:,.2f}"
     if var == "plazo_meses":
