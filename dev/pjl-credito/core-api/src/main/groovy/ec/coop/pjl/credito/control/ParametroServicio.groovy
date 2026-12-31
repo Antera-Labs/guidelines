@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import org.springframework.stereotype.Service
@@ -121,16 +122,12 @@ class ParametroServicio {
         if (origen == 'OFICIAL' && !respaldo) {
             throw ErrorNegocio.regla('Un valor OFICIAL exige el documento de respaldo (resolución, acta o póliza).')
         }
-        BigDecimal valor
-        try {
-            valor = new BigDecimal(d.valor.toString())
-        } catch (NumberFormatException | NullPointerException ignored) {
-            throw ErrorNegocio.regla('El valor debe ser numérico.')
-        }
+        BigDecimal valor = Montos.leer(d.valor, 'valor', Montos.DECIMALES_PARAMETRO, true)
+        if (valor == null) throw ErrorNegocio.regla('El valor debe ser numérico.')
         if (valor < (defn.minimo as BigDecimal) || valor > (defn.maximo as BigDecimal)) {
             throw ErrorNegocio.regla("El valor ${valor.toPlainString()} está fuera del rango válido [${defn.minimo}, ${defn.maximo}] ${defn.unidad}.")
         }
-        Long idProducto = d.idProducto == null ? null : d.idProducto as Long
+        Long idProducto = Montos.identificador(d.idProducto, 'producto')
         if (defn.ambito == 'PRODUCTO' && idProducto == null) throw ErrorNegocio.regla("${codigo} se define por producto: indique idProducto.")
         if (defn.ambito == 'GLOBAL' && idProducto != null) throw ErrorNegocio.regla("${codigo} es global: no lleva idProducto.")
         if (idProducto != null && !bd.valor('SELECT COUNT(*) FROM tb_producto_credito WHERE id_producto = :p', [p: idProducto])) {

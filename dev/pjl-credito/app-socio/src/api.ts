@@ -2,6 +2,7 @@
 import type { Dictamen, EstadoSolicitud } from './contratos';
 const BASE = '/api/v1';
 const CLAVE = 'pjl.movil.sesion';
+const ACTIVIDAD = 'pjl.movil.actividad';
 
 export interface Usuario {
   usuario: string;
@@ -14,6 +15,8 @@ interface Sesion {
   token: string;
   usuario: Usuario;
   expira: number;
+  /** Vida del token en ms: con ella se decide cuándo renovarlo. Sin ella no se renueva. */
+  dura?: number;
 }
 
 export class ErrorApi extends Error {
@@ -36,11 +39,44 @@ export function leerSesion(): Sesion | null {
 }
 
 export function guardarSesion(token: string, usuario: Usuario, expiraEnSeg: number): void {
+  const dura = expiraEnSeg * 1000;
+  anotarActividad(Date.now());
+  escribir({ token, usuario, expira: Date.now() + dura, dura });
+}
+
+/** Último uso de la app por la persona (ver GuardiaSesion). */
+export function anotarActividad(momento: number): void {
   try {
-    sessionStorage.setItem(
-      CLAVE,
-      JSON.stringify({ token, usuario, expira: Date.now() + expiraEnSeg * 1000 }),
-    );
+    sessionStorage.setItem(ACTIVIDAD, String(momento));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+export function ultimaActividad(): number | null {
+  try {
+    return Number(sessionStorage.getItem(ACTIVIDAD)) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Cambia el token por el renovado, si la sesión sigue siendo la misma. */
+export function renovarSesion(anterior: string, token: string, expiraEnSeg: number): void {
+  const s = leerSesion();
+  if (s?.token !== anterior) return;
+  const expira = Date.now() + expiraEnSeg * 1000;
+  // Cerca de la duración máxima el servidor ya no la alarga: se deja de pedir
+  escribir({
+    ...s,
+    token,
+    expira,
+    dura: expira - s.expira > 30_000 ? expiraEnSeg * 1000 : undefined,
+  });
+}
+
+function escribir(s: Sesion): void {
+  try {
+    sessionStorage.setItem(CLAVE, JSON.stringify(s));
   } catch {
     /* sin almacenamiento */
   }
@@ -49,10 +85,27 @@ export function guardarSesion(token: string, usuario: Usuario, expiraEnSeg: numb
 export function cerrarSesion(): void {
   try {
     sessionStorage.removeItem(CLAVE);
+    sessionStorage.removeItem(ACTIVIDAD);
   } catch {
     /* sin almacenamiento */
   }
 }
+
+/** Cierra la sesión también en el servidor: el token deja de valer aunque alguien lo haya copiado. */
+export function terminarSesion(): void {
+  const s = leerSesion();
+  cerrarSesion();
+  if (!s) return;
+  void fetch(`${BASE}/auth/salir`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${s.token}` },
+    keepalive: true,
+  }).catch(() => undefined); // sin red, el token vence solo
+}
+
+let envios = 0;
+/** Envíos (todo menos consultas) que aún no responden. */
+export const enviosEnCurso = () => envios;
 
 export async function api<T>(
   ruta: string,
@@ -67,11 +120,14 @@ export async function api<T>(
   const cabeceras: Record<string, string> = { ...opciones.cabeceras };
   if (sesion) cabeceras.Authorization = `Bearer ${sesion.token}`;
   if (opciones.cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+  const metodo =
+    opciones.metodo ?? (opciones.cuerpo !== undefined || opciones.formulario ? 'POST' : 'GET');
+  const envio = metodo !== 'GET';
+  if (envio) envios++;
   let r: Response;
   try {
     r = await fetch(BASE + ruta, {
-      method:
-        opciones.metodo ?? (opciones.cuerpo !== undefined || opciones.formulario ? 'POST' : 'GET'),
+      method: metodo,
       headers: cabeceras,
       body:
         opciones.formulario ??
@@ -79,6 +135,8 @@ export async function api<T>(
     });
   } catch {
     throw new ErrorApi('Sin conexión. Revisa tu internet e intenta de nuevo.', 0);
+  } finally {
+    if (envio) envios--;
   }
   if (!r.ok) {
     let detalle: { detail?: string; codigo?: string } | null = null;

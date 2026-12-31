@@ -154,7 +154,7 @@ export async function revocarBiometria(idCredencial: number): Promise<void> {
 /** Ingresa a la app del socio mediante huella digital o reconocimiento facial. */
 export async function ingresarConBiometria(
   cedula: string,
-): Promise<{ token: string; expiraEn: number; usuario: Usuario }> {
+): Promise<{ token: string; expiraEn: number; usuario: Usuario; ingresoAnterior?: string | null }> {
   const ops = await api<OpcionesVerifResp>('/auth/biometria/verificar/opciones', {
     cuerpo: { usuario: cedula, proposito: 'LOGIN' },
   });

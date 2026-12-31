@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.simulador
 
+import ec.coop.pjl.credito.comun.Montos
 import groovy.json.JsonSlurperClassic
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Value
@@ -76,7 +77,7 @@ class SimuladorController {
                                      @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
         conFalla {
             repetida(clave) ?: registrar(clave, {
-                def monto = new BigDecimal(cuerpo.monto.toString())
+                def monto = Montos.leer(cuerpo.monto, 'monto')
                 def nuevo = saldos.merge(numero, monto) { a, b -> a + b }
                 ResponseEntity.ok([cuenta: numero, saldo: nuevo, monto: monto, referencia: cuerpo.referencia,
                                    comprobante: comprobante(numero, cuerpo)] as Object)
@@ -141,7 +142,7 @@ class SimuladorController {
     }
 
     private ResponseEntity<Object> debitarUnaVez(String numero, Map cuerpo) {
-        def monto = new BigDecimal(cuerpo.monto.toString())
+        def monto = Montos.leer(cuerpo.monto, 'monto')
         def actual = saldos[numero]
         if (actual == null) return ResponseEntity.notFound().build()
         if (actual < monto) {

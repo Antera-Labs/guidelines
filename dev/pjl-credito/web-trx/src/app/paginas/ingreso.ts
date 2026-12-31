@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, input, signal } fro
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ROL_NOMBRE, Rol, Sesion, Usuario, mensajeError } from '../nucleo/api';
+import { INACTIVIDAD_MIN } from '../nucleo/inactividad';
 import { Icono } from '../ui/icono';
 import { MarcoAcceso } from '../ui/marco-acceso';
 
@@ -18,6 +19,11 @@ interface Demo {
     <pjl-marco-acceso>
       <h1 class="sr-only">Ingresar a LorenteScore</h1>
       <p class="suave">Plataforma interna para el personal de crédito.</p>
+      @if (inactiva()) {
+        <p class="aviso-sesion" role="status">
+          Cerramos tu sesión porque no la usaste durante {{ minutos }} minutos. Ingresa de nuevo.
+        </p>
+      }
       @if (vencida()) {
         <p class="aviso-sesion" role="status">Tu sesión terminó. Ingresa de nuevo.</p>
       }
@@ -212,6 +218,8 @@ export class Ingreso implements OnInit {
   private readonly sesion = inject(Sesion);
   private readonly router = inject(Router);
   readonly vencida = input<string>();
+  readonly inactiva = input<string>();
+  protected readonly minutos = INACTIVIDAD_MIN;
   readonly cuenta = input<string>();
 
   protected usuario = '';
@@ -250,11 +258,13 @@ export class Ingreso implements OnInit {
     this.cargando.set(true);
     this.error.set(null);
     try {
-      const r = await this.api.post<{ token: string; expiraEn: number; usuario: Usuario }>(
-        '/auth/login',
-        { usuario: this.usuario, clave: this.clave, app: 'web' },
-      );
-      this.sesion.iniciar(r.token, r.usuario, r.expiraEn);
+      const r = await this.api.post<{
+        token: string;
+        expiraEn: number;
+        usuario: Usuario;
+        ingresoAnterior?: string | null;
+      }>('/auth/login', { usuario: this.usuario, clave: this.clave, app: 'web' });
+      this.sesion.iniciar(r.token, r.usuario, r.expiraEn, r.ingresoAnterior);
       // Pantalla de carga de LorenteScore: verifica la sesión, precarga el panel y ofrece entrar o cambiar de usuario.
       await this.router.navigateByUrl('/cargando');
     } catch (e) {

@@ -9,24 +9,26 @@ import {
 } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router';
 import { CircleAlert, CircleCheck, House, Calculator, FilePlus2, UserRound, X } from 'lucide-react';
-import { cerrarSesion, leerSesion } from '../api';
+import { leerSesion, terminarSesion } from '../api';
 
 // ---------------------------------------------------------------- avisos (toasts)
 interface Aviso {
   id: number;
   texto: string;
-  tipo: 'ok' | 'error';
+  tipo: 'ok' | 'info' | 'error';
 }
-const ContextoAvisos = createContext<(texto: string, tipo?: Aviso['tipo']) => void>(() => {});
+const ContextoAvisos = createContext<(texto: string, tipo?: Aviso['tipo'], ms?: number) => void>(
+  () => {},
+);
 export const useAviso = () => useContext(ContextoAvisos);
 
 export function ProveedorAvisos({ children }: { children: ReactNode }) {
   const [lista, setLista] = useState<Aviso[]>([]);
   const sec = useRef(0);
-  const mostrar = useCallback((texto: string, tipo: Aviso['tipo'] = 'ok') => {
+  const mostrar = useCallback((texto: string, tipo: Aviso['tipo'] = 'ok', ms = 4500) => {
     const id = ++sec.current;
     setLista((l) => [...l.slice(-1), { id, texto, tipo }]);
-    setTimeout(() => setLista((l) => l.filter((a) => a.id !== id)), 4500);
+    setTimeout(() => setLista((l) => l.filter((a) => a.id !== id)), ms);
   }, []);
   return (
     <ContextoAvisos.Provider value={mostrar}>
@@ -34,7 +36,7 @@ export function ProveedorAvisos({ children }: { children: ReactNode }) {
       <div className="avisos" aria-live="polite">
         {lista.map((a) => (
           <div key={a.id} className={`aviso ${a.tipo}`} role="status">
-            {a.tipo === 'ok' ? (
+            {a.tipo !== 'error' ? (
               <CircleCheck size={20} aria-hidden />
             ) : (
               <CircleAlert size={20} aria-hidden />
@@ -185,7 +187,7 @@ export function RequiereSesion({ children }: { children: ReactNode }) {
 }
 
 export function salir(navegar: (a: string) => void) {
-  cerrarSesion();
+  terminarSesion();
   navegar('/ingreso');
 }
 

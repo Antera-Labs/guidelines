@@ -20,6 +20,7 @@ import argparse
 import concurrent.futures as cf
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -38,10 +39,33 @@ def comprobar(nombre: str, ok: bool, detalle: str = "") -> bool:
 
 
 class Api:
+    """Cliente de core-api. Las sesiones abiertas con `login` se mantienen vigentes: el token dura pocos minutos y las suites, más."""
+
+    RENOVAR_S = 300
+
     def __init__(self, base: str):
         self.base = base.rstrip("/")
+        self.sesiones: dict[str, dict] = {}
+        self.candado = threading.RLock()
+
+    def vigente(self, token: str) -> str:
+        """El token actual de esa sesión. Un token que no salió de `login` (alterado, ajeno) se usa tal cual."""
+        with self.candado:
+            s = self.sesiones.get(token)
+            if not s or time.monotonic() - s["desde"] < self.RENOVAR_S:
+                return s["token"] if s else token
+            if time.monotonic() - s["desde"] < s["dura"]:
+                st, r = self.enviar("POST", "/auth/renovar", s["token"])   # una sesión revocada no se vuelve a abrir
+            else:
+                st, r = self.enviar("POST", "/auth/login", cuerpo=s["credenciales"])
+            if st == 200:
+                s.update(token=r["token"], desde=time.monotonic(), dura=r["expiraEn"])
+            return s["token"]
 
     def llamar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None, cabeceras: dict | None = None):
+        return self.enviar(metodo, ruta, self.vigente(token) if token else None, cuerpo, multipart, cabeceras)
+
+    def enviar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None, cabeceras: dict | None = None):
         url = ruta if ruta.startswith("http") else f"{self.base}/api/v1{ruta}"
         cab = {"Accept": "application/json", **(cabeceras or {})}
         datos = None
@@ -75,9 +99,11 @@ class Api:
                 return e.code, txt
 
     def login(self, usuario: str, clave: str, app: str = "web") -> str:
-        st, r = self.llamar("POST", "/auth/login", cuerpo={"usuario": usuario, "clave": clave, "app": app})
+        credenciales = {"usuario": usuario, "clave": clave, "app": app}
+        st, r = self.llamar("POST", "/auth/login", cuerpo=credenciales)
         if st != 200:
             raise RuntimeError(f"No se pudo iniciar sesión con {usuario}: {st} {r}")
+        self.sesiones[r["token"]] = {"token": r["token"], "desde": time.monotonic(), "dura": r["expiraEn"], "credenciales": credenciales}
         return r["token"]
 
 

@@ -4,11 +4,21 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Calculator, Fingerprint } from 'lucide-react';
 import { api, guardarSesion, mensaje, type Usuario } from '../api';
 import { ingresarConBiometria, soportaBiometria } from '../biometria';
-import { CampoMarca } from '../componentes/Base';
+import { CampoMarca, useAviso } from '../componentes/Base';
+import { fechaHora } from '../formato';
+
+interface RespuestaIngreso {
+  token: string;
+  expiraEn: number;
+  usuario: Usuario;
+  /** Otro ingreso reciente de la cuenta, que podría seguir abierto en otro dispositivo. */
+  ingresoAnterior?: string | null;
+}
 
 export function Ingreso() {
   const navegar = useNavigate();
   const cliente = useQueryClient();
+  const aviso = useAviso();
   const [params] = useSearchParams();
   const [cedula, setCedula] = useState('');
   const [clave, setClave] = useState('');
@@ -41,9 +51,15 @@ export function Ingreso() {
     if (falloHuella) campoClave.current?.focus();
   }, [falloHuella]);
 
-  function entrar(r: { token: string; expiraEn: number; usuario: Usuario }) {
+  function entrar(r: RespuestaIngreso) {
     cliente.clear();
     guardarSesion(r.token, r.usuario, r.expiraEn);
+    if (r.ingresoAnterior)
+      aviso(
+        `Tu cuenta tuvo otro ingreso el ${fechaHora(r.ingresoAnterior)}. Si no fuiste tú, cambia tu clave y avisa a la cooperativa.`,
+        'info',
+        15_000,
+      );
     void navegar('/', { replace: true });
   }
 
@@ -80,7 +96,7 @@ export function Ingreso() {
     setError(null);
     try {
       entrar(
-        await api<{ token: string; expiraEn: number; usuario: Usuario }>('/auth/login', {
+        await api<RespuestaIngreso>('/auth/login', {
           cuerpo: { usuario: cedula, clave, app: 'movil' },
         }),
       );
@@ -97,6 +113,11 @@ export function Ingreso() {
       <main className="ingreso-forma">
         <h1>Tu crédito, en tu teléfono</h1>
         <p className="suave">Solicita, sigue cada etapa y paga tus cuotas.</p>
+        {params.get('inactiva') && (
+          <p className="nota-aviso" role="status">
+            Cerramos tu sesión porque no usaste la app durante 2 minutos. Ingresa de nuevo.
+          </p>
+        )}
         {params.get('vencida') && (
           <p className="nota-aviso" role="status">
             Tu sesión terminó. Ingresa de nuevo.

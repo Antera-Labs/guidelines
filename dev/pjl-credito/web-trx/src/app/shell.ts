@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
-import { LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
+import { Api, LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
 import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
+import { GuardiaSesion } from './nucleo/inactividad';
 import { Icono } from './ui/icono';
 
 interface ItemNav {
@@ -65,7 +66,7 @@ function leerPlegado(): boolean {
 @Component({
   selector: 'pjl-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icono, GuardiaSesion],
   host: { '[class.plegado]': 'colapsado()' },
   template: `
     <a class="salto" href="#contenido">Saltar al contenido</a>
@@ -132,6 +133,7 @@ function leerPlegado(): boolean {
     }
     <main id="contenido" tabindex="-1"><router-outlet /></main>
 
+    <pjl-guardia-sesion />
     <section class="avisos" aria-live="polite" aria-label="Avisos">
       @for (a of avisos.lista(); track a.id) {
         <div class="aviso" [class]="'aviso ' + a.tipo" role="status">
@@ -513,6 +515,7 @@ export class Shell {
   protected readonly avisos = inject(Avisos);
   private readonly router = inject(Router);
   private readonly borradores = inject(Borradores);
+  private readonly api = inject(Api);
   protected readonly abierto = signal(false);
   protected readonly colapsado = signal(leerPlegado());
 
@@ -550,6 +553,7 @@ export class Shell {
   }
 
   protected salir(): void {
+    this.api.salir();
     this.borradores.limpiar();
     this.sesion.cerrar();
     void this.router.navigate(['/ingreso']);

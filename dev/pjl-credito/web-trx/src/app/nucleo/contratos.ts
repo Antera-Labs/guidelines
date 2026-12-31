@@ -117,6 +117,8 @@ export type RolPersonal = Exclude<Rol, "SOCIO">;
 /** Operaciones de core-api: método y ruta relativos a /api/v1. */
 export const OPERACIONES = {
   "POST /auth/login": "Ingreso: devuelve un JWT RS256",
+  "POST /auth/renovar": "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso",
+  "POST /auth/salir": "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos",
   "GET /auth/yo": "Datos de la sesión",
   "GET /auth/demo": "Cuentas de demostración (perfil simulador)",
   "POST /auth/recuperar": "Pide el enlace para crear una clave nueva",

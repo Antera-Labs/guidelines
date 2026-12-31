@@ -38,6 +38,11 @@ spring:
   # (DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS = false); ya no va en spring.jackson.serialization.
   jackson:
     time-zone: America/Guayaquil
+    # Un número del JSON con más cifras se rechaza al leerlo, antes de convertirlo (el formato exacto lo revisa Montos)
+    factory:
+      constraints:
+        read:
+          max-number-length: 40
   threads:
     virtual:
       enabled: true
@@ -62,7 +67,10 @@ pjl:
     # simulador, que genera un par temporal.
     clave-privada: ${PJL_JWT_CLAVE_PRIVADA:}
     clave-publica: ${PJL_JWT_CLAVE_PUBLICA:}
-    minutos: 480
+    # Vida del token. Las apps lo renuevan (POST /auth/renovar) solo mientras la persona las usa, hasta maximo-horas
+    # desde el ingreso; después hay que volver a ingresar.
+    minutos: ${PJL_JWT_MINUTOS:15}
+    maximo-horas: ${PJL_JWT_MAXIMO_HORAS:8}
   seguridad:
     # [Objetivo] Identity Server institucional (SSO/OIDC, MFA). Vacío: solo los tokens del core-api.
     idp:
