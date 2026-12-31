@@ -75,6 +75,8 @@ class ControlesDecisionTest {
         /** Estado de la otra solicitud del socio: solo cuenta en las consultas que lo incluyen. */
         String estadoOtra = 'APROBADA'
         boolean conSocio = true
+        volatile boolean suspendida, autorizada = true
+        Map ficha = [:]
         final List<List> escrituras = []
         final List<String> etapas = []
         final List<String> auditorias = []
@@ -89,13 +91,13 @@ class ControlesDecisionTest {
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
             if (sql.contains('FROM v_tarifario')) return [producto]
             if (sql.contains('declara_licitud')) return [[esPep: false, declaraLicitud: true]]
-            if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) return [solicitud]
+            if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) return [suspendida ? solicitud + [estado: 'SUSPENDIDA'] : solicitud]
             if (sql.contains('FROM v_bandeja_solicitudes') || sql.contains('FROM v_expediente_solicitud')) return [solicitud]
             if (sql.contains('FROM tb_socio')) {
                 return conSocio ? [[idSocio: 7L, cedula: CEDULA, estado: 'ACTIVO', agencia: 'Loja Centro', fechaNacimiento: LocalDate.of(1985, 5, 10),
-                                    estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']] : []
+                                    estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA'] + ficha] : []
             }
-            if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 3L]]
+            if (sql.contains('tb_consentimiento_lopdp')) return autorizada ? [[idConsentimiento: 3L]] : []
             if (sql.contains('FROM tb_credito') && p.c != null) return origen ? [origen] : []
             if (sql.contains('garantia AS codigo')) return garantia ? [garantia] : []
             if (sql.contains('FROM tb_documento')) return p.d ? documentos.findAll { it.idDocumento == p.d } : documentos
@@ -174,6 +176,20 @@ class ControlesDecisionTest {
         SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority("ROLE_${rol}")])
     }
 
+    @Test
+    void sinDatosPersonalesNoSeSuponeNingunoYSinEdadDecideUnaPersona() {
+        bd.ficha = [estadoCivil: null, sexo: null, provincia: null]
+        def e = armar().entrada as MotorScoring.Entrada
+        assertEquals([null, null, null], [e.estadoCivil, e.sexo, e.provincia])
+        assertEquals('APROBADO', evaluaciones.evaluarMotor(e, CONSUMO, false).dictamen)
+        bd.ficha = [fechaNacimiento: null]
+        e = armar().entrada as MotorScoring.Entrada
+        assertNull(e.edad)
+        Map ev = evaluaciones.evaluarMotor(e, CONSUMO, false)
+        assertEquals('SUJETO_VERIFICACION', ev.dictamen)
+        assertTrue((ev.motivo as String).contains('edad'), ev.motivo as String)
+    }
+
     private Map armar() { evaluaciones.armarEntrada(9L, bd.solicitud, new SocioRepositorio(bd).porId(7L)) }
 
     private Map evaluar() {
@@ -184,6 +200,30 @@ class ControlesDecisionTest {
     private static int estado(Closure accion) { assertThrows(ErrorNegocio, accion).estado.value() }
 
     // ------------------------------------------------------------------ revisión de documentos
+    /** Mientras el socio no firme de nuevo, nadie mueve la solicitud; solo él puede retirarla. */
+    @Test
+    void unaSolicitudSuspendidaNoSeDecideNiAvanza() {
+        bd.suspendida = true
+        Map<String, Closure> acciones = [
+            comite    : { servicio.derivarComite(9L, [:]) },
+            fallo     : { servicio.resolverComite(9L, [dictamen: 'APROBADO', motivo: 'Cumple la política', acta: 'A-1']) },
+            condicion : { servicio.definirCondiciones(9L, [:]) },
+            aceptacion: { servicio.aceptarOferta(9L, 7L, 1) },
+            validar   : { servicio.validarExpediente(9L) },
+            formalizar: { servicio.formalizar(9L, [version: 1]) },
+            internos  : { servicio.validarDatosInternos(9L) },
+            externos  : { servicio.validarDatosExternos(9L) },
+            revision  : { servicio.revisarDocumento(9L, 1L, [resultado: 'VALIDADO']) },
+        ]
+        acciones.each { String nombre, Closure accion ->
+            def e = assertThrows(ErrorNegocio, { accion.call() }, nombre)
+            assertEquals([409, 'SOLICITUD_SUSPENDIDA'], [e.estado.value(), e.codigo], nombre)
+        }
+        assertEquals([], bd.escrituras)
+        servicio.desistir(9L, [estado: 'DESISTIDA'], 7L)
+        assertTrue(bd.escrituras.any { (it[0] as String).contains("estado = 'DESISTIDA', estado_previo = NULL") })
+    }
+
     @Test
     void consultarLosDatosInternosNoValidaDocumentos() {
         bd.documentos*.estado = 'RECIBIDO'

@@ -123,7 +123,7 @@ class MotorNanocredito {
 
         // Elegibilidad del SAD §4.4 + filtros duros del módulo v2
         Map<String, Boolean> filtros = [
-            edad              : e.edad >= (fp.edad_min as int) && e.edad <= (fp.edad_max as int),
+            edad              : e.edad == null || e.edad >= (fp.edad_min as int) && e.edad <= (fp.edad_max as int),
             capacidad         : cuota <= topes.capacidad,
             mora              : buroLimpio && !e.moraVigenteInterna,
             sobreendeudamiento: cuota <= topes.sobreendeudamiento,
@@ -141,8 +141,10 @@ class MotorNanocredito {
         double anios = e.tiempoTrabajoMeses / 12d
         String estabilidad = e.perfil in [1, 4] ? 'FORMAL' : e.perfil in [3, 5] ? 'MICROEMPRESARIO' : 'INFORMAL'
         int ptsEstabilidad = estabilidad == 'FORMAL' ? (anios >= 1 ? 20 : 14) : estabilidad == 'MICROEMPRESARIO' ? (anios >= 2 ? 16 : 12) : (anios >= 2 ? 12 : 8)
-        boolean cabezaHogar = e.sexo == 'F' && e.estadoCivil in ['SOLTERO', 'DIVORCIADO', 'VIUDO'] && e.cargasFamiliares > 0
-        int ptsInclusion = (e.identidadValidada ? 5 : 0) + (cabezaHogar ? 5 : 0)
+        // null = falta el sexo o el estado civil y sin él no se sabe: vale el punto medio de 0 a 5 (2,5; el puntaje es entero, así que 3)
+        boolean descartada = e.cargasFamiliares <= 0 || (e.sexo && e.sexo != 'F') || (e.estadoCivil && !(e.estadoCivil in ['SOLTERO', 'DIVORCIADO', 'VIUDO']))
+        Boolean cabezaHogar = descartada ? false : e.sexo && e.estadoCivil ? true : null
+        int ptsInclusion = (e.identidadValidada ? 5 : 0) + (cabezaHogar == null ? 3 : cabezaHogar ? 5 : 0)
         int puntaje = ptsBuro + ptsCapacidad + ptsEstabilidad + ptsInclusion
         // Como la hoja (E29), un knock-out no tiene nivel: su PD interna es la de «sin nivel»
         boolean elegible = rango && e.consentimientoVigente && filtros.values().every()
@@ -220,7 +222,7 @@ class MotorNanocredito {
             ['Buró de crédito', sinBuro ? '' : String.format('PD %.1f %%', pdBuro * 100) + (muchasConsultas ? ", ${e.consultasBuro30d} consultas en 30 días" : ''), ptsBuro, 40],
             ['Capacidad de pago', String.format('cuota/ingreso %.1f %%', rci * 100), ptsCapacidad, 30],
             ['Estabilidad laboral', String.format('%s, %.1f años', estabilidad.toLowerCase(), anios), ptsEstabilidad, 20],
-            ['Arraigo e inclusión', cabezaHogar ? 'mujer cabeza de hogar' : 'identidad validada', ptsInclusion, 10],
+            ['Arraigo e inclusión', cabezaHogar == null ? MotorScoring.SIN_DATO : cabezaHogar ? 'mujer cabeza de hogar' : 'identidad validada', ptsInclusion, 10],
         ].findAll { List f -> !(sinBuro && f[0] == 'Buró de crédito') }                       // sin dato no hay aporte
         List<Map> factores = dimensiones.collect { List f ->
             double aporte = Math.round(((f[3] as int) / 2d - (f[2] as int)) / 10d * 1000) / 1000d  // menos puntos → más riesgo

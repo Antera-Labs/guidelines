@@ -359,7 +359,7 @@ class EvaluacionServicio {
         BigDecimal cuotas = cuotaExterna + (propias.cuotaReciente as BigDecimal) + (propias.cuotaOfertas as BigDecimal)
         BigDecimal pasivos = deudaExterna + (propias.saldoReciente as BigDecimal) + (propias.enTramite as BigDecimal)
         LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
-        int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
+        Integer edad = nacimiento == null ? null : java.time.Period.between(nacimiento, LocalDate.now()).years
         int perfil = perfilLaboral(actividades)
         BigDecimal depositos = n(di.saldoPlazoFijo)
         BigDecimal pignorable = MotorScoring.conDepositoAPlazo(producto) ? (depositos - pignorado(s, id, excluirCredito)).max(0.0G) : depositos
@@ -375,8 +375,8 @@ class EvaluacionServicio {
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
             tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
             segmento: producto.segmento, subsegmento: producto.subsegmento, perfil: perfil,
-            estadoCivil: socio.estadoCivil ?: 'SOLTERO', sexo: socio.sexo ?: 'M', cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
-            edad: edad, provincia: socio.provincia ?: '',
+            estadoCivil: socio.estadoCivil, sexo: socio.sexo, cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
+            edad: edad, provincia: socio.provincia,
             ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
             ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
             egresos: egresos, cuotaSfn: cuotas,
@@ -433,6 +433,7 @@ class EvaluacionServicio {
         BigDecimal exposicion = e.monto + e.exposicionPrevia
         List<String> verificar = []
         if (e.ingresos <= 0.0G) verificar << 'Ingreso mensual no declarado o en cero: requiere verificación manual.'
+        if (e.edad == null) verificar << 'Falta la edad del socio: requiere verificación manual.'
         if (!e.ingresoRespaldado) verificar << 'Falta un respaldo de ingresos validado: requiere verificación manual.'
         if (exposicion > motor.p.umbralAutomatico && e.exposicionPrevia > 0.0G) {
             verificar << String.format('La exposición total del socio ($%,.2f) supera $%,.2f: lo resuelve el comité.', exposicion, motor.p.umbralAutomatico)
