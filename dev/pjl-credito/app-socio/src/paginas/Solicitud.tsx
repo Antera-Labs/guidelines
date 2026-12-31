@@ -363,6 +363,14 @@ function PasoSiguiente({
         d="Necesitamos una revisión adicional antes de continuar. Tu asesor se comunicará contigo."
       />
     );
+  if (s.estado === 'ACREDITANDO')
+    return (
+      <Texto
+        t="Estamos acreditando tu crédito"
+        d="El dinero va en camino a tu cuenta de ahorros. Te lo mostraremos aquí en cuanto se confirme."
+        icono
+      />
+    );
   if (s.estado === 'DESEMBOLSADA')
     return (
       <Texto

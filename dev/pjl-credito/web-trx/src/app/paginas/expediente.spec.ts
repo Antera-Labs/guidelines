@@ -631,6 +631,26 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     expect(p.texto).toContain('Desembolso registrado: se acreditaron $1,200.50');
   });
 
+  it('una acreditación sin confirmar se puede reintentar y no permite cambiar la operación', async () => {
+    const p = await abrir(
+      'OPERACIONES',
+      { ...firmada, estado: 'ACREDITANDO', garantiasConstituidas: true },
+      { 'POST /desembolsos': { montoAcreditado: 4950 } },
+    );
+    expect(p.texto).toContain('Acreditación por confirmar');
+    expect(p.texto).not.toContain('Actualizar garantías');
+    expect(p.texto).not.toContain('El socio rechaza las condiciones');
+    await p.pulsar('Reintentar el desembolso');
+    expect(p.enviada('POST /desembolsos').cuerpo).toEqual({ idSolicitud: '9' });
+    expect(p.texto).toContain('Desembolso registrado: se acreditaron $4,950.00');
+  });
+
+  it('solo Operaciones reintenta la acreditación', async () => {
+    const p = await abrir('ASESOR', { ...firmada, estado: 'ACREDITANDO' });
+    expect(p.texto).toContain('Operaciones confirma la acreditación');
+    expect(p.texto).not.toContain('Reintentar el desembolso');
+  });
+
   it('una operación original no admite Monto Esperado 0: el socio recibiría $0 y debería todo', async () => {
     const p = await abrir('OPERACIONES', aprobada, { 'POST /formalizaciones': {} });
     await p.llenar('esperado', 0);

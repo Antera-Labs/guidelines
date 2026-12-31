@@ -629,6 +629,7 @@ describe('seguimiento de la solicitud', () => {
   it.each([
     [{ estado: 'RECHAZADA' }, 'Tu solicitud no fue aprobada'],
     [{ estado: 'BLOQUEADA' }, 'Tu solicitud está en revisión'],
+    [{ estado: 'ACREDITANDO', idSubetapa: '5.2' }, 'Estamos acreditando tu crédito'],
     [{ estado: 'DESEMBOLSADA' }, '¡Tu crédito ya está en tu cuenta!'],
     [{ estado: 'DESISTIDA' }, 'Solicitud cerrada'],
     [{ estado: 'EN_COMITE' }, 'En revisión del comité'],

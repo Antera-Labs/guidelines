@@ -95,6 +95,31 @@
             <p>{{ ultimaDecision()?.['motivo'] ?? 'La solicitud no superó la validación.' }}</p>
           </div>
         }
+        @case ('ACREDITANDO') {
+          <div class="sig-texto">
+            <h2 id="sig-titulo">Acreditación por confirmar</h2>
+            <p>
+              Se pidió al core acreditar el crédito y todavía no hay un resultado registrado. Si
+              pasó más de un minuto, reintenta: se repite la misma operación, con la misma clave,
+              cuenta y monto.
+            </p>
+          </div>
+          @if (sesion.puede('OPERACIONES')) {
+            <button
+              class="btn btn-primario btn-grande"
+              type="button"
+              (click)="desembolsar()"
+              [disabled]="!!trabajando()"
+            >
+              @if (trabajando() === 'desembolso') {
+                <span class="giro"></span>
+              }
+              Reintentar el desembolso
+            </button>
+          } @else {
+            <p class="suave">Operaciones confirma la acreditación.</p>
+          }
+        }
         @case ('DESEMBOLSADA') {
           <div class="sig-texto">
             <h2 id="sig-titulo">Crédito desembolsado</h2>
