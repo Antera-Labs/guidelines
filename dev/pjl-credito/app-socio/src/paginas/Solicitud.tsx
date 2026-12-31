@@ -14,8 +14,12 @@ import {
 } from 'lucide-react';
 import { api, mensaje, type SolicitudResumen } from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
+import { conSegundoFactor } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
+import { ErrorOperacion } from '../componentes/ErrorOperacion';
+import { FirmarAutorizacion } from '../componentes/TextosLegales';
 import { dinero, fechaHora, pct } from '../formato';
+import { RevisionDeRechazo } from './Derechos';
 
 interface Evento {
   idHistorial: number;
@@ -131,7 +135,17 @@ export function Solicitud() {
   });
   const aceptar = useMutation({
     mutationFn: (version: number | undefined) =>
-      api(`/movil/solicitudes/${id}/aceptacion`, { metodo: 'POST', cuerpo: { version } }),
+      conSegundoFactor(
+        {
+          operacion: 'ACEPTACION',
+          referencia: Number(id),
+          monto: q.data!.condicion!.montoAprobado,
+        },
+        (segundoFactor) =>
+          api(`/movil/solicitudes/${id}/aceptacion`, {
+            cuerpo: { version, ...(segundoFactor && { segundoFactor }) },
+          }),
+      ),
     // 409: el analista cambió las condiciones; se carga la oferta nueva para que el socio la revise
     onError: () => refrescar(),
     onSuccess: () => {
@@ -288,7 +302,7 @@ export function Solicitud() {
                 ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
                 : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
             </p>
-            {errorOferta && <ErrorCaja texto={mensaje(errorOferta)} />}
+            {errorOferta && <ErrorOperacion error={errorOferta} />}
             {cambio && (
               <>
                 <p className="nota-aviso" role="alert">
@@ -359,10 +373,23 @@ function PasoSiguiente({
   const sub = s.idSubetapa;
   if (s.estado === 'RECHAZADA')
     return (
-      <Texto
-        t="Tu solicitud no fue aprobada"
-        d="Tu asesor te contactará para revisar alternativas, como un monto o un plazo diferente."
-      />
+      <>
+        <Texto
+          t="Tu solicitud no fue aprobada"
+          d="Tu asesor te contactará para revisar alternativas, como un monto o un plazo diferente."
+        />
+        <RevisionDeRechazo idSolicitud={s.idSolicitud} />
+      </>
+    );
+  if (s.estado === 'SUSPENDIDA')
+    return (
+      <>
+        <Texto
+          t="Tu solicitud está en pausa"
+          d="Retiraste tu autorización para usar tus datos y sin ella no podemos continuar. Nadie decidió en contra de tu solicitud: si firmas de nuevo, sigue donde quedó."
+        />
+        <FirmarAutorizacion boton="Firmar de nuevo" alFirmar={alSubir} />
+      </>
     );
   if (s.estado === 'BLOQUEADA')
     return (

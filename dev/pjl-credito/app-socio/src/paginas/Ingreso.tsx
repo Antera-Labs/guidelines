@@ -5,7 +5,8 @@ import { Eye, EyeOff, Calculator, Fingerprint } from 'lucide-react';
 import { api, guardarSesion, mensaje, type Usuario } from '../api';
 import { ingresarConBiometria, soportaBiometria } from '../biometria';
 import { CampoMarca, useAviso } from '../componentes/Base';
-import { fechaHora } from '../formato';
+import { EnlaceAviso } from '../componentes/TextosLegales';
+import { esAlias, fechaHora, limpiarUsuario } from '../formato';
 
 interface RespuestaIngreso {
   token: string;
@@ -21,7 +22,9 @@ export function Ingreso() {
   const cliente = useQueryClient();
   const aviso = useAviso();
   const [params] = useSearchParams();
-  const [cedula, setCedula] = useState('');
+  // La cédula o, si el socio creó uno, su usuario propio
+  const [usuario, setUsuario] = useState('');
+  const valido = /^\d{10}$/.test(usuario) || esAlias(usuario);
   const [clave, setClave] = useState('');
   const [ver, setVer] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,15 +68,15 @@ export function Ingreso() {
   }
 
   async function ingresarBiometria() {
-    if (!/^\d{10}$/.test(cedula)) {
-      setError('Escribe tu cédula de 10 dígitos para ingresar con huella o rostro.');
+    if (!valido) {
+      setError('Escribe tu cédula de 10 dígitos o tu usuario para ingresar con huella o rostro.');
       return;
     }
     setCargando(true);
     setError(null);
     setFalloHuella(false);
     try {
-      entrar(await ingresarConBiometria(cedula));
+      entrar(await ingresarConBiometria(usuario));
     } catch (err) {
       setError(mensaje(err));
       setFalloHuella(true);
@@ -85,8 +88,8 @@ export function Ingreso() {
   async function ingresar(e: FormEvent) {
     e.preventDefault();
     setFalloHuella(false);
-    if (!/^\d{10}$/.test(cedula)) {
-      setError('Tu usuario es tu cédula de 10 dígitos.');
+    if (!valido) {
+      setError('Escribe tu cédula de 10 dígitos o tu usuario.');
       return;
     }
     if (!clave) {
@@ -98,7 +101,7 @@ export function Ingreso() {
     try {
       entrar(
         await api<RespuestaIngreso>('/auth/login', {
-          cuerpo: { usuario: cedula, clave, app: 'movil' },
+          cuerpo: { usuario, clave, app: 'movil' },
         }),
       );
     } catch (err) {
@@ -126,14 +129,15 @@ export function Ingreso() {
         )}
         <form onSubmit={ingresar} noValidate className="pila">
           <label className="campo">
-            <span>Cédula</span>
+            <span>Cédula o usuario</span>
             <input
               className="entrada"
-              inputMode="numeric"
               autoComplete="username"
-              maxLength={10}
-              value={cedula}
-              onChange={(e) => setCedula(e.target.value.replace(/\D/g, ''))}
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={40}
+              value={usuario}
+              onChange={(e) => setUsuario(limpiarUsuario(e.target.value))}
               aria-invalid={!!error && !falloHuella}
             />
           </label>
@@ -187,7 +191,7 @@ export function Ingreso() {
             type="button"
             className="demo"
             onClick={() => {
-              setCedula(demo.socio.usuario);
+              setUsuario(demo.socio.usuario);
               setClave(demo.clave);
             }}
           >
@@ -197,6 +201,8 @@ export function Ingreso() {
         )}
         <p className="muted pie-seguridad">
           La cooperativa nunca te pedirá tu clave por teléfono, mensaje ni correo.
+          <br />
+          <EnlaceAviso />
         </p>
       </main>
     </div>

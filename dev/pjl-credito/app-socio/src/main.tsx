@@ -16,6 +16,9 @@ import { Credito } from './paginas/Credito';
 import { Perfil, Simulador } from './paginas/Otras';
 import { Avisos } from './paginas/Avisos';
 import { CambiarClave } from './paginas/CambiarClave';
+import { Privacidad } from './paginas/Privacidad';
+import { Derechos } from './paginas/Derechos';
+import { Acceso } from './paginas/Acceso';
 
 const consultas = new QueryClient({
   defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } },
@@ -49,6 +52,23 @@ const rutas = createBrowserRouter([
             ),
           },
           { path: '/simulador', element: <Simulador /> },
+          { path: '/privacidad', element: <Privacidad /> },
+          {
+            path: '/derechos',
+            element: (
+              <RequiereSesion>
+                <Derechos />
+              </RequiereSesion>
+            ),
+          },
+          {
+            path: '/acceso',
+            element: (
+              <RequiereSesion>
+                <Acceso />
+              </RequiereSesion>
+            ),
+          },
           {
             path: '/solicitar',
             element: (

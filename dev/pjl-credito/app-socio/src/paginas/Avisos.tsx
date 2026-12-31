@@ -10,6 +10,9 @@ const TITULOS: Record<AvisoSocio['tipo'], string> = {
   PAGO: 'Pago',
   DESEMBOLSO: 'Desembolso',
   CLAVE: 'Cambio de clave',
+  CONTACTO: 'Cambio de contacto',
+  AUTORIZACION: 'Autorización de datos',
+  PEDIDO: 'Pedido sobre tus datos',
 };
 
 /** Los movimientos realizados se anuncian solo por su nombre; los demás dicen en qué quedaron. */

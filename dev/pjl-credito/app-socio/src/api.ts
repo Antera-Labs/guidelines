@@ -171,12 +171,22 @@ export async function api<T>(
       window.dispatchEvent(new Event(CLAVE_VENCIDA));
     }
     throw new ErrorApi(
-      detalle?.detail ?? `El servidor respondió ${r.status}.`,
+      detalle?.detail ??
+        (r.status === 429
+          ? demasiados(r.headers.get('Retry-After'))
+          : `El servidor respondió ${r.status}.`),
       r.status,
       detalle?.codigo,
     );
   }
   return (r.status === 204 ? undefined : await r.json()) as T;
+}
+
+/** Texto de un 429 sin detalle; `Retry-After` llega en segundos. */
+function demasiados(espera: string | null): string {
+  const minutos = Math.ceil(Number(espera) / 60);
+  const cuanto = minutos > 1 ? `${minutos} minutos` : 'un minuto';
+  return `Hiciste demasiados intentos seguidos. Espera ${cuanto} y vuelve a intentar.`;
 }
 
 export function mensaje(e: unknown): string {
@@ -232,11 +242,13 @@ export interface SolicitudResumen {
 export interface SesionYo {
   ingresoAnterior?: string | null;
   claveVence?: string | null;
+  /** Usuario propio; sin él se ingresa con la cédula. */
+  alias?: string | null;
 }
 /** Aviso de un movimiento de la cuenta del socio (GET /movil/avisos). */
 export interface AvisoSocio {
   idAviso: number;
-  tipo: 'INGRESO' | 'PAGO' | 'DESEMBOLSO' | 'CLAVE';
+  tipo: 'INGRESO' | 'PAGO' | 'DESEMBOLSO' | 'CLAVE' | 'CONTACTO' | 'AUTORIZACION' | 'PEDIDO';
   resultado: 'REALIZADO' | 'RECHAZADO' | 'POR_CONFIRMAR';
   referencia: string;
   monto: number | null;
