@@ -23,6 +23,7 @@ E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 EXTRA = {
     ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
+    ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -54,7 +55,8 @@ def e(m, r, t, s, roles, cuerpo=None, codigo="200", sd=""):
 e("post", "/auth/login", "Autenticación", "Ingreso: devuelve un JWT RS256", "público", "Login")
 e("post", "/auth/renovar", "Autenticación", "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso", "autenticado")
 e("post", "/auth/salir", "Autenticación", "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos", "autenticado", None, "204")
-e("get", "/auth/yo", "Autenticación", "Datos de la sesión", "autenticado")
+e("get", "/auth/yo", "Autenticación", "Datos de la sesión, con el ingreso anterior y la fecha en que vence la clave", "autenticado")
+e("post", "/auth/clave", "Autenticación", "Cambia la clave propia, cierra las demás sesiones y devuelve el token que sigue. Con la clave vencida, las demás rutas responden 403 CLAVE_VENCIDA", "autenticado", "CambioClave")
 e("get", "/auth/demo", "Autenticación", "Cuentas de demostración (perfil simulador)", "público")
 e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una clave nueva", "público", "Objeto", "202")
 e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", "público", "Objeto")
@@ -129,6 +131,8 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
+    ("get", "/movil/avisos", "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio", None, "200"),
+    ("put", "/movil/avisos/leidos", "Marca como leídos los avisos del socio", None, "204"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
     ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
     ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
@@ -141,6 +145,8 @@ ESQUEMAS = {
         "type": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "integer"}, "detail": {"type": "string"}, "codigo": {"type": "string"}}},
     "Login": {"type": "object", "required": ["usuario", "clave"], "properties": {
         "usuario": {"type": "string"}, "clave": {"type": "string", "format": "password"}, "app": {"type": "string", "enum": ["web", "movil"]}}},
+    "CambioClave": {"type": "object", "required": ["claveActual", "claveNueva"], "properties": {
+        "claveActual": {"type": "string", "format": "password"}, "claveNueva": {"type": "string", "format": "password", "minLength": 10}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
         "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idSocio": {"type": "integer"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
         "plazoMeses": {"type": "integer"}, "destino": {"type": "string"}, "autorizacion": {"$ref": "#/components/schemas/Objeto"},

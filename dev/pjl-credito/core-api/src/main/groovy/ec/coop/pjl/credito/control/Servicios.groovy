@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -23,6 +24,7 @@ import java.math.RoundingMode
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
@@ -347,6 +349,9 @@ class AutenticacionServicio {
     final long minutos
     /** Se compara cuando no hay cuenta, para que la respuesta no sea inmediata y la delate. */
     private final String hashFicticio
+    /** La clave se renueva al menos una vez al año. */
+    @Value('${pjl.acceso.clave-dias:365}')
+    long claveDias = 365
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
                           RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:15}') long minutos) {
@@ -379,21 +384,82 @@ class AutenticacionServicio {
             bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h WHERE id_usuario = :id AND clave_hash = :anterior',
                     [h: encoder.encode(clave), id: u.idUsuario, anterior: u.claveHash])
         }
-        bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
+        SesionServicio.anotarIngreso(bd, u)
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
+        LocalDateTime vence = SesionServicio.claveVence(u.claveCambiada, claveDias)
         [token: token, expiraEn: minutos * 60, ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
+         debeCambiarClave: vence != null && !vence.isAfter(LocalDateTime.now()),
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
+    }
+
+    /** Datos de la sesión, con el ingreso anterior y el vencimiento de la clave que guarda la cuenta. */
+    Map yo(Jwt j) {
+        Object id = j.getClaim(SesionServicio.VERSION) == null ? null : j.getClaim('idUsuario')
+        Map cuenta = id == null ? null : bd.uno('SELECT ingreso_anterior, clave_cambiada FROM tb_usuario WHERE id_usuario = :id', [id: id])
+        [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio'),
+         ingresoAnterior: cuenta?.ingresoAnterior, claveVence: SesionServicio.claveVence(cuenta?.claveCambiada, claveDias)]
+    }
+
+    /**
+     * Cambio de la clave propia. La clave actual se comprueba con el mismo tope de intentos que el ingreso; responde 422 y no
+     * 401, que las apps toman como sesión terminada. Cierra las demás sesiones y devuelve el token con el que sigue esta.
+     * Los rechazos se confirman igual: el fallo contado y su registro no se revierten.
+     */
+    @Transactional(noRollbackFor = ErrorNegocio)
+    Map cambiarClave(Jwt actual, String claveActual, String claveNueva) {
+        if (actual.getClaim(SesionServicio.VERSION) == null) {
+            throw ErrorNegocio.conflicto('La clave de esta cuenta la administra el proveedor de identidad.')
+        }
+        String ip = UsuarioActual.ip()
+        if (!bloqueo.ipPermitida(ip)) {
+            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
+        }
+        if (!claveActual) throw ErrorNegocio.regla('Escribe tu clave actual.')
+        Map u = socios.usuario(actual.subject)
+        if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
+        Long id = u.idUsuario as Long
+        String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
+        if (!encoder.matches(claveActual, u.claveHash as String)) {
+            boolean recienBloqueada = bloqueo.registrarFallo(id)
+            bloqueo.falloDesde(ip)
+            bd.auditar(u.usuario as String, 'CAMBIAR_CLAVE_FALLIDO', 'USUARIO', id, null, ip)
+            if (recienBloqueada) avisarBloqueo(u, ip)
+            throw ErrorNegocio.regla(rechazo)
+        }
+        // Antes que las reglas de la clave nueva: bloqueada la cuenta, nada dice si la actual era la correcta
+        if (!bloqueo.aceptar(id)) throw ErrorNegocio.regla(rechazo)
+        String problema = RecuperacionClaveServicio.problemaDeClave(claveNueva, u.usuario as String)
+        if (problema) throw ErrorNegocio.regla(problema)
+        if (encoder.matches(claveNueva, u.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la actual.')
+        int cambiadas = bd.ejecutar('''UPDATE tb_usuario SET clave_hash = :h, clave_cambiada = LOCALTIMESTAMP, version_sesion = version_sesion + 1
+                                        WHERE id_usuario = :id AND clave_hash = :anterior''',
+                [h: encoder.encode(claveNueva), id: id, anterior: u.claveHash])
+        if (cambiadas != 1) throw ErrorNegocio.conflicto('Tu clave cambió mientras tanto. Ingresa de nuevo.')
+        // Igual que al recuperarla: no quedan enlaces pendientes ni huellas enroladas con la clave anterior
+        bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: id])
+        bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
+                        WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: id])
+        bd.auditar(u.usuario as String, 'CAMBIAR_CLAVE', 'USUARIO', id, null, ip)
+        if (u.idSocio) {
+            new AvisoServicio(bd).registrar(u.idSocio as Long, AvisoServicio.CLAVE, AvisoServicio.REALIZADO, "CLV-${UUID.randomUUID()}".toString())
+        } else {
+            avisos.avisarCambioDeClave(u.nombreCompleto as String, u.correo as String)
+        }
+        Map sesionNueva = u + [versionSesion: ((u.versionSesion ?: 0L) as Long) + 1]
+        [token: SesionServicio.emitir(jwt, sesionNueva, minutos), expiraEn: minutos * 60]
+    }
+
+    private void avisarBloqueo(Map u, String ip) {
+        bd.auditar(u.usuario as String, 'LOGIN_BLOQUEADO', 'USUARIO', u.idUsuario, "${bloqueo.minutos} minutos".toString(), ip)
+        String correo = u.correo ?: (u.idSocio ? socios.porId(u.idSocio as Long)?.correo : null)
+        avisos.avisarBloqueo(u, correo, bloqueo.minutos, ip)
     }
 
     /** El mensaje es siempre el mismo: no dice si la cuenta existe ni si está bloqueada. Al titular se le avisa por correo. */
     private void rechazar(Map u, boolean recienBloqueada, String usuario, String app, String ip) {
         bloqueo.falloDesde(ip)
         bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
-        if (recienBloqueada) {
-            bd.auditar(u.usuario as String, 'LOGIN_BLOQUEADO', 'USUARIO', u.idUsuario, "${bloqueo.minutos} minutos".toString(), ip)
-            String correo = u.correo ?: (u.idSocio ? socios.porId(u.idSocio as Long)?.correo : null)
-            avisos.avisarBloqueo(u, correo, bloqueo.minutos, ip)
-        }
+        if (recienBloqueada) avisarBloqueo(u, ip)
         throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES',
                 "Usuario o clave incorrectos. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString())
     }

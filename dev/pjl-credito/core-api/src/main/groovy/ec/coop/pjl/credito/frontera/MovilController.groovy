@@ -4,6 +4,7 @@ import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
 import ec.coop.pjl.credito.control.InformacionServicio
@@ -12,6 +13,7 @@ import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -20,6 +22,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
@@ -45,6 +48,8 @@ class MovilController {
     final ConsentimientoServicio consentimientos
     final InformacionServicio info
     final CoreBancarioCliente core
+    @Autowired
+    AvisoServicio avisos
 
     MovilController(SolicitudServicio solicitudes, SolicitudRepositorio repoSolicitudes, CarteraServicio cartera, CarteraRepositorio repoCartera,
                     SocioRepositorio socios, ConsentimientoServicio consentimientos, InformacionServicio info, CoreBancarioCliente core) {
@@ -181,6 +186,13 @@ class MovilController {
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
         cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true)
     }
+
+    @GetMapping('/avisos')
+    List<Map> misAvisos() { avisos.delSocio(socio()) }
+
+    @PutMapping('/avisos/leidos')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void avisosLeidos() { avisos.marcarLeidos(socio()) }
 
     @GetMapping('/consentimientos')
     List<Map> misConsentimientos() { socios.consentimientos(socio()) }

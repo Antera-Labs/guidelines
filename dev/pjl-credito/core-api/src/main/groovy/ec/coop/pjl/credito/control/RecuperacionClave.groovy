@@ -128,16 +128,31 @@ class RecuperacionClaveServicio {
             auditarRechazo(token, ip)
             throw enlaceVencido()
         }
-        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL, version_sesion = version_sesion + 1 WHERE id_usuario = :id', [h: hash, id: r.idUsuario])
+        bd.ejecutar('''UPDATE tb_usuario SET clave_hash = :h, clave_cambiada = LOCALTIMESTAMP, intentos_fallidos = 0, bloqueado_hasta = NULL,
+                              version_sesion = version_sesion + 1 WHERE id_usuario = :id''', [h: hash, id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
         bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
                         WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: r.idUsuario])
         bd.auditar(r.usuario as String, 'RESTABLECER_CLAVE', 'USUARIO', r.idUsuario, null, ip)
         String nombre = r.nombreCompleto as String, destino = r.correo as String
+        avisarCambioDeClave(nombre, destino)
+        [usuario: r.usuario]
+    }
+
+    /** Aviso al personal de que su clave cambió. El socio lo recibe con sus demás avisos (INT_AVISO). */
+    void avisarCambioDeClave(String nombre, String destino) {
         if (destino) Thread.ofVirtual().name('correo-aviso-clave').start {
             enviar(destino, 'Tu clave de LorenteScore se cambió', textoAviso(nombre), htmlAviso(nombre))
         }
-        [usuario: r.usuario]
+    }
+
+    /** Correo de un movimiento de la cuenta, con la plantilla de la cooperativa y sin enlaces; false si no salió. */
+    boolean enviarMovimiento(String destino, String nombre, String asunto, List<String> datos) {
+        String consejo = 'Si no reconoces este movimiento, comunícate de inmediato con la cooperativa. Nunca te pediremos tu clave.'
+        String texto = ([("Hola, ${nombre}:".toString())] + [datos.join('\n'), consejo,
+                'Cooperativa de Ahorro y Crédito Padre Julián Lorente Ltda.']).join('\n\n')
+        String filas = datos.collect { "<p style=\"margin:0 0 4px\">${esc(it)}</p>".toString() }.join('')
+        enviar(destino, asunto, texto, plantilla("Hola, ${esc(nombre)}:", "${filas}<p style=\"margin:16px 0 0;color:#4a5668\">${consejo}</p>"))
     }
 
     // ------------------------------------------------------------------ cuenta bloqueada por intentos fallidos
@@ -287,10 +302,11 @@ class RecuperacionClaveServicio {
             h.subject = asunto
             h.setText(texto, html)
             correo.send(mensaje)
-            log.info('Correo «{}» enviado a {}', asunto, enmascarar(destino))
+            log.info('Correo «{}» enviado', asunto)
             return true
         } catch (MailException | MessagingException e) {
-            log.error('No se pudo enviar el correo «{}» a {}: {}', asunto, enmascarar(destino), e.message)
+            // Sin el detalle del servidor de correo: suele repetir la dirección del destinatario
+            log.error('No se pudo enviar el correo «{}»: {}', asunto, e.class.simpleName)
             return false
         }
     }
