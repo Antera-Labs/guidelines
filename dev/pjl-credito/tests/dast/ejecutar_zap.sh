@@ -27,10 +27,11 @@ import re, sys
 texto, n = re.subn(r'(?m)^(servers:\s*\n\s*- *\{? *url: *)["\']?/api/v1["\']?', lambda m: m[1] + sys.argv[3] + "/api/v1", open(sys.argv[1], encoding="utf-8").read())
 if n != 1:
     sys.exit("No se encontró «servers: - url: /api/v1» en el contrato")
-# Sin la operación de salir: cerraría la sesión con la que ZAP analiza el resto
-texto, n = re.subn(r'(?m)^  "/auth/salir":\n(?:    .*\n)+', "", texto)
-if n != 1:
-    sys.exit("No se encontró /auth/salir en el contrato")
+# Sin salir ni cambiar la clave: cerrarían o bloquearían la cuenta con la que ZAP analiza el resto
+for ruta in ("/auth/salir", "/auth/clave"):
+    texto, n = re.subn(r'(?m)^  "%s":\n(?:    .*\n)+' % ruta, "", texto)
+    if n != 1:
+        sys.exit("No se encontró %s en el contrato" % ruta)
 open(sys.argv[2], "w", encoding="utf-8", newline="\n").write(texto)
 PY
 # El token dura menos que el análisis: ZAP vuelve a ingresar cada 5 minutos y cambia la cabecera que añade
@@ -67,7 +68,8 @@ def zap_started(zap, target):
 PY
 sed -i "s|@INTERNA@|$INTERNA|" "$TRABAJO/sesion.py"
 chmod -R a+rwX "$TRABAJO"
-docker run --rm --network "$RED" -m 1500m -v "$MONTAJE:/zap/wrk:rw" "$IMAGEN" zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi --hook=/zap/wrk/sesion.py \
+# Sin __pycache__: lo crearía el usuario del contenedor y el directorio temporal no se podría borrar
+docker run --rm --network "$RED" -m 1500m -e PYTHONDONTWRITEBYTECODE=1 -v "$MONTAJE:/zap/wrk:rw" "$IMAGEN" zap-api-scan.py -t /zap/wrk/openapi.yaml -f openapi --hook=/zap/wrk/sesion.py \
   -J zap.json -I -T 20 -z "-config replacer.full_list(0).description=jwt -config replacer.full_list(0).enabled=true -config replacer.full_list(0).matchtype=REQ_HEADER -config replacer.full_list(0).matchstr=Authorization -config replacer.full_list(0).regex=false -config 'replacer.full_list(0).replacement=Bearer ${TOKEN}'" \
   > "$TRABAJO/zap.log" 2>&1 || true
 [ -s "$TRABAJO/zap.json" ] || { tail -20 "$TRABAJO/zap.log"; echo "ZAP no produjo el informe"; exit 2; }
