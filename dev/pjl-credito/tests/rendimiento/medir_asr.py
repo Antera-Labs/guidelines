@@ -31,7 +31,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "e2e"))
-from flujo_sad import RAIZ, Api, codigo_dactilar, formulario, subir_documentos  # noqa: E402
+from flujo_sad import RAIZ, Api, codigo_dactilar, evaluar, formulario, revisar_documentos, subir_documentos  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -93,9 +93,10 @@ class Flujo:
         sid = s["idSolicitud"]
         self.api.llamar("POST", f"/solicitudes/{sid}/kyc", self.t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(self.api, self.t["ASESOR"], sid)
+        revisar_documentos(self.api, self.t["ANALISTA"], sid)
         self.api.llamar("POST", f"/solicitudes/{sid}/datos-internos", self.t["ANALISTA"])
-        st, r = self.api.llamar("POST", f"/solicitudes/{sid}/datos-externos", self.t["ANALISTA"])
-        return sid, st, (r or {}).get("resultado")
+        st, r = evaluar(self.api, self.t["ANALISTA"], sid)
+        return sid, st, r or None
 
     def liberar(self, sid: int) -> None:
         self.api.llamar("PATCH", f"/solicitudes/{sid}", self.t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin de la medición."})
