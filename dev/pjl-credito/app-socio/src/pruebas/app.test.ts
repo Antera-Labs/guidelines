@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App, fallo } from './soporte';
+import { App, cerrarApps, fallo } from './soporte';
 
 const SESION = 'pjl.movil.sesion';
 const CEDULA = '1100000007'; // sintética: solo cumple el dígito verificador
@@ -82,7 +82,10 @@ const AUTORIZACION = {
 const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
 
 beforeEach(() => sessionStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  await cerrarApps();
+  vi.unstubAllGlobals();
+});
 
 describe('ingreso', () => {
   it('sin sesión lleva al ingreso, valida los datos y entra', async () => {
@@ -185,6 +188,7 @@ describe('ingreso', () => {
     await app.ver('Hola, Luz');
     await app.ver('$300.00');
     await app.pulsar('Perfil');
+    await app.ver('No has firmado autorizaciones.'); // el perfil ya pidió sus datos con la sesión de Luz
     await terminar(app);
     await app.ver('Tu crédito, en tu teléfono');
 
@@ -192,12 +196,12 @@ describe('ingreso', () => {
     await app.llenar('Cédula', '1100000015');
     await app.llenar('Clave', 'Otra.1');
     await app.pulsar('Ingresar');
-    await vi.waitFor(() => expect(location.pathname).toBe('/'));
-    await app.reposo();
+    await vi.waitFor(() =>
+      expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa'),
+    );
     // Mientras responde la red no queda nada de Luz en la pantalla
     expect(app.texto).not.toContain('Luz');
     expect(app.texto).not.toContain('$300.00');
-    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
 
     const { socio, cuentas } = inicio();
     responder(
@@ -695,22 +699,24 @@ describe('seguimiento de la solicitud', () => {
     const enviar = () =>
       [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes('Enviar a'));
     expect(enviar()?.disabled).toBe(true);
-    const campo = app.uno<HTMLInputElement>('.docs li:not(.ok) input[type=file]');
+    const campo = app.uno<HTMLInputElement>('input[type=file][accept="application/pdf"]');
     const abrirSelector = vi.spyOn(campo, 'click').mockImplementation(() => undefined);
-    await app.pulsar('Subir');
-    expect(abrirSelector).toHaveBeenCalledOnce();
 
     const subir = async () => {
+      await app.pulsar('Subir Planilla');
+      await app.pulsar('Elegir un PDF');
       const archivo = new File(['x'], 'luz.pdf', { type: 'application/pdf' });
       Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
       campo.dispatchEvent(new Event('change', { bubbles: true }));
       await app.reposo();
     };
     await subir();
+    expect(abrirSelector).toHaveBeenCalledOnce();
     await app.ver('El archivo supera 10 MB.');
     const reintentar = app.uno<HTMLButtonElement>('.docs li:not(.ok) button');
     expect(reintentar.disabled).toBe(false);
     expect(reintentar.getAttribute('aria-label')).toBe('Subir Planilla de luz o agua');
+    await vi.waitFor(() => expect(document.activeElement).toBe(reintentar)); // listo para reintentar
     app.respuestas['POST /movil/solicitudes/9/documentos'] = {};
     app.respuestas['GET /movil/solicitudes/9'] = solicitud({
       idSubetapa: '1.3',
@@ -718,11 +724,42 @@ describe('seguimiento de la solicitud', () => {
     });
     await subir();
     await app.ver('Documento guardado.');
+    // El foco pasa a la fila, que ya no tiene botón, y su texto dice el estado sin depender del color ni del icono
+    await vi.waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('Planilla de luz o aguaDocumento recibido'),
+    );
     const datos = app.enviada('POST /movil/solicitudes/9/documentos').cuerpo as FormData;
     expect(datos.get('tipo')).toBe('PLANILLA_SERVICIO');
     await vi.waitFor(() => expect(enviar()?.disabled).toBe(false));
     await app.pulsar('Enviar a evaluación');
     await app.ver('La evaluación termina en unos minutos.');
+  });
+
+  it('solo «Tomar una foto» usa la cámara y, si se cancela, se puede elegir otra opción', async () => {
+    const app = await abrir({ idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }] });
+    await app.ver('Sube tus documentos');
+    const filas = [...app.raiz.querySelectorAll('.docs li')].map((li) => li.textContent);
+    expect(filas[0]).toContain('Documento recibido');
+    expect(filas[1]).not.toContain('Documento recibido');
+
+    await app.pulsar('Subir RUC');
+    const hoja = app.uno('[role=dialog]:not([inert])');
+    expect(hoja.getAttribute('aria-label')).toBe('Subir RUC o RISE, o tu rol de pagos');
+    expect(hoja.closest('.contenido-inicio')).toBeNull(); // ahí el menú inferior taparía la última opción
+    const [camara, galeria, pdf] = [
+      ...hoja.querySelectorAll<HTMLInputElement>('input[type=file]'),
+    ].map((e) => ({ usaCamara: e.hasAttribute('capture'), acepta: e.accept }));
+    expect(camara.usaCamara).toBe(true);
+    expect(galeria).toEqual({ usaCamara: false, acepta: 'image/jpeg,image/png,image/webp' });
+    // Va solo: si el campo aceptara también imágenes, Android podría pedir el permiso de cámara
+    expect(pdf).toEqual({ usaCamara: false, acepta: 'application/pdf' });
+
+    // Al negar el permiso o cancelar, el campo cambia sin archivo: la hoja sigue abierta y no se envía nada
+    const campo = hoja.querySelector<HTMLInputElement>('input[capture]')!;
+    campo.dispatchEvent(new Event('change', { bubbles: true }));
+    await app.reposo();
+    expect(app.uno('[role=dialog]:not([inert])').textContent).toContain('Elegir un PDF');
+    expect(app.veces('POST /movil/solicitudes/9/documentos')).toBe(0);
   });
 
   it.each([
@@ -1144,5 +1181,96 @@ describe('biometría en interfaz (ADR 0009)', () => {
     await app.pulsar('Dar de baja');
     await app.ver('dado de baja');
     vi.unstubAllGlobals();
+  });
+
+  const INGLES = 'An unknown error occurred while talking to the credential manager.';
+  const RETO = { challenge: 'YWJjZA', rpId: 'localhost', allowCredentials: [] };
+  const sensor = (metodos: Record<string, unknown>) => {
+    vi.stubGlobal('PublicKeyCredential', {
+      isUserVerifyingPlatformAuthenticatorAvailable: () => Promise.resolve(true),
+    });
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: metodos });
+  };
+
+  it('si la huella falla al ingresar, lo dice en español y deja lista la clave', async () => {
+    sensor({
+      get: vi.fn().mockRejectedValueOnce(new DOMException(INGLES, 'NotReadableError')),
+    });
+    const app = await App.abrir(
+      '/ingreso',
+      {
+        'POST /auth/biometria/verificar/opciones': RETO,
+        'POST /auth/login': { token: 't', expiraEn: 60, usuario: { nombre: 'Luz' } },
+        'GET /movil/inicio': inicio(),
+      },
+      false,
+    );
+    await app.llenar('Cédula', CEDULA);
+    await app.pulsar('Ingresar con huella o rostro');
+    await app.ver('Ingresa con tu clave.');
+    expect(app.texto).not.toContain(INGLES);
+    const clave = app.uno<HTMLInputElement>('input[autocomplete=current-password]');
+    expect(document.activeElement).toBe(clave);
+    expect(clave.getAttribute('aria-invalid')).toBe('false'); // no es un error de lo que escribió
+    const descripcion = document.getElementById(clave.getAttribute('aria-describedby')!);
+    expect(descripcion?.textContent).toContain('Ingresa con tu clave.');
+    // Entra con cédula y clave, sin otro código
+    await app.escribir(clave, 'Demo.1');
+    clave.form!.requestSubmit();
+    await app.ver('Hola, Luz');
+    expect(app.enviada('POST /auth/login').cuerpo).toEqual({
+      usuario: CEDULA,
+      clave: 'Demo.1',
+      app: 'movil',
+    });
+    expect(app.veces('POST /auth/biometria/verificar/validar')).toBe(0);
+  });
+
+  it('si no se puede activar o confirmar en el perfil, avisa, no cambia nada y sigue la sesión', async () => {
+    const credencial = {
+      rawId: bytes('c'),
+      response: { clientDataJSON: bytes('{}'), getPublicKey: () => bytes('spki') },
+    };
+    const create = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException(INGLES, 'NotReadableError'))
+      .mockResolvedValue(credencial);
+    sensor({ create, get: () => Promise.reject(new DOMException(INGLES, 'NotAllowedError')) });
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [{ ...AUTORIZACION, revocado: false }],
+      'GET /auth/biometria/credenciales': [{ idCredencial: 1, dispositivo: 'Otro teléfono' }],
+      'POST /auth/biometria/registro/opciones': {
+        ...RETO,
+        rp: {},
+        user: { id: 'YQ' },
+        excludeCredentials: [],
+      },
+      'POST /auth/biometria/registro/verificar': fallo(
+        401,
+        'Debes confirmar tu clave actual.',
+        'NO_AUTORIZADO',
+      ),
+      'POST /auth/biometria/verificar/opciones': RETO,
+    });
+    const alerta = () => app.uno('[role=alert]').textContent;
+    await app.llenar('Confirma tu clave actual', 'Otra.2026');
+    await app.pulsar('Registrar otro dispositivo');
+    await app.ver('Puedes seguir ingresando con tu clave.');
+    expect(alerta()).toContain('no pudo activar la huella');
+    expect(document.activeElement?.textContent).toContain('Registrar otro dispositivo');
+    expect(app.veces('POST /auth/biometria/registro/verificar')).toBe(0);
+
+    // Con el sensor listo pero la clave equivocada, el 401 es de la clave y no cierra la sesión
+    await app.pulsar('Registrar otro dispositivo');
+    await app.ver('Debes confirmar tu clave actual.');
+    expect(sessionStorage.getItem(SESION)).not.toBeNull();
+
+    await app.pulsar('Confirmar');
+    await app.ver('Tu autorización sigue vigente.');
+    expect(document.activeElement?.textContent).toContain('Confirmar');
+    expect(app.texto).toContain('verificada con tus credenciales');
+    expect(app.texto).not.toContain(INGLES);
+    expect(app.veces('POST /auth/biometria/verificar/validar')).toBe(0);
   });
 });

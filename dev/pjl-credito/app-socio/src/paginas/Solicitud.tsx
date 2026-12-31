@@ -1,7 +1,17 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Camera, CircleCheck, FileUp, IdCard, Send } from 'lucide-react';
+import {
+  ArrowLeft,
+  Camera,
+  CircleCheck,
+  FileText,
+  FileUp,
+  IdCard,
+  Images,
+  Send,
+} from 'lucide-react';
 import { api, mensaje, type SolicitudResumen } from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
@@ -44,6 +54,16 @@ const DOCS = [
   { tipo: 'CEDULA', texto: 'Foto de tu cédula (ambos lados)' },
   { tipo: 'PLANILLA_SERVICIO', texto: 'Planilla de luz o agua' },
   { tipo: 'RUC_RISE', texto: 'RUC o RISE, o tu rol de pagos' },
+];
+/**
+ * Con `capture`, Android abre la cámara y, si se le niega el permiso, no deja elegir un archivo: solo lo lleva la foto.
+ * El PDF va en su propio campo porque Chrome puede pedir la cámara si el campo acepta imágenes.
+ */
+const FOTOS = 'image/jpeg,image/png,image/webp';
+const ORIGENES = [
+  { texto: 'Tomar una foto', icono: Camera, acepta: FOTOS, camara: true },
+  { texto: 'Elegir una foto', icono: Images, acepta: FOTOS, camara: false },
+  { texto: 'Elegir un PDF', icono: FileText, acepta: 'application/pdf', camara: false },
 ];
 
 export function Solicitud() {
@@ -493,10 +513,34 @@ function Documentos({
       ? tipos.some((x) => ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(x))
       : tipos.includes(t);
   const completos = DOCS.every((d) => tiene(d.tipo));
-  const entradas = useRef<Record<string, HTMLInputElement | null>>({});
+  const [doc, setDoc] = useState(DOCS[0]);
+  const [eligiendo, setEligiendo] = useState(false);
+  const cerrar = useCallback(() => setEligiendo(false), []);
+  const entradas = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Mientras sube, el botón se deshabilita y pierde el foco. Al terminar va a la fila ya recibida o, si falló, al botón
+  const [terminado, setTerminado] = useState<{ tipo: string; bien: boolean } | null>(null);
+  const filas = useRef<Record<string, HTMLElement | null>>({});
+  const botones = useRef<Record<string, HTMLButtonElement | null>>({});
+  const recibido = !!terminado && tiene(terminado.tipo);
+  useEffect(() => {
+    if (!terminado) return;
+    if (!terminado.bien) botones.current[terminado.tipo]?.focus();
+    else if (recibido) filas.current[terminado.tipo]?.focus();
+  }, [terminado, recibido]);
+
+  function elegido(e: ChangeEvent<HTMLInputElement>) {
+    const archivo = e.target.files?.[0];
+    if (archivo) {
+      cerrar();
+      void subir(doc.tipo, archivo);
+    }
+    e.target.value = '';
+  }
 
   async function subir(tipo: string, archivo: File) {
     setSubiendo(tipo);
+    setTerminado(null);
     const f = new FormData();
     f.append('tipo', tipo);
     f.append('archivo', archivo);
@@ -504,8 +548,10 @@ function Documentos({
       await api(`/movil/solicitudes/${s.idSolicitud}/documentos`, { formulario: f });
       alSubir();
       aviso('Documento guardado.');
+      setTerminado({ tipo, bien: true });
     } catch (e) {
       aviso(mensaje(e), 'error');
+      setTerminado({ tipo, bien: false });
     } finally {
       setSubiendo(null);
     }
@@ -525,37 +571,69 @@ function Documentos({
             ) : (
               <FileUp size={22} aria-hidden />
             )}
-            <span>{d.texto}</span>
+            <span
+              ref={(el) => {
+                filas.current[d.tipo] = el;
+              }}
+              tabIndex={-1}
+            >
+              {d.texto}
+              {tiene(d.tipo) && <span className="docs-estado">Documento recibido</span>}
+            </span>
             {!tiene(d.tipo) && (
               <button
+                ref={(el) => {
+                  botones.current[d.tipo] = el;
+                }}
                 type="button"
                 className="btn btn-chico"
                 aria-label={`${subiendo === d.tipo ? 'Subiendo' : 'Subir'} ${d.texto}`}
                 disabled={!!subiendo}
-                onClick={() => entradas.current[d.tipo]?.click()}
+                onClick={() => {
+                  setDoc(d);
+                  setEligiendo(true);
+                }}
               >
-                <Camera size={16} aria-hidden /> {subiendo === d.tipo ? 'Subiendo…' : 'Subir'}
+                {subiendo === d.tipo ? 'Subiendo…' : 'Subir'}
               </button>
             )}
-            <input
-              ref={(el) => {
-                entradas.current[d.tipo] = el;
-              }}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              capture="environment"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void subir(d.tipo, f);
-                e.target.value = '';
-              }}
-            />
           </li>
         ))}
       </ul>
+      {/* En la raíz: el z-index de .contenido-inicio la dejaría debajo del menú inferior, que tapa el PDF */}
+      {createPortal(
+        <Hoja abierta={eligiendo} titulo={`Subir ${doc.texto}`} alCerrar={cerrar}>
+          <div className="pila">
+            <p className="suave">
+              Si no das permiso a la cámara, puedes elegir una foto guardada o un PDF.
+            </p>
+            {ORIGENES.map(({ texto, icono: Icono, acepta, camara }, i) => (
+              <div key={texto}>
+                <button
+                  type="button"
+                  className="btn btn-bloque"
+                  onClick={() => entradas.current[i]?.click()}
+                >
+                  <Icono size={18} aria-hidden /> {texto}
+                </button>
+                <input
+                  ref={(el) => {
+                    entradas.current[i] = el;
+                  }}
+                  type="file"
+                  accept={acepta}
+                  capture={camara ? 'environment' : undefined}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden
+                  onChange={elegido}
+                />
+              </div>
+            ))}
+          </div>
+        </Hoja>,
+        document.getElementById('raiz')!,
+      )}
       <button
         type="button"
         className="btn btn-primario btn-bloque btn-grande"
