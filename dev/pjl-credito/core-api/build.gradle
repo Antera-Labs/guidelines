@@ -29,7 +29,9 @@ dependencyLocking {
 
 // Spring Boot 4.1.4 o superior: Tomcat 11.0.30 corrige CVE-2026-118028.
 // Spring Framework 7 corrige CVE-2026-47884 y CVE-2026-47890 (spring-webmvc),
-// sin corrección OSS en la línea 6.2 (ADR-0007). Sin overrides: las versiones las fija el BOM de Boot.
+// sin corrección OSS en la línea 6.2 (ADR-0007). Las versiones las fija el BOM de Boot, salvo:
+// OpenTelemetry 1.67.0 corrige CVE-2026-118259 (Boot 4.1.4 trae 1.62.0). Quitar al subir Boot a una línea que la incluya.
+ext['opentelemetry.version'] = '1.67.0'
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
