@@ -30,7 +30,7 @@ pki wallet export -wallet servidor -pwd "\$CLAVE" -dn "CN=\$CN" -cert /tmp/ca.pe
 keytool -importcert -noprompt -alias oracle -file /tmp/ca.pem -keystore cliente/confianza.p12 -storetype PKCS12 -storepass "\$CLAVE" 2>/dev/null
 chown -R 54321:54321 servidor && chmod -R a+rX cliente && chmod 700 servidor
 E1
-docker run -d --name "$N-ora" --network "$N" -v "$N:/w:ro" -e ORACLE_PASSWORD="$CLAVE" -e APP_USER=SCORE_PJL -e APP_USER_PASSWORD="$CLAVE" "$ORACLE_IMG" >/dev/null
+docker run -d --name "$N-ora" --network "$N" -v "$N:/w:ro" -e ORACLE_PASSWORD="$CLAVE" -e APP_USER=SCORE_PJL -e APP_USER_PASSWORD="$CLAVE" -e PJL_DATOS_PRUEBA=si "$ORACLE_IMG" >/dev/null
 for _ in $(seq 1 100); do registra "$N-ora" 'DATABASE IS READY TO USE' && break; sleep 4; done
 docker exec -i "$N-ora" bash -s <<'E2'
 set -e

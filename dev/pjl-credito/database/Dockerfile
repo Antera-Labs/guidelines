@@ -1,6 +1,6 @@
 # ---- Oracle 23 Free con el esquema SCORE_PJL (SAD v2.1.0 §10.1) para desarrollo, UAT y el clúster de pruebas.
 # Al primer arranque, gvenzl/oracle-free crea SCORE_PJL (APP_USER / APP_USER_PASSWORD) y ejecuta
-# init/10_cargar_esquema.sql, que carga 01 → 05. Las claves llegan por variables de entorno (Secret), nunca en la imagen.
+# init/10_cargar_esquema.sql, que carga 01 → 04 y, solo con PJL_DATOS_PRUEBA=si, los datos de prueba (05). Las claves llegan por variables de entorno (Secret), nunca en la imagen.
 # [Objetivo] Producción usa la base institucional (TDE, RMAN): esta imagen no se despliega allí.
 FROM gvenzl/oracle-free:23-slim-faststart
 # Parches del sistema operativo (Oracle Linux 8) publicados después de la imagen base: el criterio del release es
