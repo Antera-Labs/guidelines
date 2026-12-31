@@ -7,6 +7,8 @@ import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.CarteraServicio
+import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.DerechosTitularServicio
 import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.ParametroServicio
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
@@ -468,4 +470,54 @@ class ParametroController {
     @PutMapping('/versiones/{id}/retiro')
     @PreAuthorize("hasRole('ADMIN')")
     Map retirar(@PathVariable Long id, @RequestBody Map d) { parametros.retirar(id, d) }
+}
+
+// =====================================================================
+//  LOPDP: textos publicados, revocación en agencia y pedidos del titular
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/textos')
+class TextoController {
+
+    final SocioRepositorio socios
+
+    TextoController(SocioRepositorio socios) { this.socios = socios }
+
+    /** Público: el aviso de privacidad y la autorización se leen antes de tener una sesión. */
+    @GetMapping('/{tipo}')
+    Map texto(@PathVariable String tipo) {
+        Map t = tipo in ['AUTORIZACION', 'AVISO'] ? socios.texto(tipo) : null
+        if (!t) throw ErrorNegocio.noEncontrado('El texto')
+        t
+    }
+}
+
+@RestController
+@RequestMapping('/api/v1')
+class PedidoTitularController {
+
+    final DerechosTitularServicio derechos
+    final ConsentimientoServicio consentimientos
+
+    PedidoTitularController(DerechosTitularServicio derechos, ConsentimientoServicio consentimientos) {
+        this.derechos = derechos; this.consentimientos = consentimientos
+    }
+
+    @PostMapping('/socios/{id}/consentimiento/revocacion')
+    @PreAuthorize("hasAnyRole('ASESOR','JEFE_AGENCIA')")
+    Map revocar(@PathVariable Long id, @RequestBody Map d) { consentimientos.revocarEnAgencia(id, d) }
+
+    /** El servicio limita además lo que ve cada rol: el jefe, su agencia; el comité, las impugnaciones. */
+    @GetMapping('/pedidos-titular')
+    @PreAuthorize("hasAnyRole('CUMPLIMIENTO','JEFE_AGENCIA','COMITE')")
+    List<Map> bandeja(@RequestParam(required = false) String estado) { derechos.bandeja(estado) }
+
+    @PostMapping('/pedidos-titular')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ASESOR','JEFE_AGENCIA')")
+    Map registrar(@RequestBody Map d) { derechos.registrarEnAgencia(d) }
+
+    @PutMapping('/pedidos-titular/{id}/respuesta')
+    @PreAuthorize("hasAnyRole('CUMPLIMIENTO','COMITE')")
+    Map responder(@PathVariable Long id, @RequestBody Map d) { derechos.responder(id, d) }
 }

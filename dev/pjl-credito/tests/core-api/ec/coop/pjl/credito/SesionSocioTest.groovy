@@ -144,6 +144,10 @@ class SesionSocioTest {
 
         @org.springframework.context.annotation.Bean AvisoServicio avisos(Bd bd) { new AvisoServicio(bd) }
 
+        @org.springframework.context.annotation.Bean ec.coop.pjl.credito.control.DerechosTitularServicio derechos(Bd bd) {
+            new ec.coop.pjl.credito.control.DerechosTitularServicio(bd, null, null, null, null, null, new ValidacionesServidorTest.TxSinOp())
+        }
+
         @org.springframework.context.annotation.Bean MovilController movil() { new MovilController(null, null, null, null, null, null, null, null) }
     }
 

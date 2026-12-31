@@ -86,6 +86,30 @@ export interface ParametroDecision {
   decision: "APROBAR" | "RECHAZAR";
   motivo?: string;
 }
+export interface FirmaAutorizacion {
+  acepta: boolean;
+  versionTexto: string;
+  huellaTexto: string;
+}
+export interface RevocacionAgencia {
+  respaldo: string;
+}
+export interface PedidoNuevo {
+  tipo: "ACCESO" | "RECTIFICACION" | "ELIMINACION" | "OPOSICION" | "PORTABILIDAD" | "IMPUGNACION";
+  idSolicitud?: number;
+  motivo?: string;
+}
+export interface PedidoTitularAgencia {
+  idSocio: number;
+  tipo: "ACCESO" | "RECTIFICACION" | "ELIMINACION" | "OPOSICION" | "PORTABILIDAD" | "IMPUGNACION";
+  idSolicitud?: number;
+  motivo?: string;
+  respaldo: string;
+}
+export interface RespuestaPedido {
+  resultado: "ACEPTADO" | "NEGADO";
+  respuesta: string;
+}
 export interface Fallo {
   dictamen: "APROBADO" | "RECHAZADO";
   motivo: string;
@@ -227,6 +251,11 @@ export const OPERACIONES = {
   "GET /info/agencias": "Agencias",
   "GET /info/avisos": "Avisos",
   "POST /info/simulacion": "Simulador de cuota",
+  "GET /textos/{tipo}": "Texto publicado con su versión y huella: AUTORIZACION o AVISO",
+  "POST /socios/{id}/consentimiento/revocacion": "Revoca en la agencia todas las autorizaciones vigentes del socio y suspende sus solicitudes en trámite",
+  "GET /pedidos-titular": "Pedidos del titular (?estado=RECIBIDO o RESUELTO): Cumplimiento, todos; el jefe, los de su agencia; el comité, las impugnaciones",
+  "POST /pedidos-titular": "Registra en la agencia un pedido firmado por el socio",
+  "PUT /pedidos-titular/{id}/respuesta": "Responde con motivo: aceptar elimina los expedientes sin crédito o lleva la impugnación al comité",
   "GET /panel": "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)",
   "GET /catalogos/etapas": "Etapas y subetapas del Value Stream",
   "GET /catalogos/productos": "Tarifario vigente",
@@ -294,7 +323,11 @@ export const OPERACIONES = {
   "POST /movil/contacto": "Pide cambiar el correo o el celular propios: envía un código al correo actual",
   "POST /movil/contacto/confirmacion": "Aplica el cambio de contacto con el código recibido",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",
-  "POST /movil/consentimientos": "Firma la autorización LOPDP",
-  "POST /movil/consentimientos/{id}/revocacion": "Revoca la autorización LOPDP",
+  "POST /movil/consentimientos": "Firma la autorización LOPDP que el socio leyó",
+  "POST /movil/consentimientos/{id}/revocacion": "Revoca todas las autorizaciones vigentes y suspende las solicitudes en trámite",
+  "GET /movil/pedidos": "Pedidos LOPDP del socio, con su respuesta",
+  "POST /movil/pedidos": "Pide acceso, rectificación, eliminación, oposición, portabilidad o la revisión de un rechazo; vence a los 15 días",
+  "GET /movil/pedidos/{id}": "Un pedido propio",
+  "GET /movil/datos": "Copia de los datos del socio (acceso y portabilidad)",
 } as const;
 export type Operacion = keyof typeof OPERACIONES;

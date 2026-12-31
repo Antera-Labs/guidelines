@@ -448,7 +448,8 @@ class MotorScoringTest {
     @Test
     void nanoExigeElegibilidadDelSad() {
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(socioActivo: false), producto25()).dictamen)
-        assertEquals('RECHAZADO', nano.evaluar(nanoBase(consentimientoVigente: false), producto25()).dictamen)
+        // Sin autorización vigente el caso espera: revocar no es un rechazo
+        assertEquals('SUJETO_VERIFICACION', nano.evaluar(nanoBase(consentimientoVigente: false), producto25()).dictamen)
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(moraVigenteInterna: true), producto25()).dictamen)
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(antiguedadMeses: 1), producto25(antiguedadMinimaMeses: 2)).dictamen)
     }
@@ -594,6 +595,54 @@ class MotorScoringTest {
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(identidadValidada: false), producto25()).dictamen)
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(moraBuro24m: 45), producto25()).dictamen)
         assertEquals('RECHAZADO', nano.evaluar(nanoBase(ingresos: 400.0G, cuotaSfn: 200.0G), producto25()).dictamen)
+    }
+
+    static final List<String> CIVILES = ['SOLTERO', 'CASADO', 'DIVORCIADO', 'VIUDO', 'UNION_LIBRE']
+    static final List<Integer> EDADES = [18, 30, 45, 60, 75]
+
+    /** Sin el dato, la variable aporta el punto medio entre lo más favorable y lo más desfavorable que puede aportar. */
+    @Test
+    void unDatoPersonalAusenteNoFavoreceNiPerjudicaEnElGlm() {
+        [this.&base, this.&consumo].each { Closure<MotorScoring.Entrada> caso ->
+            def z = { Map c -> motor.glm(caso([tiempoTrabajoMeses: 12] + c)).z as double }
+            def medio = { List<Double> v -> ((double) v.max() + (double) v.min()) / 2 }
+            assertEquals(medio(CIVILES.collect { z(estadoCivil: it) }), z(estadoCivil: null), 1e-9d)
+            assertEquals(medio(EDADES.collect { z(edad: it) }), z(edad: null), 1e-9d)
+            assertEquals(z(sexo: 'F'), z(sexo: null), 1e-9d)                 // el GLM no usa el sexo ni la provincia
+            assertEquals(z(provincia: 'LOJA'), z(provincia: null), 1e-9d)
+            assertTrue((motor.glm(caso(estadoCivil: null, edad: null)).aportes as List<List>).findAll { it[0] in ['Edad', 'Estado civil'] }
+                    .every { it[1] == 'Sin dato (valor neutro)' })
+        }
+    }
+
+    @Test
+    void elNanocreditoUsaElPuntajeNeutroSiNoSabeSiEsCabezaDeHogar() {
+        def puntos = { Map c -> (nano.evaluar(nanoBase(c), producto25()).detalle as Map).puntaje.inclusion as int }
+        assertEquals([10, 5], [puntos([:]), puntos(sexo: 'M')])
+        [[sexo: null], [estadoCivil: null], [sexo: null, estadoCivil: null]].each { assertEquals(7.5d, puntos(it), 0.5d, it.toString()) }
+        // Con lo que sí se sabe ya no puede ser cabeza de hogar: no hay nada que suponer
+        [[sexo: 'M', estadoCivil: null], [sexo: null, estadoCivil: 'CASADO'], [sexo: null, cargasFamiliares: 0]].each { assertEquals(5, puntos(it), it.toString()) }
+        assertEquals('APROBADO', nano.evaluar(nanoBase(edad: null), producto25()).dictamen)     // la edad la verifica una persona (EvaluacionServicio)
+    }
+
+    /**
+     * Cambia una característica personal a la vez e informa la variación máxima de la PD. La tolerancia la aprueba la
+     * cooperativa: PJL_SENSIBILIDAD_TOLERANCIA (en puntos de PD, 0 a 1). Sin ella, la prueba solo informa.
+     */
+    @Test
+    void sensibilidadALasCaracteristicasPersonales() {
+        Map<String, List> valores = [edad: EDADES, estadoCivil: CIVILES, sexo: ['F', 'M'], provincia: ['LOJA', 'ZAMORA CHINCHIPE', 'GUAYAS']]
+        Map<String, Double> maximas = [:]
+        valores.each { String campo, List opciones ->
+            [glm: { Map c -> motor.glm(base(c)).pd }, 'glm consumo': { Map c -> motor.glm(consumo(c)).pd },
+             nano: { Map c -> nano.evaluar(nanoBase(c), producto25()).pd }].each { String modelo, Closure pd ->
+                List<Double> pds = opciones.collect { (pd((campo): it) as Number).doubleValue() }
+                maximas["${modelo} · ${campo}".toString()] = (double) pds.max() - (double) pds.min()
+            }
+        }
+        maximas.each { String k, Double v -> println String.format('Sensibilidad %s: variación máxima de la PD %.5f', k, v) }
+        String tolerancia = System.getenv('PJL_SENSIBILIDAD_TOLERANCIA')
+        if (tolerancia) assertTrue(maximas.values().max() <= tolerancia.toDouble(), maximas.toString())
     }
 
     @Test

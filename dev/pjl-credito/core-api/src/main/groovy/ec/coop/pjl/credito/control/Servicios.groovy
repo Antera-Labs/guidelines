@@ -9,6 +9,7 @@ import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
 import groovy.util.logging.Slf4j
@@ -30,47 +31,138 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
-/** LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. */
+/**
+ * LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. Cada firma nombra el texto publicado
+ * (LOP_TEXTO) que el socio leyó y su huella se recalcula con los datos de la fila (scripts/verificar_consentimientos.py).
+ * Revocar suspende las solicitudes en trámite, sin evaluarlas ni rechazarlas; firmar de nuevo las devuelve a donde estaban.
+ */
 @Service
 class ConsentimientoServicio {
 
     static final String VERSION_TEXTO = SocioRepositorio.VERSION_CONSENTIMIENTO
+    /** Con la acreditación pedida al core (ACREDITANDO) o el crédito desembolsado no se suspende: hay dinero en juego. */
+    static final List<String> SUSPENDIBLES = ['EN_PROCESO', 'BLOQUEADA', 'EN_COMITE', 'APROBADA'].asImmutable()
+    static final int MINIMO_RESPALDO = 5, MAXIMO_RESPALDO = 120
+    static final String EN_DESEMBOLSO = 'Los créditos desembolsados y los desembolsos ya pedidos al core continúan: la cooperativa debe administrar esas obligaciones.'
+
     final Bd bd
     final SocioRepositorio socios
+    @Autowired(required = false) AvisoServicio avisos
 
     ConsentimientoServicio(Bd bd, SocioRepositorio socios) { this.bd = bd; this.socios = socios }
 
+    static String huella(String texto) { MessageDigest.getInstance('SHA-256').digest(texto.getBytes('UTF-8')).encodeHex().toString() }
+
+    /** Huella de una firma: cédula, versión y huella del texto, momento y canal, tal como quedan en la fila. */
+    static String huellaFirma(String cedula, String version, String huellaTexto, String firmadoEn, String canal) {
+        huella([cedula, version, huellaTexto, firmadoEn, canal].join('|'))
+    }
+
     @Transactional
     Long firmar(Long idSocio, String canal, Map datos) {
-        if (!datos?.acepta) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        if (datos?.acepta != true) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        Map texto = socios.texto('AUTORIZACION')
+        if (!texto) throw new IllegalStateException("Falta publicar el texto de la autorización ${VERSION_TEXTO} (LOP_TEXTO).")
+        if (datos.versionTexto?.toString() != texto.version || datos.huellaTexto?.toString() != texto.huella) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'TEXTO_DESACTUALIZADO', 'El texto de la autorización cambió. Vuelve a leerlo antes de firmar.')
+        }
         socios.bloquear(idSocio)
-        Map vigente = socios.consentimientoVigente(idSocio, VERSION_TEXTO)
-        if (vigente) return (vigente.idConsentimiento as Number).longValue()
+        if (canal != 'MOVIL' && socios.autorizacionRevocada(idSocio)) {
+            throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'REVOCADA_POR_EL_SOCIO', 'El socio revocó su autorización: solo él puede firmarla de nuevo, desde la app.')
+        }
         Map socio = socios.porId(idSocio)
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
-        String firma = MessageDigest.getInstance('SHA-256')
-                .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
+        String firmadoEn = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString()
+        String firma = huellaFirma(socio.cedula as String, texto.version as String, texto.huella as String, firmadoEn, canal)
         String metodo = canal == 'AGENCIA' ? 'PRESENCIAL' : 'CREDENCIALES'
+        // Antes de insertar: Oracle admite una sola autorización sin revocar ni reemplazar por socio
+        bd.ejecutar("UPDATE tb_consentimiento_lopdp SET reemplazado = 'S' WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N'", [s: idSocio])
         // LOPDP Art. 8: el cliente nunca declara verificado_biometria; solo el servidor lo marca tras validar firma WebAuthn.
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
-            canal: canal, version_texto: VERSION_TEXTO, firma_hash: firma, ip_origen: UsuarioActual.ip()?.take(45),
-            vigente_hasta: LocalDate.now().plusMonths(24),
+            canal: canal, version_texto: texto.version, huella_texto: texto.huella, firmado_en: firmadoEn, firma_hash: firma,
+            ip_origen: UsuarioActual.ip()?.take(45), vigente_hasta: LocalDate.now().plusMonths(24),
             verificado_biometria: 'N', metodo_verificacion: metodo,
         ], 'ID_CONSENTIMIENTO')
         bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}… (${metodo})", UsuarioActual.ip())
+        reanudar(idSocio)
+        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Firma ${id}".toString())
         id
     }
 
+    /** El socio revoca desde la app. La autorización que cerró lleva el resumen de lo que pasó con sus solicitudes. */
     @Transactional
     List<Map> revocar(Long idSocio, Long idConsentimiento) {
+        socios.bloquear(idSocio)
+        if (!abiertas(idSocio).contains(idConsentimiento)) throw ErrorNegocio.noEncontrado('La autorización vigente')
+        Map r = cerrar(idSocio, 'Desde la app')
+        socios.consentimientos(idSocio).collect { Map c ->
+            (c.idConsentimiento as Long) == idConsentimiento ? c + r.subMap(['solicitudesSuspendidas', 'solicitudesEnDesembolso', 'mensaje']) : c
+        }
+    }
+
+    /** Revocación pedida en la agencia, con el documento que firmó el socio como respaldo. Solo de la agencia de quien la registra. */
+    @Transactional
+    Map revocarEnAgencia(Long idSocio, Map datos) {
+        exigirDeSuAgencia(idSocio)
+        String respaldo = respaldoObligatorio(datos)
+        socios.bloquear(idSocio)
+        if (!abiertas(idSocio)) throw ErrorNegocio.noEncontrado('La autorización vigente')
+        cerrar(idSocio, "En agencia, respaldo ${AuditoriaIntegracion.enmascarar(respaldo)}".toString())
+    }
+
+    void exigirDeSuAgencia(Long idSocio) {
+        Map socio = socios.porId(idSocio)
+        String agencia = socios.agenciaDelUsuario(UsuarioActual.idUsuario())
+        if (!socio || !agencia || socio.agencia != agencia) throw ErrorNegocio.noEncontrado('El socio')
+    }
+
+    static String respaldoObligatorio(Map datos) {
+        String respaldo = datos?.respaldo?.toString()?.trim()
+        if (!respaldo || respaldo.length() < MINIMO_RESPALDO || respaldo.length() > MAXIMO_RESPALDO) {
+            throw ErrorNegocio.regla("Indica el respaldo firmado por el socio (entre ${MINIMO_RESPALDO} y ${MAXIMO_RESPALDO} caracteres).")
+        }
+        respaldo
+    }
+
+    private List<Long> abiertas(Long idSocio) {
+        bd.lista("SELECT id_consentimiento FROM tb_consentimiento_lopdp WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N'", [s: idSocio])
+                .collect { (it.idConsentimiento as Number).longValue() }
+    }
+
+    private Map cerrar(Long idSocio, String origen) {
         int n = bd.ejecutar('''UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
-                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' ''', [c: idConsentimiento, s: idSocio])
-        if (!n) throw ErrorNegocio.noEncontrado('La autorización vigente')
-        bd.auditar(UsuarioActual.usuario(), 'REVOCAR_CONSENTIMIENTO', 'SOCIO', idSocio, "Consentimiento ${idConsentimiento}", UsuarioActual.ip())
-        socios.consentimientos(idSocio)
+                                WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N' ''', [s: idSocio])
+        List<Map> enTramite = bd.lista('''SELECT id_solicitud, id_subetapa, estado FROM tb_solicitud_credito
+                                           WHERE id_socio = :s AND estado IN (:estados) ORDER BY id_solicitud FOR UPDATE''',
+                [s: idSocio, estados: SUSPENDIBLES + ['ACREDITANDO']])
+        List<Map> suspendidas = enTramite.findAll { it.estado in SUSPENDIBLES }
+        suspendidas.each { Map s ->
+            Long id = (s.idSolicitud as Number).longValue()
+            bd.ejecutar("UPDATE tb_solicitud_credito SET estado_previo = estado, estado = 'SUSPENDIDA' WHERE id_solicitud = :id", [id: id])
+            bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud suspendida',
+                    'Revocaste tu autorización de datos. No es un rechazo: si la firmas de nuevo, la solicitud continúa donde estaba.', 'Sistema')
+        }
+        List<Long> ids = suspendidas.collect { (it.idSolicitud as Number).longValue() }
+        List<Long> enDesembolso = enTramite.findAll { it.estado == 'ACREDITANDO' }.collect { (it.idSolicitud as Number).longValue() }
+        bd.auditar(UsuarioActual.usuario(), 'REVOCAR_CONSENTIMIENTO', 'SOCIO', idSocio,
+                "${origen}. Autorizaciones cerradas: ${n}. Solicitudes suspendidas: ${ids ?: 'ninguna'}".toString(), UsuarioActual.ip())
+        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Revocación ${Instant.now().toEpochMilli()}".toString())
+        [autorizacionesCerradas: n, solicitudesSuspendidas: ids, solicitudesEnDesembolso: enDesembolso,
+         mensaje: (ids ? 'Tus solicitudes en trámite quedaron suspendidas, sin contar como un rechazo. ' : '') + EN_DESEMBOLSO]
+    }
+
+    /** Vuelven al estado en que estaban; las que esperaban la evaluación las retoma el programador. */
+    private void reanudar(Long idSocio) {
+        bd.lista("SELECT id_solicitud, id_subetapa FROM tb_solicitud_credito WHERE id_socio = :s AND estado = 'SUSPENDIDA' FOR UPDATE", [s: idSocio]).each { Map s ->
+            Long id = (s.idSolicitud as Number).longValue()
+            bd.ejecutar("UPDATE tb_solicitud_credito SET estado = estado_previo, estado_previo = NULL WHERE id_solicitud = :id AND estado = 'SUSPENDIDA'", [id: id])
+            bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud reanudada', 'Firmaste de nuevo tu autorización de datos.', 'Sistema')
+            bd.auditar(UsuarioActual.usuario(), 'REANUDAR_SOLICITUD', 'SOLICITUD', id, null, UsuarioActual.ip())
+        }
     }
 }
 

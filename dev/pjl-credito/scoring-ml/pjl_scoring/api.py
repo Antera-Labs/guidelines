@@ -33,15 +33,15 @@ app = FastAPI(title="PJL Crédito · scoring-ml", version="1.0.0",
 
 class SolicitudPD(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
-    edad: float = Field(ge=0, lt=120)
+    edad: float | None = Field(default=None, ge=0, lt=120)  # sin edad, estado civil o provincia: valor neutro
     monto: float = Field(gt=0)
     plazo_meses: float = Field(gt=0, alias="plazoMeses")
     cuota: float | None = Field(default=None, ge=0)
     segmento: str
-    estado_civil: str = Field(alias="estadoCivil")
+    estado_civil: str | None = Field(default=None, alias="estadoCivil")
     garantia: str | None = "NINGUNA"
     dependencia: str
-    provincia: str | None = "OTRA"
+    provincia: str | None = None
 
 
 class Factor(BaseModel):

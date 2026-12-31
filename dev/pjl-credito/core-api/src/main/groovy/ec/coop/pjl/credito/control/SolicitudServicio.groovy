@@ -13,6 +13,7 @@ import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
+import ec.coop.pjl.credito.integracion.Antivirus
 import ec.coop.pjl.credito.integracion.BandejaSalida
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
@@ -51,6 +52,9 @@ class SolicitudServicio {
     static final List<String> ORDEN = ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '4.1', '4.2', '4.3', '5.1', '5.2', '5.3', '6.1', '6.2', '6.3']
     static final List<String> TIPOS_DOCUMENTO = ['CEDULA', 'ROL_PAGOS', 'DECLARACION_SRI', 'RUC_RISE', 'PLANILLA_SERVICIO', 'RESPALDO_GARANTIA', 'CONTRATO', 'PAGARE', 'OTRO']
     static final List<String> MIME_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+    /** Lo que el socio puede subir desde la app; contrato, pagaré y respaldo de garantía los carga el personal. */
+    static final List<String> DOCUMENTOS_DEL_SOCIO = ['CEDULA', 'ROL_PAGOS', 'DECLARACION_SRI', 'RUC_RISE', 'PLANILLA_SERVICIO', 'OTRO']
+    static final Map<String, String> EXTENSION = [('application/pdf'): 'pdf', ('image/jpeg'): 'jpg', ('image/png'): 'png', ('image/webp'): 'webp']
     /** Garantías que se registran con documento de respaldo (la A17 sale del core: ahorro o depósito a plazo). */
     static final List<String> GARANTIAS_RESPALDADAS = ['A11', 'A12', 'A13']
     /** Documentos que respaldan el ingreso declarado: basta uno. */
@@ -83,6 +87,7 @@ class SolicitudServicio {
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
+    @Autowired(required = false) Antivirus antivirus
     @Autowired(required = false) PlatformTransactionManager txManager
     @Autowired DesembolsoServicio desembolsos
     @Autowired SegundoFactorServicio segundoFactor
@@ -209,7 +214,7 @@ class SolicitudServicio {
         }
 
         // SD-01: sin consentimiento LOPDP vigente de la versión actual (o firmado en este acto) no se registra la solicitud → 403
-        Long idConsentimiento = (f.autorizacion as Map)?.acepta
+        Long idConsentimiento = (f.autorizacion as Map)?.acepta == true
                 ? consentimientos.firmar(idSocio, canal, f.autorizacion as Map)
                 : socios.consentimientoVigente(idSocio, ConsentimientoServicio.VERSION_TEXTO)?.idConsentimiento as Long
         if (!idConsentimiento) throw ErrorNegocio.sinConsentimiento()
@@ -253,7 +258,7 @@ class SolicitudServicio {
         boolean nano = MotorNanocredito.esNanocredito(producto)
         Number activas = bd.valor("""SELECT COUNT(*) FROM tb_solicitud_credito
                                       WHERE id_socio = :s AND id_producto = :p
-                                        AND estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')
+                                        AND estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO','SUSPENDIDA')
                                         ${nano ? '' : 'AND monto_solicitado = :m AND plazo_meses = :z'}""".toString(),
                 [s: idSocio, p: producto.idProducto] + (nano ? [:] : [m: monto, z: plazo])) as Number
         if (activas && activas.intValue() > 0) {
@@ -671,10 +676,14 @@ class SolicitudServicio {
     @Transactional
     List<Map> registrarDocumento(Long id, String tipo, MultipartFile archivo, String garantia = null, BigDecimal valorGarantia = null) {
         if (!(tipo in TIPOS_DOCUMENTO)) throw ErrorNegocio.regla('Tipo de documento no válido.')
+        if (UsuarioActual.rol() == 'SOCIO' && !(tipo in DOCUMENTOS_DEL_SOCIO)) {
+            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'TIPO_NO_PERMITIDO', 'Este documento lo carga la cooperativa, no la app.')
+        }
         if (!archivo || archivo.empty) throw ErrorNegocio.regla('Adjunta un archivo.')
         String mime = archivo.contentType ?: 'application/octet-stream'
         if (!(mime in MIME_PERMITIDOS)) throw ErrorNegocio.regla('Formato no permitido. Usa PDF, JPG, PNG o WEBP.')
         Map s = repo.bloquear(id)
+        exigirSinSuspender(s)
         // Un crédito ya desembolsado sin contrato o pagaré cargados los recibe antes de legalizarlo
         boolean porLegalizar = s.estado == 'DESEMBOLSADA' && tipo in DOCUMENTOS_FIRMADOS && UsuarioActual.rol() != 'SOCIO' &&
                 !repo.condicion(id)?.fechaLegalizacion
@@ -692,11 +701,17 @@ class SolicitudServicio {
         }
         Map socio = socios.porId(s.idSocio as Long)
         byte[] bytes = archivo.bytes
-        String ext = [('application/pdf'): 'pdf', ('image/jpeg'): 'jpg', ('image/png'): 'png', ('image/webp'): 'webp'][mime]
+        if (tipoReal(bytes) != mime) throw archivoNoValido('El contenido del archivo no corresponde a su formato. Usa un PDF, JPG, PNG o WEBP.')
+        String amenaza = antivirus?.amenaza(bytes)
+        if (amenaza) {
+            log.warn('Solicitud {}: el antivirus rechazó un documento {} ({})', id, tipo, amenaza)
+            throw archivoNoValido('El archivo no pasó la revisión de seguridad. Usa otro.')
+        }
+        String ext = EXTENSION[mime]
         String nombre = "${tipo.toLowerCase().replace('_', '-')}-${System.currentTimeMillis()}.${ext}"
         String uri = nube.guardarDocumento(socio.cedula as String, id, nombre, bytes, mime)
         bd.insertar('tb_documento', [
-            id_solicitud : id, tipo: tipo, nombre_archivo: (archivo.originalFilename ?: nombre).replaceAll(/[^\w.\- ]/, '_').take(200),
+            id_solicitud : id, tipo: tipo, nombre_archivo: nombreSeguro(archivo.originalFilename, nombre, ext),
             tipo_mime    : mime, tamano_bytes: bytes.length, uri_expediente: uri,
             hash_sha256  : MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString(),
             cargado_por  : UsuarioActual.usuario().take(40), garantia: garantia ?: null, valor_garantia: valorGarantia,
@@ -707,6 +722,23 @@ class SolicitudServicio {
         repo.documentos(id)
     }
 
+    private static ErrorNegocio archivoNoValido(String mensaje) { new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'ARCHIVO_NO_VALIDO', mensaje) }
+
+    /** Tipo del archivo según sus primeros bytes; null si no es ninguno de los permitidos. */
+    static String tipoReal(byte[] b) {
+        String inicio = new String(b, 0, Math.min(b.length, 12), 'ISO-8859-1')
+        if (inicio.startsWith('%PDF-')) return 'application/pdf'
+        if (inicio.startsWith('\u00ff\u00d8\u00ff')) return 'image/jpeg'
+        if (inicio.startsWith('\u0089PNG\r\n\u001a\n')) return 'image/png'
+        inicio.startsWith('RIFF') && inicio.length() == 12 && inicio.endsWith('WEBP') ? 'image/webp' : null
+    }
+
+    /** Nombre original sin ruta ni extensiones, con la extensión que corresponde al contenido. */
+    private static String nombreSeguro(String original, String respaldo, String ext) {
+        String base = (original ?: '').replaceAll(/^.*[\\\/]/, '').replaceAll(/\.[^.]*$/, '').replaceAll(/[^\w\- ]/, '_').trim()
+        base ? "${base.take(190)}.${ext}".toString() : respaldo
+    }
+
     /**
      * PUT …/documentos/{idDocumento}/revision: una persona distinta de quien cargó el documento lo valida o lo rechaza, con
      * observación. No cambia una decisión ya tomada: si la evaluación corrió sin el respaldo, el caso está sujeto a
@@ -715,6 +747,7 @@ class SolicitudServicio {
     @Transactional
     List<Map> revisarDocumento(Long id, Long idDocumento, Map d) {
         Map s = repo.bloquear(id)
+        exigirSinSuspender(s)
         Map c = repo.condicion(id)
         boolean abierta = s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'] && idx(s.idSubetapa as String) >= idx('1.3')
         if (!abierta || c?.contratoFirmado || c?.pagareFirmado) throw ErrorNegocio.conflicto('La solicitud ya no admite revisiones de documentos.')
@@ -813,7 +846,7 @@ class SolicitudServicio {
     private List<Long> consultasInterrumpidas(int minutos, Long id = null) {
         bd.lista('''SELECT s.id_solicitud FROM tb_solicitud_credito s
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '2.2' AND (:id IS NULL OR s.id_solicitud = :id)
-                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N'
+                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N' AND c.reemplazado = 'N'
                                       AND c.vigente_hasta >= TRUNC(SYSDATE) AND c.version_texto = :v)
                        AND (SELECT COUNT(*) FROM tb_auditoria a WHERE a.entidad = 'SOLICITUD' AND a.id_entidad = TO_CHAR(s.id_solicitud)
                                AND a.accion = 'CONSULTAR_DATOS_EXTERNOS') BETWEEN 1 AND :max - 1
@@ -1011,6 +1044,7 @@ class SolicitudServicio {
     @Transactional
     Map derivarComite(Long id, Map d) {
         Map s = tomar(id)
+        exigirSinSuspender(s)
         boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
         boolean montoAlto = s.estado == 'APROBADA' && (!c || (c.contratoFirmado || c.pagareFirmado ? impideDesembolsar(id, s, c) : pideComite(id, s, c)))
@@ -1369,13 +1403,13 @@ class SolicitudServicio {
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (idSocioPropietario != null && (s.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.noEncontrado('La solicitud')
         if (d?.estado != 'DESISTIDA') throw ErrorNegocio.regla('Solo se admite el cambio de estado a DESISTIDA.')
-        if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'])) {
+        if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA', 'SUSPENDIDA'])) {
             throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y ya no admite desistimiento.")
         }
         Map c = repo.condicion(id)
         if (c?.contratoFirmado || c?.pagareFirmado) throw ErrorNegocio.conflicto('El contrato o el pagaré ya está firmado: la solicitud no puede desistirse.')
         String motivo = (d.motivo as String)?.trim() ?: 'El socio rechazó las condiciones.'
-        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', estado_previo = NULL, fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud desistida', motivo.take(500),
                 idSocioPropietario != null ? 'Socio (app móvil)' : UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'DESISTIR', 'SOLICITUD', id, null, UsuarioActual.ip())
@@ -1437,9 +1471,14 @@ class SolicitudServicio {
     }
 
     private static void exigirEstado(Map s, String estado) {
+        exigirSinSuspender(s)
         if (s.estado != estado) {
             throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y no admite esta acción.")
         }
+    }
+
+    private static void exigirSinSuspender(Map s) {
+        if (s.estado == 'SUSPENDIDA') throw ErrorNegocio.suspendida()
     }
 
     // Mapeo camelCase (formulario) → columnas, solo para campos permitidos

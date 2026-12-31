@@ -237,8 +237,8 @@ SELECT so.id_socio, so.numero_socio, so.identificacion AS cedula,
        so.agencia, so.celular, so.correo, so.estado, so.fecha_ingreso,
        CASE WHEN EXISTS (SELECT 1 FROM tb_consentimiento_lopdp cl
                           WHERE cl.id_socio = so.id_socio
-                            AND cl.version_texto = '2026.1'
-                            AND cl.revocado = 'N'
+                            AND cl.version_texto = '2026.2'
+                            AND cl.revocado = 'N' AND cl.reemplazado = 'N'
                             AND cl.vigente_hasta >= TRUNC(SYSDATE))
             THEN 'S' ELSE 'N' END AS consentimiento_vigente,
        (SELECT COUNT(*) FROM tb_credito c WHERE c.id_socio = so.id_socio AND c.estado <> 'CANCELADO') AS creditos_activos

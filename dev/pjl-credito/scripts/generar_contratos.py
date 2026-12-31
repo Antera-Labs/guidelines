@@ -36,6 +36,19 @@ EXTRA = {
     ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                               "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)", "409": "Solicitud equivalente en trámite o MAXIMO_SOLICITUDES"},
+    ("post", "/movil/solicitudes/{id}/documentos"): {"422": "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o TIPO_NO_PERMITIDO (lo carga la cooperativa)",
+                                                     "503": "ANTIVIRUS_NO_DISPONIBLE: no se guardó"},
+    ("post", "/solicitudes/{id}/documentos"): {"422": "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o regla de negocio",
+                                               "503": "ANTIVIRUS_NO_DISPONIBLE: no se guardó"},
+    ("get", "/textos/{tipo}"): {"404": "No hay un texto de ese tipo"},
+    ("post", "/movil/consentimientos"): {"409": "TEXTO_DESACTUALIZADO: el texto cambió, hay que leerlo de nuevo"},
+    ("post", "/movil/consentimientos/{id}/revocacion"): {"404": "No es una autorización vigente del socio"},
+    ("post", "/socios/{id}/consentimiento/revocacion"): {"404": "El socio no es de la agencia o no tiene una autorización vigente"},
+    ("post", "/movil/pedidos"): {"404": "La solicitud no es del socio", "409": "PEDIDO_ABIERTO o la solicitud no admite una revisión"},
+    ("get", "/movil/pedidos/{id}"): {"404": "El pedido no es del socio"},
+    ("post", "/pedidos-titular"): {"404": "El socio no es de la agencia", "409": "PEDIDO_ABIERTO o la solicitud no admite una revisión"},
+    ("put", "/pedidos-titular/{id}/respuesta"): {"403": "Rol que no responde ese tipo",
+                                                 "409": "El pedido ya fue respondido, MISMA_PERSONA (ya decidió el caso o fijó sus condiciones) o CONFLICTO_INTERES", "422": "Respuesta sin motivo, o sin plazo de conservación aprobado para eliminar"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
@@ -86,6 +99,13 @@ e("get", "/info/productos", "Información", "Productos publicados en la nube pri
 e("get", "/info/agencias", "Información", "Agencias", "público")
 e("get", "/info/avisos", "Información", "Avisos", "público")
 e("post", "/info/simulacion", "Información", "Simulador de cuota", "público", "Objeto")
+# LOPDP: el servicio limita además lo que ve y responde cada rol
+LOPDP = "Datos personales (LOPDP)"
+e("get", "/textos/{tipo}", LOPDP, "Texto publicado con su versión y huella: AUTORIZACION o AVISO", "público")
+e("post", "/socios/{id}/consentimiento/revocacion", LOPDP, "Revoca en la agencia todas las autorizaciones vigentes del socio y suspende sus solicitudes en trámite", "ASESOR, JEFE_AGENCIA", "RevocacionAgencia")
+e("get", "/pedidos-titular", LOPDP, "Pedidos del titular (?estado=RECIBIDO o RESUELTO): Cumplimiento, todos; el jefe, los de su agencia; el comité, las impugnaciones", "CUMPLIMIENTO, JEFE_AGENCIA, COMITE")
+e("post", "/pedidos-titular", LOPDP, "Registra en la agencia un pedido firmado por el socio", "ASESOR, JEFE_AGENCIA", "PedidoTitularAgencia", "201")
+e("put", "/pedidos-titular/{id}/respuesta", LOPDP, "Responde con motivo: aceptar elimina los expedientes sin crédito o lleva la impugnación al comité", "CUMPLIMIENTO, COMITE", "RespuestaPedido")
 e("get", "/panel", "Web Trx", "Indicadores, KPI por etapa y alertas (las listas con nombres van vacías para los roles que no leen expedientes o cartera)", PERSONAL)
 e("get", "/catalogos/etapas", "Web Trx", "Etapas y subetapas del Value Stream", PERSONAL)
 e("get", "/catalogos/productos", "Web Trx", "Tarifario vigente", PERSONAL)
@@ -162,11 +182,16 @@ for m, r, s, c, cod in [
     ("post", "/movil/contacto", "Pide cambiar el correo o el celular propios: envía un código al correo actual", "CambioContacto", "202"),
     ("post", "/movil/contacto/confirmacion", "Aplica el cambio de contacto con el código recibido", "ConfirmacionContacto", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
-    ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
-    ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
+    ("post", "/movil/consentimientos", "Firma la autorización LOPDP que el socio leyó", "FirmaAutorizacion", "201"),
+    ("post", "/movil/consentimientos/{id}/revocacion", "Revoca todas las autorizaciones vigentes y suspende las solicitudes en trámite", None, "200"),
+    ("get", "/movil/pedidos", "Pedidos LOPDP del socio, con su respuesta", None, "200"),
+    ("post", "/movil/pedidos", "Pide acceso, rectificación, eliminación, oposición, portabilidad o la revisión de un rechazo; vence a los 15 días", "PedidoNuevo", "201"),
+    ("get", "/movil/pedidos/{id}", "Un pedido propio", None, "200"),
+    ("get", "/movil/datos", "Copia de los datos del socio (acceso y portabilidad)", None, "200"),
 ]:
     e(m, r, "Canal móvil (socio)", s, "SOCIO", c, cod)
 
+TIPOS_PEDIDO = ["ACCESO", "RECTIFICACION", "ELIMINACION", "OPOSICION", "PORTABILIDAD", "IMPUGNACION"]
 ESQUEMAS = {
     "Objeto": {"type": "object", "additionalProperties": True},
     "Error": {"type": "object", "description": "application/problem+json", "properties": {
@@ -209,6 +234,17 @@ ESQUEMAS = {
         "motivo": {"type": "string", "maxLength": 400}}},
     "ParametroDecision": {"type": "object", "required": ["decision"], "properties": {
         "decision": {"type": "string", "enum": ["APROBAR", "RECHAZAR"]}, "motivo": {"type": "string"}}},
+    "FirmaAutorizacion": {"type": "object", "required": ["acepta", "versionTexto", "huellaTexto"], "properties": {
+        "acepta": {"type": "boolean"}, "versionTexto": {"type": "string", "maxLength": 10}, "huellaTexto": {"type": "string", "minLength": 64, "maxLength": 64}}},
+    "RevocacionAgencia": {"type": "object", "required": ["respaldo"], "properties": {"respaldo": {"type": "string", "minLength": 5, "maxLength": 120}}},
+    "PedidoNuevo": {"type": "object", "required": ["tipo"], "properties": {
+        "tipo": {"type": "string", "enum": TIPOS_PEDIDO}, "idSolicitud": {"type": "integer", "description": "Solo con IMPUGNACION"},
+        "motivo": {"type": "string", "minLength": 10, "maxLength": 1000, "description": "Obligatorio en RECTIFICACION, OPOSICION e IMPUGNACION"}}},
+    "PedidoTitularAgencia": {"type": "object", "required": ["idSocio", "tipo", "respaldo"], "properties": {
+        "idSocio": {"type": "integer"}, "tipo": {"type": "string", "enum": TIPOS_PEDIDO}, "idSolicitud": {"type": "integer"},
+        "motivo": {"type": "string", "minLength": 10, "maxLength": 1000}, "respaldo": {"type": "string", "minLength": 5, "maxLength": 120}}},
+    "RespuestaPedido": {"type": "object", "required": ["resultado", "respuesta"], "properties": {
+        "resultado": {"type": "string", "enum": ["ACEPTADO", "NEGADO"]}, "respuesta": {"type": "string", "minLength": 10, "maxLength": 1000}}},
     "Fallo": {"type": "object", "required": ["dictamen", "motivo", "acta"], "properties": {
         "dictamen": {"type": "string", "enum": ["APROBADO", "RECHAZADO"]}, "motivo": {"type": "string", "minLength": 10},
         "acta": {"type": "string", "maxLength": 120}, "votosFavor": {"type": "integer"}, "votosContra": {"type": "integer"},

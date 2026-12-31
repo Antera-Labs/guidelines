@@ -26,6 +26,8 @@ los estados, los efectos laterales y la auditoría:
      cobro del core sin registrar) y sin saldo no queda nada en Oracle
   M. Contraoferta del Nanocrédito con el plazo del nivel (Bronce, 3 meses): respeta la carga financiera o rechaza por capacidad;
      un fallo permanente de la evaluación se intenta 3 veces y espera a una persona (requiere --programador-rapido)
+  O. Derechos del titular (LOPDP): impugnación de un rechazo resuelta por el comité, eliminación solo con un plazo aprobado,
+     conservación al vencer (requiere --programador-rapido), copia de los datos y revocación que suspende sin rechazar
 
 Uso (con el sistema levantado en el perfil «simulador», nunca en producción):
   PJL_E2E_ORACLE_CONEXION='SCORE_PJL/<clave>@//localhost:1521/FREEPDB1' \\
@@ -50,13 +52,14 @@ import sys
 import threading
 import time
 import urllib.parse
+import urllib.request
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flujo_sad import (PDF, RESULTADOS, Api, codigo_dactilar, comprobar, evaluar, formulario, revisar_documentos,  # noqa: E402
-                       revocar_autorizaciones, subir_documentos,
+from flujo_sad import (FIRMA, PDF, RESULTADOS, Api, codigo_dactilar, comprobar, evaluar, formulario, revisar_documentos,  # noqa: E402
+                       leer_autorizacion, revocar_autorizaciones, subir_documentos,
                        subir_firmados)
 
 OMITIDAS: list[str] = []
@@ -411,19 +414,19 @@ def consentimiento_version_anterior(api: Api, bd: Oracle, token: str, asesor: st
 def consentimiento_concurrente(api: Api, bd: Oracle, token: str, id_socio: int, asesor: str, cedula: str) -> None:
     """AL-30: solo con la socia de demostración y el Oracle desechable del E2E."""
     ruta = "/movil/consentimientos"
-    version = "2026.1"
+    version = FIRMA["versionTexto"]
     tabla = f"FROM tb_consentimiento_lopdp WHERE id_socio = {id_socio} AND version_texto = '{version}'"
-    vigentes = tabla + " AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)"
+    vigentes = tabla + " AND revocado = 'N' AND reemplazado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)"
 
     inicio = threading.Barrier(2, timeout=15)
 
     def firmar(en_paralelo: bool = False):
         if en_paralelo:
             inicio.wait()
-        return api.llamar("POST", ruta, token, {"acepta": True})
+        return api.llamar("POST", ruta, token, FIRMA)
 
     def ids_vigentes(lista):
-        return [str(c["idConsentimiento"]) for c in lista if c["versionTexto"] == version and c["revocado"] is False]
+        return [str(c["idConsentimiento"]) for c in lista if c["versionTexto"] == version and c["revocado"] is False and c["reemplazado"] is False]
 
     revocar_autorizaciones(api, token)
     if not comprobar("AL-30: sin firmas vigentes antes del doble envío", bd.valor("SELECT COUNT(*) " + vigentes) == "0"):
@@ -440,8 +443,8 @@ def consentimiento_concurrente(api: Api, bd: Oracle, token: str, id_socio: int, 
     anterior, metodo = filas[0]
     comprobar_vigencia(api, bd, asesor, id_socio, cedula, "doble envío de la versión actual", "S")
     comprobar("AL-30: el servidor registra el método de la firma móvil", metodo == "CREDENCIALES")
-    comprobar("AL-30: ambos envíos devuelven la misma firma que Oracle",
-              all(ids_vigentes(lista) == [anterior] for _, lista in respuestas))
+    comprobar("AL-30: cada envío ve una sola firma vigente y la que queda en Oracle es la última",
+              all(len(ids_vigentes(lista)) == 1 for _, lista in respuestas) and [anterior] in [ids_vigentes(lista) for _, lista in respuestas])
 
     estado, lista = api.llamar("POST", f"{ruta}/{anterior}/revocacion", token)
     restantes = int(bd.valor("SELECT COUNT(*) " + vigentes))
@@ -475,7 +478,7 @@ def main() -> int:
                     help="el entorno no tiene SMTP (kind): el aviso de bloqueo no sale y su enlace debe quedar anulado")
     ap.add_argument("--correo", default="http://localhost:8025", help="Mailpit: de ahí se lee el enlace para recuperar la clave")
     ap.add_argument("--programador-rapido", action="store_true",
-                    help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES cada pocos segundos y recuperación corta")
+                    help="core-api corre con PJL_PROGRAMADOR_MONITOREO/PROVISIONES/CONSERVACION cada pocos segundos y recuperación corta")
     a = ap.parse_args()
     conexion = os.environ.get("PJL_E2E_ORACLE_CONEXION")
     if not conexion:
@@ -498,6 +501,7 @@ def main() -> int:
     t_socia = api.login(cedula_socia, clave, app="movil")
     id_socia = int(bd.valor(f"SELECT id_socio FROM tb_socio WHERE identificacion = '{cedula_socia}'"))
 
+    leer_autorizacion(api)
     consentimiento_version_anterior(api, bd, t_socia, t["ASESOR"], id_socia, cedula_socia, consumo)
     consentimiento_concurrente(api, bd, t_socia, id_socia, t["ASESOR"], cedula_socia)
 
@@ -1356,6 +1360,140 @@ END;
             omitir("Fallo permanente de SD-03", "requiere --programador-rapido")
     finally:
         api.llamar("PUT", f"/parametros/versiones/{(v or {}).get('idValor')}/retiro", t["ADMIN"], {"motivo": "Fin del E2E"})
+
+    # =========================================================== O. derechos del titular y conservación (LOPDP)
+    # El plazo de conservación es sintético (SINTETICO_UAT, 600 meses): verifica el mecanismo y se retira al terminar.
+    cedula_n = bd.valor(f"""SELECT s.identificacion FROM tb_socio s JOIN tb_solicitud_credito x ON x.id_socio = s.id_socio
+                             WHERE x.id_solicitud = {sid_in}""")
+    bd.ejecutar(f"""MERGE INTO tb_usuario u USING (SELECT id_socio, identificacion, nombres_completos FROM tb_socio WHERE identificacion = '{cedula_n}') s
+                    ON (u.usuario = s.identificacion)
+                    WHEN MATCHED THEN UPDATE SET u.activo = 'S', u.clave_hash = (SELECT clave_hash FROM tb_usuario WHERE usuario = '{cedula_socia}')
+                    WHEN NOT MATCHED THEN INSERT (usuario, nombre_completo, rol, id_socio, clave_hash, activo)
+                    VALUES (s.identificacion, s.nombres_completos, 'SOCIO', s.id_socio, (SELECT clave_hash FROM tb_usuario WHERE usuario = '{cedula_socia}'), 'S');""")
+    t_n = api.login(cedula_n, clave, app="movil")
+    auditoria_n = int(bd.valor("SELECT COUNT(*) FROM tb_auditoria"))
+
+    def eliminables(sid: int) -> str:
+        """Filas con datos personales que quedan del expediente."""
+        return bd.valor("SELECT " + " + ".join(f"(SELECT COUNT(*) FROM {tabla} WHERE id_solicitud = {sid})" for tabla in (
+            "tb_actividad_economica", "tb_conyuge", "tb_referencia", "tb_bien", "tb_situacion_financiera", "tb_datos_internos",
+            "tb_consulta_externa", "tb_feature_vector_local", "tb_documento")) + " FROM dual")
+
+    def tiene_original(url: str) -> bool:
+        """¿La nube guarda el archivo subido? Sin él, el simulador entrega un PDF de muestra que lo dice."""
+        with urllib.request.urlopen(url, timeout=30) as r:
+            return b"Documento de muestra" not in r.read()
+
+    queja = {"tipo": "IMPUGNACION", "idSolicitud": sid_in, "motivo": "Mis gastos bajaron desde ese mes."}
+    st_l, _ = api.llamar("GET", "/pedidos-titular", t["ASESOR"])
+    st_s, _ = api.llamar("GET", "/pedidos-titular", t_n)
+    st_p, _ = api.llamar("POST", "/movil/pedidos", t["ASESOR"], {"tipo": "ELIMINACION"})
+    st_i, _ = api.llamar("POST", "/movil/pedidos", t_socia, queja)
+    comprobar("Pedidos del titular: el asesor y el socio no leen la bandeja (403), el personal no pide por el socio (403) y nadie impugna lo ajeno (404)",
+              (st_l, st_s, st_p, st_i) == (403, 403, 403, 404), f"{st_l} {st_s} {st_p} {st_i}")
+    antes_n = (api.llamar("GET", f"/movil/solicitudes/{sid_in}", t_n)[1] or {}).get("impugnacion") or {}
+    st_c, _ = api.llamar("POST", "/movil/pedidos", t_n, {**queja, "motivo": "corto"})
+    st, imp = api.llamar("POST", "/movil/pedidos", t_n, queja)
+    st_r, rep = api.llamar("POST", "/movil/pedidos", t_n, queja)
+    comprobar("Impugnación: la app la ofrece en un rechazo automático, exige el motivo (422), se recibe con 15 días de plazo (201) y no se repite (409)",
+              antes_n.get("disponible") is True and (st_c, st, st_r, (rep or {}).get("codigo")) == (422, 201, 409, "PEDIDO_ABIERTO") and (imp or {}).get("estado") == "RECIBIDO"
+              and str((imp or {}).get("fechaLimite"))[:10] == (hoy_ecuador() + timedelta(days=15)).isoformat(), f"{antes_n} {st_c} {st} {st_r} {imp}")
+    id_imp = (imp or {}).get("idPedido")
+    si = {"resultado": "ACEPTADO", "respuesta": "Una persona revisará tu caso en el comité."}
+    ve_c = [x["idPedido"] for x in api.llamar("GET", "/pedidos-titular?estado=RECIBIDO", t["CUMPLIMIENTO"])[1] or [] if x["diasRestantes"] == 15]
+    ve_r = [x["idPedido"] for x in api.llamar("GET", "/pedidos-titular", t["COMITE"])[1] or []]
+    st_a, _ = api.llamar("GET", f"/movil/pedidos/{id_imp}", t_socia)
+    st_c, _ = api.llamar("PUT", f"/pedidos-titular/{id_imp}/respuesta", t["CUMPLIMIENTO"], si)
+    st_v, _ = api.llamar("PUT", f"/pedidos-titular/{id_imp}/respuesta", t["COMITE"], {**si, "respuesta": " "})
+    st, _ = api.llamar("PUT", f"/pedidos-titular/{id_imp}/respuesta", t["COMITE"], si)
+    st_r, _ = api.llamar("PUT", f"/pedidos-titular/{id_imp}/respuesta", t["COMITE"], si)
+    comprobar("Impugnación: Cumplimiento la ve y solo el comité la responde, con respuesta obligatoria y una vez; lo ajeno es 404",
+              id_imp in ve_c and id_imp in ve_r and (st_a, st_c, st_v, st, st_r) == (404, 403, 422, 200, 409)
+              and huella(sid_in)[:2] == ["EN_COMITE", "4.2"], f"{st_c} {st_v} {st} {st_r} {huella(sid_in)}")
+    st, _ = api.llamar("PUT", f"/decisiones/{sid_in}/comite/fallo", t["COMITE"],
+                       {"dictamen": "RECHAZADO", "motivo": "El comité confirma la falta de capacidad.", "acta": "AC-E2E-N", "votosFavor": 0, "votosContra": 3})
+    despues_n = (api.llamar("GET", f"/movil/solicitudes/{sid_in}", t_n)[1] or {}).get("impugnacion") or {}
+    comprobar("Impugnación: decide una persona (dos decisiones, la última del comité) y el socio lee la respuesta en la app",
+              st == 200 and huella(sid_in)[0] == "RECHAZADA" and huella(sid_in)[3] == "2" and despues_n.get("disponible") is False
+              and (despues_n.get("pedido") or {}).get("respuesta") == si["respuesta"], f"{st} {huella(sid_in)} {despues_n}")
+
+    st, eli = api.llamar("POST", "/movil/pedidos", t_n, {"tipo": "ELIMINACION"})
+    st_r, _ = api.llamar("POST", "/movil/pedidos", t_n, {"tipo": "ELIMINACION"})
+    id_eli = (eli or {}).get("idPedido")
+    si = {"resultado": "ACEPTADO", "respuesta": "Eliminamos tus solicitudes sin crédito."}
+    st_x, _ = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["COMITE"], si)
+    filas_n = eliminables(sid_in)
+    st_p, det = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["CUMPLIMIENTO"], si)
+    estado_n = bd.valor(f"SELECT estado FROM lop_pedido WHERE id_pedido = {id_eli}")
+    comprobar("Eliminación sin política aprobada: se recibe (201, una abierta a la vez), la responde Cumplimiento y aceptarla se rechaza (422) sin borrar nada",
+              (st, st_r, st_x, st_p) == (201, 409, 403, 422) and "CONSERVACION_SIN_CREDITO_MESES" in str(det) and estado_n == "RECIBIDO"
+              and int(filas_n) > 0 and eliminables(sid_in) == filas_n, f"{st} {st_r} {st_x} {st_p} {estado_n} filas={filas_n}")
+    _, v_n = api.llamar("POST", "/parametros/CONSERVACION_SIN_CREDITO_MESES/versiones", t["RIESGO"], {**sint, "valor": 600})
+    id_v = (v_n or {}).get("idValor")
+    st_v, _ = api.llamar("PUT", f"/parametros/versiones/{id_v}/aprobacion", t["ADMIN"], {"decision": "APROBAR", "motivo": "E2E"})
+    try:
+        oficial = bd.valor("SELECT pkg_credito.parametro('CONSERVACION_SIN_CREDITO_MESES', NULL, TRUNC(SYSDATE), 'N') FROM dual")
+        id_doc, uri = bd.filas(f"SELECT id_documento, uri_expediente FROM tb_documento WHERE id_solicitud = {sid_in} ORDER BY 1 FETCH FIRST 1 ROWS ONLY")[0]
+        ruta_nube = f"{a.api}/sim/nube/{uri.split('://', 1)[1]}"
+        original_antes = tiene_original(ruta_nube)
+        st, _ = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["CUMPLIMIENTO"], si)
+        original_despues = tiene_original(ruta_nube)
+        sup = bd.filas(f"SELECT causa, id_pedido, filas, archivos FROM lop_supresion WHERE id_solicitud = {sid_in}")
+        comprobar("Eliminación con política (sintética, invisible en producción): se borran los datos y los archivos del expediente, y queda la constancia",
+                  st_v == 200 and oficial in (None, "") and st == 200 and eliminables(sid_in) == "0" and (original_antes, original_despues) == (True, False)
+                  and bool(sup) and sup[0][:3] == ["PEDIDO", str(id_eli), filas_n] and int(sup[0][3]) > 0, f"{st_v} {st} original={original_antes}→{original_despues} {sup}")
+        queda = bd.filas(f"""SELECT (SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid_in}), (SELECT COUNT(*) FROM tb_validacion_kyc WHERE id_solicitud = {sid_in}),
+                                    (SELECT COUNT(*) FROM tb_evaluacion WHERE id_solicitud = {sid_in}), destino FROM tb_solicitud_credito WHERE id_solicitud = {sid_in}""")[0]
+        st_e, _ = api.llamar("GET", f"/solicitudes/{sid_in}", t["RIESGO"])
+        st_f, _ = api.llamar("GET", f"/solicitudes/{sid_in}/documentos/{id_doc}/archivo", t["RIESGO"])
+        comprobar("Eliminación: se conservan la decisión, la evaluación y el control PLA/FT, y el expediente se sigue abriendo sin los documentos",
+                  queda[0] == "2" and int(queda[1]) >= 1 and queda[2:] == ["1", "Eliminado"] and (st_e, st_f) == (200, 404), f"{queda} {st_e} {st_f}")
+
+        if a.programador_rapido:
+            sid_ve, _, _ = consolidar(api, t, socio_libre(), consumo, 2500, 18)     # propia: la eliminación alcanza todo lo del otro socio
+            api.llamar("PATCH", f"/solicitudes/{sid_ve}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: conservación"})
+            total = int(bd.valor("SELECT COUNT(*) FROM lop_supresion WHERE causa = 'PLAZO'"))
+            antes_co = eliminables(sid_ve)
+            time.sleep(20)                           # una vuelta del programador: con 600 meses ningún expediente ha vencido
+            intacto = eliminables(sid_ve) == antes_co and int(antes_co) > 0
+            bd.ejecutar(f"UPDATE tb_solicitud_credito SET fecha_cierre = ADD_MONTHS(SYSDATE, -601) WHERE id_solicitud = {sid_ve};")
+            vencido = esperar(lambda: bd.valor(f"SELECT causa FROM lop_supresion WHERE id_solicitud = {sid_ve}") == "PLAZO", 60, 3)
+            time.sleep(20)                           # otra vuelta: no lo repite ni toca otros expedientes
+            n = int(bd.valor("SELECT COUNT(*) FROM lop_supresion WHERE causa = 'PLAZO'"))
+            comprobar("Conservación: antes del plazo no se elimina; al vencer, el programador elimina solo ese expediente y una sola vez",
+                      intacto and vencido and eliminables(sid_ve) == "0" and n == total + 1, f"intacto={intacto} vencido={vencido} supresiones={total}→{n}")
+        else:
+            omitir("Conservación al vencer el plazo", "sin --programador-rapido")
+    finally:
+        api.llamar("PUT", f"/parametros/versiones/{id_v}/retiro", t["ADMIN"], {"motivo": "Fin del E2E"})
+    st, copia = api.llamar("GET", "/movil/datos", t_n)
+    comprobar("Acceso y portabilidad: el socio descarga la copia de sus datos, sin los de otras personas",
+              st == 200 and copia["socio"]["identificacion"] == cedula_n and sid_in in [x["idSolicitud"] for x in copia["solicitudes"]]
+              and not {"conyuge", "referencias"} & set(copia), f"{st} {sorted(copia or {})}")
+    rastro = bd.filas(f"""SELECT accion, COUNT(*) FROM tb_auditoria WHERE entidad = 'LOP_PEDIDO' AND id_entidad IN ('{id_imp}', '{id_eli}') GROUP BY accion ORDER BY 1""")
+    con_cedula = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE entidad = 'LOP_PEDIDO' AND (detalle LIKE '%{cedula_n}%' OR usuario = '{cedula_n}')")
+    mios = [x["resultado"] for x in api.llamar("GET", "/movil/pedidos", t_n)[1] or []]
+    comprobar("Pedidos del titular: recepción y respuesta quedan en tb_auditoria sin la cédula, la bitácora solo crece y el socio ve sus dos respuestas",
+              rastro == [["PEDIDO_TITULAR_RECIBIDO", "2"], ["PEDIDO_TITULAR_RESUELTO", "2"]] and con_cedula == "0"
+              and int(bd.valor("SELECT COUNT(*) FROM tb_auditoria")) > auditoria_n and mios == ["ACEPTADO", "ACEPTADO"], f"{rastro} cédula={con_cedula} {mios}")
+
+    # Revocar suspende sin rechazar; solo el socio reactiva
+    st, s_rv = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_n, consumo, 2500, 18, firma=True))
+    sid_rv = (s_rv or {}).get("idSolicitud") or 0
+    revocar_autorizaciones(api, t_n)
+    st_f, r_f = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_n, consumo, 2600, 18, firma=True))
+    st_k, r_k = api.llamar("POST", f"/solicitudes/{sid_rv}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula_n)})
+    vigentes_n = bd.valor(f"""SELECT COUNT(*) FROM tb_consentimiento_lopdp c JOIN tb_socio s ON s.id_socio = c.id_socio
+                               WHERE s.identificacion = '{cedula_n}' AND c.revocado = 'N' AND c.reemplazado = 'N'""")
+    comprobar("Revocación: no queda ninguna autorización, la solicitud se suspende sin dictamen y el personal no puede firmar por el socio",
+              st == 201 and vigentes_n == "0" and huella(sid_rv)[0] == "SUSPENDIDA" and huella(sid_rv)[3] == "0"
+              and (st_f, r_f.get("codigo")) == (403, "REVOCADA_POR_EL_SOCIO") and (st_k, r_k.get("codigo")) == (409, "SOLICITUD_SUSPENDIDA"),
+              f"{st} {vigentes_n} {huella(sid_rv)} {st_f} {r_f} {st_k} {r_k}")
+    st_v, r_v = api.llamar("POST", "/movil/consentimientos", t_n, {**FIRMA, "huellaTexto": "0" * 64})
+    st, _ = api.llamar("POST", "/movil/consentimientos", t_n, FIRMA)
+    comprobar("Revocación: el socio firma otra vez el texto vigente (uno distinto es 409) y la solicitud vuelve a donde estaba",
+              (st_v, r_v.get("codigo"), st) == (409, "TEXTO_DESACTUALIZADO", 201) and huella(sid_rv)[0] == "EN_PROCESO", f"{st_v} {st} {huella(sid_rv)}")
+    api.llamar("PATCH", f"/solicitudes/{sid_rv}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})
 
     # Control de la plataforma para E y F: Docker (contenedores) o Kubernetes (réplicas y pods), mismas comprobaciones.
     plataforma = "docker" if a.ml_contenedor else ("k8s" if a.k8s_namespace else None)

@@ -85,8 +85,10 @@ class tb_consentimiento_lopdp <<entity>> {
   {field} id_consentimiento: NUMBER «PK»
   {field} id_socio: NUMBER «FK»
   {field} firma_hash: VARCHAR2(64)
+  {field} huella_texto: CHAR(64)
   {field} vigente_hasta: DATE
   {field} revocado: CHAR(1)
+  {field} reemplazado: CHAR(1)
 }
 class tb_subetapa <<entity>> {
   {field} id_subetapa: VARCHAR2(4) «PK»
@@ -109,6 +111,36 @@ class tb_producto_credito <<entity>> {
   {field} tasa_referencial: NUMBER(5,2)
   {field} parametros_json: CLOB
 }
+class lop_texto <<complementaria>> {
+  {field} tipo: VARCHAR2(12)
+  {field} version: VARCHAR2(10)
+  {field} huella: CHAR(64)
+}
+class lop_pedido <<entity>> {
+  {field} id_pedido: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} id_usuario: NUMBER «FK»
+  {field} tipo: VARCHAR2(13)
+  {field} estado: VARCHAR2(10)
+  {field} fecha_limite: DATE
+  {field} resultado: VARCHAR2(10)
+}
+class lop_supresion <<complementaria>> {
+  {field} id_solicitud: NUMBER «PK» «FK»
+  {field} id_pedido: NUMBER «FK»
+  {field} causa: VARCHAR2(10)
+  {field} politica: VARCHAR2(80)
+  {field} fecha: TIMESTAMP
+}
+class soc_cambio_contacto <<entity>> {
+  {field} id_cambio: NUMBER «PK»
+  {field} id_socio: NUMBER «FK»
+  {field} correo: VARCHAR2(120)
+  {field} celular: VARCHAR2(15)
+  {field} estado: VARCHAR2(10)
+  {field} expira: TIMESTAMP
+}
 tb_recuperacion_clave -[hidden]right- tb_usuario
 tb_usuario -[hidden]right- tb_socio
 tb_socio -[hidden]right- tb_credencial_webauthn
@@ -122,6 +154,13 @@ tb_historial_solicitud -[hidden]right- tb_producto_credito
 tb_etapa -[hidden]down- tb_subetapa
 tb_solicitud_credito -[hidden]down- tb_historial_solicitud
 tb_consentimiento_lopdp -[hidden]down- tb_producto_credito
+lop_texto -[hidden]right- lop_pedido
+lop_pedido -[hidden]right- lop_supresion
+lop_supresion -[hidden]right- soc_cambio_contacto
+tb_subetapa -[hidden]down- lop_texto
+tb_historial_solicitud -[hidden]down- lop_pedido
+tb_producto_credito -[hidden]down- lop_supresion
+tb_producto_credito -[hidden]down- soc_cambio_contacto
 tb_usuario "1" -[norank]- "0..*" tb_recuperacion_clave
 tb_socio "0..1" -[norank]- "0..*" tb_usuario
 tb_socio "1" -[norank]- "0..*" tb_credencial_webauthn
@@ -135,4 +174,10 @@ tb_socio "1" -[norank]- "0..*" tb_consentimiento_lopdp
 tb_etapa "1" -[norank]- "0..*" tb_subetapa
 tb_solicitud_credito "1" -[norank]- "0..*" tb_historial_solicitud
 tb_subetapa "1" -[norank]- "0..*" tb_historial_solicitud
+tb_socio "1" -[norank]- "0..*" lop_pedido
+tb_solicitud_credito "0..1" -[norank]- "0..*" lop_pedido
+tb_usuario "0..1" -[norank]- "0..*" lop_pedido
+tb_solicitud_credito "1" -[norank]- "0..1" lop_supresion
+lop_pedido "0..1" -[norank]- "0..*" lop_supresion
+tb_socio "1" -[norank]- "0..*" soc_cambio_contacto
 @enduml

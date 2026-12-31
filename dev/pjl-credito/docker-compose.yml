@@ -130,6 +130,8 @@ services:
       # Pruebas (CI y verificación): crons de SD-06 y recuperación SD-03 cortos si se exportan; sin valor rigen los de application.yml
       PJL_PROGRAMADOR_MONITOREO:
       PJL_PROGRAMADOR_PROVISIONES:
+      PJL_PROGRAMADOR_CONSERVACION:
+      PJL_ANTIVIRUS_HOST:
       PJL_PROGRAMADOR_RECUPERACION_MS:
       PJL_PROGRAMADOR_RECUPERACION_INICIO_MS:
       # Proxies de confianza para X-Forwarded-For: gateway, gateway-tls, web-trx y app-socio (IP fijas abajo)

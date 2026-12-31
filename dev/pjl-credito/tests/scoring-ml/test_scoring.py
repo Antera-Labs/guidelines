@@ -1,6 +1,8 @@
 """Pruebas del Motor ML Scoring & RAG (scoring-ml). Se ejecutan con scripts/run-tests.sh ml."""
 import importlib
 import json
+import math
+import os
 import shutil
 
 import numpy as np
@@ -42,6 +44,40 @@ def test_valores_desconocidos():
     assert V.normalizar(SOLICITUD | {"estadoCivil": "Union Libre"})["estado_civil"] == "UNION_LIBRE"
     with pytest.raises(ValueError):
         V.normalizar(SOLICITUD | {"segmento": "TARJETA"})
+
+
+# Valores de cada característica personal; en la edad, los extremos y el centro del rango de los filtros
+SENSIBLES = {"edad": (18, 30, 46.5, 60, 75), "estadoCivil": V.ESTADOS_CIVILES, "provincia": V.PROVINCIAS}
+
+
+@pytest.mark.parametrize("campo", list(SENSIBLES))
+def test_un_dato_ausente_no_favorece_ni_perjudica(dir_modelo, campo):
+    modelo = ModeloPD(dir_modelo)
+    logit = lambda pd: math.log(pd / (1 - pd))
+    todos = range(18, 76) if campo == "edad" else SENSIBLES[campo]
+    con = [logit(modelo.predecir(SOLICITUD | {campo: v})["pd"]) for v in todos]
+    for ausente in (None, "", "  "):
+        r = modelo.predecir({**SOLICITUD, campo: ausente})
+        assert logit(r["pd"]) == pytest.approx((min(con) + max(con)) / 2, abs=2e-3)
+        assert "Sin dato" in next(f["valor"] for f in r["factores"] if f["factor"] == V.ETIQUETAS[V.CAMPO_ORIGEN[campo]])
+    r = modelo.predecir({k: v for k, v in SOLICITUD.items() if k not in SENSIBLES})      # faltan los tres
+    assert r["base"] + sum(f["aporte"] for f in r["factores"]) == pytest.approx(logit(r["pd"]), abs=5e-3)
+
+
+def test_sensibilidad_a_las_caracteristicas_personales(dir_modelo, record_property):
+    """Cambia una característica a la vez e informa la variación máxima de la PD. La tolerancia la aprueba la cooperativa:
+    PJL_SENSIBILIDAD_TOLERANCIA (en puntos de PD, 0 a 1). Sin ella, la prueba solo informa."""
+    modelo, maximas = ModeloPD(dir_modelo), {}
+    for campo, valores in SENSIBLES.items():
+        for segmento in ("CONSUMO", "MICROCREDITO"):
+            pds = [modelo.predecir(SOLICITUD | {"segmento": segmento, campo: v})["pd"] for v in valores]
+            maximas[campo] = max(maximas.get(campo, 0), max(pds) - min(pds))
+    for campo, v in maximas.items():
+        record_property(f"variacion_pd_{campo}", round(v, 5))
+        print(f"Sensibilidad ML · {campo}: variación máxima de la PD {v:.5f}")
+    tolerancia = os.getenv("PJL_SENSIBILIDAD_TOLERANCIA")
+    if tolerancia:
+        assert max(maximas.values()) <= float(tolerancia), maximas
 
 
 def test_score_en_la_escala_de_core_api():
@@ -199,13 +235,6 @@ def test_validacion_separa_en_el_tiempo_y_por_socio():
     ent, pru = VAL.separar(series, grupos)
     assert pru.sum() == 40 and pru[160:200].all()  # último 20 % de la serie; una serie corta no aporta prueba
     assert not ent[10] and not set(grupos[ent]) & set(grupos[pru])
-
-
-def test_validacion_agrupa_contactos_y_descarta_los_genericos():
-    g = VAL.agrupar([(1, None), (None, 7), (1, 7), (2, None)])
-    assert g[0] == g[1] == g[2] != g[3]
-    generico = VAL.agrupar([(9, None)] * (VAL.MAX_CONTACTO_COMPARTIDO + 1))
-    assert len(set(generico)) == VAL.MAX_CONTACTO_COMPARTIDO + 1
 
 
 def test_el_glm_de_la_validacion_coincide_con_el_de_la_hoja():

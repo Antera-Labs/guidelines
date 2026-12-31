@@ -8,6 +8,7 @@ import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.DerechosTitularServicio
 import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -53,6 +54,8 @@ class MovilController {
     AvisoServicio avisos
     @Autowired
     AutenticacionServicio auth
+    @Autowired
+    DerechosTitularServicio derechos
 
     MovilController(SolicitudServicio solicitudes, SolicitudRepositorio repoSolicitudes, CarteraServicio cartera, CarteraRepositorio repoCartera,
                     SocioRepositorio socios, ConsentimientoServicio consentimientos, InformacionServicio info, CoreBancarioCliente core) {
@@ -95,7 +98,7 @@ class MovilController {
         Map s = propia(id)
         s + [condicion: solicitudes.ofertaSocio(id), documentos: sinRevisor(repoSolicitudes.documentos(id)),
              kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
-             lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
+             lineaTiempo: repoSolicitudes.lineaTiempo(id, true), impugnacion: derechos?.impugnacion(id)]
     }
 
     /** Solicitud corta desde el teléfono; la autorización LOPDP se firma en el mismo paso. */
@@ -216,4 +219,18 @@ class MovilController {
 
     @PostMapping('/consentimientos/{id}/revocacion')
     List<Map> revocar(@PathVariable Long id) { consentimientos.revocar(socio(), id) }
+
+    @GetMapping('/pedidos')
+    List<Map> misPedidos() { derechos.delSocio(socio()) }
+
+    @PostMapping('/pedidos')
+    @ResponseStatus(HttpStatus.CREATED)
+    Map pedir(@RequestBody Map d) { derechos.registrar(socio(), d) }
+
+    @GetMapping('/pedidos/{id}')
+    Map pedido(@PathVariable Long id) { derechos.pedido(socio(), id) }
+
+    /** Copia de los datos del socio: acceso y portabilidad (LOPDP). */
+    @GetMapping('/datos')
+    Map misDatos() { derechos.copia(socio()) }
 }

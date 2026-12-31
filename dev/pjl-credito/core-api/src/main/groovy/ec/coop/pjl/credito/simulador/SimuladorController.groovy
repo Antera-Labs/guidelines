@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.DeleteMapping
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
@@ -260,6 +261,12 @@ class SimuladorController {
         // Los documentos de los datos de prueba se registraron sin archivo: se entrega un PDF de muestra.
         if (ext == 'pdf') return ResponseEntity.ok().contentType(tipo).body(pdfMuestra(cedula, sol, nombre))
         ResponseEntity.notFound().build()
+    }
+
+    @DeleteMapping('/nube/expediente/{cedula}/{sol}/{nombre}')
+    ResponseEntity<Void> borrarDocumento(@PathVariable String cedula, @PathVariable Long sol, @PathVariable String nombre) {
+        if (!(cedula ==~ /\d{10,13}/) || !(nombre ==~ /[\w\-][\w.\-]{0,119}/)) return ResponseEntity.badRequest().build()
+        Files.deleteIfExists(expediente.resolve(cedula).resolve(sol.toString()).resolve(nombre)) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build()
     }
 
     /** PDF de una página (Helvetica, WinAnsi) que reemplaza a los archivos que los datos sintéticos no tienen. */

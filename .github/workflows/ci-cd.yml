@@ -412,6 +412,7 @@ jobs:
         env:
           PJL_PROGRAMADOR_MONITOREO: "*/15 * * * * *"
           PJL_PROGRAMADOR_PROVISIONES: "5/15 * * * * *"
+          PJL_PROGRAMADOR_CONSERVACION: "10/15 * * * * *"
           PJL_PROGRAMADOR_RECUPERACION_MS: "20000"
           PJL_PROGRAMADOR_RECUPERACION_INICIO_MS: "20000"
         run: |

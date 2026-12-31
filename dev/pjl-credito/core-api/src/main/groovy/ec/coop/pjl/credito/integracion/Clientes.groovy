@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.integracion
 
+import ec.coop.pjl.credito.comun.ErrorIntegracion
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.MediaType
 import org.springframework.web.client.HttpClientErrorException
@@ -96,11 +97,30 @@ class NubePrivadaCliente extends ClienteHttp {
         r.uri as String
     }
 
+    /** Cédula, solicitud y nombre de una URI del expediente digital; null si no tiene esa forma. */
+    private static List<String> partes(String uri) {
+        def m = (uri ?: '') =~ /^nube-privada:\/\/expediente\/(\d{10,13})\/(\d+)\/([\w\-][\w.\-]{0,119})$/
+        m.matches() ? [m.group(1), m.group(2), m.group(3)] : null
+    }
+
+    /** Borra un archivo del expediente digital (LOPDP). Si ya no está, no es un error: se puede repetir. */
+    void borrarDocumento(String uri) {
+        List<String> p = partes(uri)
+        if (!p) throw new ErrorIntegracion(sistema, 'El expediente tiene un archivo con una dirección no válida.')
+        llamar {
+            try {
+                http.delete().uri('/expediente/{cedula}/{sol}/{nombre}', p[0], p[1], p[2]).retrieve().toBodilessEntity()
+            } catch (HttpClientErrorException.NotFound ignored) {
+                null
+            }
+        }
+    }
+
     /** Lee un archivo del expediente digital a partir de su URI; null si la nube no lo tiene. */
     Map leerDocumento(String uri) {
-        def m = (uri ?: '') =~ /^nube-privada:\/\/expediente\/(\d{10,13})\/(\d+)\/([\w\-][\w.\-]{0,119})$/
-        if (!m.matches()) return null
-        String cedula = m.group(1), sol = m.group(2), nombre = m.group(3)
+        List<String> p = partes(uri)
+        if (!p) return null
+        String cedula = p[0], sol = p[1], nombre = p[2]
         llamar {
             conReintentos('/expediente') {
                 try {

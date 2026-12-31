@@ -65,6 +65,13 @@ class MotorScoring {
     /** Topes técnicos de las variables del GLM (no son umbrales de decisión). */
     static final double TOPE_INGRESOS = 20000d, TOPE_DEUDA = 10000000d, TOPE_ANTIGUEDAD_ANIOS = 40d
     static final int TOPE_PLAZO = 360, TOPE_EDAD = 75
+    /**
+     * Coeficiente neutro: si falta la edad o el estado civil no se supone ninguno. Aportan el punto medio entre lo más y lo
+     * menos favorable que esa variable puede aportar: la edad, en la mitad del rango de los filtros (18 a 75 años); el estado
+     * civil, a mitad de camino entre SOLTERO y DIVORCIADO o VIUDO (CASADO es la base, 0). El sexo y la provincia no entran al GLM.
+     */
+    static final double EDAD_NEUTRA = (18 + TOPE_EDAD) / 2d
+    static final String SIN_DATO = 'Sin dato (valor neutro)'
     static final List<String> PRELACION = ['NINGUNA', 'A11', 'A12', 'A13', 'A16', 'A17']
     static final List<Double> FACTOR_INEC = [0.4d, 0.65d, 0.85d, 1.0d, 1.15d, 1.3d]
     static final Map<Integer, String> PERFILES = [1: 'Dependiente formal', 2: 'Dependiente informal', 3: 'Independiente / microempresario',
@@ -95,10 +102,10 @@ class MotorScoring {
         String segmento = 'CONSUMO'           // CONSUMO | MICROCREDITO
         String subsegmento = ''
         int perfil = 1                        // 1 a 5 (PERFILES)
-        String estadoCivil = 'CASADO'
+        String estadoCivil = 'CASADO'         // estado civil, sexo, edad y provincia: null = sin dato, valor neutro
         String sexo = 'M'
         int cargasFamiliares
-        int edad
+        Integer edad
         String provincia = ''
         BigDecimal ingresos                   // ingresos netos del hogar ($/mes)
         BigDecimal ingresosFormales = 0.0G    // sueldos y pensión
@@ -244,19 +251,21 @@ class MotorScoring {
         def b = { String k -> BETA[k][s] }
         if (e.ingresos <= 0) return [z: 10.5d, pd: 1 / (1 + Math.exp(-10.5d)), aportes: []]
         // Fuera de estos topes el modelo no extrapola: un dato desmesurado no puede llevar la PD a cero
-        double antig = Math.min(e.tiempoTrabajoMeses / 12d, Math.min(TOPE_ANTIGUEDAD_ANIOS, Math.max(0, e.edad - 15) as double))
+        double antig = Math.min(e.tiempoTrabajoMeses / 12d, e.edad == null ? TOPE_ANTIGUEDAD_ANIOS : Math.min(TOPE_ANTIGUEDAD_ANIOS, Math.max(0, e.edad - 15) as double))
         double ingresos = Math.min(e.ingresos.doubleValue(), TOPE_INGRESOS)
         double deuda = Math.min(e.pasivos.doubleValue(), TOPE_DEUDA)
         int plazo = Math.min(e.plazo, TOPE_PLAZO)
-        int edad = Math.min(e.edad, TOPE_EDAD)
+        double edad = e.edad == null ? EDAD_NEUTRA : Math.min(e.edad, TOPE_EDAD)
+        double civil = !e.estadoCivil ? (b('soltero') + b('divorciadoViudo')) / 2 :
+                e.estadoCivil == 'SOLTERO' ? b('soltero') : e.estadoCivil in ['DIVORCIADO', 'VIUDO'] ? b('divorciadoViudo') : 0d
         boolean dual = e.ingresosFormales > 0 && e.ingresosNegocio > 0
         List<List> aportes = [
             ['Ingresos netos del hogar', String.format('$%,.2f', e.ingresos), b('ingresosMiles') * ingresos / 1000],
             ['Deuda actual', String.format('$%,.2f', e.pasivos), b('deudaMiles') * deuda / 1000],
             ['Plazo', "${e.plazo} meses".toString(), b('plazo') * plazo],
-            ['Edad', "${e.edad} años".toString(), b('edad') * edad],
+            ['Edad', e.edad == null ? SIN_DATO : "${e.edad} años".toString(), b('edad') * edad],
             ['Antigüedad en la actividad', String.format('%.1f años', antig), b('antiguedad') * antig],
-            ['Estado civil', e.estadoCivil, e.estadoCivil == 'SOLTERO' ? b('soltero') : e.estadoCivil in ['DIVORCIADO', 'VIUDO'] ? b('divorciadoViudo') : 0d],
+            ['Estado civil', e.estadoCivil ?: SIN_DATO, civil],
             ['Perfil laboral', PERFILES[e.perfil], b("perfil${e.perfil}".toString())],
             ['Garantía', NOMBRE_GARANTIA[e.garantia], e.garantia == 'NINGUNA' ? 0d : b(e.garantia)],
             ['Créditos cancelados en la cooperativa', String.valueOf(e.opsCanceladas), b('opsCanceladas') * Math.min(e.opsCanceladas, 5)],
@@ -288,7 +297,7 @@ class MotorScoring {
         boolean capacidadOk = ingresoLiquido > 0 && cuota.doubleValue() <= cuotaMaxima
 
         Map<String, Boolean> filtros = [
-            edad              : (e.edad >= 18 && e.edad + e.plazo / 12.0d <= 75),
+            edad              : e.edad == null || (e.edad >= 18 && e.edad + e.plazo / 12.0d <= 75),
             capacidad         : capacidadOk,
             // SAD CU-3.1 «verificación de mora vigente»: la del sistema financiero y la de la propia cooperativa
             mora              : e.deudaVencida.compareTo(0.0G) == 0 && !e.demandaJudicial && !e.moraVigenteInterna,

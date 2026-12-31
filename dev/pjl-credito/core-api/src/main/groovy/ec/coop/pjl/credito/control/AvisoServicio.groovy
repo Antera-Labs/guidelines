@@ -20,7 +20,8 @@ import java.time.format.DateTimeFormatter
 @Service
 class AvisoServicio {
 
-    static final String INGRESO = 'INGRESO', PAGO = 'PAGO', DESEMBOLSO = 'DESEMBOLSO', CLAVE = 'CLAVE', CONTACTO = 'CONTACTO'
+    static final String INGRESO = 'INGRESO', PAGO = 'PAGO', DESEMBOLSO = 'DESEMBOLSO', CLAVE = 'CLAVE',
+                        CONTACTO = 'CONTACTO', AUTORIZACION = 'AUTORIZACION', PEDIDO = 'PEDIDO'
     static final String REALIZADO = 'REALIZADO', RECHAZADO = 'RECHAZADO', POR_CONFIRMAR = 'POR_CONFIRMAR'
 
     static final int MAXIMO_BANDEJA = 100
@@ -64,7 +65,8 @@ class RelevoAvisos {
 
     private static final Map<String, String> TIPOS = [(AvisoServicio.INGRESO): 'Ingreso a tu cuenta', (AvisoServicio.PAGO): 'Pago',
                                                       (AvisoServicio.DESEMBOLSO): 'Desembolso', (AvisoServicio.CLAVE): 'Cambio de clave',
-                                                      (AvisoServicio.CONTACTO): 'Cambio de contacto']
+                                                      (AvisoServicio.CONTACTO): 'Cambio de contacto',
+                                                      (AvisoServicio.AUTORIZACION): 'Autorización de datos', (AvisoServicio.PEDIDO): 'Pedido sobre tus datos']
     private static final Map<String, String> RESULTADOS = [(AvisoServicio.REALIZADO): 'Realizado', (AvisoServicio.RECHAZADO): 'Rechazado',
                                                            (AvisoServicio.POR_CONFIRMAR): 'Por confirmar']
 

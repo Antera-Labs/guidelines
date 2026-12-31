@@ -3,9 +3,11 @@ package ec.coop.pjl.credito
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertNotEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 import ec.coop.pjl.credito.comun.Entorno
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.config.EjecucionConfig
 import ec.coop.pjl.credito.control.DatosConsolidados
 import ec.coop.pjl.credito.control.EvaluacionServicio
@@ -64,6 +66,25 @@ class EvaluacionAsincronaTest {
                 super.evaluarMotor(e, producto, explicar)
             }
         }
+    }
+
+    /** El socio revoca mientras responde el modelo: la solicitud ya está suspendida cuando se va a guardar. */
+    @Test
+    void siElSocioRevocaDuranteLaEvaluacionNoHayDictamenNiCuentaComoFallo() {
+        def s = servicio { bd.suspendida = true }
+        s.evaluarAislada(9L)
+        assertEquals([0, 0], [decisiones(), tx.abiertas])
+        assertFalse(bd.auditorias.contains('EVALUACION_FALLA'))
+        def e = assertThrows(ErrorNegocio) { s.evaluar(9L) }
+        assertEquals([409, 'SOLICITUD_SUSPENDIDA'], [e.estado.value(), e.codigo])
+    }
+
+    @Test
+    void sinAutorizacionVigenteNoHayDictamen() {
+        bd.autorizada = false
+        def e = assertThrows(ErrorNegocio) { servicio { }.evaluar(9L) }
+        assertEquals(403, e.estado.value())
+        assertEquals(0, decisiones())
     }
 
     private int decisiones() { bd.escrituras.count { it[0] == 'INSERT tb_decision' } as int }

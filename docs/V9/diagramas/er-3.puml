@@ -89,6 +89,16 @@ class tb_pago <<entity>> {
   {field} canal: VARCHAR2(20)
   {field} referencia: VARCHAR2(40)
 }
+class cob_recaudo <<entity>> {
+  {field} id_recaudo: NUMBER «PK»
+  {field} id_credito: NUMBER «FK»
+  {field} propuesto_por: NUMBER «FK»
+  {field} resuelto_por: NUMBER «FK»
+  {field} id_pago: NUMBER «FK»
+  {field} monto: NUMBER(12,2)
+  {field} comprobante: VARCHAR2(40)
+  {field} estado: VARCHAR2(10)
+}
 class tb_provision <<entity>> {
   {field} id_provision: NUMBER «PK»
   {field} id_credito: NUMBER «FK»
@@ -183,16 +193,18 @@ tb_evaluacion -[hidden]right- tb_solicitud_credito
 tb_solicitud_credito -[hidden]right- tb_condicion_credito
 tb_decision -[hidden]right- tb_credito
 tb_credito -[hidden]right- tb_pago
+tb_pago -[hidden]right- cob_recaudo
 tb_evaluacion -[hidden]down- tb_decision
 tb_solicitud_credito -[hidden]down- tb_credito
 tb_condicion_credito -[hidden]down- tb_pago
+tb_condicion_credito -[hidden]down- cob_recaudo
 tb_provision -[hidden]right- tb_cuota
 tb_cuota -[hidden]right- tb_alerta_cartera
 tb_alerta_cartera -[hidden]right- tb_gestion_cobranza
 tb_decision -[hidden]down- tb_provision
 tb_credito -[hidden]down- tb_cuota
 tb_pago -[hidden]down- tb_alerta_cartera
-tb_pago -[hidden]down- tb_gestion_cobranza
+cob_recaudo -[hidden]down- tb_gestion_cobranza
 par_definicion -[hidden]right- par_valor
 par_valor -[hidden]right- int_mensaje_salida
 int_mensaje_salida -[hidden]right- int_reto_webauthn
@@ -215,6 +227,8 @@ tb_solicitud_credito "1" -[norank]- "0..*" tb_decision
 tb_solicitud_credito "1" -[norank]- "0..1" tb_credito
 tb_credito "0..1" -[norank]- "0..*" tb_credito
 tb_credito "1" -[norank]- "0..*" tb_pago
+tb_credito "1" -[norank]- "0..*" cob_recaudo
+tb_pago "0..1" -[norank]- "0..*" cob_recaudo
 tb_credito "1" -[norank]- "0..*" tb_provision
 tb_credito "1" -[norank]- "0..*" tb_cuota
 tb_credito "1" -[norank]- "0..*" tb_alerta_cartera

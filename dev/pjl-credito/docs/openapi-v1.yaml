@@ -688,6 +688,227 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/textos/{tipo}":
+    get:
+      tags:
+        - "Datos personales (LOPDP)"
+      summary: "Texto publicado con su versión y huella: AUTORIZACION o AVISO"
+      description: "Roles: público."
+      parameters:
+        - name: "tipo"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      security: []
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "No hay un texto de ese tipo"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/socios/{id}/consentimiento/revocacion":
+    post:
+      tags:
+        - "Datos personales (LOPDP)"
+      summary: "Revoca en la agencia todas las autorizaciones vigentes del socio y suspende sus solicitudes en trámite"
+      description: "Roles: ASESOR, JEFE_AGENCIA."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RevocacionAgencia"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "El socio no es de la agencia o no tiene una autorización vigente"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/pedidos-titular":
+    get:
+      tags:
+        - "Datos personales (LOPDP)"
+      summary: "Pedidos del titular (?estado=RECIBIDO o RESUELTO): Cumplimiento, todos; el jefe, los de su agencia; el comité, las impugnaciones"
+      description: "Roles: CUMPLIMIENTO, JEFE_AGENCIA, COMITE."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+    post:
+      tags:
+        - "Datos personales (LOPDP)"
+      summary: "Registra en la agencia un pedido firmado por el socio"
+      description: "Roles: ASESOR, JEFE_AGENCIA."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PedidoTitularAgencia"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "PEDIDO_ABIERTO o la solicitud no admite una revisión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "El socio no es de la agencia"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/pedidos-titular/{id}/respuesta":
+    put:
+      tags:
+        - "Datos personales (LOPDP)"
+      summary: "Responde con motivo: aceptar elimina los expedientes sin crédito o lleva la impugnación al comité"
+      description: "Roles: CUMPLIMIENTO, COMITE."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RespuestaPedido"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol que no responde ese tipo"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "El pedido ya fue respondido, MISMA_PERSONA (ya decidió el caso o fijó sus condiciones) o CONFLICTO_INTERES"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Respuesta sin motivo, o sin plazo de conservación aprobado para eliminar"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/panel":
     get:
       tags:
@@ -1258,7 +1479,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Regla de negocio"
+          description: "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "ANTIVIRUS_NO_DISPONIBLE: no se guardó"
           content:
             "application/problem+json":
               schema:
@@ -3192,7 +3419,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Regla de negocio"
+          description: "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o TIPO_NO_PERMITIDO (lo carga la cooperativa)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "503":
+          description: "ANTIVIRUS_NO_DISPONIBLE: no se guardó"
           content:
             "application/problem+json":
               schema:
@@ -3645,14 +3878,57 @@ paths:
     post:
       tags:
         - "Canal móvil (socio)"
-      summary: "Firma la autorización LOPDP"
+      summary: "Firma la autorización LOPDP que el socio leyó"
       description: "Roles: SOCIO."
       requestBody:
         required: true
         content:
           "application/json":
             schema:
-              "$ref": "#/components/schemas/Objeto"
+              "$ref": "#/components/schemas/FirmaAutorizacion"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "TEXTO_DESACTUALIZADO: el texto cambió, hay que leerlo de nuevo"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/consentimientos/{id}/revocacion":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Revoca todas las autorizaciones vigentes y suspende las solicitudes en trámite"
+      description: "Roles: SOCIO."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
       responses:
         "200":
           description: "Correcto"
@@ -3684,11 +3960,102 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
-  "/movil/consentimientos/{id}/revocacion":
+        "404":
+          description: "No es una autorización vigente del socio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/pedidos":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Pedidos LOPDP del socio, con su respuesta"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
     post:
       tags:
         - "Canal móvil (socio)"
-      summary: "Revoca la autorización LOPDP"
+      summary: "Pide acceso, rectificación, eliminación, oposición, portabilidad o la revisión de un rechazo; vence a los 15 días"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/PedidoNuevo"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "PEDIDO_ABIERTO o la solicitud no admite una revisión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "La solicitud no es del socio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/pedidos/{id}":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Un pedido propio"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -3696,6 +4063,49 @@ paths:
           required: true
           schema:
             type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "El pedido no es del socio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/datos":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Copia de los datos del socio (acceso y portabilidad)"
+      description: "Roles: SOCIO."
       responses:
         "200":
           description: "Correcto"
@@ -4008,6 +4418,96 @@ components:
             - "RECHAZAR"
         motivo:
           type: "string"
+    FirmaAutorizacion:
+      type: "object"
+      required:
+        - "acepta"
+        - "versionTexto"
+        - "huellaTexto"
+      properties:
+        acepta:
+          type: "boolean"
+        versionTexto:
+          type: "string"
+          maxLength: 10
+        huellaTexto:
+          type: "string"
+          minLength: 64
+          maxLength: 64
+    RevocacionAgencia:
+      type: "object"
+      required:
+        - "respaldo"
+      properties:
+        respaldo:
+          type: "string"
+          minLength: 5
+          maxLength: 120
+    PedidoNuevo:
+      type: "object"
+      required:
+        - "tipo"
+      properties:
+        tipo:
+          type: "string"
+          enum:
+            - "ACCESO"
+            - "RECTIFICACION"
+            - "ELIMINACION"
+            - "OPOSICION"
+            - "PORTABILIDAD"
+            - "IMPUGNACION"
+        idSolicitud:
+          type: "integer"
+          description: "Solo con IMPUGNACION"
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 1000
+          description: "Obligatorio en RECTIFICACION, OPOSICION e IMPUGNACION"
+    PedidoTitularAgencia:
+      type: "object"
+      required:
+        - "idSocio"
+        - "tipo"
+        - "respaldo"
+      properties:
+        idSocio:
+          type: "integer"
+        tipo:
+          type: "string"
+          enum:
+            - "ACCESO"
+            - "RECTIFICACION"
+            - "ELIMINACION"
+            - "OPOSICION"
+            - "PORTABILIDAD"
+            - "IMPUGNACION"
+        idSolicitud:
+          type: "integer"
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 1000
+        respaldo:
+          type: "string"
+          minLength: 5
+          maxLength: 120
+    RespuestaPedido:
+      type: "object"
+      required:
+        - "resultado"
+        - "respuesta"
+      properties:
+        resultado:
+          type: "string"
+          enum:
+            - "ACEPTADO"
+            - "NEGADO"
+        respuesta:
+          type: "string"
+          minLength: 10
+          maxLength: 1000
     Fallo:
       type: "object"
       required:

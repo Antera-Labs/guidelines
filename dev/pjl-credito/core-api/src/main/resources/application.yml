@@ -156,6 +156,14 @@ pjl:
     zona: America/Guayaquil
     monitoreo: "0 0 2 * * *"
     provisiones: "0 30 2 * * *"
+    conservacion: "0 0 3 * * *"   # LOPDP: sin plazo aprobado no elimina nada
+
+  # Antivirus de los documentos (ClamAV, INSTREAM). Sin host queda apagado y se anota al arrancar; si está configurado y no
+  # responde, el documento no se guarda (503). Solo 127.0.0.1 (mismo pod o red del contenedor): el protocolo no cifra
+  antivirus:
+    host: ${PJL_ANTIVIRUS_HOST:}
+    puerto: ${PJL_ANTIVIRUS_PUERTO:3310}
+    tiempo-ms: ${PJL_ANTIVIRUS_TIEMPO_MS:5000}
 
   # [Objetivo] Bandeja de salida hacia el ESB / Message Queue (CloudEvents). Desactivada: el prototipo no depende del ESB.
   mensajeria:
