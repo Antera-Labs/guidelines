@@ -548,6 +548,8 @@ def main() -> int:
     bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{victima}';")
     comprobar("Restablecer la clave desbloquea la cuenta: entra con la nueva → 200", (st_res, st) == (200, 200), f"{st_res} {st}")
     probar_recuperacion(api, bd, None if a.sin_correo else a.correo.rstrip("/"), usuarios["RIESGO"], usuarios["OPERACIONES"])
+    # Cambiar la clave cerró las sesiones de esas dos cuentas
+    t |= {rol: api.login(usuarios[rol], clave) for rol in ("JEFE_AGENCIA", "RIESGO")}
     # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
     cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
     for _ in range(2):
@@ -654,6 +656,20 @@ def main() -> int:
                    VALUES ('e2e_gestor2', 'Gestor E2E 2', 'COBRANZA', (SELECT agencia FROM tb_usuario WHERE usuario = '"""
                 + usuarios["COBRANZA"] + "'), (SELECT clave_hash FROM tb_usuario WHERE usuario = '"""
                 + usuarios["COBRANZA"] + "'), 'S');")
+    # Sesión: se renueva sin volver a ingresar y, al salir, ningún token de la cuenta sigue valiendo
+    t_sesion = api.login("e2e_gestor2", clave)
+    st_ren, ren = api.llamar("POST", "/auth/renovar", t_sesion)
+    t_renovado = (ren or {}).get("token")
+    antes = api.llamar("GET", "/auth/yo", t_renovado)[0]
+    st_sal, _ = api.llamar("POST", "/auth/salir", t_renovado)
+    despues = [api.llamar("GET", "/auth/yo", x)[0] for x in (t_sesion, t_renovado)]
+    comprobar("Sesión: renovar → 200, salir → 204 y los tokens anteriores → 401",
+              (st_ren, antes, st_sal, despues) == (200, 200, 204, [401, 401]), f"{st_ren} {antes} {st_sal} {despues}")
+    t_baja = api.login("e2e_gestor2", clave)
+    bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
+    st, _ = api.llamar("GET", "/auth/yo", t_baja)
+    bd.ejecutar("UPDATE tb_usuario SET activo = 'S' WHERE usuario = 'e2e_gestor2';")
+    comprobar("Sesión: una cuenta desactivada pierde el acceso en la siguiente petición → 401", st == 401, str(st))
     t_gestor2 = api.login("e2e_gestor2", clave)
     st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t_gestor2, {"accion": "LLAMADA", "resultado": "CONTACTADO"})
     comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 403", st == 403, str(st))
@@ -1380,7 +1396,7 @@ END;
         ml_colgar()                                  # la evaluación queda esperando a scoring-ml (timeout 3 s)
         def consolidar_y_caer() -> None:
             try:
-                api_c.llamar("POST", f"/solicitudes/{sid_c}/datos-externos", t["ANALISTA"])
+                api_c.llamar("POST", f"/solicitudes/{sid_c}/datos-externos", api.vigente(t["ANALISTA"]))
             except OSError:
                 pass                                 # esperado: la conexión muere con core-api
         hilo = threading.Thread(target=consolidar_y_caer, daemon=True)
