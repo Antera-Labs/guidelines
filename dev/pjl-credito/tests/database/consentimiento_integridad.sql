@@ -4,6 +4,8 @@ WHENEVER SQLERROR EXIT SQL.SQLCODE
 SET SERVEROUTPUT ON
 DECLARE
   n NUMBER;
+  socio_prueba NUMBER;
+  firma_prueba NUMBER;
   PROCEDURE exige(ok BOOLEAN, mensaje VARCHAR2) IS
   BEGIN
     IF NOT ok THEN RAISE_APPLICATION_ERROR(-20912, 'AL-30: ' || mensaje); END IF;
@@ -14,6 +16,12 @@ DECLARE
     EXECUTE IMMEDIATE sql_txt;
     RETURN FALSE;
   EXCEPTION WHEN OTHERS THEN RETURN SQLCODE = codigo;
+  END;
+  PROCEDURE verifica_vista(esperado CHAR, caso VARCHAR2) IS
+    actual lst_socios.consentimiento_vigente%TYPE;
+  BEGIN
+    SELECT consentimiento_vigente INTO actual FROM lst_socios WHERE id_socio = socio_prueba;
+    exige(actual = esperado, 'LST_SOCIOS: ' || caso || ' -> ' || esperado);
   END;
 BEGIN
   SELECT COUNT(*) INTO n FROM user_tab_columns
@@ -46,6 +54,28 @@ BEGIN
   exige(falla(q'[UPDATE tb_consulta_externa SET id_consentimiento = NULL
                  WHERE id_consulta = (SELECT MIN(id_consulta) FROM tb_consulta_externa)]', -1407),
         'NOT NULL rechaza una consulta sin autorización');
+  ROLLBACK TO prueba_consentimiento;
+
+  -- Aislar a un socio sintético en esta transacción. La API usa la fecha de Oracle sin hora.
+  SELECT MIN(id_socio) INTO socio_prueba FROM tb_socio;
+  UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
+   WHERE id_socio = socio_prueba AND revocado = 'N';
+  verifica_vista('N', 'sin autorización activa');
+  INSERT INTO tb_consentimiento_lopdp
+    (id_socio, nombres, cedula, canal, version_texto, firma_hash, vigente_hasta, metodo_verificacion)
+    SELECT id_socio, 'Prueba AL-30', identificacion, 'MOVIL', '2025.1', RPAD('A', 64, 'A'),
+           TRUNC(SYSDATE) + 1, 'CREDENCIALES' FROM tb_socio WHERE id_socio = socio_prueba;
+  SELECT id_consentimiento INTO firma_prueba FROM tb_consentimiento_lopdp
+   WHERE id_socio = socio_prueba AND revocado = 'N';
+  verifica_vista('N', 'versión anterior sin vencer');
+  UPDATE tb_consentimiento_lopdp SET version_texto = '2026.1', vigente_hasta = TRUNC(SYSDATE) - 1
+   WHERE id_consentimiento = firma_prueba;
+  verifica_vista('N', 'versión actual vencida');
+  UPDATE tb_consentimiento_lopdp SET vigente_hasta = TRUNC(SYSDATE) WHERE id_consentimiento = firma_prueba;
+  verifica_vista('S', 'versión actual en su último día');
+  UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
+   WHERE id_consentimiento = firma_prueba;
+  verifica_vista('N', 'versión actual revocada');
   ROLLBACK TO prueba_consentimiento;
 
   -- El reporte siguiente no redefine reglas de renovación ni altera consentimientos históricos.
