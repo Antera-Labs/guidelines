@@ -4,6 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, ShieldCheck } from 'lucide-react';
 import { api, ErrorApi, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
 import { ErrorCaja, Esqueleto, useAviso } from '../componentes/Base';
+import {
+  desactualizado,
+  EnlaceAviso,
+  TEXTO_CAMBIO,
+  TextoAutorizacion,
+  useFirma,
+} from '../componentes/TextosLegales';
 import { dinero, fechaLarga, pct, verificacion } from '../formato';
 
 const PASOS = ['Producto', 'Monto y plazo', 'Tus ingresos', 'Autorización'];
@@ -83,10 +90,10 @@ export function Solicitar() {
   const [ingresoConyuge, setIngresoConyuge] = useState<number | ''>('');
   const [ahorros, setAhorros] = useState<number | ''>('');
   const [gastos, setGastos] = useState<Record<string, number | ''>>({});
-  const [acepta, setAcepta] = useState(false);
   const [declaraLicitud, setDeclaraLicitud] = useState(false);
   const [esPep, setEsPep] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const firma = useFirma(paso === 3 && !vigente && !inicio.isLoading);
 
   const producto = productos.data?.productos.find((p) => p.id === idProducto) ?? null;
   const [sim, setSim] = useState<Simulacion | null>(null);
@@ -131,16 +138,21 @@ export function Solicitar() {
           // Con una autorización vigente, la API la enlaza a la solicitud
           ...(!vigente && {
             autorizacion: {
-              acepta: true,
+              ...firma.cuerpo(),
               actividadEconomica: CONDICIONES.find((c) => c[0] === condicion)?.[1],
             },
           }),
         },
       }),
     onError: async (e) => {
+      if (desactualizado(e)) {
+        setError(TEXTO_CAMBIO);
+        await firma.recargar();
+        return;
+      }
       if (!(e instanceof ErrorApi) || e.codigo !== 'SIN_CONSENTIMIENTO_LOPDP') return;
       // Se revocó o venció mientras llenaba la solicitud
-      setAcepta(false);
+      firma.marcar(false);
       setError('Tu autorización ya no está vigente. Fírmala de nuevo para enviar la solicitud.');
       await cliente.invalidateQueries({ queryKey: ['inicio'] });
     },
@@ -179,7 +191,7 @@ export function Solicitar() {
       if (!meses) return setError('¿Cuántos meses llevas en esta actividad?');
     }
     if (paso === 3) {
-      if (!vigente && !acepta)
+      if (!vigente && !firma.acepta)
         return setError('Para evaluar tu crédito necesitamos tu autorización.');
       if (!declaraLicitud)
         return setError('Para continuar, declara el origen lícito de tus fondos.');
@@ -459,34 +471,12 @@ export function Solicitar() {
                   {fechaLarga(vigente.vigenteHasta)}
                 </p>
                 <p className="muted">
-                  Puedes revisarla o revocarla cuando quieras desde tu perfil.
+                  Puedes revisarla o revocarla cuando quieras desde tu perfil.{' '}
+                  <EnlaceAviso otraPestana />
                 </p>
               </>
             ) : (
-              <>
-                <p>
-                  Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián
-                  Lorente Ltda.» para que realice las consultas que creyere convenientes y
-                  necesarias en la central de riesgo en cualquier tiempo.
-                </p>
-                <p>
-                  En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el
-                  tratamiento de mis datos personales, inclusive datos sensibles como biométricos,
-                  de salud, crediticios y transaccionales.
-                </p>
-                <p className="muted">
-                  Puedes revisar o revocar esta autorización cuando quieras desde tu perfil.
-                  Vigencia: 24 meses.
-                </p>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={acepta}
-                    onChange={(e) => setAcepta(e.target.checked)}
-                  />{' '}
-                  <span>Leí y autorizo. Firmo con mi sesión de PJL Móvil.</span>
-                </label>
-              </>
+              <TextoAutorizacion firma={firma} />
             )}
             <label className="check">
               <input
@@ -518,7 +508,10 @@ export function Solicitar() {
           <button
             className="btn btn-primario btn-bloque btn-grande"
             type="submit"
-            disabled={crear.isPending || (paso === 3 && inicio.isLoading)}
+            disabled={
+              crear.isPending ||
+              (paso === 3 && (inicio.isLoading || (!vigente && !firma.consulta.data)))
+            }
           >
             {paso === 3
               ? crear.isPending

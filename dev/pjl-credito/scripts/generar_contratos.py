@@ -236,6 +236,29 @@ ESQUEMAS = {
         "fechaCompromiso": {"type": "string", "format": "date"}, "montoCompromiso": {"type": "number"}, "observacion": {"type": "string"}}},
 }
 
+# Respuestas que leen las pantallas: textos legales, derechos del titular, recaudos y cambio de contacto
+ESQUEMAS.update({
+    "TextoLegal": {"type": "object", "required": ["tipo", "version", "contenido", "huella", "publicado"], "properties": {
+        "tipo": {"type": "string", "enum": ["AUTORIZACION", "AVISO"]}, "version": {"type": "string"},
+        "contenido": {"type": "string", "description": "Párrafos separados por una línea en blanco"},
+        "huella": {"type": "string"}, "publicado": {"type": "string"}}},
+    "TipoPedido": {"type": "string", "enum": ["ACCESO", "RECTIFICACION", "ELIMINACION", "OPOSICION", "PORTABILIDAD", "IMPUGNACION"]},
+    "PedidoTitular": {"type": "object", "required": ["idPedido", "tipo", "estado", "fechaPedido", "fechaLimite"], "properties": {
+        "idPedido": {"type": "integer"}, "tipo": {"$ref": "#/components/schemas/TipoPedido"}, "idSolicitud": {"type": "integer"},
+        "motivo": {"type": "string"}, "estado": {"type": "string", "enum": ["RECIBIDO", "RESUELTO"]},
+        "fechaPedido": {"type": "string"}, "fechaLimite": {"type": "string"}, "canal": {"type": "string"},
+        "resultado": {"type": "string", "enum": ["ACEPTADO", "NEGADO"]}, "respuesta": {"type": "string"}, "fechaRespuesta": {"type": "string"},
+        "socio": {"type": "string"}, "agencia": {"type": "string"}, "diasRestantes": {"type": "integer"}}},
+    "Recaudo": {"type": "object", "required": ["idRecaudo", "idCredito", "monto", "comprobante", "estado"], "properties": {
+        "idRecaudo": {"type": "integer"}, "idCredito": {"type": "integer"}, "monto": {"type": "number"}, "comprobante": {"type": "string"},
+        "estado": {"type": "string", "enum": ["PROPUESTO", "CONFIRMADO", "RECHAZADO"]},
+        "propuestoPor": {"type": "string"}, "fecha": {"type": "string"}, "motivo": {"type": "string"}}},
+    "CambioContacto": {"type": "object", "required": ["idCambio", "expira", "enviadoA"], "properties": {
+        "idCambio": {"type": "integer"}, "expira": {"type": "string"}, "enviadoA": {"type": "string"}}},
+    "SegundoFactor": {"type": "object", "required": ["idReto", "asercion"], "properties": {
+        "idReto": {"type": "string"}, "asercion": {"$ref": "#/components/schemas/Objeto"}}},
+})
+
 rutas = {}
 for m, r, t, s, roles, cuerpo, codigo, sd in E:
     op = {"tags": [t], "summary": s, "description": f"Roles: {roles}." + (f" Diagrama: {sd}." if sd else "")}
@@ -271,7 +294,7 @@ doc = {
 
 
 ROLES = ["ASESOR", "ANALISTA", "RIESGO", "COMITE", "OPERACIONES", "JEFE_AGENCIA", "CARTERA", "COBRANZA", "CUMPLIMIENTO", "ADMIN", "SOCIO"]
-ESTADOS = ["EN_PROCESO", "EN_COMITE", "APROBADA", "ACREDITANDO", "RECHAZADA", "BLOQUEADA", "DESEMBOLSADA", "DESISTIDA", "ANULADA"]
+ESTADOS = ["EN_PROCESO", "EN_COMITE", "APROBADA", "ACREDITANDO", "RECHAZADA", "BLOQUEADA", "DESEMBOLSADA", "DESISTIDA", "ANULADA", "SUSPENDIDA"]
 ESQUEMAS["Rol"] = {"type": "string", "enum": ROLES}
 ESQUEMAS["EstadoSolicitud"] = {"type": "string", "enum": ESTADOS}
 ESQUEMAS["Dictamen"] = {"type": "string", "enum": ["APROBADO", "SUJETO_VERIFICACION", "RECHAZADO"]}

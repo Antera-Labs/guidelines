@@ -1,3 +1,4 @@
+import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Rol } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
@@ -1116,16 +1117,40 @@ describe('expediente: contrato y pagaré', () => {
   });
 
   it('un crédito desembolsado sin documentos no se legaliza hasta cargarlos', async () => {
-    const p = await abrir('ADMIN', { ...firmada, idEtapa: 6, estado: 'DESEMBOLSADA' });
-    expect(p.boton('Legalizar el pagaré').disabled).toBe(true);
+    const sinDocumentos = { ...firmada, idEtapa: 6, estado: 'DESEMBOLSADA' };
+    const jefe = await abrir('JEFE_AGENCIA', sinDocumentos);
+    expect(jefe.boton('Legalizar el pagaré').disabled).toBe(true);
+    TestBed.resetTestingModule();
+    const p = await abrir('ANALISTA', sinDocumentos);
     await p.pulsar('Cargar documentos');
     expect(p.uno('#tipo-doc').textContent).toContain('Contrato de crédito');
   });
 
-  it('cargar un documento no borra lo escrito en la formalización', async () => {
-    const p = await abrir('ADMIN', aprobada, { 'POST /solicitudes/9/documentos': {} });
+  it('validar un documento no borra lo escrito en la formalización', async () => {
+    const documentos = [
+      {
+        idDocumento: 1,
+        tipo: 'CEDULA',
+        nombreArchivo: 'c.pdf',
+        estado: 'RECIBIDO',
+        cargadoPor: 'x',
+      },
+    ];
+    const REVISION = 'PUT /solicitudes/9/documentos/1/revision';
+    const p = await abrir('OPERACIONES', { ...aprobada, documentos }, { [REVISION]: [] });
     await p.llenar('tipoOp', 'NOVACION');
     await p.llenar('origen', 33);
+    await p.pulsar('Documentos');
+    await p.pulsar('Validar Cédula');
+    expect(p.veces(REVISION)).toBe(1);
+    expect(p.uno<HTMLInputElement>('[name="origen"]').value).toBe('33');
+  });
+
+  it('cargar un documento no borra lo escrito en las condiciones', async () => {
+    const POST = 'POST /solicitudes/9/documentos';
+    const p = await abrir('ANALISTA', aprobada, { [POST]: {} });
+    await p.pulsar('Ajustar condiciones');
+    await p.llenar('am', 4100);
     await p.pulsar('Documentos');
     const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
     const archivo = new File(['x'], 'contrato.pdf', { type: 'application/pdf' });
@@ -1133,7 +1158,8 @@ describe('expediente: contrato y pagaré', () => {
     campo.dispatchEvent(new Event('change'));
     p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
     await p.reposo();
-    expect(p.uno<HTMLInputElement>('[name="origen"]').value).toBe('33');
+    expect(p.veces(POST)).toBe(1);
+    expect(p.uno<HTMLInputElement>('#am').value).toBe('4100');
   });
 });
 

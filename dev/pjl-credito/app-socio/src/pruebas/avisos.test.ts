@@ -51,6 +51,18 @@ describe('avisos', () => {
     await app.ver('1 sin leer');
   });
 
+  it.each([
+    ['CONTACTO', 'Cambio de contacto'],
+    ['AUTORIZACION', 'Autorización de datos'],
+    ['PEDIDO', 'Pedido sobre tus datos'],
+  ])('el aviso %s se lee como «%s»', async (tipo, titulo) => {
+    const app = await App.abrir('/avisos', {
+      ...BASE,
+      'GET /movil/avisos': [{ ...AVISOS[1], tipo }],
+    });
+    await app.ver(titulo);
+  });
+
   it('la bandeja lista los avisos y los marca como leídos', async () => {
     const app = await App.abrir('/avisos', { ...BASE, 'PUT /movil/avisos/leidos': {} });
     await app.ver('Pago rechazado');

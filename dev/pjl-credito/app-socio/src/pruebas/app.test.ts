@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App, cerrarApps, fallo } from './soporte';
+import { firma, NUEVO, TEXTO } from './textos';
 
 const SESION = 'pjl.movil.sesion';
 const CEDULA = '1100000007'; // sintética: solo cumple el dígito verificador
@@ -104,9 +105,9 @@ describe('ingreso', () => {
     );
     await app.ver('Tu crédito, en tu teléfono');
     expect(location.pathname).toBe('/ingreso');
-    await app.llenar('Cédula', '11a0');
+    await app.llenar('Cédula', '110');
     await app.pulsar('Ingresar');
-    await app.ver('Tu usuario es tu cédula de 10 dígitos.');
+    await app.ver('Escribe tu cédula de 10 dígitos o tu usuario.');
     await app.llenar('Cédula', CEDULA);
     await app.pulsar('Ingresar');
     await app.ver('Escribe tu clave.');
@@ -506,6 +507,7 @@ describe('solicitar', () => {
     const app = await App.abrir('/solicitar', {
       'GET /info/productos': PRODUCTOS,
       'POST /info/simulacion': SIMULACION,
+      'GET /textos/AUTORIZACION': TEXTO,
       'POST /movil/solicitudes': fallo(409, 'Ya tienes una solicitud en curso.'),
     });
     await app.ver('¿Qué tipo de crédito necesitas?');
@@ -584,16 +586,17 @@ describe('solicitar', () => {
       ingresos: { principal: 600, conyuge: 100 },
       egresos: { alimentacion: 200 },
       ahorros: 50,
-      autorizacion: { acepta: true, actividadEconomica: 'Comerciante' },
+      autorizacion: { ...firma(), actividadEconomica: 'Comerciante' },
     });
   });
 
   /** Llena los tres primeros pasos y llega al de la autorización. */
-  const hastaAutorizacion = async (respuestaInicio: unknown) => {
+  const hastaAutorizacion = async (respuestaInicio: unknown, texto: unknown = TEXTO) => {
     const app = await App.abrir('/solicitar', {
       'GET /movil/inicio': respuestaInicio,
       'GET /info/productos': PRODUCTOS,
       'POST /info/simulacion': SIMULACION,
+      'GET /textos/AUTORIZACION': texto,
       'POST /movil/solicitudes': { idSolicitud: 9, numero: 'SC-9' },
       'GET /movil/solicitudes/9': fallo(404),
     });
@@ -642,6 +645,50 @@ describe('solicitar', () => {
     await app.pulsar('Firmar y enviar');
     await app.ver('Solicitud SC-9 creada.');
     expect(app.enviada('POST /movil/solicitudes').cuerpo.autorizacion.acepta).toBe(true);
+  });
+
+  it('muestra el texto del servidor y firma esa versión', async () => {
+    const app = await hastaAutorizacion(inicio());
+    await app.ver('Autorizo la consulta de prueba.');
+    expect(app.texto).toContain('Segundo párrafo de prueba.');
+    expect(app.texto).toContain('Versión 2026.2');
+    expect(app.uno<HTMLAnchorElement>('a[href="/privacidad"]').textContent).toContain(
+      'Aviso de privacidad',
+    );
+  });
+
+  it('sin el texto del servidor no se puede firmar', async () => {
+    const app = await hastaAutorizacion(inicio(), fallo(500));
+    await app.ver('No pudimos cargar el texto de la autorización.');
+    expect(app.texto).not.toContain('Leí y autorizo');
+    expect(app.uno<HTMLButtonElement>('button[type=submit]').disabled).toBe(true);
+    app.respuestas['GET /textos/AUTORIZACION'] = TEXTO;
+    await app.pulsar('Reintentar');
+    await app.ver('Leí y autorizo');
+    expect(app.uno<HTMLButtonElement>('button[type=submit]').disabled).toBe(false);
+  });
+
+  it('si el texto cambió, muestra el nuevo y pide leerlo y firmar otra vez', async () => {
+    const app = await hastaAutorizacion(inicio());
+    app.respuestas['POST /movil/solicitudes'] = fallo(
+      409,
+      'El texto cambió.',
+      'TEXTO_DESACTUALIZADO',
+    );
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Declaro bajo juramento');
+    app.respuestas['GET /textos/AUTORIZACION'] = NUEVO;
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Texto más reciente.');
+    await app.ver('El texto de la autorización cambió. Léelo y firma de nuevo.');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('necesitamos tu autorización'); // la firma anterior no vale para el texto nuevo
+    expect(app.veces('POST /movil/solicitudes')).toBe(1);
+    app.respuestas['POST /movil/solicitudes'] = { idSolicitud: 9, numero: 'SC-9' };
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Firmar y enviar');
+    await app.ver('Solicitud SC-9 creada.');
+    expect(app.enviada('POST /movil/solicitudes').cuerpo.autorizacion).toMatchObject(firma(NUEVO));
   });
 
   it('si no se puede consultar la autorización, pide la firma', async () => {
@@ -703,6 +750,63 @@ describe('seguimiento de la solicitud', () => {
     await app.ver('Tu solicitud está en revisión');
     expect(app.uno('.arco').textContent).toContain('En revisión');
     expect(app.texto).not.toMatch(/Cerrada|No aprobada/);
+  });
+
+  it('una solicitud suspendida explica la pausa y se retoma al firmar de nuevo', async () => {
+    const FIRMAR = 'POST /movil/consentimientos';
+    const app = await abrir(
+      { estado: 'SUSPENDIDA', idEtapa: 4, idSubetapa: '4.2' },
+      { 'GET /textos/AUTORIZACION': TEXTO, [FIRMAR]: fallo(500) },
+    );
+    await app.ver('Tu solicitud está en pausa');
+    expect(app.uno('.arco').textContent).toContain('En pausa');
+    expect(app.texto).not.toMatch(/rechazada|No aprobada|Cerrada/i);
+    await app.ver('Autorizo la consulta de prueba.');
+    await app.pulsar('Firmar de nuevo');
+    await app.ver('Marca que leíste y autorizas');
+    expect(app.veces(FIRMAR)).toBe(0);
+    await app.pulsar('Leí y autorizo');
+    await app.pulsar('Firmar de nuevo');
+    await app.ver('El servidor respondió 500.');
+    app.respuestas[FIRMAR] = {};
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({ estado: 'EN_COMITE' });
+    await app.pulsar('Firmar de nuevo');
+    await app.ver('En revisión del comité');
+    expect(app.enviada(FIRMAR).cuerpo).toEqual(firma());
+  });
+
+  it('un rechazo informa el derecho a la revisión y permite pedirla', async () => {
+    const PEDIR = 'POST /movil/pedidos';
+    const pedido = {
+      idPedido: 1,
+      tipo: 'IMPUGNACION',
+      idSolicitud: 9,
+      estado: 'RECIBIDO',
+      fechaPedido: '2026-12-01',
+      fechaLimite: '2026-12-16',
+    };
+    const app = await abrir(
+      { estado: 'RECHAZADA' },
+      { 'GET /movil/pedidos': [{ ...pedido, idSolicitud: 8 }], [PEDIR]: fallo(500) },
+    );
+    await app.ver('Tienes derecho a que una persona revise esta decisión');
+    await app.pulsar('Pedir revisión');
+    await app.pulsar('Enviar pedido');
+    await app.ver('Cuéntanos por qué no estás de acuerdo.');
+    expect(app.veces(PEDIR)).toBe(0);
+    await app.llenar('no estás de acuerdo', ' Mis ingresos cambiaron. ');
+    await app.pulsar('Enviar pedido');
+    await app.ver('El servidor respondió 500.');
+    app.respuestas[PEDIR] = pedido;
+    app.respuestas['GET /movil/pedidos'] = [pedido];
+    await app.pulsar('Enviar pedido');
+    await app.ver('Te responderemos hasta el 16 dic 2026');
+    expect(app.texto).not.toContain('Pedir revisión');
+    expect(app.enviada(PEDIR).cuerpo).toEqual({
+      tipo: 'IMPUGNACION',
+      idSolicitud: 9,
+      motivo: 'Mis ingresos cambiaron.',
+    });
   });
 
   it('verifica la identidad y avisa si no se pudo', async () => {
@@ -1098,6 +1202,34 @@ describe('perfil', () => {
       ],
     });
     await app.ver(`Versión 2026.1 · ${texto}`);
+  });
+
+  it('una autorización reemplazada no se revoca; sin una vigente se puede firmar otra', async () => {
+    const anterior = { ...AUTORIZACION, revocado: false, reemplazado: true };
+    const app = await App.abrir('/perfil', {
+      'GET /movil/consentimientos': [anterior],
+      'GET /textos/AUTORIZACION': TEXTO,
+      'POST /movil/consentimientos': {},
+    });
+    await app.ver('Reemplazada por una más reciente');
+    expect(app.raiz.querySelector('.lista .btn-peligro')).toBeNull();
+    await app.pulsar('Leí y autorizo');
+    app.respuestas['GET /movil/consentimientos'] = [
+      { ...AUTORIZACION, idConsentimiento: 4, versionTexto: '2026.2', revocado: false },
+      anterior,
+    ];
+    await app.pulsar('Firmar autorización');
+    await app.ver('Versión 2026.2 · verificada con tus credenciales');
+    expect(app.enviada('POST /movil/consentimientos').cuerpo).toEqual(firma());
+    expect(app.texto).not.toContain('Leí y autorizo');
+  });
+
+  it('al revocar avisa que las solicitudes en curso quedan en pausa', async () => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/consentimientos': [{ ...AUTORIZACION, revocado: false }],
+    });
+    await app.pulsar('Revocar');
+    await app.ver('Tus solicitudes en curso quedarán en pausa');
   });
 
   it('sin autorizaciones lo dice', async () => {

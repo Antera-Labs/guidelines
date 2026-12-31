@@ -11,7 +11,9 @@ import {
   type Cuenta,
   type Inicio,
 } from '../api';
+import { conSegundoFactor, ErrorSegundoFactor, exigeSegundoFactor } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
+import { ErrorOperacion } from '../componentes/ErrorOperacion';
 import { dinero, fecha, fechaHora, pct, ultimos4 } from '../formato';
 import { guardarPendiente, leerPendiente, olvidarPendiente } from '../pagoPendiente';
 
@@ -88,19 +90,26 @@ export function PagarCuota({
         ? { clave: propio?.clave ?? crypto.randomUUID(), monto: abierto.monto }
         : (propio ?? { clave: crypto.randomUUID(), monto: sugerido });
       if (!abierto) guardarPendiente(credito.idCredito, envio);
-      return api<{ referencia: string; monto: number }>(
-        `/movil/creditos/${credito.idCredito}/pagos`,
-        {
-          cuerpo: { monto: envio.monto, ...(abierto && { soloConfirmar: true }) },
-          cabeceras: { 'Idempotency-Key': envio.clave },
-        },
+      return conSegundoFactor(
+        { operacion: 'PAGO', referencia: credito.idCredito, monto: envio.monto },
+        (segundoFactor) =>
+          api<{ referencia: string; monto: number }>(`/movil/creditos/${credito.idCredito}/pagos`, {
+            cuerpo: {
+              monto: envio.monto,
+              ...(abierto && { soloConfirmar: true }),
+              ...(segundoFactor && { segundoFactor }),
+            },
+            cabeceras: { 'Idempotency-Key': envio.clave },
+          }),
       );
     },
     onError: (e) => {
       // Solo estos aseguran que la clave guardada no tiene un cobro pendiente; con otro error el pago pudo haberse hecho
       if (
-        e instanceof ErrorApi &&
-        (e.estado === 422 || e.codigo === 'PAGO_POR_CONFIRMAR' || e.codigo === 'PAGO_RESUELTO')
+        e instanceof ErrorSegundoFactor ||
+        exigeSegundoFactor(e) ||
+        (e instanceof ErrorApi &&
+          (e.estado === 422 || e.codigo === 'PAGO_POR_CONFIRMAR' || e.codigo === 'PAGO_RESUELTO'))
       )
         olvidarPendiente(credito.idCredito);
       void detalle.refetch();
@@ -179,7 +188,7 @@ export function PagarCuota({
               Tu saldo no alcanza. Deposita en tu cuenta o paga en ventanilla.
             </p>
           )}
-          {pago.isError && <ErrorCaja texto={mensaje(pago.error)} />}
+          {pago.isError && <ErrorOperacion error={pago.error} />}
           {pendiente && (
             <p className="texto-alerta">
               No sabemos si tu último pago se completó. Confírmalo aquí: si ya se cobró, no se cobra

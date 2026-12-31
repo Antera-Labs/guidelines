@@ -4,6 +4,8 @@ import {
   LEE_CARTERA,
   LEE_CONCILIACION,
   LEE_EXPEDIENTE,
+  LEE_PEDIDOS,
+  LEE_RECAUDOS,
   Sesion,
   requiereRol,
   requiereSesion,
@@ -76,7 +78,7 @@ export const routes: Routes = [
       {
         path: 'solicitudes/nueva',
         title: 'Nueva solicitud · LorenteScore',
-        canActivate: [requiereRol('ASESOR', 'ANALISTA')],
+        canActivate: [soloRol('ASESOR', 'ANALISTA')],
         loadComponent: () => import('./paginas/nueva-solicitud').then((m) => m.NuevaSolicitud),
       },
       {
@@ -84,6 +86,12 @@ export const routes: Routes = [
         title: 'Expediente · LorenteScore',
         canActivate: [requiereRol(...LEE_EXPEDIENTE)],
         loadComponent: () => import('./paginas/expediente').then((m) => m.Expediente),
+      },
+      {
+        path: 'pedidos-titular',
+        title: 'Pedidos del titular · LorenteScore',
+        canActivate: [soloRol('ASESOR', ...LEE_PEDIDOS)],
+        loadComponent: () => import('./paginas/pedidos').then((m) => m.Pedidos),
       },
       {
         path: 'cartera',
@@ -96,6 +104,12 @@ export const routes: Routes = [
         title: 'Crédito · LorenteScore',
         canActivate: [requiereRol(...LEE_CARTERA)],
         loadComponent: () => import('./paginas/credito').then((m) => m.Credito),
+      },
+      {
+        path: 'recaudos',
+        title: 'Recaudos · LorenteScore',
+        canActivate: [soloRol(...LEE_RECAUDOS)],
+        loadComponent: () => import('./paginas/recaudos').then((m) => m.Recaudos),
       },
       {
         path: 'visitas',

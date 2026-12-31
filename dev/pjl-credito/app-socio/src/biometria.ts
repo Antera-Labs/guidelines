@@ -5,7 +5,8 @@
  * iOS (Face ID / Touch ID), Android (BiometricPrompt / FIDO2), Huawei (HMS / FIDO2)
  * y Poco/Xiaomi (HyperOS / MIUI). Cero plantillas biométricas salen del teléfono (Art. 25 LOPDP).
  */
-import { api, type Usuario } from './api';
+import { api, ErrorApi, type Usuario } from './api';
+import type { SegundoFactor } from './contratos';
 
 interface OpcionesRegistroResp {
   challenge: string;
@@ -175,6 +176,68 @@ export async function verificarBiometriaLopdp(
   return api('/auth/biometria/verificar/validar', {
     cuerpo: { ...asercion, proposito: 'CONSENTIMIENTO_LOPDP', idConsentimiento },
   });
+}
+
+/** No se obtuvo el segundo factor: la operación no se hizo. Con `activar`, el socio aún no tiene huella o rostro. */
+export class ErrorSegundoFactor extends Error {
+  constructor(
+    mensaje: string,
+    readonly activar = false,
+  ) {
+    super(mensaje);
+  }
+}
+export interface Transaccion {
+  operacion: 'PAGO' | 'ACEPTACION';
+  /** Id del crédito o de la solicitud. */
+  referencia: number;
+  monto: number;
+}
+export const exigeSegundoFactor = (e: unknown) =>
+  e instanceof ErrorApi && e.codigo === 'SEGUNDO_FACTOR_REQUERIDO';
+
+/**
+ * Envía una operación y, solo si el servidor exige el segundo factor, pide la huella o el rostro y la envía otra vez.
+ * El servidor liga la lectura a esta operación, su referencia y su monto.
+ */
+export async function conSegundoFactor<T>(
+  transaccion: Transaccion,
+  enviar: (segundoFactor?: SegundoFactor) => Promise<T>,
+): Promise<T> {
+  try {
+    return await enviar();
+  } catch (e) {
+    if (!exigeSegundoFactor(e)) throw e;
+  }
+  return enviar(await pedirSegundoFactor(transaccion));
+}
+
+async function pedirSegundoFactor(t: Transaccion): Promise<SegundoFactor> {
+  const pago = t.operacion === 'PAGO';
+  const nada = pago ? 'No hicimos ningún cobro.' : 'No registramos tu respuesta.';
+  const otra = pago ? 'También puedes pagar en una agencia.' : 'También puedes ir a tu agencia.';
+  if (!(await soportaBiometria()))
+    throw new ErrorSegundoFactor(
+      `${nada} Este dispositivo no tiene huella o rostro para confirmar. Usa el teléfono donde los activaste. ${otra}`,
+    );
+  const sinActivar = () =>
+    new ErrorSegundoFactor(
+      `${nada} Para confirmar necesitas tu huella o rostro. Activa tu huella o rostro en Perfil y vuelve a intentar. ${otra}`,
+      true,
+    );
+  try {
+    const { idReto, opciones } = await api<{ idReto: string; opciones: OpcionesVerifResp }>(
+      '/auth/biometria/transaccion/opciones',
+      { cuerpo: t },
+    );
+    if (!opciones.allowCredentials.length) throw sinActivar();
+    return { idReto, asercion: await pedirAsercion(opciones, `${nada} Intenta de nuevo. ${otra}`) };
+  } catch (e) {
+    if (e instanceof ErrorSegundoFactor) throw e;
+    if (exigeSegundoFactor(e)) throw sinActivar();
+    const motivo = e instanceof Error ? e.message : 'No pudimos confirmar que eres tú.';
+    throw new ErrorSegundoFactor(motivo.includes(nada) ? motivo : `${motivo} ${nada}`);
+  }
 }
 
 async function pedirAsercion(ops: OpcionesVerifResp, alternativa: string) {

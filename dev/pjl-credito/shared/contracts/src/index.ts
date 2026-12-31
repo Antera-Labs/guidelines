@@ -145,8 +145,51 @@ export interface Gestion {
   montoCompromiso?: number;
   observacion?: string;
 }
+export interface TextoLegal {
+  tipo: "AUTORIZACION" | "AVISO";
+  version: string;
+  contenido: string;
+  huella: string;
+  publicado: string;
+}
+export type TipoPedido = "ACCESO" | "RECTIFICACION" | "ELIMINACION" | "OPOSICION" | "PORTABILIDAD" | "IMPUGNACION";
+export interface PedidoTitular {
+  idPedido: number;
+  tipo: TipoPedido;
+  idSolicitud?: number;
+  motivo?: string;
+  estado: "RECIBIDO" | "RESUELTO";
+  fechaPedido: string;
+  fechaLimite: string;
+  canal?: string;
+  resultado?: "ACEPTADO" | "NEGADO";
+  respuesta?: string;
+  fechaRespuesta?: string;
+  socio?: string;
+  agencia?: string;
+  diasRestantes?: number;
+}
+export interface Recaudo {
+  idRecaudo: number;
+  idCredito: number;
+  monto: number;
+  comprobante: string;
+  estado: "PROPUESTO" | "CONFIRMADO" | "RECHAZADO";
+  propuestoPor?: string;
+  fecha?: string;
+  motivo?: string;
+}
+export interface CambioContacto {
+  idCambio: number;
+  expira: string;
+  enviadoA: string;
+}
+export interface SegundoFactor {
+  idReto: string;
+  asercion: Objeto;
+}
 export type Rol = "ASESOR" | "ANALISTA" | "RIESGO" | "COMITE" | "OPERACIONES" | "JEFE_AGENCIA" | "CARTERA" | "COBRANZA" | "CUMPLIMIENTO" | "ADMIN" | "SOCIO";
-export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "ACREDITANDO" | "RECHAZADA" | "BLOQUEADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA";
+export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "ACREDITANDO" | "RECHAZADA" | "BLOQUEADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA" | "SUSPENDIDA";
 export type Dictamen = "APROBADO" | "SUJETO_VERIFICACION" | "RECHAZADO";
 export type RolPersonal = Exclude<Rol, "SOCIO">;
 

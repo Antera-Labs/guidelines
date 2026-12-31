@@ -35,6 +35,7 @@ export const ESTADOS: Record<string, { texto: string; clase: string }> = {
   ACREDITANDO: { texto: 'Acreditando', clase: 'aviso' },
   RECHAZADA: { texto: 'Rechazada', clase: 'peligro' },
   BLOQUEADA: { texto: 'Bloqueada · Cumplimiento', clase: 'peligro' },
+  SUSPENDIDA: { texto: 'En pausa · sin autorización', clase: 'aviso' },
   DESEMBOLSADA: { texto: 'Desembolsada', clase: 'neutro' },
   DESISTIDA: { texto: 'Desistida', clase: 'neutro' },
   ANULADA: { texto: 'Anulada', clase: 'neutro' },

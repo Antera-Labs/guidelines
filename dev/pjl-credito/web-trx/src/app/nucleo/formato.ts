@@ -86,6 +86,11 @@ const ETIQUETAS: Record<string, string> = {
   LOTE: 'Lote',
   DEPARTAMENTO: 'Departamento',
   AGENCIA: 'Agencia',
+  ACCESO: 'Acceso a sus datos',
+  RECTIFICACION: 'Rectificación',
+  ELIMINACION: 'Eliminación de datos',
+  OPOSICION: 'Oposición',
+  IMPUGNACION: 'Revisión de un rechazo',
 };
 
 export function etiqueta(valor: string | null | undefined): string {

@@ -74,7 +74,9 @@ export function Inicio() {
                 <span className="cta-claro">
                   {activa.estado === 'APROBADA' && activa.idSubetapa === '5.1'
                     ? 'Revisa y acepta tu oferta'
-                    : 'Ver en qué va'}{' '}
+                    : activa.estado === 'SUSPENDIDA'
+                      ? 'Firma para retomarla'
+                      : 'Ver en qué va'}{' '}
                   <ChevronRight size={18} aria-hidden />
                 </span>
               </div>

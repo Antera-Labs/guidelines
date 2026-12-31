@@ -282,6 +282,14 @@ legend.etiqueta {
   flex-direction: column;
   gap: 18px;
 }
+.texto-legal {
+  white-space: pre-line;
+  max-height: 260px;
+  overflow: auto;
+  font-size: var(--t-13);
+  color: var(--tinta-700);
+  max-width: 80ch;
+}
 .lopdp-ok {
   color: var(--ok-700);
   font-weight: 600;
