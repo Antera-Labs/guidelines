@@ -397,6 +397,58 @@ describe('crédito', () => {
     expect(nueva.enviada(PAGO).idempotencia).not.toBe(rechazada);
   });
 
+  it('un cobro por confirmar en el servidor se repite por su monto, aunque la app no tenga la clave', async () => {
+    const PAGO = 'POST /movil/creditos/5/pagos';
+    const cuota = { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 90 };
+    const abierto = { monto: 112, estado: 'POR_CONFIRMAR' };
+    const con = (pagoPorConfirmar: unknown) => detalle({ tabla: [cuota], pagoPorConfirmar });
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': con(null),
+      [PAGO]: fallo(409, 'Tienes un pago de $112.00 por confirmar.', 'PAGO_POR_CONFIRMAR'),
+    });
+    await app.pulsar('Pagar cuota');
+    await app.ver('Pagar $90.00');
+    app.respuestas['GET /movil/creditos/5'] = con(abierto); // otra pestaña pagó mientras tanto
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Confirmar pago de $112.00');
+
+    // Cobrado y sin registrar: sigue pendiente. No se guarda como pago propio
+    app.respuestas[PAGO] = fallo(409, 'Falta registrar tu pago.', 'PENDIENTE_REGISTRO');
+    await app.pulsar('Confirmar pago de $112.00');
+    await app.ver('Falta registrar tu pago.');
+    expect(app.enviada(PAGO).cuerpo).toEqual({ monto: 112, soloConfirmar: true });
+    await app.ver('Confirmar pago de $112.00');
+
+    // Se resolvió por otro lado: la app vuelve a la cuota y no repite el cobro
+    app.respuestas['GET /movil/creditos/5'] = con(null);
+    app.respuestas[PAGO] = fallo(409, 'Ese pago ya no está por confirmar.', 'PAGO_RESUELTO');
+    await app.pulsar('Confirmar pago de $112.00');
+    await app.ver('Pagar $90.00');
+    app.respuestas[PAGO] = { monto: 90, referencia: 'APP-2' };
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Comprobante APP-2');
+    expect(app.enviada(PAGO).cuerpo).toEqual({ monto: 90 });
+  });
+
+  it('un pago propio cobrado y sin registrar conserva su clave', async () => {
+    const PAGO = 'POST /movil/creditos/5/pagos';
+    const cuota = { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 90 };
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': detalle({ tabla: [cuota] }),
+      [PAGO]: fallo(409, 'Falta registrar tu pago.', 'PENDIENTE_REGISTRO'),
+    });
+    await app.pulsar('Pagar cuota');
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Falta registrar tu pago.');
+    const { idempotencia } = app.enviada(PAGO);
+    app.respuestas[PAGO] = { monto: 90, referencia: 'APP-3' };
+    await app.pulsar('Confirmar pago de $90.00');
+    await app.ver('Comprobante APP-3');
+    expect(app.enviada(PAGO).idempotencia).toBe(idempotencia);
+  });
+
   it('un crédito cancelado no se paga; uno ajeno muestra el error', async () => {
     const app = await App.abrir('/creditos/5', {
       'GET /movil/inicio': inicio(),

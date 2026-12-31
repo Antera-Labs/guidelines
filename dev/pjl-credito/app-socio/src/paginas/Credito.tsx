@@ -25,7 +25,13 @@ interface Pago {
   canal: string;
   referencia: string;
 }
-type Detalle = TCredito & { tabla: Cuota[]; pagos: Pago[]; totalAdeudado: number };
+type Detalle = TCredito & {
+  tabla: Cuota[];
+  pagos: Pago[];
+  totalAdeudado: number;
+  /** Cobro pedido al core que falta registrar: se termina antes de hacer otro. */
+  pagoPorConfirmar?: { monto: number; estado: string } | null;
+};
 
 export function PagarCuota({
   credito,
@@ -51,31 +57,42 @@ export function PagarCuota({
   const sugerido = vencidas.length
     ? vencidas.reduce((a, q) => a + q.pendiente, 0)
     : (cuota?.pendiente ?? credito.cuotaMensual);
+  const abierto = detalle.data?.pagoPorConfirmar;
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
   const pago = useMutation({
     mutationFn: () => {
-      const envio = leerPendiente(credito.idCredito) ?? {
-        clave: crypto.randomUUID(),
-        monto: Math.round(sugerido * 100) / 100,
-      };
-      guardarPendiente(credito.idCredito, envio);
+      const propio = leerPendiente(credito.idCredito);
+      // El cobro abierto en el servidor manda. Puede ser de otra pestaña: se confirma sin guardarlo como propio
+      const envio = abierto
+        ? { clave: propio?.clave ?? crypto.randomUUID(), monto: abierto.monto }
+        : (propio ?? { clave: crypto.randomUUID(), monto: Math.round(sugerido * 100) / 100 });
+      if (!abierto) guardarPendiente(credito.idCredito, envio);
       return api<{ referencia: string; monto: number }>(
         `/movil/creditos/${credito.idCredito}/pagos`,
-        { cuerpo: { monto: envio.monto }, cabeceras: { 'Idempotency-Key': envio.clave } },
+        {
+          cuerpo: { monto: envio.monto, ...(abierto && { soloConfirmar: true }) },
+          cabeceras: { 'Idempotency-Key': envio.clave },
+        },
       );
     },
     onError: (e) => {
-      // Solo un 422 asegura que no se cobró; con cualquier otro error el pago pudo haberse hecho
-      if (e instanceof ErrorApi && e.estado === 422) olvidarPendiente(credito.idCredito);
+      // Solo estos aseguran que la clave guardada no tiene un cobro pendiente; con otro error el pago pudo haberse hecho
+      if (
+        e instanceof ErrorApi &&
+        (e.estado === 422 || e.codigo === 'PAGO_POR_CONFIRMAR' || e.codigo === 'PAGO_RESUELTO')
+      )
+        olvidarPendiente(credito.idCredito);
+      void detalle.refetch();
     },
     onSuccess: (r) => {
       olvidarPendiente(credito.idCredito);
       setListo(r);
+      void detalle.refetch();
       alPagar();
       aviso('Pago registrado. Gracias por pagar a tiempo.');
     },
   });
-  const pendiente = pago.isPending ? null : leerPendiente(credito.idCredito);
+  const pendiente = pago.isPending ? null : (abierto ?? leerPendiente(credito.idCredito));
   const total = pendiente?.monto ?? sugerido;
   // Un pago por confirmar pudo haberse cobrado ya: el saldo no impide repetirlo
   const insuficiente = !pendiente && cuenta.saldo < sugerido;

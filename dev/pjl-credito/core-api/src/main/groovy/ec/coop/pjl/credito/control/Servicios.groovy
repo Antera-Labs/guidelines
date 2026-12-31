@@ -27,7 +27,6 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
@@ -104,10 +103,11 @@ class CarteraServicio {
      * sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}).
      *
      * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya registrado
-     * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro: el mismo monto
-     * retoma ese, aunque la app haya perdido la clave, y uno distinto responde 409.
+     * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
+     * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
      */
-    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null) {
+    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
+              boolean soloConfirmar = false) {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
@@ -120,9 +120,16 @@ class CarteraServicio {
         String referencia = referenciaApp(idCredito, monto, clave)
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return previo
-        String cuenta = cuentaAhorros(cr.idSocio as Long)
-        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta) }
+        // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
+        String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
+        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, paso)
+    }
+
+    /** Débito pedido al core que falta registrar, para que la app muestre y repita ese monto; null si no hay. */
+    Map pagoPorConfirmar(Long idCredito) {
+        Map d = operaciones.debitoAbierto(idCredito)
+        d ? [monto: d.monto, estado: d.estado] : null
     }
 
     private Map pagoRegistrado(Long idCredito, String referencia, BigDecimal monto) {
@@ -138,19 +145,24 @@ class CarteraServicio {
     }
 
     /** Paso 1: con el crédito bloqueado, comprueba que el pago se podrá registrar y deja pedido el débito. */
-    private Map prepararDebito(Long idCredito, BigDecimal monto, String referencia, String cuenta) {
+    private Map prepararDebito(Long idCredito, BigDecimal monto, String referencia, String cuenta, boolean soloConfirmar) {
         repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return [registrado: previo]
         Map abierto = operaciones.debitoAbierto(idCredito)
+        String clave = "DEB-${referencia}"
         if (abierto) {
-            if ((abierto.monto as BigDecimal).compareTo(monto) != 0) {
-                throw ErrorNegocio.conflicto("Tienes un pago de \$${(abierto.monto as BigDecimal).setScale(2)} por confirmar en este crédito. Repítelo con ese monto para completarlo antes de hacer otro.".toString())
-            }
-            return operaciones.retomar(abierto)
+            BigDecimal pedido = abierto.monto as BigDecimal
+            if (abierto.claveIdempotencia == clave || (soloConfirmar && pedido.compareTo(monto) == 0)) return operaciones.retomar(abierto)
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'PAGO_POR_CONFIRMAR',
+                    "Tienes un pago de \$${pedido.setScale(2)} por confirmar en este crédito. Confírmalo antes de hacer otro.".toString())
         }
+        if (soloConfirmar) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'PAGO_RESUELTO', 'Ese pago ya no está por confirmar. Revisa tus pagos antes de hacer otro.')
+        }
+        if (!cuenta) throw ErrorNegocio.conflicto('El estado de tu pago cambió. Revisa tus pagos e intenta de nuevo.')
         bd.llamar('pkg_credito.validar_pago', [idCredito, monto, referencia])
-        operaciones.abrir("DEB-${referencia}".toString(), OperacionCoreServicio.DEBITO, [id_credito: idCredito], cuenta, monto, LocalDateTime.now())
+        operaciones.abrir(clave, OperacionCoreServicio.DEBITO, [id_credito: idCredito], cuenta, monto, operaciones.ahora())
     }
 
     /** Pasos 2 y 3. PKG_CREDITO reserva lo debitado, así que otro pago no puede impedir que este se registre. */
@@ -166,8 +178,8 @@ class CarteraServicio {
                 pago
             }
         } catch (Exception e) {
-            operaciones.porConfirmar(intento, "Debitado en el core; falta registrar el pago: ${e.message}")
-            throw e
+            throw operaciones.pendienteDeRegistro(intento,
+                    'Tu pago se cobró, pero falta registrarlo. Confírmalo de nuevo en unos minutos: no se cobra otra vez.', e)
         }
     }
 

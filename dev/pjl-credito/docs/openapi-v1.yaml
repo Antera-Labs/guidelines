@@ -1402,7 +1402,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Desistida, no aprobada o desembolso duplicado"
+          description: "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"
           content:
             "application/problem+json":
               schema:
@@ -2572,7 +2572,7 @@ paths:
     get:
       tags:
         - "Canal móvil (socio)"
-      summary: "Crédito del socio"
+      summary: "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -2635,7 +2635,7 @@ paths:
         content:
           "application/json":
             schema:
-              "$ref": "#/components/schemas/Pago"
+              "$ref": "#/components/schemas/PagoMovil"
       responses:
         "200":
           description: "Correcto"
@@ -2656,7 +2656,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Otro pago del crédito está en curso: se repite con la misma clave"
+          description: "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)"
           content:
             "application/problem+json":
               schema:
@@ -3048,6 +3048,14 @@ components:
       properties:
         monto:
           type: "number"
+    PagoMovil:
+      type: "object"
+      properties:
+        monto:
+          type: "number"
+        soloConfirmar:
+          type: "boolean"
+          description: "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"
     AceptacionOferta:
       type: "object"
       required:

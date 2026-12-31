@@ -176,12 +176,13 @@ class MovilController {
         Map d = cartera.detalle(id)
         if ((d.idSocio as Long) != socio()) throw ErrorNegocio.noEncontrado('El crédito')
         d.remove('gestiones'); d.remove('alertas')
-        d
+        d + [pagoPorConfirmar: cartera.pagoPorConfirmar(id)]
     }
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio(), clave)
+        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio(), clave,
+                p.soloConfirmar == true)
     }
 
     @GetMapping('/consentimientos')

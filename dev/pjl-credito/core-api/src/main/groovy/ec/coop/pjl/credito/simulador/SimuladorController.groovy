@@ -97,7 +97,7 @@ class SimuladorController {
     @PutMapping('/core/fallas')
     synchronized Map marcarFalla(@RequestBody Map f) {
         falla = f.modo in ['LENTA', 'VACIA', 'REDIRIGIDA', 'HTML', 'OTRA_CUENTA', 'RECHAZO'] ?
-                [modo: f.modo, veces: (f.veces ?: 1) as int, ms: Math.min((f.ms ?: 7000) as long, 30000L)] : [:]
+                [modo: f.modo, veces: (f.veces ?: 1) as int, ms: Math.max(0L, Math.min((f.ms ?: 7000) as long, 30000L))] : [:]
         log.warn('Simulador UAT: falla del core fijada en {}', falla)
         falla
     }

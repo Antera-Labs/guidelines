@@ -33,8 +33,8 @@ EXTRA = {
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
-    ("post", "/desembolsos"): {"409": "Desistida, no aprobada o desembolso duplicado"},
-    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso: se repite con la misma clave",
+    ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
+    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
 # Cabeceras propias de una operación
@@ -123,8 +123,8 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
     ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
-    ("get", "/movil/creditos/{id}", "Crédito del socio", None, "200"),
-    ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "Pago", "200"),
+    ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
+    ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
     ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
     ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
@@ -175,6 +175,8 @@ ESQUEMAS = {
         "montoEsperado": {"type": "number"}}},
     "Desembolso": {"type": "object", "required": ["idSolicitud"], "properties": {"idSolicitud": {"type": "integer"}}},
     "Pago": {"type": "object", "properties": {"monto": {"type": "number"}}},
+    "PagoMovil": {"type": "object", "properties": {"monto": {"type": "number"}, "soloConfirmar": {
+        "type": "boolean", "description": "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"}}},
     "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},
     "Asignacion": {"type": "object", "required": ["idCredito"], "properties": {
         "idCredito": {"type": "integer"}, "idGestor": {"type": "integer"}, "idAlerta": {"type": "integer"},
