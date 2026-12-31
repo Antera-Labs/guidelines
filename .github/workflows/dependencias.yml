@@ -1,0 +1,48 @@
+name: Dependencias
+
+# Vulnerabilidades críticas o altas con corrección disponible en todo lo que
+# declara dev/pjl-credito. ci-cd.yml lo llama en cada PR y push (entra en
+# ci-ok); el cron revisa además lo ya fusionado en main y staging, donde
+# aparecen avisos publicados después. Se apunta a la carpeta del producto
+# porque Trivy, desde la raíz, omite dev/.
+
+on:
+  workflow_call:
+  schedule:
+    # Lunes 06:00 UTC (01:00 en Ecuador).
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: "Trivy ${{ matrix.rama }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        rama: ${{ fromJSON(github.event_name == 'schedule' && '["main","staging"]' || '[""]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ matrix.rama }}
+          persist-credentials: false
+
+      - name: Escanear las dependencias
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_FILE_PATTERNS: 'pip:(requirements.*|cobertura-python)\.lock'
+          # Las de desarrollo no llegan a producción: se revisan en el semanal.
+          TRIVY_INCLUDE_DEV_DEPS: ${{ github.event_name == 'schedule' }}
+        with:
+          scan-type: fs
+          scan-ref: dev/pjl-credito
+          scanners: vuln
+          severity: CRITICAL,HIGH
+          # Sin corrección publicada no hay nada que actualizar: no bloquea.
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table

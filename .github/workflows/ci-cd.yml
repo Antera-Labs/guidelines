@@ -567,11 +567,17 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: never
 
+  # Trivy sobre todo el producto: también Gradle y los locks de Python, que la
+  # revisión de dependencias no cubre.
+  dependencias:
+    name: "2 · Dependencias"
+    uses: ./.github/workflows/dependencias.yml
+
   # Check requerido: falla si algún job falló o se canceló. Los omitidos
   # (proyecto sin cambios) cuentan como OK.
   ci-ok:
     if: always()
-    needs: [detect, ui, servicio, python, producto, integracion, pipeline, seguridad]
+    needs: [detect, ui, servicio, python, producto, integracion, pipeline, seguridad, dependencias]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
