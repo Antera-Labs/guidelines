@@ -9,8 +9,14 @@
 # Uso: cp .env.example .env, completar .env y luego:  docker compose up -d
 name: pjl-credito
 
+# Rotación de los logs de cada contenedor: sin ella crecen hasta llenar el disco
+x-registros: &registros
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   core-api:
+    logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-core-api:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     environment:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:?Falta SPRING_PROFILES_ACTIVE}
@@ -19,6 +25,8 @@ services:
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:?Falta PJL_JWT_CLAVE_PRIVADA (RSA PKCS#8, 2048 bits o más)}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:?Falta PJL_JWT_CLAVE_PUBLICA (RSA X.509)}
+      PJL_JWT_MINUTOS: ${PJL_JWT_MINUTOS:-15}
+      PJL_JWT_MAXIMO_HORAS: ${PJL_JWT_MAXIMO_HORAS:-8}
       # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
       PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
       PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}
@@ -63,12 +71,14 @@ services:
   # El modelo entrenado con la cartera de la cooperativa no viene en la imagen ni en el
   # release: se monta desde PJL_MODELO_DIR. Sin él, usa el modelo base de la imagen.
   scoring-ml:
+    logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-scoring-ml:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     volumes:
       - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
     restart: unless-stopped
 
   web-trx:
+    logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     # nginx sin root escucha en 8080 dentro del contenedor
     ports: ["8081:8080"]
@@ -77,6 +87,7 @@ services:
     restart: unless-stopped
 
   app-socio:
+    logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     ports: ["8082:8080"]
     networks: { default: { ipv4_address: 172.29.20.13 } }

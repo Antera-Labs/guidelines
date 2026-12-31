@@ -55,7 +55,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, revocar_autorizaciones, subir_documentos  # noqa: E402
+from flujo_sad import (PDF, RESULTADOS, Api, codigo_dactilar, comprobar, evaluar, formulario, revisar_documentos,  # noqa: E402
+                       revocar_autorizaciones, subir_documentos)
 
 OMITIDAS: list[str] = []
 # Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
@@ -109,16 +110,17 @@ def b64url(datos: bytes) -> str:
     return base64.urlsafe_b64encode(datos).rstrip(b"=").decode()
 
 
-def consolidar(api: Api, t: dict, cedula: str, producto: int, monto: float, plazo: int, **extra) -> tuple[int, int, dict]:
+def consolidar(api: Api, t: dict, cedula: str, producto: int, monto: float, plazo: int, espera: float = 60, **extra) -> tuple[int, int, dict]:
     st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula, producto, monto, plazo, firma=True, **extra))
     if st != 201:
         raise RuntimeError(f"No se pudo registrar la solicitud de {cedula}: {st} {s}")
     sid = s["idSolicitud"]
     api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
     subir_documentos(api, t["ASESOR"], sid)
+    revisar_documentos(api, t["ANALISTA"], sid)
     api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
-    st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
-    return sid, st, (r or {})
+    st, resultado = evaluar(api, t["ANALISTA"], sid, espera)
+    return sid, st, {"resultado": resultado}
 
 
 def foto_ajena(bd: Oracle, sid: str, cred: str, cons: str) -> dict[str, list[list[str]]]:
@@ -292,7 +294,7 @@ def probar_visitas(api: Api, bd: Oracle, t: dict, credito: int, gestor: int) -> 
 def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
     """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
     libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
-                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                  ORDER BY s.identificacion DESC FETCH FIRST 2 ROWS ONLY""")]
     cedula, listada = libres
     bueno, malo = codigo_dactilar(cedula), "X9999Z0000"
@@ -548,6 +550,8 @@ def main() -> int:
     bd.ejecutar(f"UPDATE tb_usuario SET clave_hash = '{original}' WHERE usuario = '{victima}';")
     comprobar("Restablecer la clave desbloquea la cuenta: entra con la nueva → 200", (st_res, st) == (200, 200), f"{st_res} {st}")
     probar_recuperacion(api, bd, None if a.sin_correo else a.correo.rstrip("/"), usuarios["RIESGO"], usuarios["OPERACIONES"])
+    # Cambiar la clave cerró las sesiones de esas dos cuentas
+    t |= {rol: api.login(usuarios[rol], clave) for rol in ("JEFE_AGENCIA", "RIESGO")}
     # Socio bloqueado por un tercero: el aviso deja un enlace de desbloqueo (solo el hash llega a la base) y no se repite
     cond = f"FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario WHERE u.usuario = '{cedula_socia}' AND r.usado IS NULL AND r.expira > LOCALTIMESTAMP"
     for _ in range(2):
@@ -654,6 +658,20 @@ def main() -> int:
                    VALUES ('e2e_gestor2', 'Gestor E2E 2', 'COBRANZA', (SELECT agencia FROM tb_usuario WHERE usuario = '"""
                 + usuarios["COBRANZA"] + "'), (SELECT clave_hash FROM tb_usuario WHERE usuario = '"""
                 + usuarios["COBRANZA"] + "'), 'S');")
+    # Sesión: se renueva sin volver a ingresar y, al salir, ningún token de la cuenta sigue valiendo
+    t_sesion = api.login("e2e_gestor2", clave)
+    st_ren, ren = api.llamar("POST", "/auth/renovar", t_sesion)
+    t_renovado = (ren or {}).get("token")
+    antes = api.llamar("GET", "/auth/yo", t_renovado)[0]
+    st_sal, _ = api.llamar("POST", "/auth/salir", t_renovado)
+    despues = [api.llamar("GET", "/auth/yo", x)[0] for x in (t_sesion, t_renovado)]
+    comprobar("Sesión: renovar → 200, salir → 204 y los tokens anteriores → 401",
+              (st_ren, antes, st_sal, despues) == (200, 200, 204, [401, 401]), f"{st_ren} {antes} {st_sal} {despues}")
+    t_baja = api.login("e2e_gestor2", clave)
+    bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
+    st, _ = api.llamar("GET", "/auth/yo", t_baja)
+    bd.ejecutar("UPDATE tb_usuario SET activo = 'S' WHERE usuario = 'e2e_gestor2';")
+    comprobar("Sesión: una cuenta desactivada pierde el acceso en la siguiente petición → 401", st == 401, str(st))
     t_gestor2 = api.login("e2e_gestor2", clave)
     st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t_gestor2, {"accion": "LLAMADA", "resultado": "CONTACTADO"})
     comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 403", st == 403, str(st))
@@ -699,7 +717,7 @@ def main() -> int:
 
     # =========================================================== G. concurrencia e idempotencia de SD-02/SD-03
     cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
-                              WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                              WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                               AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
     st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_conc, consumo, 2500, 18, firma=True))
     sid = (s or {}).get("idSolicitud")
@@ -708,6 +726,8 @@ def main() -> int:
     api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
     with cf.ThreadPoolExecutor(5) as ex:
         codigos = sorted(f.result()[0] for f in [ex.submit(api.llamar, "POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"]) for _ in range(5)])
+    esperar(lambda: bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid}") != "0", 60, 1)
+    time.sleep(3)                                    # las demás evaluaciones en cola no deben duplicar la decisión
     n_dec = bd.valor(f"SELECT COUNT(*) FROM tb_decision WHERE id_solicitud = {sid} AND instancia = 'MATRIZ_AUTOMATICA'")
     n_eval = bd.valor(f"SELECT COUNT(*) FROM tb_evaluacion WHERE id_solicitud = {sid}")
     n_ext = bd.valor(f"SELECT COUNT(*) FROM tb_consulta_externa WHERE id_solicitud = {sid}")
@@ -1000,9 +1020,10 @@ def main() -> int:
     malos = [respaldo(tipo="CEDULA", garantia="A11", valorGarantia="9000"), respaldo(garantia="A17", valorGarantia="9000"),
              respaldo(garantia="A11"), respaldo(garantia="A11", valorGarantia="-5")]
     bien = respaldo(garantia="A11", valorGarantia="9000")
+    revisar_documentos(api, t["ANALISTA"], sid_g)
     api.llamar("POST", f"/solicitudes/{sid_g}/datos-internos", t["ANALISTA"])
     tarde = respaldo(garantia="A13", valorGarantia="90000")
-    api.llamar("POST", f"/solicitudes/{sid_g}/datos-externos", t["ANALISTA"])
+    evaluar(api, t["ANALISTA"], sid_g)
     f_g = bd.filas(f"""SELECT JSON_VALUE(detalle, '$.pricing.garantia' RETURNING VARCHAR2(5)), JSON_VALUE(detalle, '$.cincoC.colateral.puntos' RETURNING NUMBER)
                          FROM tb_evaluacion WHERE id_solicitud = {sid_g}""")
     comprobar("CU-1.3 garantía sin respaldo, código no admitido, sin valor o con valor negativo → 422; después de CU-2.1 → 409",
@@ -1097,10 +1118,11 @@ END;
         comprobar("Pago mayor que lo adeudado → 422 sin tocar la cuenta", st == 422 and estado_pago() == (saldo_0, pagos_0 + 3), f"{st} {estado_pago()}")
 
     # =========================================================== E. respaldo KISS GLM v15
-    def socio_libre() -> str:
-        return bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
-                           WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
-                           AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
+    def socio_libre(sin_creditos: bool = False) -> str:
+        return bd.valor(f"""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+                           WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
+                           AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio
+                                             AND {"c.estado <> 'CANCELADO'" if sin_creditos else "c.dias_mora > 0"})""")
 
     # =========================================================== socio sin historial en el buró (ADR 0008)
     cedula_sb = socio_libre()
@@ -1188,25 +1210,27 @@ END;
               and float(monto_inicial) == limite and float(final) == limite - 1,
               f"HTTP={igual}/{inicial}/{menor}/{mayor}/{corto}, capital={monto_inicial}/{final}")
 
-    sid_nc, res = sin_buro(socio_libre(), 25, 50, 1, sueldo=220)
+    # Sin otras cuotas: el único límite que falla es la capacidad
+    sid_nc, res = sin_buro(socio_libre(sin_creditos=True), 25, 50, 1, sueldo=220)
     det = res.get("detalle") or {}
     comprobar("Nanocrédito sin buró y sin capacidad para el monto mínimo: rechazo por capacidad, no verificación",
               res.get("dictamen") == "RECHAZADO" and det.get("veredicto") == "RECHAZO POR CAPACIDAD" and res.get("pd") is None, f"{res.get('motivo')}")
 
-    # Póliza (ahorro pignorado) que cubre el monto, sin historial y sin ingresos para la cuota: el filtro de capacidad prevalece
-    con_ahorro = int(bd.valor("SELECT MIN(id_producto) KEEP (DENSE_RANK FIRST ORDER BY monto_minimo) FROM tb_producto_credito WHERE requiere_ahorro = 'S' AND activo = 'S'"))
-    minimo = float(bd.valor(f"SELECT monto_minimo FROM tb_producto_credito WHERE id_producto = {con_ahorro}"))
+    # Póliza (depósito a plazo fijo pignorado) que cubre el monto, sin historial y sin ingresos para la cuota: el filtro de capacidad prevalece
+    con_ahorro = int(bd.valor("SELECT MIN(id_producto) KEEP (DENSE_RANK FIRST ORDER BY monto_minimo) FROM tb_producto_credito "
+                              "WHERE LOWER(rango_ventas || ' ' || descripcion) LIKE '%plazo fijo%' AND activo = 'S'") or 0)
+    minimo = float(bd.valor(f"SELECT monto_minimo FROM tb_producto_credito WHERE id_producto = {con_ahorro}") or 0)
     libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
-                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                   AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0) ORDER BY 1""")]
 
     def ahorro(cedula: str) -> float:
         cuentas = ((api.llamar("GET", f"/core/socios/{cedula}", t["ASESOR"])[1] or {}).get("core") or {}).get("cuentas") or []
-        return sum(float(c["saldo"]) for c in cuentas if c["tipo"] in ("AHORRO_VISTA", "CERTIFICADO_APORTACION"))
+        return sum(float(c["saldo"]) for c in cuentas if c["tipo"] == "PLAZO_FIJO")
 
-    cedula_pz = next((c for c in libres if ahorro(c) * 0.9 >= minimo), None)
+    cedula_pz = next((c for c in libres if minimo and ahorro(c) * 0.9 >= minimo), None)
     if not cedula_pz:
-        omitir("Póliza sin buró y sin capacidad", f"ningún socio libre con ahorro para ${minimo}")
+        omitir("Póliza sin buró y sin capacidad", f"ningún socio libre con un depósito a plazo para ${minimo}")
     else:
         for sueldo, dictamen, veredicto in ((300, "RECHAZADO", "NEGADO POR POLÍTICA FINANCIERA / CAPACIDAD"),
                                             (2600, "SUJETO_VERIFICACION", "ZONA GRIS: SOCIO SIN HISTORIAL EN EL BURÓ")):
@@ -1220,7 +1244,7 @@ END;
     # Datos sintéticos: ingreso $300 y otras cuotas declaradas. Con buró bajo 735 el puntaje cae en Bronce (máximo 3 meses).
     def socio_bronce() -> str:
         for (c,) in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.estado = 'ACTIVO' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
-                                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA'))
+                                 WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                                  AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO') ORDER BY 1"""):
             b = api.llamar("GET", f"{a.api}/sim/externos/{c}/buro")[1] or {}
             if b.get("score") and b["score"] < 735 and not (b["cuotaMensual"] or b["deudaVencida"] or b["demandaJudicial"]) and b["maxDiasMora24m"] <= 30:
@@ -1259,7 +1283,7 @@ END;
             bd.ejecutar("CREATE TABLE e2e_parametros AS SELECT parametros_json FROM tb_producto_credito WHERE id_producto = 25;\n"
                         "UPDATE tb_producto_credito SET parametros_json = JSON_MERGEPATCH(parametros_json, '{\"pricing\":null}' RETURNING CLOB) WHERE id_producto = 25;")
             try:
-                sid_pe, _, r = consolidar(api, t, socio_bronce(), 25, 100, 3, sueldo=900)
+                sid_pe, _, r = consolidar(api, t, socio_bronce(), 25, 100, 3, espera=5, sueldo=900)
                 # La recuperación espera 2 minutos desde la consolidación: se adelanta la fecha de esta solicitud de prueba
                 bd.ejecutar(f"""UPDATE tb_solicitud_credito SET fecha_etapa = fecha_etapa - INTERVAL '5' MINUTE WHERE id_solicitud = {sid_pe};""")
                 agotada = esperar(lambda: huella(sid_pe)[4] == "3", 90, 3)
@@ -1271,11 +1295,11 @@ END;
             finally:
                 bd.ejecutar("UPDATE tb_producto_credito SET parametros_json = (SELECT parametros_json FROM e2e_parametros) WHERE id_producto = 25;\n"
                             "DROP TABLE e2e_parametros PURGE;")
-            st, r = api.llamar("POST", f"/solicitudes/{sid_pe}/datos-externos", t["ANALISTA"])
+            st, r = evaluar(api, t["ANALISTA"], sid_pe)
             api.llamar("POST", f"/solicitudes/{sid_pe}/datos-externos", t["ANALISTA"])      # repetirlo no duplica la evaluación
             fin = huella(sid_pe)
             comprobar("Fallo permanente: corregida la causa, el analista repite los datos externos y la evaluación termina una sola vez",
-                      st == 200 and ((r or {}).get("resultado") or {}).get("dictamen") is not None and fin[1] != "3.1" and fin[2:4] == ["1", "1"], f"{st} {fin}")
+                      st == 200 and r.get("dictamen") is not None and fin[1] != "3.1" and fin[2:4] == ["1", "1"], f"{st} {fin}")
         else:
             omitir("Fallo permanente de SD-03", "requiere --programador-rapido")
     finally:
@@ -1376,11 +1400,12 @@ END;
         sid_c = s["idSolicitud"]
         api.llamar("POST", f"/solicitudes/{sid_c}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(api, t["ASESOR"], sid_c)
+        revisar_documentos(api, t["ANALISTA"], sid_c)
         api.llamar("POST", f"/solicitudes/{sid_c}/datos-internos", t["ANALISTA"])
         ml_colgar()                                  # la evaluación queda esperando a scoring-ml (timeout 3 s)
         def consolidar_y_caer() -> None:
             try:
-                api_c.llamar("POST", f"/solicitudes/{sid_c}/datos-externos", t["ANALISTA"])
+                api_c.llamar("POST", f"/solicitudes/{sid_c}/datos-externos", api.vigente(t["ANALISTA"]))
             except OSError:
                 pass                                 # esperado: la conexión muere con core-api
         hilo = threading.Thread(target=consolidar_y_caer, daemon=True)

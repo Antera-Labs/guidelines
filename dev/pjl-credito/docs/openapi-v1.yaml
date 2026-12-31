@@ -47,6 +47,76 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/auth/renovar":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso"
+      description: "Roles: autenticado."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "La sesión es del proveedor de identidad"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/salir":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos"
+      description: "Roles: autenticado."
+      responses:
+        "204":
+          description: "Correcto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/auth/yo":
     get:
       tags:
@@ -1045,6 +1115,60 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/documentos/{idDocumento}/revision":
+    put:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó"
+      description: "Roles: ANALISTA, OPERACIONES. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "idDocumento"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RevisionDocumento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/solicitudes/{id}/datos-internos":
     post:
       tags:
@@ -1092,7 +1216,7 @@ paths:
     post:
       tags:
         - "CU-02 Recolección y consolidación"
-      summary: "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)"
+      summary: "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)"
       description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
       parameters:
         - name: "id"
@@ -1402,7 +1526,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Desistida, no aprobada o desembolso duplicado"
+          description: "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"
           content:
             "application/problem+json":
               schema:
@@ -2480,7 +2604,7 @@ paths:
     post:
       tags:
         - "Canal móvil (socio)"
-      summary: "Envía la solicitud: SD-02, SD-03 y CU-4.1"
+      summary: "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -2572,7 +2696,7 @@ paths:
     get:
       tags:
         - "Canal móvil (socio)"
-      summary: "Crédito del socio"
+      summary: "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -2635,7 +2759,7 @@ paths:
         content:
           "application/json":
             schema:
-              "$ref": "#/components/schemas/Pago"
+              "$ref": "#/components/schemas/PagoMovil"
       responses:
         "200":
           description: "Correcto"
@@ -2656,7 +2780,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Otro pago del crédito está en curso: se repite con la misma clave"
+          description: "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)"
           content:
             "application/problem+json":
               schema:
@@ -2847,6 +2971,8 @@ components:
         cedula:
           type: "string"
           pattern: "^\\d{10}$"
+        idSocio:
+          type: "integer"
         idProducto:
           type: "integer"
         monto:
@@ -2895,6 +3021,19 @@ components:
         valorGarantia:
           type: "number"
           minimum: 0.01
+    RevisionDocumento:
+      type: "object"
+      required:
+        - "resultado"
+      properties:
+        resultado:
+          type: "string"
+          enum:
+            - "VALIDADO"
+            - "RECHAZADO"
+        observacion:
+          type: "string"
+          maxLength: 400
     Desistimiento:
       type: "object"
       required:
@@ -3048,6 +3187,14 @@ components:
       properties:
         monto:
           type: "number"
+    PagoMovil:
+      type: "object"
+      properties:
+        monto:
+          type: "number"
+        soloConfirmar:
+          type: "boolean"
+          description: "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"
     AceptacionOferta:
       type: "object"
       required:
@@ -3125,6 +3272,7 @@ components:
         - "EN_PROCESO"
         - "EN_COMITE"
         - "APROBADA"
+        - "ACREDITANDO"
         - "RECHAZADA"
         - "BLOQUEADA"
         - "DESEMBOLSADA"

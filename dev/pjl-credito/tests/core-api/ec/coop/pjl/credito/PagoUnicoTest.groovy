@@ -3,6 +3,7 @@ package ec.coop.pjl.credito
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertNotEquals
 import static org.junit.jupiter.api.Assertions.assertTrue
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 
 import ec.coop.pjl.credito.comun.ErrorIntegracion
@@ -14,6 +15,7 @@ import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.frontera.MovilController
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import ec.coop.pjl.credito.integracion.ErrorNoEnviado
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
@@ -30,11 +32,12 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.setup.MockMvcBuilders
 
 import java.sql.SQLException
+import java.time.LocalDateTime
 
 /**
  * US-39: el pago desde la app se cobra y se registra una sola vez, aunque el socio lo reintente.
  * El core y Oracle son dobles: el core descarta un débito con la misma referencia, como el simulador, y lo escrito en
- * Oracle se deshace si la petición termina en error, como la transacción real (el E2E lo prueba contra Oracle).
+ * Oracle se deshace si su transacción termina en error (el E2E lo prueba contra Oracle).
  */
 class PagoUnicoTest {
 
@@ -46,11 +49,17 @@ class PagoUnicoTest {
         final List<String> orden = []
         boolean ocupado
         SQLException rechazo
+        SQLException rechazoAlRegistrar
+        LocalDateTime ahora = LocalDateTime.now()
+        boolean registroCaido
+        final OperacionesCoreFalsas operaciones = new OperacionesCoreFalsas()
 
         BdFalsa() { super(null) }
 
         @Override
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
+            if (OperacionesCoreFalsas.es(sql)) return operaciones.lista(sql, p)
+            if (sql.contains('AS ahora')) return [[ahora: ahora]]
             if (sql.contains('FOR UPDATE')) {
                 if (ocupado) throw new CannotAcquireLockException('ORA-30006')
                 orden << 'bloqueo'
@@ -61,11 +70,23 @@ class PagoUnicoTest {
         }
 
         @Override
-        Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) { 1L }
+        int ejecutar(String sql, Map p = [:]) { OperacionesCoreFalsas.es(sql) ? operaciones.ejecutar(sql, p) : 1 }
+
+        @Override
+        Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
+            if (tabla == 'int_operacion_core') operaciones.insertar(fila)
+            1L
+        }
 
         @Override
         Map<Integer, Object> llamar(String procedimiento, List entrada, List<Integer> salidas = []) {
             if (rechazo) throw new DataIntegrityViolationException('pago', rechazo)
+            if (procedimiento == 'pkg_credito.validar_pago') {
+                orden << 'validacion'
+                return [:]
+            }
+            if (rechazoAlRegistrar) throw new DataIntegrityViolationException('pago', rechazoAlRegistrar)
+            if (registroCaido) throw new IllegalStateException('Se perdió la conexión con Oracle')
             orden << 'registro'
             pagos << [idPago: pagos.size() + 1L, idCredito: entrada[0], monto: entrada[1], referencia: entrada[3].toString()]
             [(0): pagos.size() as Long]
@@ -78,6 +99,9 @@ class PagoUnicoTest {
         final List<BigDecimal> reversos = []
         boolean respuestaPerdida
         boolean sinSaldo
+        boolean noSalio
+        boolean consultaCaida
+        Closure<Boolean> enTransaccion = { false }
 
         CoreFalso(BdFalsa bd) {
             super('http://core.test', new PoliticaIntegracion(1000, 1000, 0, 10))
@@ -85,15 +109,21 @@ class PagoUnicoTest {
         }
 
         @Override
-        Map socio(String cedula) { [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]] }
+        Map socio(String cedula) {
+            assert !enTransaccion(): 'el core no se consulta con una transacción abierta'
+            if (consultaCaida) throw new ErrorIntegracion('core', 'Sin respuesta')
+            [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]]
+        }
 
         @Override
         Map debitar(String cuenta, BigDecimal monto, String referencia) {
+            assert !enTransaccion(): 'el core no se llama con una transacción abierta'
+            if (noSalio) throw new ErrorNoEnviado('core', 'Interruptor abierto')
             if (sinSaldo) throw ErrorNegocio.regla('Saldo insuficiente en la cuenta de ahorros.')
             bd.orden << 'debito'
             cobros.putIfAbsent(referencia.toString(), monto)
             if (respuestaPerdida) throw new ErrorIntegracion('core', 'Sin respuesta')
-            [:]
+            [comprobante: 'CB-1']
         }
 
         @Override
@@ -107,12 +137,17 @@ class PagoUnicoTest {
         @Override
         Map porId(Long id) { [cedula: '1100000000'] }
     }
+    final OperacionesCoreFalsas.Transacciones tm = new OperacionesCoreFalsas.Transacciones(
+            { [bd.pagos.collect(), bd.operaciones.filas] }, { List f -> bd.pagos = f[0]; bd.operaciones.filas = f[1] })
+    final CarteraServicio servicio = new CarteraServicio(bd, cartera, null, socios, core)
     final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-            new MovilController(null, null, new CarteraServicio(bd, cartera, null, socios, core), cartera, socios, null, null, core))
+            new MovilController(null, null, servicio, cartera, socios, null, null, core))
             .setControllerAdvice(new ManejoErrores()).build()
 
     @BeforeEach
     void sesion() {
+        servicio.operaciones = OperacionesCoreFalsas.servicio(bd, tm)
+        core.enTransaccion = { tm.abierta() }
         Jwt jwt = Jwt.withTokenValue('t').header('alg', 'none').claim('rol', 'SOCIO').claim('idSocio', 2L).build()
         SecurityContextHolder.context.authentication = new TestingAuthenticationToken(jwt, null)
     }
@@ -120,15 +155,15 @@ class PagoUnicoTest {
     @AfterEach
     void cerrarSesion() { SecurityContextHolder.clearContext() }
 
-    private List pagar(String clave, Object monto = 112, Long credito = 5L) {
-        List<Map> antes = bd.pagos.collect()
-        def peticion = post("/api/v1/movil/creditos/${credito}/pagos").contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson([monto: monto]))
+    private List pagar(String clave, Object monto = 112, Long credito = 5L, Map extra = [:]) {
+        def peticion = post("/api/v1/movil/creditos/${credito}/pagos").contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson([monto: monto] + extra))
         if (clave != null) peticion.header('Idempotency-Key', clave)
         def r = mvc.perform(peticion).andReturn().response
         r.characterEncoding = 'UTF-8'
-        if (r.status >= 400) bd.pagos = antes
         [r.status, new JsonSlurper().parseText(r.contentAsString)]
     }
+
+    private List confirmar(String clave, Object monto = 112) { pagar(clave, monto, 5L, [soloConfirmar: true]) }
 
     @Test
     void repetirElPagoDevuelveElMismoComprobanteSinCobrarOtraVez() {
@@ -143,7 +178,7 @@ class PagoUnicoTest {
     void siElCoreCobraPeroNoRespondeElReintentoRegistraEseCobro() {
         core.respuestaPerdida = true
         assertEquals(502, pagar(CLAVE)[0])
-        assertEquals([], bd.pagos)
+        assertEquals([[], 'POR_CONFIRMAR'], [bd.pagos, bd.operaciones.unica().estado])
         core.respuestaPerdida = false
         def (int estado, Map r) = pagar(CLAVE)
         assertEquals(200, estado)
@@ -152,13 +187,102 @@ class PagoUnicoTest {
     }
 
     @Test
-    void elDebitoVaAlFinalYSiOracleRechazaNoHayNadaQueReversar() {
+    void oracleValidaAntesDelDebitoYSiRechazaNoHayNadaQueReversar() {
         pagar(CLAVE)
-        assertEquals(['bloqueo', 'registro', 'debito'], bd.orden)
+        assertEquals(['bloqueo', 'validacion', 'debito', 'bloqueo', 'registro'], bd.orden)
         bd.rechazo = new SQLException('ORA-20011: El monto supera el total adeudado.', '72000', 20011)
         def (int estado, Map r) = pagar(OTRA, 9999)
         assertEquals([422, 'El monto supera el total adeudado.'], [estado, r.detail])
         assertEquals([1, []], [core.cobros.size(), core.reversos])
+    }
+
+    /** El cobro ya está hecho: aunque Oracle caiga al registrarlo, el reintento lo termina sin volver al core. */
+    @Test
+    void siElRegistroFallaDespuesDeCobrarElReintentoLoTerminaSinCobrarOtraVez() {
+        bd.registroCaido = true
+        def (int estado, Map r) = pagar(CLAVE)
+        assertEquals([409, 'PENDIENTE_REGISTRO'], [estado, r.codigo])
+        assertEquals([[], 'POR_CONFIRMAR', 'CB-1'], [bd.pagos, bd.operaciones.unica().estado, bd.operaciones.unica().comprobante])
+        bd.registroCaido = false
+        assertEquals(200, pagar(CLAVE)[0])
+        assertEquals([1, 1, 1, 'CONFIRMADA'], [bd.orden.count('debito'), core.cobros.size(), bd.pagos.size(), bd.operaciones.unica().estado])
+    }
+
+    /** Un rechazo de Oracle (ORA-20xxx) después del cobro no puede parecer un pago no cobrado (422 o 404). */
+    @Test
+    void siOracleRechazaElRegistroDespuesDeCobrarNoRespondeComoUnRechazo() {
+        [20011, 20001].each { int codigo ->
+            bd.rechazoAlRegistrar = new SQLException("ORA-${codigo}: No se registró.", '72000', codigo)
+            def (int estado, Map r) = pagar(CLAVE)
+            assertEquals([409, 'PENDIENTE_REGISTRO', 'POR_CONFIRMAR'], [estado, r.codigo, bd.operaciones.unica().estado])
+        }
+        bd.rechazoAlRegistrar = null
+        core.consultaCaida = true               // con el cobro ya hecho, terminarlo no depende del core
+        assertEquals(200, pagar(CLAVE)[0])
+        assertEquals([1, 1], [bd.orden.count('debito'), bd.pagos.size()])
+    }
+
+    @Test
+    void siElReintentoNoSaleElCobroSiguePorConfirmar() {
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(CLAVE)[0])
+        core.noSalio = true
+        assertEquals(502, pagar(CLAVE)[0])
+        assertEquals(['POR_CONFIRMAR', 2], [bd.operaciones.unica().estado, bd.operaciones.unica().intentos])
+        core.noSalio = core.respuestaPerdida = false
+        assertEquals(200, pagar(CLAVE)[0])
+        assertEquals([1, 1], [core.cobros.size(), bd.pagos.size()])
+    }
+
+    @Test
+    void laOperacionSeFechaConLaHoraDeOracle() {
+        bd.ahora = LocalDateTime.of(2026, 1, 2, 3, 4)
+        pagar(CLAVE)
+        assertEquals(bd.ahora, bd.operaciones.unica().creada)
+    }
+
+    @Test
+    void elDetalleDelCreditoMuestraElCobroPorConfirmarSinLaCuenta() {
+        def servicioMovil = new MovilController(null, null, servicio, cartera, socios, null, null, core)
+        def ver = {
+            def r = MockMvcBuilders.standaloneSetup(servicioMovil).build().perform(get('/api/v1/movil/creditos/5')).andReturn().response
+            r.characterEncoding = 'UTF-8'
+            new JsonSlurper().parseText(r.contentAsString) as Map
+        }
+        assertEquals([true, null], [ver().containsKey('pagoPorConfirmar'), ver().pagoPorConfirmar])
+        core.respuestaPerdida = true
+        pagar(CLAVE)
+        assertEquals([monto: 112.00G, estado: 'POR_CONFIRMAR'], ver().pagoPorConfirmar)
+    }
+
+    /** La app perdió la clave (sesión nueva): mientras el cobro siga sin confirmar, otra clave no pide un segundo débito. */
+    @Test
+    void conUnCobroPorConfirmarOtraClaveNoCobraDosVeces() {
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(CLAVE)[0])
+        core.respuestaPerdida = false
+        def (int estado, Map r) = pagar(OTRA, 50)
+        assertEquals(409, estado)
+        assertTrue((r.detail as String).contains('$112.00 por confirmar'), r.detail as String)
+        assertEquals([409, 'PAGO_POR_CONFIRMAR'], [pagar(OTRA)[0], pagar(OTRA)[1].codigo], 'un pago nuevo por el mismo monto no se confunde con ese')
+        assertEquals(200, confirmar(OTRA)[0])
+        assertEquals([1, 1], [core.cobros.size(), bd.pagos.size()])
+        assertEquals([409, 'PAGO_RESUELTO'], [confirmar(OTRA)[0], confirmar(OTRA)[1].codigo], 'confirmar otra vez nunca abre un cobro nuevo')
+        assertEquals([1, 1], [core.cobros.size(), bd.pagos.size()])
+        assertEquals(200, pagar(OTRA, 50)[0], 'confirmado el primero, se puede hacer otro pago')
+        assertEquals([2, 2], [core.cobros.size(), bd.pagos.size()])
+    }
+
+    @Test
+    void siElDebitoNoSalioOSeRechazoSePuedePagarOtroMonto() {
+        core.noSalio = true
+        assertEquals(502, pagar(CLAVE)[0])
+        core.noSalio = false
+        core.sinSaldo = true
+        assertEquals(422, pagar(CLAVE)[0], 'la misma clave se puede volver a pedir')
+        core.sinSaldo = false
+        assertEquals(200, pagar(OTRA, 50)[0])
+        assertEquals(['RECHAZADA', 'CONFIRMADA'], bd.operaciones.filas*.estado)
     }
 
     @Test

@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.frontera
 
 import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
@@ -84,7 +85,7 @@ class MovilController {
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: solicitudes.ofertaSocio(id), documentos: repoSolicitudes.documentos(id),
+        s + [condicion: solicitudes.ofertaSocio(id), documentos: sinRevisor(repoSolicitudes.documentos(id)),
              kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
              lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
     }
@@ -146,7 +147,12 @@ class MovilController {
     @ResponseStatus(HttpStatus.CREATED)
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo) {
         propia(id)
-        solicitudes.registrarDocumento(id, tipo, archivo)
+        sinRevisor(solicitudes.registrarDocumento(id, tipo, archivo))
+    }
+
+    /** El socio ve el estado de cada documento, no quién lo revisó ni su observación interna. */
+    private static List<Map> sinRevisor(List<Map> documentos) {
+        documentos*.findAll { !(it.key in ['revisadoPor', 'observacionRevision']) }
     }
 
     /** Envía el expediente al motor automático: datos internos, buró, score y dictamen. */
@@ -160,15 +166,7 @@ class MovilController {
     @PostMapping('/solicitudes/{id}/aceptacion')
     Map aceptar(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         propia(id)
-        Integer version = null
-        if (datos?.version != null) {
-            try {
-                version = new BigDecimal(datos.version.toString().trim()).intValueExact()
-            } catch (NumberFormatException | ArithmeticException ignored) {
-                throw ErrorNegocio.regla('La versión de la oferta debe ser un número entero.')
-            }
-        }
-        solicitudes.aceptarOferta(id, socio(), version)
+        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'))
     }
 
     @GetMapping('/creditos/{id}')
@@ -176,12 +174,12 @@ class MovilController {
         Map d = cartera.detalle(id)
         if ((d.idSocio as Long) != socio()) throw ErrorNegocio.noEncontrado('El crédito')
         d.remove('gestiones'); d.remove('alertas')
-        d
+        d + [pagoPorConfirmar: cartera.pagoPorConfirmar(id)]
     }
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio(), clave)
+        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true)
     }
 
     @GetMapping('/consentimientos')

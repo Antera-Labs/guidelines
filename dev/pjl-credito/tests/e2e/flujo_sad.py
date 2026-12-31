@@ -20,6 +20,7 @@ import argparse
 import concurrent.futures as cf
 import json
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -38,10 +39,33 @@ def comprobar(nombre: str, ok: bool, detalle: str = "") -> bool:
 
 
 class Api:
+    """Cliente de core-api. Las sesiones abiertas con `login` se mantienen vigentes: el token dura pocos minutos y las suites, más."""
+
+    RENOVAR_S = 300
+
     def __init__(self, base: str):
         self.base = base.rstrip("/")
+        self.sesiones: dict[str, dict] = {}
+        self.candado = threading.RLock()
+
+    def vigente(self, token: str) -> str:
+        """El token actual de esa sesión. Un token que no salió de `login` (alterado, ajeno) se usa tal cual."""
+        with self.candado:
+            s = self.sesiones.get(token)
+            if not s or time.monotonic() - s["desde"] < self.RENOVAR_S:
+                return s["token"] if s else token
+            if time.monotonic() - s["desde"] < s["dura"]:
+                st, r = self.enviar("POST", "/auth/renovar", s["token"])   # una sesión revocada no se vuelve a abrir
+            else:
+                st, r = self.enviar("POST", "/auth/login", cuerpo=s["credenciales"])
+            if st == 200:
+                s.update(token=r["token"], desde=time.monotonic(), dura=r["expiraEn"])
+            return s["token"]
 
     def llamar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None, cabeceras: dict | None = None):
+        return self.enviar(metodo, ruta, self.vigente(token) if token else None, cuerpo, multipart, cabeceras)
+
+    def enviar(self, metodo: str, ruta: str, token: str | None = None, cuerpo=None, multipart=None, cabeceras: dict | None = None):
         url = ruta if ruta.startswith("http") else f"{self.base}/api/v1{ruta}"
         cab = {"Accept": "application/json", **(cabeceras or {})}
         datos = None
@@ -75,9 +99,11 @@ class Api:
                 return e.code, txt
 
     def login(self, usuario: str, clave: str, app: str = "web") -> str:
-        st, r = self.llamar("POST", "/auth/login", cuerpo={"usuario": usuario, "clave": clave, "app": app})
+        credenciales = {"usuario": usuario, "clave": clave, "app": app}
+        st, r = self.llamar("POST", "/auth/login", cuerpo=credenciales)
         if st != 200:
             raise RuntimeError(f"No se pudo iniciar sesión con {usuario}: {st} {r}")
+        self.sesiones[r["token"]] = {"token": r["token"], "desde": time.monotonic(), "dura": r["expiraEn"], "credenciales": credenciales}
         return r["token"]
 
 
@@ -120,6 +146,34 @@ def subir_documentos(api: Api, token: str, id_sol: int) -> list[int]:
                            multipart={"tipo": tipo, "archivo": (f"{tipo.lower()}.pdf", PDF, "application/pdf")})
         codigos.append(st)
     return codigos
+
+
+def revisar_documentos(api: Api, token: str, id_sol: int) -> list[int]:
+    """CU-1.3: una persona distinta de quien los cargó valida los documentos recibidos."""
+    docs = (api.llamar("GET", f"/solicitudes/{id_sol}", token)[1] or {}).get("documentos") or []
+    return [api.llamar("PUT", f"/solicitudes/{id_sol}/documentos/{d['idDocumento']}/revision", token, {"resultado": "VALIDADO"})[0]
+            for d in docs if d.get("estado") == "RECIBIDO"]
+
+
+def evaluar(api: Api, token: str, id_sol: int, espera: float = 60, paso: float = 0.25) -> tuple[int, dict]:
+    """CU-2.2 y CU-2.3. La evaluación sigue en segundo plano: espera el dictamen en el expediente y devuelve sus indicadores."""
+    st, r = api.llamar("POST", f"/solicitudes/{id_sol}/datos-externos", token)
+    if st != 200 or (r or {}).get("resultado"):
+        return st, (r or {}).get("resultado") or {}
+    fin = time.time() + espera
+    while time.time() < fin:
+        e = api.llamar("GET", f"/solicitudes/{id_sol}", token)[1] or {}
+        if e.get("dictamen"):
+            matriz = [d for d in e.get("decisiones", []) if d.get("instancia") == "MATRIZ_AUTOMATICA"]
+            return st, {
+                "dictamen": e["dictamen"], "motivo": matriz[-1].get("motivo") if matriz else None, "score": e.get("score"),
+                "categoria": e.get("categoriaRiesgo"), "pd": e.get("probabilidadDefault"), "pdInterna": e.get("pdInterna"),
+                "pdBuro": e.get("pdBuro"), "tasaRaroc": e.get("tasaRaroc"), "modelo": e.get("modelo"), "factores": e.get("factores"),
+                "detalle": e.get("detalleEvaluacion") or {},
+                "filtros": {"edad": e.get("filtroEdad"), "capacidad": e.get("filtroCapacidadMinima"), "mora": e.get("filtroMoraVigente"),
+                            "sobreendeudamiento": e.get("filtroSobreendeudamiento"), "listas": e.get("filtroListas")}}
+        time.sleep(paso)
+    return st, {}
 
 
 def main() -> int:
@@ -207,13 +261,23 @@ def main() -> int:
     st, k = api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_principal)})
     comprobar("CU-1.2 KYC sin coincidencias → 200", st == 200 and k["resultado"] in ("APROBADO", "OBSERVADO"), f"{st} {k.get('resultado')}")
     codigos = subir_documentos(api, t["ASESOR"], sid)
-    comprobar("CU-1.3 documentos → 201", all(c == 201 for c in codigos), str(codigos))
+    # El inmueble declarado respalda el crédito solo con su avalúo cargado y validado
+    codigos.append(api.llamar("POST", f"/solicitudes/{sid}/documentos", t["ASESOR"], multipart={
+        "tipo": "RESPALDO_GARANTIA", "garantia": "A13", "valorGarantia": "95000", "archivo": ("avaluo.pdf", PDF, "application/pdf")})[0])
+    comprobar("CU-1.3 documentos y respaldo de la garantía → 201", all(c == 201 for c in codigos), str(codigos))
+    exp = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1] or {}
+    ruta_doc = f"/solicitudes/{sid}/documentos/{exp['documentos'][0]['idDocumento']}/revision"
+    roles = {x: api.llamar("PUT", ruta_doc, t[x], {"resultado": "VALIDADO"})[0] for x in ("ASESOR", "ADMIN")}
+    sin_motivo = api.llamar("PUT", ruta_doc, t["ANALISTA"], {"resultado": "RECHAZADO"})[0]
+    comprobar("CU-1.3 revisión de documentos: ASESOR y ADMIN → 403; rechazar sin observación → 422",
+              set(roles.values()) == {403} and sin_motivo == 422, f"{roles} {sin_motivo}")
+    codigos = revisar_documentos(api, t["ANALISTA"], sid)
+    comprobar("CU-1.3 el analista valida los documentos que cargó el asesor → 200", codigos == [200] * 4, str(codigos))
     st, _ = api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
     comprobar("CU-2.1 datos internos → 200", st == 200, str(st))
     inicio = time.perf_counter()
-    st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
+    st, res = evaluar(api, t["ANALISTA"], sid)
     ms = (time.perf_counter() - inicio) * 1000
-    res = (r or {}).get("resultado") or {}
     comprobar("CU-2.2/2.3 datos externos → 200 y SD-03 ejecutado tras el commit (DatosConsolidados)", st == 200 and res.get("dictamen"),
               f"{st} dictamen={res.get('dictamen')} en {ms:.0f} ms (extremo a extremo, no es la inferencia)")
     if res.get("pd") is not None and res.get("pdInterna") is not None and res.get("pdBuro") is not None:
@@ -356,9 +420,9 @@ def main() -> int:
     sid4 = s4["idSolicitud"]
     api.llamar("POST", f"/solicitudes/{sid4}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(socio_nano)})
     subir_documentos(api, t["ASESOR"], sid4)
+    revisar_documentos(api, t["ANALISTA"], sid4)
     api.llamar("POST", f"/solicitudes/{sid4}/datos-internos", t["ANALISTA"])
-    st, r = api.llamar("POST", f"/solicitudes/{sid4}/datos-externos", t["ANALISTA"])
-    rn = (r or {}).get("resultado") or {}
+    st, rn = evaluar(api, t["ANALISTA"], sid4)
     comprobar("Nanocrédito v2: motor híbrido 60/40 con parámetros de Oracle", rn.get("modelo") == "nano-digital-v2-h6040"
               and abs(0.6 * float(rn["pdInterna"]) + 0.4 * float(rn["pdBuro"]) - float(rn["pd"])) < 2e-5,
               f"modelo {rn.get('modelo')} pd {rn.get('pd')}")

@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.frontera
 import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.CarteraServicio
@@ -10,6 +11,7 @@ import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.ParametroServicio
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.control.ReporteServicio
+import ec.coop.pjl.credito.control.SesionServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
@@ -50,9 +52,10 @@ class AuthController {
     final RecuperacionClaveServicio recuperacion
     final SocioRepositorio socios
     final Environment env
+    final SesionServicio sesion
 
-    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env) {
-        this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
+    AuthController(AutenticacionServicio auth, RecuperacionClaveServicio recuperacion, SocioRepositorio socios, Environment env, SesionServicio sesion) {
+        this.sesion = sesion; this.auth = auth; this.recuperacion = recuperacion; this.socios = socios; this.env = env
     }
 
     /** Paso 1: pedir el enlace. La respuesta es la misma exista o no la cuenta. */
@@ -78,6 +81,17 @@ class AuthController {
 
     @PostMapping('/login')
     Map login(@RequestBody Map cuerpo) { auth.login(cuerpo.usuario as String, cuerpo.clave as String, (cuerpo.app ?: 'web') as String) }
+
+    /** Alarga una sesión en uso, hasta su duración máxima. */
+    @PostMapping('/renovar')
+    @PreAuthorize(Acceso.SESION)
+    Map renovar() { sesion.renovar(UsuarioActual.jwt()) }
+
+    /** Cierra la sesión en el servidor: dejan de valer todos los tokens de la cuenta, también en otros dispositivos. */
+    @PostMapping('/salir')
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @PreAuthorize(Acceso.SESION)
+    void salir() { sesion.salir(UsuarioActual.jwt()) }
 
     @GetMapping('/yo')
     @PreAuthorize(Acceso.SESION)
@@ -117,7 +131,7 @@ class InformacionController {
 
     @PostMapping('/simulacion')
     Map simular(@RequestBody Map c) {
-        info.simular(c.idProducto as Long, c.monto != null ? new BigDecimal(c.monto.toString()) : null, c.plazoMeses as Integer)
+        info.simular(Montos.identificador(c.idProducto, 'producto'), Montos.leer(c.monto, 'monto'), Montos.entero(c.plazoMeses, 'plazo'))
     }
 }
 
@@ -178,7 +192,7 @@ class SolicitudController {
     @GetMapping
     @PreAuthorize(Acceso.EXPEDIENTE)
     List<Map> bandeja(@RequestParam Map<String, String> f) {
-        repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
+        repo.bandeja([etapa: Montos.entero(f.etapa ?: null, 'etapa'), estado: f.estado, q: f.q, activas: f.activas == 'true', limite: Montos.entero(f.limite ?: null, 'límite')])
     }
 
     @PreAuthorize(Acceso.EXPEDIENTE)
@@ -218,9 +232,14 @@ class SolicitudController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo,
-                        @RequestParam(required = false) String garantia, @RequestParam(required = false) BigDecimal valorGarantia) {
-        servicio.registrarDocumento(id, tipo, archivo, garantia, valorGarantia)
+                        @RequestParam(required = false) String garantia, @RequestParam(required = false) String valorGarantia) {
+        servicio.registrarDocumento(id, tipo, archivo, garantia, Montos.leer(valorGarantia?.trim() ?: null, 'valor de la garantía'))
     }
+
+    /** SD-01 · CU-1.3: otra persona valida o rechaza el documento (403 si lo cargó ella misma); el rechazo exige observación. */
+    @PutMapping('/{id}/documentos/{idDocumento}/revision')
+    @PreAuthorize("hasAnyRole('ANALISTA','OPERACIONES')")
+    List<Map> revisar(@PathVariable Long id, @PathVariable Long idDocumento, @RequestBody Map d) { servicio.revisarDocumento(id, idDocumento, d) }
 
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
     @PreAuthorize(Acceso.EXPEDIENTE)
@@ -241,7 +260,8 @@ class SolicitudController {
 
     /**
      * SD-02 · CU-2.2 y CU-2.3 (re-verifica el consentimiento LOPDP; buró y SB/SEPS en paralelo) → datos consolidados.
-     * El evento DatosConsolidados dispara SD-03 y CU-4.1 al confirmar; la respuesta incluye su resultado si ya existe.
+     * El evento DatosConsolidados dispara SD-03 y CU-4.1 en segundo plano; la respuesta incluye su resultado solo si ya
+     * existe: el cliente vuelve a consultar el expediente hasta que haya dictamen.
      */
     @PostMapping('/{id}/datos-externos')
     @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
@@ -312,7 +332,7 @@ class FormalizacionController {
 
     private static Long idSolicitud(Map m) {
         if (!(m?.idSolicitud)) throw ErrorNegocio.regla('Indica la solicitud (idSolicitud).')
-        m.idSolicitud as Long
+        Montos.identificador(m.idSolicitud, 'solicitud')
     }
 }
 
@@ -340,7 +360,7 @@ class CarteraController {
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
+        servicio.pagar(id, Montos.leer(p.monto, 'monto'), 'VENTANILLA')
     }
 
     /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */

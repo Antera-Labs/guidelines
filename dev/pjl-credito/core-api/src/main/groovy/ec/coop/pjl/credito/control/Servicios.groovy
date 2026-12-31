@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -14,17 +15,12 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
-import org.springframework.security.oauth2.jwt.JwsHeader
-import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 import java.math.RoundingMode
 import java.security.MessageDigest
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -86,6 +82,7 @@ class CarteraServicio {
     final CoreBancarioCliente core
     /** [Objetivo] movimientos contables por la bandeja de salida: sin efecto si la mensajería está desactivada. */
     @Autowired(required = false) ContabilidadServicio contabilidad
+    @Autowired OperacionCoreServicio operaciones
     @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
 
     CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
@@ -98,34 +95,88 @@ class CarteraServicio {
     }
 
     /**
-     * Pago de cuota. Canal MOVIL: se registra en Oracle y, al final de la misma transacción, se debita la cuenta de
-     * ahorros en el core. Si el core rechaza o no responde, Oracle se deshace y no queda nada que reversar.
+     * Pago de cuota. Canal MOVIL: se valida en Oracle y se deja pedida la operación, se debita la cuenta de ahorros en el core
+     * sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}).
      *
-     * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya
-     * registrado o, si el core cobró y no se alcanzó a registrar, repite el débito con la misma Idempotency-Key.
+     * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya registrado
+     * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
+     * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
      */
-    // rollbackFor: el registro va antes del débito, así que ninguna falla puede confirmar un pago sin cobro, tampoco
-    // las excepciones checked que Groovy deja pasar.
-    @Transactional(rollbackFor = Exception)
-    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null) {
+    Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
+              boolean soloConfirmar = false) {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
         if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
         monto = monto.setScale(2, RoundingMode.HALF_UP)
-        if (canal != 'MOVIL') return registrarPago(idCredito, monto, canal, "VEN-${System.currentTimeMillis().toString().takeRight(9)}")
+        if (canal != 'MOVIL') {
+            return operaciones.enTransaccion { registrarPago(idCredito, monto, canal, "VEN-${System.currentTimeMillis().toString().takeRight(9)}") }
+        }
 
         String referencia = referenciaApp(idCredito, monto, clave)
-        repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
-        Map previo = repo.pago(idCredito, referencia)
-        if (previo) return [idPago: previo.idPago, referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
+        Map previo = pagoRegistrado(idCredito, referencia, monto)
+        if (previo) return previo
+        // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
+        String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
+        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
+        paso.registrado ?: debitarYRegistrar(idCredito, paso)
+    }
 
-        Map socio = socios.porId(cr.idSocio as Long)
-        String cuenta = ((core.socio(socio.cedula as String)?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
+    /** Débito pedido al core que falta registrar, para que la app muestre y repita ese monto; null si no hay. */
+    Map pagoPorConfirmar(Long idCredito) {
+        Map d = operaciones.debitoAbierto(idCredito)
+        d ? [monto: d.monto, estado: d.estado] : null
+    }
+
+    private Map pagoRegistrado(Long idCredito, String referencia, BigDecimal monto) {
+        Map previo = repo.pago(idCredito, referencia)
+        previo ? [idPago: previo.idPago, referencia: referencia, monto: monto, credito: repo.credito(idCredito)] : null
+    }
+
+    private String cuentaAhorros(Long idSocio) {
+        Map ficha = core.socio(socios.porId(idSocio).cedula as String)
+        String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
         if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
-        Map pago = registrarPago(idCredito, monto, canal, referencia)
-        core.debitar(cuenta, monto, referencia)   // siempre al final: después de cobrar no debe quedar nada que pueda fallar
-        pago
+        cuenta
+    }
+
+    /** Paso 1: con el crédito bloqueado, comprueba que el pago se podrá registrar y deja pedido el débito. */
+    private Map prepararDebito(Long idCredito, BigDecimal monto, String referencia, String cuenta, boolean soloConfirmar) {
+        repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
+        Map previo = pagoRegistrado(idCredito, referencia, monto)
+        if (previo) return [registrado: previo]
+        Map abierto = operaciones.debitoAbierto(idCredito)
+        String clave = "DEB-${referencia}"
+        if (abierto) {
+            BigDecimal pedido = abierto.monto as BigDecimal
+            if (abierto.claveIdempotencia == clave || (soloConfirmar && pedido.compareTo(monto) == 0)) return operaciones.retomar(abierto)
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'PAGO_POR_CONFIRMAR',
+                    "Tienes un pago de \$${pedido.setScale(2)} por confirmar en este crédito. Confírmalo antes de hacer otro.".toString())
+        }
+        if (soloConfirmar) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'PAGO_RESUELTO', 'Ese pago ya no está por confirmar. Revisa tus pagos antes de hacer otro.')
+        }
+        if (!cuenta) throw ErrorNegocio.conflicto('El estado de tu pago cambió. Revisa tus pagos e intenta de nuevo.')
+        bd.llamar('pkg_credito.validar_pago', [idCredito, monto, referencia])
+        operaciones.abrir(clave, OperacionCoreServicio.DEBITO, [id_credito: idCredito], cuenta, monto, operaciones.ahora())
+    }
+
+    /** Pasos 2 y 3. PKG_CREDITO reserva lo debitado, así que otro pago no puede impedir que este se registre. */
+    private Map debitarYRegistrar(Long idCredito, Map intento) {
+        String cuenta = intento.cuenta, referencia = (intento.clave as String).substring('DEB-'.length())
+        BigDecimal monto = intento.monto as BigDecimal
+        String comprobante = operaciones.pedir(intento, { core.debitar(cuenta, monto, referencia) })
+        try {
+            operaciones.enTransaccion {
+                repo.bloquear(idCredito)
+                Map pago = pagoRegistrado(idCredito, referencia, monto) ?: registrarPago(idCredito, monto, 'MOVIL', referencia)
+                operaciones.confirmar(intento, comprobante)
+                pago
+            }
+        } catch (Exception e) {
+            throw operaciones.pendienteDeRegistro(intento,
+                    'Tu pago se cobró, pero falta registrarlo. Confírmalo de nuevo en unos minutos: no se cobra otra vez.', e)
+        }
     }
 
     private Map registrarPago(Long idCredito, BigDecimal monto, String canal, String referencia) {
@@ -149,16 +200,16 @@ class CarteraServicio {
      */
     @Transactional
     Map asignarCobranza(Map a) {
-        Long idCredito = a?.idCredito as Long
+        Long idCredito = Montos.identificador(a?.idCredito, 'crédito')
         if (!idCredito) throw ErrorNegocio.regla('Indica el crédito (idCredito).')
         Map cr = repo.credito(idCredito)
         if (!cr) throw ErrorNegocio.noEncontrado('El crédito')
         if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado.')
-        Long gestor = (a.idGestor as Long) ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
+        Long gestor = Montos.identificador(a.idGestor, 'gestor') ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
         if (!gestor || !bd.uno("SELECT 1 AS ok FROM tb_usuario WHERE id_usuario = :u AND rol = 'COBRANZA' AND activo = 'S'", [u: gestor])) {
             throw ErrorNegocio.regla('El gestor indicado no tiene el rol de cobranza.')
         }
-        Long idAlerta = a.idAlerta as Long
+        Long idAlerta = Montos.identificador(a.idAlerta, 'alerta')
         if (idAlerta && !bd.uno('SELECT 1 AS ok FROM tb_alerta_cartera WHERE id_alerta = :a AND id_credito = :c', [a: idAlerta, c: idCredito])) {
             throw ErrorNegocio.noEncontrado('La alerta')
         }
@@ -195,15 +246,7 @@ class CarteraServicio {
                 throw ErrorNegocio.regla('La fecha de compromiso no es válida (formato AAAA-MM-DD).')
             }
         }
-        BigDecimal montoCompromiso = null
-        if (g.montoCompromiso != null && g.montoCompromiso.toString().trim()) {
-            try {
-                montoCompromiso = new BigDecimal(g.montoCompromiso.toString().trim())
-            } catch (NumberFormatException ignored) {
-                throw ErrorNegocio.regla('El monto del compromiso debe ser un número válido.')
-            }
-            if (montoCompromiso < 0.0G) throw ErrorNegocio.regla('El monto del compromiso no puede ser negativo.')
-        }
+        BigDecimal montoCompromiso = Montos.leer(g.montoCompromiso?.toString()?.trim() ? g.montoCompromiso : null, 'monto del compromiso', Montos.DECIMALES, false, 10)   // NUMBER(12,2)
         if (g.accion == 'ACUERDO_PAGO') {
             LocalDate hoy = LocalDate.now(ZoneId.of('America/Guayaquil'))
             if (!fechaCompromiso.isAfter(hoy)) {
@@ -306,7 +349,7 @@ class AutenticacionServicio {
     private final String hashFicticio
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
-                          RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:480}') long minutos) {
+                          RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:15}') long minutos) {
         this.socios = socios; this.encoder = encoder; this.jwt = jwt; this.bd = bd; this.bloqueo = bloqueo
         this.avisos = avisos; this.minutos = minutos
         this.hashFicticio = encoder.encode(UUID.randomUUID().toString())
@@ -328,13 +371,7 @@ class AutenticacionServicio {
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
-        Instant ahora = Instant.now()
-        def claims = JwtClaimsSet.builder()
-                .issuer('pjl-core-api').subject(u.usuario as String).issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutos)))
-                .claim('rol', u.rol).claim('nombre', u.nombreCompleto).claim('idUsuario', u.idUsuario)
-                .claim('agencia', u.agencia ?: '')
-        if (u.idSocio) claims.claim('idSocio', u.idSocio)
-        String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims.build())).tokenValue
+        String token = SesionServicio.emitir(jwt, u, minutos)
         // SAD §12: las claves se guardan con BCrypt; un hash heredado (p. ej. PBKDF2 de los datos de prueba) se
         // reemplaza por uno BCrypt en el primer ingreso correcto.
         if (encoder.upgradeEncoding(u.claveHash as String)) {
@@ -344,7 +381,7 @@ class AutenticacionServicio {
         }
         bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
-        [token: token, expiraEn: minutos * 60,
+        [token: token, expiraEn: minutos * 60, ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
     }
 

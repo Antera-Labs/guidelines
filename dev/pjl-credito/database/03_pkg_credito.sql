@@ -33,13 +33,26 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
 
   PROCEDURE generar_tabla_amortizacion (p_id_credito IN NUMBER);
 
+  -- CU-5.3 · Neto que se pedirá al core para una solicitud lista para desembolso. Valida lo mismo que DESEMBOLSAR y deja
+  -- bloqueadas la solicitud y la operación de origen hasta el fin de la transacción. No cambia datos.
+  PROCEDURE calcular_neto (
+    p_id_solicitud     IN  NUMBER,
+    p_fecha            IN  DATE,
+    p_admite_sintetico IN  VARCHAR2,
+    o_neto             OUT NUMBER,
+    o_tasa_desgravamen OUT NUMBER);
+
+  -- Registra el crédito. Si el dinero ya se pidió al core (ACREDITANDO), p_neto_operacion es lo acreditado y p_fecha_neto el
+  -- día en que se calculó: el neto debe ser el mismo o no se registra nada. El desgravamen usa la tasa guardada con la operación.
   PROCEDURE desembolsar (
     p_id_solicitud  IN  NUMBER,
     p_cuenta        IN  VARCHAR2,
     p_actor         IN  VARCHAR2,
     o_id_credito    OUT NUMBER,
     p_fecha         IN  DATE DEFAULT NULL,
-    p_admite_sintetico IN VARCHAR2 DEFAULT 'N');
+    p_admite_sintetico IN VARCHAR2 DEFAULT 'N',
+    p_neto_operacion   IN NUMBER DEFAULT NULL,
+    p_fecha_neto       IN DATE DEFAULT NULL);
 
   -- Parámetro institucional vigente (PAR_VALOR) en la fecha; NULL si no hay valor aprobado.
   -- p_admite_sintetico = 'S' solo fuera de producción: acepta valores SINTETICO_UAT (el OFICIAL siempre prevalece).
@@ -48,6 +61,9 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
 
   -- CU-5.3 · El Jefe de Agencia legaliza y carga los pagarés al cierre del día
   PROCEDURE legalizar_pagare (p_id_solicitud IN NUMBER, p_id_usuario IN NUMBER, p_actor IN VARCHAR2);
+
+  -- Comprueba, con el crédito bloqueado, que REGISTRAR_PAGO aceptará este pago. Se llama antes de debitar en el core.
+  PROCEDURE validar_pago (p_id_credito IN NUMBER, p_monto IN NUMBER, p_referencia IN VARCHAR2);
 
   PROCEDURE registrar_pago (
     p_id_credito    IN  NUMBER,
@@ -158,21 +174,139 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   END generar_tabla_amortizacion;
 
   -- -------------------------------------------------------------------
+  -- Neto a acreditar = Monto Esperado o, por defecto, aprobado − desgravamen − saldo de la operación de origen
+  PROCEDURE neto_a_acreditar (
+    p_sol              IN  tb_solicitud_credito%ROWTYPE,
+    p_fecha            IN  DATE,
+    p_admite_sintetico IN  VARCHAR2,
+    o_cond             OUT tb_condicion_credito%ROWTYPE,
+    o_tasa_desg        OUT NUMBER,
+    o_origen_desg      OUT VARCHAR2,
+    o_desgravamen      OUT NUMBER,
+    o_neto             OUT NUMBER)
+  IS
+    v_saldo_origen  NUMBER := 0;
+    v_estado_origen tb_credito.estado%TYPE;
+    v_n             NUMBER;
+    v_tasa_pedida   NUMBER;
+  BEGIN
+    BEGIN
+      SELECT * INTO o_cond FROM tb_condicion_credito WHERE id_solicitud = p_sol.id_solicitud;
+    EXCEPTION WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(e_no_formalizado, 'La solicitud no tiene condiciones definidas.');
+    END;
+
+    IF o_cond.aceptada_socio <> 'S' OR o_cond.contrato_firmado <> 'S' OR o_cond.pagare_firmado <> 'S' THEN
+      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Falta la aceptación del socio, el contrato o el pagaré firmado.');
+    END IF;
+
+    -- Garantía real (hipotecaria / prendaria) sin constituir: el SAD (CU-05) deja pendiente de confirmación si
+    -- bloquea el desembolso; aquí no se inventa el bloqueo, pero el pendiente debe quedar registrado.
+    IF o_cond.tipo_garantia IN ('HIPOTECARIA','PRENDARIA') AND o_cond.garantias_constituidas <> 'S'
+       AND o_cond.pendientes_garantia IS NULL THEN
+      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Registre los pendientes de la garantía real antes del desembolso.');
+    END IF;
+
+    -- Débito automático de valores (desgravamen): parámetro versionado PAR_VALOR vigente en la fecha; si no hay,
+    -- la columna histórica del producto. NULL = parámetro institucional pendiente.
+    o_desgravamen := 0;
+    o_tasa_desg := parametro('TASA_DESGRAVAMEN', p_sol.id_producto, p_fecha, p_admite_sintetico);
+    o_origen_desg := parametro_origen('TASA_DESGRAVAMEN', p_sol.id_producto, p_fecha, p_admite_sintetico);
+    IF o_tasa_desg IS NULL THEN
+      SELECT tasa_desgravamen INTO o_tasa_desg FROM tb_producto_credito WHERE id_producto = p_sol.id_producto;
+      o_origen_desg := 'tasa del producto';
+    END IF;
+    -- Dinero ya pedido al core: vale la tasa con que se calculó (NULL = sin parametrizar), aunque el parámetro haya cambiado
+    IF p_sol.estado = 'ACREDITANDO' THEN
+      BEGIN
+        SELECT tasa_desgravamen INTO v_tasa_pedida FROM int_operacion_core
+         WHERE id_solicitud = p_sol.id_solicitud AND tipo = 'ACREDITACION' AND estado IN ('ABIERTA','POR_CONFIRMAR');
+      EXCEPTION WHEN NO_DATA_FOUND THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no tiene una acreditación pedida al core.');
+      END;
+      IF NVL(v_tasa_pedida, -1) <> NVL(o_tasa_desg, -1) THEN
+        o_tasa_desg := v_tasa_pedida;
+        o_origen_desg := 'tasa de la acreditación';
+      END IF;
+    END IF;
+    IF o_tasa_desg IS NOT NULL THEN
+      o_desgravamen := ROUND(o_cond.monto_aprobado * o_tasa_desg, 2);
+    END IF;
+
+    -- Novación / refinanciamiento / reestructuración: la operación de origen se cancela con el nuevo crédito. Se bloquea
+    -- antes de leer su saldo: ningún pago puede cambiarlo entre el cálculo y el fin de la transacción.
+    IF p_sol.tipo_operacion <> 'NUEVA' THEN
+      IF p_sol.id_credito_origen IS NULL THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La ' || LOWER(p_sol.tipo_operacion) || ' requiere la operación de origen.');
+      END IF;
+      SELECT estado INTO v_estado_origen FROM tb_credito WHERE id_credito = p_sol.id_credito_origen FOR UPDATE;
+      IF v_estado_origen = 'CANCELADO' THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La operación de origen ya está cancelada.');
+      END IF;
+      SELECT COUNT(*) INTO v_n FROM int_operacion_core
+       WHERE id_credito = p_sol.id_credito_origen AND tipo = 'DEBITO' AND estado IN ('ABIERTA','POR_CONFIRMAR');
+      IF v_n > 0 THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La operación de origen tiene un pago por confirmar.');
+      END IF;
+      SELECT COUNT(*) INTO v_n FROM tb_solicitud_credito
+       WHERE id_credito_origen = p_sol.id_credito_origen AND estado = 'ACREDITANDO' AND id_solicitud <> p_sol.id_solicitud;
+      IF v_n > 0 THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'Otra solicitud ya está cancelando la operación de origen.');
+      END IF;
+      v_saldo_origen := total_adeudado(p_sol.id_credito_origen, p_fecha);
+      IF v_saldo_origen > o_cond.monto_aprobado THEN
+        RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto no cubre el saldo de la operación de origen.');
+      END IF;
+    END IF;
+
+    -- Monto Esperado (CU-5.3): por defecto el neto; si Operaciones fijó uno, nunca puede superarlo
+    o_neto := o_cond.monto_aprobado - o_desgravamen - v_saldo_origen;
+    IF o_neto < 0 THEN
+      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto no cubre el desgravamen y el saldo de la operación de origen.');
+    END IF;
+    IF o_cond.monto_esperado < 0 OR o_cond.monto_esperado > o_neto THEN
+      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El Monto Esperado supera el neto a acreditar (aprobado menos desgravamen y saldo de origen).');
+    END IF;
+    o_neto := NVL(o_cond.monto_esperado, o_neto);
+  END neto_a_acreditar;
+
+  -- -------------------------------------------------------------------
+  PROCEDURE calcular_neto (
+    p_id_solicitud     IN  NUMBER,
+    p_fecha            IN  DATE,
+    p_admite_sintetico IN  VARCHAR2,
+    o_neto             OUT NUMBER,
+    o_tasa_desgravamen OUT NUMBER)
+  IS
+    v_sol    tb_solicitud_credito%ROWTYPE;
+    v_cond   tb_condicion_credito%ROWTYPE;
+    v_origen VARCHAR2(60);
+    v_desg   NUMBER;
+  BEGIN
+    SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
+    IF v_sol.estado <> 'APROBADA' THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
+    END IF;
+    neto_a_acreditar(v_sol, TRUNC(p_fecha), p_admite_sintetico, v_cond, o_tasa_desgravamen, v_origen, v_desg, o_neto);
+  END calcular_neto;
+
+  -- -------------------------------------------------------------------
   PROCEDURE desembolsar (
     p_id_solicitud  IN  NUMBER,
     p_cuenta        IN  VARCHAR2,
     p_actor         IN  VARCHAR2,
     o_id_credito    OUT NUMBER,
     p_fecha         IN  DATE DEFAULT NULL,
-    p_admite_sintetico IN VARCHAR2 DEFAULT 'N')
+    p_admite_sintetico IN VARCHAR2 DEFAULT 'N',
+    p_neto_operacion   IN NUMBER DEFAULT NULL,
+    p_fecha_neto       IN DATE DEFAULT NULL)
   IS
     v_origen_desg  VARCHAR2(60);
     v_sol   tb_solicitud_credito%ROWTYPE;
     v_cond  tb_condicion_credito%ROWTYPE;
     v_existe       NUMBER;
     v_tasa_desg    NUMBER;
-    v_desgravamen  NUMBER := 0;
-    v_saldo_origen NUMBER := 0;
+    v_desgravamen  NUMBER;
     v_neto         NUMBER;
     v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
     -- En línea se usa la hora real; en cargas históricas (p_fecha informada) las 10:00 de ese día
@@ -187,59 +321,17 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     END IF;
 
     -- DESISTIDA, RECHAZADA, BLOQUEADA, ANULADA… nunca se desembolsan
-    IF v_sol.estado <> 'APROBADA' THEN
+    IF v_sol.estado NOT IN ('APROBADA','ACREDITANDO') THEN
       RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
     END IF;
-
-    BEGIN
-      SELECT * INTO v_cond FROM tb_condicion_credito WHERE id_solicitud = p_id_solicitud;
-    EXCEPTION WHEN NO_DATA_FOUND THEN
-      RAISE_APPLICATION_ERROR(e_no_formalizado, 'La solicitud no tiene condiciones definidas.');
-    END;
-
-    IF v_cond.aceptada_socio <> 'S' OR v_cond.contrato_firmado <> 'S' OR v_cond.pagare_firmado <> 'S' THEN
-      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Falta la aceptación del socio, el contrato o el pagaré firmado.');
+    IF v_sol.estado = 'ACREDITANDO' AND p_neto_operacion IS NULL THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'Falta el monto acreditado por el core.');
     END IF;
 
-    -- Garantía real (hipotecaria / prendaria) sin constituir: el SAD (CU-05) deja pendiente de confirmación si
-    -- bloquea el desembolso; aquí no se inventa el bloqueo, pero el pendiente debe quedar registrado.
-    IF v_cond.tipo_garantia IN ('HIPOTECARIA','PRENDARIA') AND v_cond.garantias_constituidas <> 'S'
-       AND v_cond.pendientes_garantia IS NULL THEN
-      RAISE_APPLICATION_ERROR(e_no_formalizado, 'Registre los pendientes de la garantía real antes del desembolso.');
+    neto_a_acreditar(v_sol, TRUNC(NVL(p_fecha_neto, v_fecha)), p_admite_sintetico, v_cond, v_tasa_desg, v_origen_desg, v_desgravamen, v_neto);
+    IF p_neto_operacion <> v_neto THEN
+      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El neto calculado no coincide con el monto acreditado por el core.');
     END IF;
-
-    -- Débito automático de valores (desgravamen): parámetro versionado PAR_VALOR vigente en la fecha; si no hay,
-    -- la columna histórica del producto. NULL = parámetro institucional pendiente.
-    v_tasa_desg := parametro('TASA_DESGRAVAMEN', v_sol.id_producto, v_fecha, p_admite_sintetico);
-    v_origen_desg := parametro_origen('TASA_DESGRAVAMEN', v_sol.id_producto, v_fecha, p_admite_sintetico);
-    IF v_tasa_desg IS NULL THEN
-      SELECT tasa_desgravamen INTO v_tasa_desg FROM tb_producto_credito WHERE id_producto = v_sol.id_producto;
-      v_origen_desg := 'tasa del producto';
-    END IF;
-    IF v_tasa_desg IS NOT NULL THEN
-      v_desgravamen := ROUND(v_cond.monto_aprobado * v_tasa_desg, 2);
-    END IF;
-
-    -- Novación / refinanciamiento / reestructuración: la operación de origen se cancela con el nuevo crédito
-    IF v_sol.tipo_operacion <> 'NUEVA' THEN
-      IF v_sol.id_credito_origen IS NULL THEN
-        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La ' || LOWER(v_sol.tipo_operacion) || ' requiere la operación de origen.');
-      END IF;
-      v_saldo_origen := total_adeudado(v_sol.id_credito_origen, v_fecha);
-      IF v_saldo_origen > v_cond.monto_aprobado THEN
-        RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto no cubre el saldo de la operación de origen.');
-      END IF;
-    END IF;
-
-    -- Monto Esperado (CU-5.3): por defecto el neto; si Operaciones fijó uno, nunca puede superarlo
-    v_neto := v_cond.monto_aprobado - v_desgravamen - v_saldo_origen;
-    IF v_neto < 0 THEN
-      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto no cubre el desgravamen y el saldo de la operación de origen.');
-    END IF;
-    IF v_cond.monto_esperado < 0 OR v_cond.monto_esperado > v_neto THEN
-      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El Monto Esperado supera el neto a acreditar (aprobado menos desgravamen y saldo de origen).');
-    END IF;
-    v_neto := NVL(v_cond.monto_esperado, v_neto);
 
     INSERT INTO tb_credito (id_solicitud, id_socio, id_producto, monto, plazo_meses, tasa_nominal, cuota_mensual,
                             cuenta_acreditacion, fecha_desembolso, fecha_vencimiento, saldo_capital, categoria_riesgo,
@@ -277,7 +369,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF v_tasa_desg IS NOT NULL THEN
       avanzar_etapa(p_id_solicitud, '5.3', 'Débito de desgravamen',
                     'Débito automático de $' || TO_CHAR(v_desgravamen, 'FM999G990D00', 'NLS_NUMERIC_CHARACTERS=''.,''') ||
-                    CASE WHEN v_origen_desg LIKE 'SINTETICO%' THEN ' (tasa sintética de UAT, no institucional).' ELSE '.' END,
+                    CASE WHEN v_origen_desg LIKE 'SINTETICO%' THEN ' (tasa sintética de UAT, no institucional).'
+                         WHEN v_origen_desg = 'tasa de la acreditación' THEN ' (tasa vigente al pedir la acreditación).' ELSE '.' END,
                     p_actor, 'S', v_momento);
     ELSE
       avanzar_etapa(p_id_solicitud, '5.3', 'Desgravamen sin parametrizar',
@@ -361,6 +454,42 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   END total_adeudado;
 
   -- -------------------------------------------------------------------
+  -- Reglas de un pago sobre el crédito ya bloqueado. Lo pedido al core y aún sin registrar cuenta como pagado: así un
+  -- cobro hecho siempre se puede registrar, aunque entretanto entre otro pago.
+  PROCEDURE comprobar_pago (p_cr tb_credito%ROWTYPE, p_monto NUMBER, p_fecha DATE, p_referencia VARCHAR2) IS
+    v_n         NUMBER;
+    v_reservado NUMBER;
+  BEGIN
+    IF p_cr.estado = 'CANCELADO' THEN
+      RAISE_APPLICATION_ERROR(e_credito_cancelado, 'El crédito ya está cancelado.');
+    END IF;
+    IF p_monto IS NULL OR p_monto <= 0 THEN
+      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto del pago debe ser mayor que cero.');
+    END IF;
+    SELECT COUNT(*) INTO v_n FROM tb_solicitud_credito WHERE id_credito_origen = p_cr.id_credito AND estado = 'ACREDITANDO';
+    IF v_n > 0 THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'El crédito se está cancelando con una operación nueva y no admite pagos.');
+    END IF;
+    SELECT NVL(SUM(monto), 0) INTO v_reservado FROM int_operacion_core
+     WHERE id_credito = p_cr.id_credito AND tipo = 'DEBITO' AND estado IN ('ABIERTA','POR_CONFIRMAR')
+       AND clave_idempotencia <> 'DEB-' || p_referencia;
+    IF p_monto > total_adeudado(p_cr.id_credito, p_fecha) - v_reservado + 0.005 THEN
+      RAISE_APPLICATION_ERROR(e_monto_invalido, CASE WHEN v_reservado = 0 THEN 'El monto supera el total adeudado.'
+        ELSE 'El monto supera el total adeudado, porque hay un pago desde la app por confirmar.' END);
+    END IF;
+  END comprobar_pago;
+
+  -- -------------------------------------------------------------------
+  PROCEDURE validar_pago (p_id_credito IN NUMBER, p_monto IN NUMBER, p_referencia IN VARCHAR2) IS
+    v_cr tb_credito%ROWTYPE;
+  BEGIN
+    SELECT * INTO v_cr FROM tb_credito WHERE id_credito = p_id_credito FOR UPDATE;
+    comprobar_pago(v_cr, p_monto, CAST(LOCALTIMESTAMP AS DATE), p_referencia);
+  EXCEPTION WHEN NO_DATA_FOUND THEN
+    RAISE_APPLICATION_ERROR(e_credito_inexistente, 'El crédito ' || p_id_credito || ' no existe.');
+  END validar_pago;
+
+  -- -------------------------------------------------------------------
   PROCEDURE registrar_pago (
     p_id_credito    IN  NUMBER,
     p_monto         IN  NUMBER,
@@ -387,15 +516,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
       RAISE_APPLICATION_ERROR(e_credito_inexistente, 'El crédito ' || p_id_credito || ' no existe.');
     END;
 
-    IF v_cr.estado = 'CANCELADO' THEN
-      RAISE_APPLICATION_ERROR(e_credito_cancelado, 'El crédito ya está cancelado.');
-    END IF;
-    IF p_monto IS NULL OR p_monto <= 0 THEN
-      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto del pago debe ser mayor que cero.');
-    END IF;
-    IF p_monto > total_adeudado(p_id_credito, CAST(v_fecha AS DATE)) + 0.005 THEN
-      RAISE_APPLICATION_ERROR(e_monto_invalido, 'El monto supera el total adeudado.');
-    END IF;
+    comprobar_pago(v_cr, p_monto, CAST(v_fecha AS DATE), p_referencia);
 
     -- Prelación: mora, interés y capital, cuota por cuota desde la más antigua
     FOR c IN (SELECT * FROM tb_cuota

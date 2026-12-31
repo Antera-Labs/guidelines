@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
-import { LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
+import { Api, LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
 import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
 import { Icono } from './ui/icono';
@@ -513,6 +513,7 @@ export class Shell {
   protected readonly avisos = inject(Avisos);
   private readonly router = inject(Router);
   private readonly borradores = inject(Borradores);
+  private readonly api = inject(Api);
   protected readonly abierto = signal(false);
   protected readonly colapsado = signal(leerPlegado());
 
@@ -550,6 +551,7 @@ export class Shell {
   }
 
   protected salir(): void {
+    this.api.salir();
     this.borradores.limpiar();
     this.sesion.cerrar();
     void this.router.navigate(['/ingreso']);

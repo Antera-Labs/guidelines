@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "e2e"))
-from flujo_sad import RAIZ, Api, codigo_dactilar, formulario, subir_documentos  # noqa: E402
+from flujo_sad import RAIZ, Api, codigo_dactilar, evaluar, formulario, revisar_documentos, subir_documentos  # noqa: E402
 
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -128,12 +128,13 @@ def main() -> int:
         sid = s["idSolicitud"]
         api.llamar("POST", f"/solicitudes/{sid}/kyc", t["ASESOR"], {"codigoDactilar": codigo_dactilar(cedula)})
         subir_documentos(api, t["ASESOR"], sid)
+        revisar_documentos(api, t["ANALISTA"], sid)
         api.llamar("POST", f"/solicitudes/{sid}/datos-internos", t["ANALISTA"])
         t0 = time.perf_counter()
-        st, r = api.llamar("POST", f"/solicitudes/{sid}/datos-externos", t["ANALISTA"])
-        if st == 200 and (r or {}).get("resultado"):
+        st, r = evaluar(api, t["ANALISTA"], sid, paso=0.05)
+        if st == 200 and r:
             tiempos.append((time.perf_counter() - t0) * 1000)
-            dictamenes.append(r["resultado"].get("dictamen"))
+            dictamenes.append(r.get("dictamen"))
     if tiempos:
         auto = sum(1 for d in dictamenes if d in ("APROBADO", "RECHAZADO"))
         resultado["dictamen_extremo_a_extremo"] = {

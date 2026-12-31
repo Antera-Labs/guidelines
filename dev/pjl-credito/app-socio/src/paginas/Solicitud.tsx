@@ -45,7 +45,7 @@ interface Condicion {
 }
 type Detalle = SolicitudResumen & {
   condicion: Condicion | null;
-  documentos: { tipo: string; nombreArchivo: string }[];
+  documentos: { tipo: string; nombreArchivo: string; estado?: string }[];
   kyc: { resultado: string } | null;
   lineaTiempo: Evento[];
 };
@@ -66,12 +66,20 @@ const ORIGENES = [
   { texto: 'Elegir un PDF', icono: FileText, acepta: 'application/pdf', camara: false },
 ];
 
+const evaluando = (s: Detalle) =>
+  s.estado === 'EN_PROCESO' && s.idSubetapa === '3.1' && !s.dictamen;
+
 export function Solicitud() {
   const { id } = useParams();
   const cliente = useQueryClient();
   const aviso = useAviso();
   const clave = ['solicitud', Number(id)];
-  const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
+  // La evaluación corre en segundo plano: se vuelve a consultar hasta que aparece el dictamen
+  const q = useQuery({
+    queryKey: clave,
+    queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`),
+    refetchInterval: ({ state }) => (state.data && evaluando(state.data) ? 3000 : false),
+  });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
   // La oferta puede cambiar con la hoja abierta: por un 409 al aceptar o al recargarse cuando el socio vuelve a la app
   const [versionAbierta, setVersionAbierta] = useState<number>();
@@ -363,6 +371,14 @@ function PasoSiguiente({
         d="Necesitamos una revisión adicional antes de continuar. Tu asesor se comunicará contigo."
       />
     );
+  if (s.estado === 'ACREDITANDO')
+    return (
+      <Texto
+        t="Estamos acreditando tu crédito"
+        d="El dinero va en camino a tu cuenta de ahorros. Te lo mostraremos aquí en cuanto se confirme."
+        icono
+      />
+    );
   if (s.estado === 'DESEMBOLSADA')
     return (
       <Texto
@@ -464,6 +480,13 @@ function PasoSiguiente({
       </>
     );
   }
+  if (evaluando(s))
+    return (
+      <Texto
+        t="Estamos evaluando tu solicitud"
+        d="Ya recibimos tus datos. El resultado aparecerá aquí en unos minutos."
+      />
+    );
   if (sub === '1.3')
     return <Documentos s={s} onEnviar={onEnviar} ocupado={ocupado} alSubir={alSubir} />;
   return (
@@ -507,11 +530,15 @@ function Documentos({
 }) {
   const aviso = useAviso();
   const [subiendo, setSubiendo] = useState<string | null>(null);
-  const tipos = s.documentos.map((d) => d.tipo);
-  const tiene = (t: string) =>
-    t === 'RUC_RISE'
-      ? tipos.some((x) => ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(x))
-      : tipos.includes(t);
+  const deTipo = (t: string) =>
+    s.documentos.filter((d) =>
+      t === 'RUC_RISE'
+        ? ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(d.tipo)
+        : d.tipo === t,
+    );
+  // Uno rechazado en la revisión no cuenta: el servidor pide otro antes de evaluar
+  const tiene = (t: string) => deTipo(t).some((d) => d.estado !== 'RECHAZADO');
+  const rechazado = (t: string) => !tiene(t) && deTipo(t).length > 0;
   const completos = DOCS.every((d) => tiene(d.tipo));
   const [doc, setDoc] = useState(DOCS[0]);
   const [eligiendo, setEligiendo] = useState(false);
@@ -579,6 +606,9 @@ function Documentos({
             >
               {d.texto}
               {tiene(d.tipo) && <span className="docs-estado">Documento recibido</span>}
+              {rechazado(d.tipo) && (
+                <span className="docs-estado">No pudimos aceptarlo. Súbelo de nuevo.</span>
+              )}
             </span>
             {!tiene(d.tipo) && (
               <button

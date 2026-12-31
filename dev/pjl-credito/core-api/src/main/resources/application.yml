@@ -12,7 +12,7 @@ server:
     remoteip:
       internal-proxies: '${PJL_PROXIES_CONFIABLES:127\.0\.0\.1|0:0:0:0:0:0:0:1}'
   error:
-    include-message: always
+    include-message: never   # los errores previstos llevan su detalle desde ManejoErrores
 
 spring:
   application:
@@ -27,7 +27,7 @@ spring:
     password: ${PJL_DB_PASSWORD:PjlCredito2026}
     hikari:
       maximum-pool-size: 10
-      connection-timeout: 20000
+      connection-timeout: 5000   # sin conexiones libres la petición falla pronto (503) en vez de acumularse
       data-source-properties:
         oracle.jdbc.J2EE13Compliant: true
   servlet:
@@ -38,6 +38,11 @@ spring:
   # (DateTimeFeature.WRITE_DATES_AS_TIMESTAMPS = false); ya no va en spring.jackson.serialization.
   jackson:
     time-zone: America/Guayaquil
+    # Un número del JSON con más cifras se rechaza al leerlo, antes de convertirlo (el formato exacto lo revisa Montos)
+    factory:
+      constraints:
+        read:
+          max-number-length: 40
   threads:
     virtual:
       enabled: true
@@ -62,7 +67,10 @@ pjl:
     # simulador, que genera un par temporal.
     clave-privada: ${PJL_JWT_CLAVE_PRIVADA:}
     clave-publica: ${PJL_JWT_CLAVE_PUBLICA:}
-    minutos: 480
+    # Vida del token. Las apps lo renuevan (POST /auth/renovar) solo mientras la persona las usa, hasta maximo-horas
+    # desde el ingreso; después hay que volver a ingresar.
+    minutos: ${PJL_JWT_MINUTOS:15}
+    maximo-horas: ${PJL_JWT_MAXIMO_HORAS:8}
   seguridad:
     # [Objetivo] Identity Server institucional (SSO/OIDC, MFA). Vacío: solo los tokens del core-api.
     idp:
@@ -111,6 +119,12 @@ pjl:
     gasto-operativo: 0.038
     margen-raroc: 0.015
     canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
+  # Evaluación automática (SD-03): hilos propios, siempre menos que las conexiones de Hikari
+  evaluacion:
+    hilos: ${PJL_EVALUACION_HILOS:4}
+    cola: ${PJL_EVALUACION_COLA:100}
+    # Un crédito propio más reciente que esto puede no constar aún en el buró: su saldo y cuota se suman aparte
+    dias-sin-reporte: ${PJL_EVALUACION_DIAS_SIN_REPORTE:60}
   # Scheduler de SD-06: monitoreo de cartera (CU-6.1) y provisiones (CU-6.3) al cierre diario
   programador:
     activo: ${PJL_PROGRAMADOR_ACTIVO:true}
@@ -130,7 +144,7 @@ pjl:
 management:
   endpoint:
     health:
-      # Grupos liveness/readiness para las sondas de Kubernetes (k8s/core-api.yaml)
+      # Grupos liveness/readiness para las sondas de Kubernetes (k8s/base/core-api.yaml)
       probes:
         enabled: true
   health:

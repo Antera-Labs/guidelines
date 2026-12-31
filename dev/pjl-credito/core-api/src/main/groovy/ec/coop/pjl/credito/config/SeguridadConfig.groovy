@@ -3,6 +3,8 @@ package ec.coop.pjl.credito.config
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import ec.coop.pjl.credito.control.VigenciaSesion
+import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.seguridad.ClavesRsa
 import ec.coop.pjl.seguridad.Rol
 import groovy.util.logging.Slf4j
@@ -19,6 +21,7 @@ import org.springframework.security.config.http.SessionCreationPolicy
 import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
@@ -27,6 +30,7 @@ import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter
 import org.springframework.security.web.SecurityFilterChain
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter
 import org.springframework.web.cors.CorsConfiguration
@@ -39,7 +43,7 @@ import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
 
 /**
- * Seguridad: JWT RS256 sin estado (SAD §12.1), roles por claim "rol", CORS para las dos apps.
+ * Seguridad: JWT RS256 (SAD §12.1) comparado con la cuenta en cada petición (VigenciaSesion), roles por claim "rol", CORS para las dos apps.
  * - /api/v1/movil/**  solo SOCIO
  * - /api/v1/info/**   público (información de la nube privada)
  * - resto de /api/v1  personal de la cooperativa
@@ -88,8 +92,10 @@ class SeguridadConfig {
                           @Value('${pjl.seguridad.idp.emisor:}') String emisor,
                           @Value('${pjl.seguridad.idp.claim-rol:rol}') String claimRol,
                           @Value('${pjl.seguridad.idp.exigir-mfa:true}') boolean exigirMfa,
-                          @Value('${pjl.seguridad.idp.mapa-grupos:}') String mapaGrupos) {
+                          @Value('${pjl.seguridad.idp.mapa-grupos:}') String mapaGrupos,
+                          Bd bd) {
         def local = NimbusJwtDecoder.withPublicKey((RSAPublicKey) claves.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
+        local.jwtValidator = new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefault(), new VigenciaSesion(bd))
         if (!jwkSetUri?.trim()) return new DecodificadorJwt(local)
         if (!emisor?.trim()) throw new IllegalStateException('pjl.seguridad.idp.emisor es obligatorio con jwk-set-uri')
         if (!jwkSetUri.startsWith('https://')) throw new IllegalStateException('pjl.seguridad.idp.jwk-set-uri debe usar HTTPS')
@@ -136,6 +142,7 @@ class SeguridadConfig {
                 a.anyRequest().denyAll()
             }
             .oauth2ResourceServer { o -> o.jwt { j -> j.jwtAuthenticationConverter(SeguridadConfig.&convertir) } }
+        http.addFilterBefore(new BaseNoDisponible(), BearerTokenAuthenticationFilter)
         http.build()
     }
 

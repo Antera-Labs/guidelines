@@ -32,6 +32,8 @@ SELECT COUNT(*) FROM tb_auditoria;' | tr -d '\r' | grep -E '^[[:space:]]*[0-9]+[
 }
 echo '== AL-30: integridad de persistencia del consentimiento =='
 run_sql "$(cat tests/database/consentimiento_integridad.sql)"
+echo '== Dinero pedido al core: neto acreditado y pagos reservados =='
+run_sql "$(cat tests/database/operaciones_core.sql)"
 echo '== AL-31: validación y ciclo de migración de auditoría =='
 # Fila sintética persistente, sin datos personales (sólo en esta base desechable).
 run_sql "INSERT INTO tb_auditoria (usuario,accion,entidad,detalle) VALUES ('prueba_dba','AL31_PRUEBA','TB_AUDITORIA','sintético');

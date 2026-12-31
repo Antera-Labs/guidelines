@@ -23,11 +23,11 @@ class CoreBancarioCliente extends ClienteHttp {
     Map socio(String cedula) { obtenerSegun('core-socio', '/socios/{cedula}', cedula) }
 
     Map acreditar(String cuenta, BigDecimal monto, String referencia) {
-        enviarSegun('core-movimiento', "ACR-${referencia}".toString(), '/cuentas/{numero}/acreditaciones', [monto: monto, referencia: referencia], cuenta)
+        operarDinero('core-movimiento', "ACR-${referencia}".toString(), '/cuentas/{numero}/acreditaciones', cuenta, monto, referencia)
     }
 
     Map debitar(String cuenta, BigDecimal monto, String referencia) {
-        enviarSegun('core-movimiento', "DEB-${referencia}".toString(), '/cuentas/{numero}/debitos', [monto: monto, referencia: referencia], cuenta)
+        operarDinero('core-movimiento', "DEB-${referencia}".toString(), '/cuentas/{numero}/debitos', cuenta, monto, referencia)
     }
 }
 

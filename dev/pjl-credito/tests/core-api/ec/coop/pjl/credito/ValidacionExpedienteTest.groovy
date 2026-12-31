@@ -85,6 +85,7 @@ class ValidacionExpedienteTest {
                 return [[idSolicitud: 9L, montoAprobado: 5000.0G, plazoMeses: 12, tasaNominal: 15.2G,
                          cuotaMensual: 451.7G, aceptadaSocio: true, contratoFirmado: false, version: 1]]
             }
+            if (sql.contains('FROM tb_documento')) return ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
             if (sql.contains('FROM tb_decision')) {
                 return [[instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'APROBADO', montoAprobado: 5000.0G, plazo: 12]]
             }

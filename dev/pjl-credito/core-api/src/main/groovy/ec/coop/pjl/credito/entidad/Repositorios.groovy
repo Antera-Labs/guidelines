@@ -20,14 +20,14 @@ class SolicitudRepositorio {
         if (f.etapa) { where << 'id_etapa = :etapa'; p.etapa = f.etapa as Integer }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
-        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA')"
+        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')"
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
         int limite = Math.min((f.limite ?: 200) as Integer, 500)
         bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
-                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 ELSE 3 END,
+                    ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 WHEN 'ACREDITANDO' THEN 2 ELSE 3 END,
                              fecha_etapa ASC
                     FETCH FIRST ${limite} ROWS ONLY""", p)
     }
@@ -60,7 +60,7 @@ class SolicitudRepositorio {
 
     List<Map> documentos(Long id) {
         bd.lista('''SELECT id_documento, tipo, nombre_archivo, tipo_mime, tamano_bytes, uri_expediente, estado, cargado_por, fecha_carga,
-                             garantia, valor_garantia
+                             garantia, valor_garantia, revisado_por, fecha_revision, observacion_revision
                       FROM tb_documento WHERE id_solicitud = :id ORDER BY fecha_carga''', [id: id])
     }
 
@@ -78,7 +78,7 @@ class SolicitudRepositorio {
     Map condicion(Long id) { bd.uno('SELECT * FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id]) }
 
     /**
-     * Garantía de mayor prelación (A13, A12, A11) con documento de respaldo validado (CU-1.3 «extend» y CU-2.1). Varios
+     * Garantía de mayor prelación (A13, A12, A11) con documento de respaldo validado por una persona (CU-1.3 «extend»). Varios
      * respaldos del mismo tipo no se suman: cuenta el de mayor valor, para no duplicar un mismo avalúo.
      */
     Map garantiaRespaldada(Long id) {

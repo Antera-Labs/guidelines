@@ -70,7 +70,8 @@ if a.prometheus:
     ok(salud.get("core-api") == "up" and salud.get("otel-collector") == "up", "Prometheus raspa core-api y el colector OTLP", str(salud))
     _, _, b = get(f"{p}/api/v1/rules")
     reglas = [r["name"] for g in json.loads(b)["data"]["groups"] for r in g["rules"]]
-    ok(len(reglas) == 14, "reglas de los ASR cargadas", f"{len(reglas)} reglas")
+    definidas = re.findall(r"^\s+- (?:alert|record): (\S+)", (OBS / "prometheus" / "reglas-asr.yml").read_text(encoding="utf-8"), re.M)
+    ok(bool(definidas) and sorted(reglas) == sorted(definidas), "reglas de los ASR cargadas", f"{len(reglas)} de {len(definidas)} reglas")
     for expr, que in [('sum(http_server_requests_seconds_count{application="core-api"})', "métricas HTTP de core-api"),
                       ("sum(pjl_dictamenes_total)", "pjl_dictamenes_total (ASR-04)"),
                       ('sum(pjl_inferencia_seconds_count{ruta="/v1/pd"})', "pjl_inferencia_seconds (ASR-01)"),

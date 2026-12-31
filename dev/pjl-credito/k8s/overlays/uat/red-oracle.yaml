@@ -1,0 +1,22 @@
+# Oracle de UAT, privada: solo core-api llega al 1521, y core-api solo sale hacia ella
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-oracle
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: oracle } } }]
+      ports: [{ protocol: TCP, port: 1521 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: oracle-entrada
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: oracle } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: core-api } } }]
+      ports: [{ protocol: TCP, port: 1521 }]

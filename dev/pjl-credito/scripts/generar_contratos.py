@@ -22,6 +22,7 @@ E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 # Códigos adicionales exigidos por la Tabla 7.3 del SAD (además de 401/403/409/422 genéricos)
 EXTRA = {
     ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
+    ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -33,8 +34,8 @@ EXTRA = {
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
-    ("post", "/desembolsos"): {"409": "Desistida, no aprobada o desembolso duplicado"},
-    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso: se repite con la misma clave",
+    ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
+    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
 # Cabeceras propias de una operación
@@ -51,6 +52,8 @@ def e(m, r, t, s, roles, cuerpo=None, codigo="200", sd=""):
 
 # Autenticación y soporte
 e("post", "/auth/login", "Autenticación", "Ingreso: devuelve un JWT RS256", "público", "Login")
+e("post", "/auth/renovar", "Autenticación", "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso", "autenticado")
+e("post", "/auth/salir", "Autenticación", "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos", "autenticado", None, "204")
 e("get", "/auth/yo", "Autenticación", "Datos de la sesión", "autenticado")
 e("get", "/auth/demo", "Autenticación", "Cuentas de demostración (perfil simulador)", "público")
 e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una clave nueva", "público", "Objeto", "202")
@@ -80,9 +83,10 @@ e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: 
 e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
+e("put", "/solicitudes/{id}/documentos/{idDocumento}/revision", "CU-01 Solicitud y captación", "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó", "ANALISTA, OPERACIONES", "RevisionDocumento", "200", "SD-01")
 # SD-02
 e("post", "/solicitudes/{id}/datos-internos", "CU-02 Recolección y consolidación", "CU-2.1 Validar datos internos (core)", "ANALISTA, ADMIN", None, "200", "SD-02")
-e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)", "ANALISTA, ADMIN", None, "200", "SD-02")
+e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)", "ANALISTA, ADMIN", None, "200", "SD-02")
 # SD-04
 e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO, ADMIN", "Derivacion", "200", "SD-04")
 e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE, ADMIN", "Fallo", "200", "SD-04")
@@ -121,10 +125,10 @@ for m, r, s, c, cod in [
     ("patch", "/movil/solicitudes/{id}", "[cliente rechaza] El socio desiste", "Desistimiento", "200"),
     ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)", "Objeto", "200"),
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
-    ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
+    ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle", None, "200"),
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
-    ("get", "/movil/creditos/{id}", "Crédito del socio", None, "200"),
-    ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "Pago", "200"),
+    ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
+    ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
     ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
     ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
@@ -138,7 +142,7 @@ ESQUEMAS = {
     "Login": {"type": "object", "required": ["usuario", "clave"], "properties": {
         "usuario": {"type": "string"}, "clave": {"type": "string", "format": "password"}, "app": {"type": "string", "enum": ["web", "movil"]}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
-        "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
+        "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idSocio": {"type": "integer"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
         "plazoMeses": {"type": "integer"}, "destino": {"type": "string"}, "autorizacion": {"$ref": "#/components/schemas/Objeto"},
         "socio": {"$ref": "#/components/schemas/Objeto"}, "actividades": {"type": "array", "items": {"$ref": "#/components/schemas/Objeto"}},
         "situacion": {"$ref": "#/components/schemas/Objeto"}}},
@@ -146,6 +150,8 @@ ESQUEMAS = {
         "tipo": {"type": "string", "enum": ["CEDULA", "ROL_PAGOS", "DECLARACION_SRI", "RUC_RISE", "PLANILLA_SERVICIO", "RESPALDO_GARANTIA", "CONTRATO", "PAGARE", "OTRO"]},
         "archivo": {"type": "string", "format": "binary"},
         "garantia": {"type": "string", "enum": ["A11", "A12", "A13"]}, "valorGarantia": {"type": "number", "minimum": 0.01}}},
+    "RevisionDocumento": {"type": "object", "required": ["resultado"], "properties": {
+        "resultado": {"type": "string", "enum": ["VALIDADO", "RECHAZADO"]}, "observacion": {"type": "string", "maxLength": 400}}},
     "Desistimiento": {"type": "object", "required": ["estado"], "properties": {
         "estado": {"type": "string", "enum": ["DESISTIDA"]}, "motivo": {"type": "string"}}},
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},
@@ -175,6 +181,8 @@ ESQUEMAS = {
         "montoEsperado": {"type": "number"}}},
     "Desembolso": {"type": "object", "required": ["idSolicitud"], "properties": {"idSolicitud": {"type": "integer"}}},
     "Pago": {"type": "object", "properties": {"monto": {"type": "number"}}},
+    "PagoMovil": {"type": "object", "properties": {"monto": {"type": "number"}, "soloConfirmar": {
+        "type": "boolean", "description": "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"}}},
     "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},
     "Asignacion": {"type": "object", "required": ["idCredito"], "properties": {
         "idCredito": {"type": "integer"}, "idGestor": {"type": "integer"}, "idAlerta": {"type": "integer"},
@@ -220,7 +228,7 @@ doc = {
 
 
 ROLES = ["ASESOR", "ANALISTA", "RIESGO", "COMITE", "OPERACIONES", "JEFE_AGENCIA", "CARTERA", "COBRANZA", "CUMPLIMIENTO", "ADMIN", "SOCIO"]
-ESTADOS = ["EN_PROCESO", "EN_COMITE", "APROBADA", "RECHAZADA", "BLOQUEADA", "DESEMBOLSADA", "DESISTIDA", "ANULADA"]
+ESTADOS = ["EN_PROCESO", "EN_COMITE", "APROBADA", "ACREDITANDO", "RECHAZADA", "BLOQUEADA", "DESEMBOLSADA", "DESISTIDA", "ANULADA"]
 ESQUEMAS["Rol"] = {"type": "string", "enum": ROLES}
 ESQUEMAS["EstadoSolicitud"] = {"type": "string", "enum": ESTADOS}
 ESQUEMAS["Dictamen"] = {"type": "string", "enum": ["APROBADO", "SUJETO_VERIFICACION", "RECHAZADO"]}
@@ -316,12 +324,12 @@ def generar_api_manager():
     """[Objetivo] API Manager: configuración declarativa (formato Kong 3.x, DB-less) derivada de las mismas operaciones.
 
     Una ruta por operación (método + ruta exacta), solo bajo /api/v1: /actuator, /sim y /v3 no se publican. Políticas:
-    X-Correlation-Id, tamaño máximo igual al de core-api (12 MB), límite de peticiones por tipo de acceso y cabeceras
+    X-Correlation-Id, tamaño máximo igual al de los documentos en core-api (12 MB; core-api limita a 64 KB el resto de los cuerpos), límite de peticiones por tipo de acceso y cabeceras
     de seguridad. La autorización por rol sigue en core-api (@PreAuthorize y la regla de URL): los roles van en las
     etiquetas para que el API Manager institucional los use si aplica su propia autorización.
     Los límites de peticiones son valores iniciales de UAT, no institucionales (17-requisitos-institucionales-pendientes).
     """
-    limites = {"publico": 30, "socio": 120, "personal": 600}
+    limites = {"publico": 30, "socio": 120, "personal": 600, "autenticado": 600}
     l = ["# [Objetivo] API Manager · configuración declarativa Kong 3.x (DB-less), una de las implementaciones posibles.",
          "# Generado por scripts/generar_contratos.py desde las mismas operaciones del OpenAPI: no editar a mano.",
          "# Verificación: python3 -I tests/iac/validar_api_manager.py [--kong] (kong config parse y prueba en vivo).",
@@ -336,7 +344,7 @@ def generar_api_manager():
          "    routes:"]
     vistos = set()
     for m, r, t, s, roles, cuerpo, codigo, sd in E:
-        acceso = "publico" if roles == "público" else "socio" if roles == "SOCIO" else "personal"
+        acceso = "publico" if roles == "público" else "socio" if roles == "SOCIO" else "autenticado" if roles == "autenticado" else "personal"
         base = (m + "-" + re.sub(r"[{}]", "", r).strip("/").replace("/", "-")).lower()
         nombre = base
         while nombre in vistos:
@@ -349,7 +357,7 @@ def generar_api_manager():
               "        strip_path: false",
               "        preserve_host: true",
               "        protocols: [https]",
-              f"        tags: [acceso-{acceso}, {', '.join('rol-' + x.strip() for x in roles.split(',')) if acceso == 'personal' else 'rol-' + ('SOCIO' if acceso == 'socio' else 'publico')}]",
+              f"        tags: [acceso-{acceso}, {', '.join('rol-' + x.strip() for x in roles.split(',')) if acceso in ('personal', 'autenticado') else 'rol-' + ('SOCIO' if acceso == 'socio' else 'publico')}]",
               "        plugins:",
               "          - name: rate-limiting",
               f"            config: {{ minute: {limites[acceso]}, policy: local, limit_by: ip, fault_tolerant: true }}"]

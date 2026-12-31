@@ -11,11 +11,7 @@ import groovy.transform.CompileStatic
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
-import org.springframework.security.oauth2.jwt.JwsHeader
-import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoder
-import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -29,8 +25,6 @@ import java.security.SecureRandom
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.sql.Timestamp
-import java.time.Duration
-import java.time.Instant
 import java.time.LocalDateTime
 import java.util.regex.Pattern
 
@@ -72,7 +66,7 @@ class BiometriaWebAuthnServicio {
             JwtEncoder jwt,
             PasswordEncoder passwordEncoder,
             AuditoriaSeguridad auditoriaSeguridad,
-            @Value('${pjl.jwt.minutos:480}') long minutosJwt,
+            @Value('${pjl.jwt.minutos:15}') long minutosJwt,
             @Value('${pjl.biometria.rp-id:localhost}') String rpId,
             @Value('${pjl.biometria.rp-nombre:COAC Padre Julián Lorente}') String rpNombre,
             @Value('${pjl.biometria.origenes:${pjl.cors:http://localhost:8082}}') String origenesCsv) {
@@ -315,7 +309,7 @@ class BiometriaWebAuthnServicio {
         }
 
         Map<String, Object> u = bd.uno(
-                'SELECT id_usuario, usuario, nombre_completo, rol, agencia, id_socio, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND activo = \'S\'',
+                'SELECT id_usuario, usuario, nombre_completo, rol, agencia, id_socio, bloqueado_hasta, version_sesion, ultimo_acceso FROM tb_usuario WHERE id_socio = :s AND activo = \'S\'',
                 [s: idSocio])
         if (!u) {
             auditarFallo(null, idSocio, 'VERIF_USUARIO_INACTIVO')
@@ -396,20 +390,14 @@ class BiometriaWebAuthnServicio {
             return [verificadoBiometria: true, metodoVerificacion: cred.metodoBiometrico, idConsentimiento: idC]
         }
 
-        Instant ahora = Instant.now()
-        JwtClaimsSet claims = JwtClaimsSet.builder()
-                .issuer('pjl-core-api').issuedAt(ahora).expiresAt(ahora.plus(Duration.ofMinutes(minutosJwt)))
-                .subject(u.usuario as String)
-                .claim('idUsuario', u.idUsuario).claim('rol', u.rol).claim('nombre', u.nombreCompleto)
-                .claim('agencia', u.agencia).claim('idSocio', u.idSocio)
-                .claim('amr', 'webauthn_biometric')
-                .build()
-        String token = jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), claims)).tokenValue
+        String token = SesionServicio.emitir(jwt, u, minutosJwt, [amr: 'webauthn_biometric'] as Map<String, Object>)
+        bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
         bd.auditar(u.usuario as String, 'LOGIN_BIOMETRICO', 'USUARIO', u.idUsuario,
                 "Acceso WebAuthn (${cred.metodoBiometrico})", UsuarioActual.ip())
         [
             token   : token,
             expiraEn: minutosJwt * 60,
+            ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
             usuario : [
                 usuario: Cedula.enmascarar(u.usuario as String),
                 nombre : u.nombreCompleto,

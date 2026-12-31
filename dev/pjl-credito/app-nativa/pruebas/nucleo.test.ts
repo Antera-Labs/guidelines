@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { crearAlmacen, type Llavero } from '../src/nucleo/almacen.ts';
 import { CORRELACION, crearCliente, ErrorApi } from '../src/nucleo/clienteApi.ts';
 import { opcionesBiblioteca, validarFijacion, type ConfigFijacion } from '../src/nucleo/fijacion.ts';
-import { iniciarSesion } from '../src/nucleo/sesion.ts';
+import { cerrarSesion, iniciarSesion } from '../src/nucleo/sesion.ts';
 
 const H1 = 'A'.repeat(43) + '=';
 const H2 = 'B'.repeat(43) + '=';
@@ -133,6 +133,27 @@ test('sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del perso
   await almacen.borrarToken();
   await assert.rejects(iniciarSesion(llamar, almacen, 'pespinosa', 'x'), (e: unknown) => e instanceof ErrorApi && e.codigo === 'ROL_NO_SOCIO');
   assert.equal(llavero.valor, null, 'una cuenta del personal no deja sesión en el dispositivo');
+});
+
+test('cerrar sesión la revoca en el servidor y borra el token aunque no haya red', async () => {
+  const almacen = crearAlmacen(llaveroMemoria());
+  const pedidas: string[] = [];
+  const cliente = (cae: boolean) => crearCliente({
+    base: 'https://socio.pjl-credito.coop/api/v1',
+    fetch: async (url, init) => {
+      pedidas.push(`${init.method} ${new URL(url).pathname} ${init.headers.Authorization}`);
+      if (cae) throw new Error('sin red');
+      return { status: 204, ok: true, json: async () => undefined };
+    },
+    almacen,
+    generarId: () => 'corr-12345678',
+  });
+  for (const cae of [false, true]) {
+    await almacen.guardarToken(JWT, 900);
+    await cerrarSesion(cliente(cae), almacen);
+    assert.equal(await almacen.leerToken(), null);
+  }
+  assert.deepEqual(pedidas, Array(2).fill(`POST /api/v1/auth/salir Bearer ${JWT}`));
 });
 
 test('contrato: el cliente solo compila operaciones del socio (/auth/**, /movil/**)', () => {

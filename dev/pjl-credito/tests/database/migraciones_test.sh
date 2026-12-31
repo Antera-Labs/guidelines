@@ -111,4 +111,48 @@ COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 DROP TABLE bk_sit_negativos PURGE;" 0
+paso "26. Operaciones con el core y sesión: reversión y la validación falla" "@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql" $((20917 % 256))
+paso "27. Operaciones con el core y sesión: migración, repetición y validación" "@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql" 0
+paso "28. Operaciones con el core y sesión: con un documento revisado la reversión se detiene" "UPDATE tb_documento SET revisado_por = 'revisor.prueba', fecha_revision = LOCALTIMESTAMP WHERE id_documento = (SELECT MIN(id_documento) FROM tb_documento);
+COMMIT;
+@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql" $((20918 % 256))
+paso "29. Operaciones con el core y sesión: con una solicitud en ACREDITANDO la reversión se detiene" "UPDATE tb_documento SET revisado_por = NULL, fecha_revision = NULL WHERE revisado_por = 'revisor.prueba';
+CREATE TABLE tmp_sol AS SELECT id_solicitud, estado FROM tb_solicitud_credito WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_solicitud_credito);
+UPDATE tb_solicitud_credito SET estado = 'ACREDITANDO' WHERE id_solicitud = (SELECT id_solicitud FROM tmp_sol);
+COMMIT;
+@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql" $((20918 % 256))
+paso "30. Operaciones con el core y sesión: con una operación registrada la reversión se detiene" "UPDATE tb_solicitud_credito s SET estado = (SELECT estado FROM tmp_sol) WHERE id_solicitud = (SELECT id_solicitud FROM tmp_sol);
+INSERT INTO int_operacion_core (clave_idempotencia, tipo, id_solicitud, cuenta, monto, actor) SELECT 'ACR-SOL-PRUEBA', 'ACREDITACION', id_solicitud, '1', 1, 'prueba' FROM tmp_sol;
+COMMIT;
+@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql" $((20918 % 256))
+paso "31. Operaciones con el core y sesión: la referencia depende del tipo y los intentos no son negativos" "DECLARE
+  PROCEDURE rechaza (p_sql VARCHAR2) IS
+  BEGIN
+    EXECUTE IMMEDIATE p_sql;
+    RAISE_APPLICATION_ERROR(-20919, 'Se aceptó: ' || p_sql);
+  EXCEPTION WHEN OTHERS THEN IF SQLCODE <> -2290 THEN RAISE; END IF;
+  END;
+BEGIN
+  rechaza(q'[UPDATE int_operacion_core SET tipo = 'DEBITO']');
+  rechaza('UPDATE int_operacion_core SET id_solicitud = NULL, id_credito = (SELECT MIN(id_credito) FROM tb_credito)');
+  rechaza('UPDATE int_operacion_core SET intentos = -1');
+END;
+/
+DELETE FROM int_operacion_core;
+COMMIT;
+DROP TABLE tmp_sol PURGE;" 0
+paso "32. Operaciones con el core y sesión: completa una tabla creada con las reglas anteriores" "ALTER TABLE int_operacion_core DROP CONSTRAINT ck_int_operacion_ref;
+ALTER TABLE int_operacion_core ADD CONSTRAINT ck_int_operacion_ref CHECK (id_solicitud IS NOT NULL OR id_credito IS NOT NULL);
+ALTER TABLE int_operacion_core DROP CONSTRAINT ck_int_operacion_intentos;
+ALTER TABLE int_operacion_core DROP COLUMN tasa_desgravamen;
+@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql" 0
+paso "33. Operaciones con el core y sesión: reanuda una migración cortada" "DROP TABLE int_operacion_core PURGE;
+ALTER TABLE tb_usuario DROP COLUMN version_sesion;
+@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql
+$CONTEO" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

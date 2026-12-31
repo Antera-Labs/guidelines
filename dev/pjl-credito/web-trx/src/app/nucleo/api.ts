@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@a
 import { Injectable, inject, signal, computed } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import type { RolPersonal } from './contratos';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import { catchError, finalize, firstValueFrom, throwError } from 'rxjs';
 
 /** Cliente de core-api. Rutas relativas: en desarrollo el proxy y en producción nginx envían /api al backend. */
 @Injectable({ providedIn: 'root' })
@@ -30,6 +30,11 @@ export class Api {
 
   patch<T>(ruta: string, cuerpo: unknown): Promise<T> {
     return firstValueFrom(this.http.patch<T>(this.base + ruta, cuerpo));
+  }
+
+  /** Cierra la sesión en el servidor. Va antes de borrar el token; sin red, el token vence solo. */
+  salir(): void {
+    this.post('/auth/salir').catch(() => undefined);
   }
 
   subir<T>(ruta: string, datos: FormData): Promise<T> {
@@ -91,24 +96,81 @@ export interface Usuario {
 }
 
 const CLAVE = 'pjl.web.sesion';
+const USO = 'pjl.web.actividad';
+
+interface EstadoSesion {
+  token: string;
+  usuario: Usuario;
+  expira: number;
+  /** Vida del token en ms: con ella se decide cuándo renovarlo. Sin ella no se renueva. */
+  dura?: number;
+  /** Otro ingreso reciente de la cuenta, que podría seguir abierto en otro equipo. */
+  ingresoAnterior?: string | null;
+}
 
 @Injectable({ providedIn: 'root' })
 export class Sesion {
-  private readonly estado = signal<{ token: string; usuario: Usuario; expira: number } | null>(
-    leer(),
-  );
+  private readonly estado = signal<EstadoSesion | null>(leer());
+  readonly actual = this.estado.asReadonly();
   readonly usuario = computed(() => this.estado()?.usuario ?? null);
-  readonly token = computed(() => {
+  /** Función y no `computed`: el vencimiento depende del reloj, que no avisa cambios. */
+  readonly token = (): string | null => {
     const s = this.estado();
     return s && s.expira > Date.now() ? s.token : null;
-  });
+  };
   /** Lo buscado en cada lista (ver `busqueda.ts`). Se borra al salir y al ingresar: no pasa a otra persona. */
   readonly busquedas = new Map<string, string>();
 
-  iniciar(token: string, usuario: Usuario, expiraEnSeg: number): void {
-    const s = { token, usuario, expira: Date.now() + expiraEnSeg * 1000 };
-    this.estado.set(s);
+  /** Último uso por la persona: también sobrevive a una recarga (ver `inactividad.ts`). */
+  ultimoUso = leerUso();
+  private usoGuardado = 0;
+  /** Envíos (todo menos consultas) que aún no responden. */
+  envios = 0;
+  /** Lo que una pantalla guarda antes de que la sesión se cierre sola. */
+  readonly alVencer = new Set<() => void>();
+
+  iniciar(
+    token: string,
+    usuario: Usuario,
+    expiraEnSeg: number,
+    ingresoAnterior?: string | null,
+  ): void {
+    const dura = expiraEnSeg * 1000;
+    this.usoGuardado = 0;
+    this.usar();
     this.busquedas.clear();
+    this.escribir({ token, usuario, expira: Date.now() + dura, dura, ingresoAnterior });
+  }
+
+  /** Cambia el token por el renovado, si la sesión sigue siendo la misma. */
+  renovar(anterior: string, token: string, expiraEnSeg: number): void {
+    const s = this.estado();
+    if (s?.token !== anterior) return;
+    const expira = Date.now() + expiraEnSeg * 1000;
+    // Cerca de la duración máxima el servidor ya no la alarga: se deja de pedir
+    const dura = expira - s.expira > 30_000 ? expiraEnSeg * 1000 : undefined;
+    this.escribir({ ...s, token, expira, dura });
+  }
+
+  usar(): void {
+    this.ultimoUso = Date.now();
+    if (this.ultimoUso - this.usoGuardado < 1000) return;
+    this.usoGuardado = this.ultimoUso;
+    try {
+      sessionStorage.setItem(USO, String(this.ultimoUso));
+    } catch {
+      /* almacenamiento no disponible */
+    }
+  }
+
+  /** La sesión se cierra sola (sin uso o rechazada por el servidor): antes se guarda lo que estaba a medias. */
+  vencer(): void {
+    this.alVencer.forEach((guardar) => guardar());
+    this.cerrar();
+  }
+
+  private escribir(s: EstadoSesion): void {
+    this.estado.set(s);
     try {
       sessionStorage.setItem(CLAVE, JSON.stringify(s));
     } catch {
@@ -121,6 +183,7 @@ export class Sesion {
     this.busquedas.clear();
     try {
       sessionStorage.removeItem(CLAVE);
+      sessionStorage.removeItem(USO);
     } catch {
       /* sin almacenamiento */
     }
@@ -137,7 +200,15 @@ export class Sesion {
   }
 }
 
-function leer() {
+function leerUso(): number {
+  try {
+    return Number(sessionStorage.getItem(USO)) || Date.now();
+  } catch {
+    return Date.now();
+  }
+}
+
+function leer(): EstadoSesion | null {
   try {
     const s = JSON.parse(sessionStorage.getItem(CLAVE) ?? 'null');
     return s && s.expira > Date.now() ? s : null;
@@ -154,10 +225,15 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
     token && req.url.startsWith('/api/')
       ? req.clone({ setHeaders: { Authorization: `Bearer ${token}` } })
       : req;
+  const envio = req.method !== 'GET';
+  if (envio) sesion.envios++;
   return next(conToken).pipe(
+    finalize(() => {
+      if (envio) sesion.envios--;
+    }),
     catchError((e: HttpErrorResponse) => {
-      if (e.status === 401 && !req.url.endsWith('/auth/login')) {
-        sesion.cerrar();
+      if (e.status === 401 && !/\/auth\/(login|salir)$/.test(req.url)) {
+        sesion.vencer();
         void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       }
       return throwError(() => e);

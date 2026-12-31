@@ -1,0 +1,12 @@
+# core-api → base institucional. Todo lo demás sigue denegado (base/networkpolicies.yaml).
+# REEMPLAZAR: IP o CIDR de la base y su puerto. 192.0.2.1 es una dirección reservada para documentación (RFC 5737).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-base-institucional
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 192.0.2.1/32 } }]
+      ports: [{ protocol: TCP, port: 2484 }]

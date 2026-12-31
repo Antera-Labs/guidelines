@@ -32,6 +32,7 @@ export const ESTADOS: Record<string, { texto: string; clase: string }> = {
   EN_PROCESO: { texto: 'En proceso', clase: 'info' },
   EN_COMITE: { texto: 'En comité', clase: 'aviso' },
   APROBADA: { texto: 'Aprobada', clase: 'ok' },
+  ACREDITANDO: { texto: 'Acreditando', clase: 'aviso' },
   RECHAZADA: { texto: 'Rechazada', clase: 'peligro' },
   BLOQUEADA: { texto: 'Bloqueada · Cumplimiento', clase: 'peligro' },
   DESEMBOLSADA: { texto: 'Desembolsada', clase: 'neutro' },

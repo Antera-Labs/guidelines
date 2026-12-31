@@ -39,7 +39,7 @@ spec:
       ports:
         - { protocol: TCP, port: 8080 }
 ---
-# core-api → scoring-ml (8000) y Oracle (1521); salida HTTPS/SMTP hacia ESB, buró y correo [Objetivo: acotar por CIDR]
+# core-api → scoring-ml (8000); la salida hacia la base la añade cada overlay; salida HTTPS/SMTP hacia ESB, buró y correo [Objetivo: acotar por CIDR]
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -50,8 +50,6 @@ spec:
   egress:
     - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: scoring-ml } } }]
       ports: [{ protocol: TCP, port: 8000 }]
-    - to: [{ podSelector: { matchLabels: { app.kubernetes.io/name: oracle } } }]
-      ports: [{ protocol: TCP, port: 1521 }]
     - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
       ports:
         - { protocol: TCP, port: 443 }
@@ -68,15 +66,3 @@ spec:
   ingress:
     - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: core-api } } }]
       ports: [{ protocol: TCP, port: 8000 }]
----
-# Oracle privado: solo core-api llega al 1521
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: oracle-entrada
-spec:
-  podSelector: { matchLabels: { app.kubernetes.io/name: oracle } }
-  policyTypes: [Ingress]
-  ingress:
-    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: core-api } } }]
-      ports: [{ protocol: TCP, port: 1521 }]

@@ -204,4 +204,100 @@ describe('nueva solicitud', () => {
     expect(texto).toContain('hace 5 min');
     expect(texto).toContain('hace 3 h');
   });
+
+  describe('un socio a la vez', () => {
+    const OTRA = '1100000015';
+    const ficha = (idSocio: number, cedula: string, mas: Record<string, unknown> = {}) => ({
+      core: { nombres: 'Luz', apellidos: `Socia ${idSocio}` },
+      ficha: { idSocio, cedula, estadoCivil: 'CASADO', celular: '0990000000', ...mas },
+    });
+    const A = ficha(8, CEDULA, {
+      correo: 'a@correo.example',
+      callePrincipal: 'Bolívar',
+      fechaNacimiento: '1990-01-01',
+    });
+    const B = ficha(9, OTRA, { celular: '0980000000' });
+    const dos = (mas: Record<string, unknown> = {}) =>
+      abrir({ [`GET /core/socios/${CEDULA}`]: A, [`GET /core/socios/${OTRA}`]: B, ...mas });
+    const valor = (p: Pantalla, nombre: string) =>
+      p.uno<HTMLInputElement>(`[name="${nombre}"], [id="${nombre}"]`).value;
+
+    it('cambiar la cédula anula la búsqueda, vacía los datos del socio y conserva los del crédito', async () => {
+      const p = await dos();
+      await llenarPaso1(p);
+      await p.pulsar('Siguiente');
+      await p.pulsar('Siguiente');
+      await p.llenar('cond0', 'COMERCIANTE');
+      await llenarNumeros(p, 24);
+      await p.pulsar('Siguiente');
+      await p.llenar('cno', 'Juan');
+      await p.pulsar('Crédito y socio');
+
+      await p.llenar('cedula', OTRA);
+      expect(p.raiz.querySelector('.socio-core')).toBeNull();
+      expect(valor(p, 'monto')).toBe('1200');
+      await p.pulsar('Siguiente');
+      expect(error(p)).toContain('Busca al socio en el core');
+      expect(p.uno('#paso-titulo').textContent).toContain('1 ·');
+
+      await p.pulsar('Buscar');
+      await p.pulsar('Siguiente');
+      expect(valor(p, 'cel')).toBe('0980000000');
+      for (const campo of ['fn', 'cp', 'mail']) expect(valor(p, campo)).toBe('');
+      await p.llenar('fn', '1985-05-05');
+      await p.pulsar('Siguiente');
+      expect(valor(p, 'cond0')).toBe('');
+      await p.llenar('cond0', 'COMERCIANTE');
+      await llenarNumeros(p, 24);
+      await p.pulsar('Siguiente');
+      expect(valor(p, 'cno')).toBe('');
+    });
+
+    it('descarta la respuesta de una búsqueda si la cédula cambió mientras llegaba', async () => {
+      const p = await dos();
+      await p.llenar('cedula', CEDULA);
+      p.boton('Buscar').click();
+      const campo = p.uno<HTMLInputElement>('[name=cedula]');
+      campo.value = OTRA;
+      campo.dispatchEvent(new Event('input'));
+      await p.reposo();
+      expect(p.veces(`GET /core/socios/${CEDULA}`)).toBe(1);
+      expect(p.raiz.querySelector('.socio-core')).toBeNull();
+      expect(p.boton('Buscar').disabled).toBe(false);
+      await p.pulsar('Siguiente');
+      expect(error(p)).toContain('Busca al socio en el core');
+    });
+
+    it('envía el identificador del socio buscado', async () => {
+      const p = await dos({ 'POST /solicitudes': fallo(422, 'Falta un dato.') });
+      await llenarPaso1(p);
+      await p.reposo(900);
+      const [b] = JSON.parse(sessionStorage.getItem(CLAVE) ?? '[]');
+      await p.ir('/panel');
+      b.paso = b.visitado = 8;
+      sessionStorage.setItem(CLAVE, JSON.stringify([b]));
+      await p.ir(`/solicitudes/nueva?borrador=${b.id}`);
+      await p.llenar('lic', true);
+      await p.pulsar('Registrar solicitud');
+      expect(p.enviada('POST /solicitudes').cuerpo).toMatchObject({ cedula: CEDULA, idSocio: 8 });
+    });
+
+    it('un borrador cuyo socio no corresponde a la cédula vuelve al paso 1 sin datos personales', async () => {
+      const p = await dos();
+      await llenarPaso1(p);
+      await p.reposo(900);
+      const [b] = JSON.parse(sessionStorage.getItem(CLAVE) ?? '[]');
+      await p.ir('/panel');
+      b.paso = b.visitado = 8;
+      b.m.cedula = OTRA;
+      sessionStorage.setItem(CLAVE, JSON.stringify([b]));
+      await p.ir(`/solicitudes/nueva?borrador=${b.id}`);
+      expect(p.uno('#paso-titulo').textContent).toContain('1 ·');
+      expect(p.raiz.querySelector('.socio-core')).toBeNull();
+      expect(valor(p, 'monto')).toBe('1200');
+      await p.pulsar('Buscar');
+      await p.pulsar('Siguiente');
+      expect(valor(p, 'mail')).toBe('');
+    });
+  });
 });

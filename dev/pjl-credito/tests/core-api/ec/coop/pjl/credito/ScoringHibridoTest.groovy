@@ -88,6 +88,7 @@ class ScoringHibridoTest {
                          estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']]
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 7L]]
+            if (sql.contains('FROM tb_documento')) return [[tipo: 'ROL_PAGOS', estado: 'VALIDADO']]
             if (sql.contains('FROM tb_consulta_externa')) {
                 return [[fuente: 'BURO_CREDITO', scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 50.0G,
                          peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 1, enDemandaJudicial: 'N']]

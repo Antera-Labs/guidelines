@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertNotEquals
 import static org.junit.jupiter.api.Assertions.assertNotNull
 import static org.junit.jupiter.api.Assertions.assertTrue
@@ -272,7 +273,7 @@ class DatosInternosTest {
             assertEquals(0, (guardado.promedioDiasMora as BigDecimal) <=> 1.25G)
             assertEquals('EXCELENTE', guardado.comportamiento)
         }
-        assertTrue(bd.documentosValidados, 'Los documentos recibidos pasan a VALIDADO al completar CU-2.1')
+        assertFalse(bd.documentosValidados, 'Consultar el core no valida documentos: lo hace una persona')
         assertTrue(bd.auditorias.contains('DATOS_INTERNOS'), 'La consulta queda registrada en tb_auditoria')
         assertEquals(2, llamadasCore.get())
     }

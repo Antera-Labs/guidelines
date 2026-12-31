@@ -128,7 +128,7 @@ class RecuperacionClaveServicio {
             auditarRechazo(token, ip)
             throw enlaceVencido()
         }
-        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [h: hash, id: r.idUsuario])
+        bd.ejecutar('UPDATE tb_usuario SET clave_hash = :h, intentos_fallidos = 0, bloqueado_hasta = NULL, version_sesion = version_sesion + 1 WHERE id_usuario = :id', [h: hash, id: r.idUsuario])
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: r.idUsuario])
         bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
                         WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: r.idUsuario])

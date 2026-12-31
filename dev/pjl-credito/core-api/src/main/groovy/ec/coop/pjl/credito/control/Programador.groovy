@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.credito.entidad.Bd
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.scheduling.annotation.EnableScheduling
@@ -71,6 +72,8 @@ class Programador {
     final CandadoProgramador candado
 
     final ReporteServicio reportes
+    @Autowired(required = false) OperacionCoreServicio operaciones
+    @Autowired(required = false) SolicitudServicio solicitudes
 
     Programador(CarteraServicio cartera, EvaluacionServicio evaluaciones, CandadoProgramador candado, ReporteServicio reportes) {
         this.cartera = cartera; this.evaluaciones = evaluaciones; this.candado = candado; this.reportes = reportes
@@ -99,7 +102,7 @@ class Programador {
         }
     }
 
-    /** Recuperación de SD-03: solicitudes consolidadas (DatosConsolidados) cuya evaluación no terminó. */
+    /** Recuperación: consultas externas que no llegaron a consolidarse (2.2) y evaluaciones de SD-03 que no terminaron (3.1). */
     @Scheduled(fixedDelayString = '${pjl.programador.recuperacion-ms:300000}', initialDelayString = '${pjl.programador.recuperacion-inicio-ms:60000}')
     void recuperarEvaluaciones() {
         try {
@@ -107,6 +110,22 @@ class Programador {
             if (n) log.info("Recuperación SD-03: ${n} solicitud(es) evaluadas.")
         } catch (Exception e) {
             log.error('Falló la recuperación de evaluaciones pendientes', e)
+        }
+        try {
+            int n = solicitudes?.recuperarConsultas(2) ?: 0
+            if (n) log.info("Recuperación SD-02: ${n} solicitud(es) consolidadas.")
+        } catch (Exception e) {
+            log.error('Falló la recuperación de consultas externas interrumpidas', e)
+        }
+    }
+
+    /** Conciliación con el core: deja a la vista las acreditaciones y débitos sin resultado. Nunca los reintenta. */
+    @Scheduled(fixedDelayString = '${pjl.programador.operaciones-core-ms:60000}', initialDelayString = '${pjl.programador.operaciones-core-inicio-ms:30000}')
+    void revisarOperacionesCore() {
+        try {
+            operaciones?.revisarAbiertas()
+        } catch (Exception e) {
+            log.error('Falló la revisión de operaciones con el core', e)
         }
     }
 }

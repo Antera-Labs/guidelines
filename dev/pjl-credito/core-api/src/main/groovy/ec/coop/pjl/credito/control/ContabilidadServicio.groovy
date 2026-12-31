@@ -24,11 +24,11 @@ class ContabilidadServicio {
 
     ContabilidadServicio(Bd bd, BandejaSalida bandeja) { this.bd = bd; this.bandeja = bandeja }
 
-    /** Total adeudado de la operación que se nova, refinancia o reestructura; 0 en operaciones originales. */
-    BigDecimal saldoOrigen(Long idSolicitud) {
+    /** Total adeudado, a la fecha, de la operación que se nova, refinancia o reestructura; 0 en operaciones originales. */
+    BigDecimal saldoOrigen(Long idSolicitud, LocalDate fecha = null) {
         if (!bandeja.habilitada) return 0.0G
-        (bd.valor('''SELECT CASE WHEN tipo_operacion <> 'NUEVA' THEN pkg_credito.total_adeudado(id_credito_origen) ELSE 0 END
-                       FROM tb_solicitud_credito WHERE id_solicitud = :id''', [id: idSolicitud]) ?: 0) as BigDecimal
+        (bd.valor('''SELECT CASE WHEN tipo_operacion <> 'NUEVA' THEN pkg_credito.total_adeudado(id_credito_origen, :fecha) ELSE 0 END
+                       FROM tb_solicitud_credito WHERE id_solicitud = :id''', [id: idSolicitud, fecha: fecha]) ?: 0) as BigDecimal
     }
 
     void desembolso(Long idCredito, String operacion, BigDecimal aprobado, BigDecimal acreditado, BigDecimal saldoOrigen) {

@@ -397,6 +397,58 @@ describe('crédito', () => {
     expect(nueva.enviada(PAGO).idempotencia).not.toBe(rechazada);
   });
 
+  it('un cobro por confirmar en el servidor se repite por su monto, aunque la app no tenga la clave', async () => {
+    const PAGO = 'POST /movil/creditos/5/pagos';
+    const cuota = { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 90 };
+    const abierto = { monto: 112, estado: 'POR_CONFIRMAR' };
+    const con = (pagoPorConfirmar: unknown) => detalle({ tabla: [cuota], pagoPorConfirmar });
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': con(null),
+      [PAGO]: fallo(409, 'Tienes un pago de $112.00 por confirmar.', 'PAGO_POR_CONFIRMAR'),
+    });
+    await app.pulsar('Pagar cuota');
+    await app.ver('Pagar $90.00');
+    app.respuestas['GET /movil/creditos/5'] = con(abierto); // otra pestaña pagó mientras tanto
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Confirmar pago de $112.00');
+
+    // Cobrado y sin registrar: sigue pendiente. No se guarda como pago propio
+    app.respuestas[PAGO] = fallo(409, 'Falta registrar tu pago.', 'PENDIENTE_REGISTRO');
+    await app.pulsar('Confirmar pago de $112.00');
+    await app.ver('Falta registrar tu pago.');
+    expect(app.enviada(PAGO).cuerpo).toEqual({ monto: 112, soloConfirmar: true });
+    await app.ver('Confirmar pago de $112.00');
+
+    // Se resolvió por otro lado: la app vuelve a la cuota y no repite el cobro
+    app.respuestas['GET /movil/creditos/5'] = con(null);
+    app.respuestas[PAGO] = fallo(409, 'Ese pago ya no está por confirmar.', 'PAGO_RESUELTO');
+    await app.pulsar('Confirmar pago de $112.00');
+    await app.ver('Pagar $90.00');
+    app.respuestas[PAGO] = { monto: 90, referencia: 'APP-2' };
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Comprobante APP-2');
+    expect(app.enviada(PAGO).cuerpo).toEqual({ monto: 90 });
+  });
+
+  it('un pago propio cobrado y sin registrar conserva su clave', async () => {
+    const PAGO = 'POST /movil/creditos/5/pagos';
+    const cuota = { idCuota: 5, numero: 5, estado: 'PENDIENTE', pendiente: 90 };
+    const app = await App.abrir('/creditos/5', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/creditos/5': detalle({ tabla: [cuota] }),
+      [PAGO]: fallo(409, 'Falta registrar tu pago.', 'PENDIENTE_REGISTRO'),
+    });
+    await app.pulsar('Pagar cuota');
+    await app.pulsar('Pagar $90.00');
+    await app.ver('Falta registrar tu pago.');
+    const { idempotencia } = app.enviada(PAGO);
+    app.respuestas[PAGO] = { monto: 90, referencia: 'APP-3' };
+    await app.pulsar('Confirmar pago de $90.00');
+    await app.ver('Comprobante APP-3');
+    expect(app.enviada(PAGO).idempotencia).toBe(idempotencia);
+  });
+
   it('un crédito cancelado no se paga; uno ajeno muestra el error', async () => {
     const app = await App.abrir('/creditos/5', {
       'GET /movil/inicio': inicio(),
@@ -629,6 +681,7 @@ describe('seguimiento de la solicitud', () => {
   it.each([
     [{ estado: 'RECHAZADA' }, 'Tu solicitud no fue aprobada'],
     [{ estado: 'BLOQUEADA' }, 'Tu solicitud está en revisión'],
+    [{ estado: 'ACREDITANDO', idSubetapa: '5.2' }, 'Estamos acreditando tu crédito'],
     [{ estado: 'DESEMBOLSADA' }, '¡Tu crédito ya está en tu cuenta!'],
     [{ estado: 'DESISTIDA' }, 'Solicitud cerrada'],
     [{ estado: 'EN_COMITE' }, 'En revisión del comité'],
@@ -735,6 +788,27 @@ describe('seguimiento de la solicitud', () => {
     await app.ver('La evaluación termina en unos minutos.');
   });
 
+  it('un documento rechazado se pide de nuevo y no deja enviar', async () => {
+    const app = await abrir({
+      idSubetapa: '1.3',
+      documentos: [
+        { tipo: 'CEDULA', estado: 'RECHAZADO' },
+        { tipo: 'PLANILLA_SERVICIO', estado: 'VALIDADO' },
+        { tipo: 'ROL_PAGOS', estado: 'RECIBIDO' },
+      ],
+    });
+    await app.ver('Sube tus documentos');
+    const filas = [...app.raiz.querySelectorAll('.docs li')];
+    expect(filas[0].textContent).toContain('Súbelo de nuevo');
+    expect(filas[0].querySelector('button')).not.toBeNull();
+    expect(filas[1].textContent).toContain('Documento recibido');
+    expect(filas[2].textContent).toContain('Documento recibido');
+    const enviar = [...app.raiz.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Enviar a evaluación'),
+    );
+    expect(enviar?.disabled).toBe(true);
+  });
+
   it('solo «Tomar una foto» usa la cámara y, si se cancela, se puede elegir otra opción', async () => {
     const app = await abrir({ idSubetapa: '1.3', documentos: [{ tipo: 'CEDULA' }] });
     await app.ver('Sube tus documentos');
@@ -775,6 +849,18 @@ describe('seguimiento de la solicitud', () => {
     await app.pulsar('Enviar a evaluación');
     await app.ver(texto);
   });
+
+  it('mientras se evalúa no ofrece reenviar y muestra el dictamen cuando llega', async () => {
+    const app = await abrir({ idEtapa: 3, idSubetapa: '3.1' });
+    await app.ver('Estamos evaluando tu solicitud');
+    expect(app.texto).not.toContain('Enviar a evaluación');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      idEtapa: 4,
+      idSubetapa: '4.1',
+      dictamen: 'SUJETO_VERIFICACION',
+    });
+    await vi.waitFor(() => expect(app.texto).toContain('En revisión del comité'), 5000);
+  }, 10_000);
 
   it('bloquea ambas decisiones mientras se procesa el rechazo de la oferta', async () => {
     const app = await abrir({

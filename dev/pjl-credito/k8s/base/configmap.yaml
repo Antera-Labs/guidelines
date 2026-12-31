@@ -6,7 +6,8 @@ metadata:
 data:
   SPRING_PROFILES_ACTIVE: produccion
   PJL_ENTORNO: produccion
-  PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
+  # La pone cada overlay. «.invalid» no resuelve en ningún DNS: sin ese valor core-api no arranca.
+  PJL_DB_URL: jdbc:oracle:thin:@tcps://reemplazar.invalid:2484/REEMPLAZAR
   PJL_DB_USER: SCORE_PJL
   PJL_SCORING_ML_URL: http://scoring-ml:8000
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
@@ -49,4 +50,7 @@ data:
   PJL_CACHE_REDIS_HABILITADO: "false"
   # El programador corre en todas las réplicas; el candado en Oracle (FOR UPDATE SKIP LOCKED) evita duplicados.
   PJL_PROGRAMADOR_ACTIVO: "true"
+  # Vida del token de sesión y duración máxima desde el ingreso
+  PJL_JWT_MINUTOS: "15"
+  PJL_JWT_MAXIMO_HORAS: "8"
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

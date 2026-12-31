@@ -33,6 +33,12 @@ export async function iniciarSesion(
   return { ...datos.usuario, rol: 'SOCIO', idSocio: datos.usuario.idSocio };
 }
 
-export async function cerrarSesion(almacen: AlmacenSeguro): Promise<void> {
+/** Revoca la sesión en core-api y borra el token. Sin red también se borra: el token vence solo a los pocos minutos. */
+export async function cerrarSesion(llamar: Llamar, almacen: AlmacenSeguro): Promise<void> {
+  try {
+    await llamar('POST /auth/salir');
+  } catch {
+    /* sin respuesta del servidor: igual se cierra en el dispositivo */
+  }
   await almacen.borrarToken();
 }

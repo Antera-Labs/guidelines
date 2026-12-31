@@ -734,6 +734,7 @@
 }
 .documentos li {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   padding: 12px 0;
@@ -760,10 +761,22 @@
 .documentos .descargar {
   flex: none;
 }
+.documentos .observacion {
+  font-size: var(--t-12);
+  overflow-wrap: anywhere;
+}
+.documentos .revision {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.documentos .revision .entrada {
+  flex: 1 1 220px;
+  width: auto;
+}
 @media (max-width: 600px) {
-  .documentos li {
-    flex-wrap: wrap;
-  }
   .documentos .texto-descargar {
     display: none;
   } /* el botón ya se nombra con aria-label */

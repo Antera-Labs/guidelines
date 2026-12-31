@@ -70,7 +70,7 @@ export function crearCliente(o: OpcionesCliente) {
       // Un fallo de la fijación de certificados también llega aquí: nunca se reintenta sin ella.
       throw new ErrorApi('Sin conexión segura con la cooperativa.', 0);
     }
-    if (r.status === 401 && ruta !== '/auth/login') {
+    if (r.status === 401 && ruta !== '/auth/login' && ruta !== '/auth/salir') {
       await o.almacen.borrarToken();
       o.alVencerSesion?.();
     }
