@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, signal } f
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { busqueda } from '../nucleo/busqueda';
 import { FORMATOS } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 import { Paginador, paginar, subirLista } from '../ui/paginador';
@@ -56,8 +57,8 @@ function sector(v: Mapa): string {
               class="entrada"
               type="search"
               placeholder="Buscar por socio, operación o dirección"
-              [ngModel]="q() ?? ''"
-              (ngModelChange)="buscar($event)"
+              [ngModel]="busqueda.texto()"
+              (ngModelChange)="busqueda.buscar($event)"
               name="q"
             />
           </label>
@@ -293,20 +294,19 @@ export class Visitas {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   protected readonly esGestor = inject(Sesion).es('COBRANZA');
-  readonly q = input<string>();
   readonly pagina = input<string>();
 
+  protected readonly busqueda = busqueda(() => this.irAPagina(1));
   protected readonly filas = signal<Mapa[] | null>(null);
   protected readonly error = signal<string | null>(null);
   /** La API devuelve la lista completa: se busca aquí, sin volver a pedirla. */
   protected readonly encontradas = computed(() => {
-    const palabras = plano(this.q() ?? '').split(/\s+/);
+    const palabras = plano(this.busqueda.texto()).split(/\s+/);
     return (this.filas() ?? []).filter((v) => palabras.every((p) => v['texto'].includes(p)));
   });
   private readonly pagina6 = computed(() => paginar(this.encontradas(), this.pagina()));
   protected readonly paginaNum = computed(() => this.pagina6().actual);
   protected readonly visibles = computed(() => this.pagina6().visibles);
-  private temporizador?: ReturnType<typeof setTimeout>;
 
   constructor() {
     void this.cargar();
@@ -329,15 +329,12 @@ export class Visitas {
     }
   }
 
-  protected buscar(t: string) {
-    clearTimeout(this.temporizador);
-    this.temporizador = setTimeout(() => this.ir({ q: t.trim() || null, pagina: null }), 250);
-  }
   protected irA(p: number) {
-    this.ir({ pagina: p <= 1 ? null : p });
+    this.irAPagina(p);
     subirLista('lista-visitas');
   }
-  private ir(queryParams: Record<string, string | number | null>) {
+  private irAPagina(p: number) {
+    const queryParams = { pagina: p <= 1 ? null : p };
     void this.router.navigate([], { queryParams, queryParamsHandling: 'merge', replaceUrl: true });
   }
   protected abrir(v: Mapa) {

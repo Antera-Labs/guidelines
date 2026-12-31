@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ETAPAS, Sesion, mensajeError } from '../nucleo/api';
+import { busqueda } from '../nucleo/busqueda';
 import { Icono } from '../ui/icono';
 import { Paginador, paginar, subirLista } from '../ui/paginador';
 import { FilaSolicitud, TablaSolicitudes } from '../ui/tabla-solicitudes';
@@ -84,8 +85,8 @@ const FILTROS_ESTADO = [
                 class="entrada"
                 type="search"
                 placeholder="Buscar por socio, cédula o número"
-                [ngModel]="q() ?? ''"
-                (ngModelChange)="buscar($event)"
+                [ngModel]="busqueda.texto()"
+                (ngModelChange)="busqueda.buscar($event)"
                 name="q"
               />
             </label>
@@ -237,10 +238,10 @@ export class Bandeja {
 
   readonly etapa = input<string>();
   readonly estado = input<string>();
-  readonly q = input<string>();
   readonly comite = input<boolean>(false);
   readonly pagina = input<string>();
 
+  protected readonly busqueda = busqueda(() => this.filtrar({}));
   protected readonly etapas = ETAPAS;
   protected readonly filtrosEstado = FILTROS_ESTADO;
   protected readonly filas = signal<FilaSolicitud[] | null>(null);
@@ -252,7 +253,6 @@ export class Bandeja {
   private readonly pagina6 = computed(() => paginar(this.filas(), this.pagina()));
   protected readonly paginaNum = computed(() => this.pagina6().actual);
   protected readonly visibles = computed(() => this.pagina6().visibles);
-  private temporizador?: ReturnType<typeof setTimeout>;
   private pedido = 0;
 
   constructor() {
@@ -265,7 +265,7 @@ export class Bandeja {
             ? null
             : this.estadoSel(),
         activas: !this.comite() && this.estadoSel() === 'activas',
-        q: this.q() ?? null,
+        q: this.busqueda.texto(),
       };
       void this.cargar(params);
     });
@@ -300,10 +300,5 @@ export class Bandeja {
       replaceUrl: true,
     });
     subirLista('lista-bandeja');
-  }
-
-  protected buscar(texto: string): void {
-    clearTimeout(this.temporizador);
-    this.temporizador = setTimeout(() => this.filtrar({ q: texto.trim() || null }), 250);
   }
 }
