@@ -35,6 +35,8 @@ class MotorScoring {
     static final String MOTIVO_SIN_BURO = 'El buró no tiene historial del socio: la PD maestra usa solo la PD interna y el caso requiere verificación manual.'
     static final double ENDEUDAMIENTO_MAXIMO = 0.70d
     static final double INDICE_5C_MINIMO = 65d
+    /** Encaje que se retiene en la cuenta de ahorros de los productos que lo requieren (% del monto). */
+    static final BigDecimal ENCAJE_AHORRO_PCT = 10.0G
 
     /** Parámetros institucionales (hoja Evaluador_Scoring_v15, bloque 6, y Matriz_Compensacion). */
     static class Parametros {
@@ -123,6 +125,9 @@ class MotorScoring {
         boolean socioActivo = true            // activo en tb_socio y en el core bancario
         boolean consentimientoVigente = true  // autorización LOPDP firmada y vigente
         boolean moraVigenteInterna            // alguna operación propia con días de mora hoy
+        // Controles alrededor del motor (EvaluacionServicio.evaluarMotor)
+        boolean ingresoRespaldado = true      // hay un respaldo de ingresos validado por una persona
+        BigDecimal exposicionPrevia = 0.0G    // saldo vigente del socio y sus otras solicitudes aprobadas o en comité
         // Parámetros institucionales versionados (PAR_VALOR): null = no definidos por la cooperativa
         BigDecimal capitalEconomico           // capital económico por unidad de exposición (RAROC completo)
         BigDecimal costoCapital               // costo del capital, hurdle rate anual (RAROC completo)
@@ -208,20 +213,18 @@ class MotorScoring {
     }
 
     /**
-     * Garantía con la que se evalúa la operación (la misma regla que aplica 4.3): en los productos garantizados con
-     * depósito a plazo fijo, el depósito pignorado (A17, back-to-back si cubre el monto con margen de 10 %); encaje de
-     * ahorro; la garantía registrada con respaldo validado en CU-1.3 ([codigo, valor]); hipoteca o prenda sobre los bienes
-     * declarados para montos sobre el umbral; garante personal desde $3.000 y sobre firmas por debajo.
-     * Sin respaldo, la cobertura del garante personal es 0: un valor solo declarado no puntúa en el colateral.
+     * Garantía con la que se evalúa la operación. Solo un depósito a plazo fijo pignorable es autoliquidable (A17,
+     * back-to-back si cubre el monto con margen de 10 %). En los productos con ahorro a la vista cuenta únicamente el encaje
+     * que se retiene, sin exceder el saldo. En los demás, la garantía registrada con respaldo validado ([codigo, valor]);
+     * lo que solo está declarado no puntúa: la garantía que se vaya a exigir se define en 4.3.
      */
-    Map garantiaPropuesta(BigDecimal monto, Map producto, BigDecimal depositos, BigDecimal ahorro, Map<String, BigDecimal> bienes,
-                          Map respaldada = null) {
+    Map garantiaPropuesta(BigDecimal monto, Map producto, BigDecimal depositos, BigDecimal ahorroVista, Map respaldada = null) {
         if (conDepositoAPlazo(producto)) return [codigo: 'A17', valor: depositos ?: 0.0G]
-        if (producto.requiereAhorro) return [codigo: 'A17', valor: ahorro]
+        if (producto.requiereAhorro) {
+            BigDecimal encaje = (monto * ENCAJE_AHORRO_PCT / 100G).setScale(2, RoundingMode.HALF_UP)
+            return [codigo: 'NINGUNA', valor: encaje.min(ahorroVista ?: 0.0G)]
+        }
         if (respaldada?.codigo) return [codigo: respaldada.codigo, valor: respaldada.valor as BigDecimal]
-        if (monto > p.umbralAutomatico && bienes.inmueble > 0) return [codigo: 'A13', valor: bienes.inmueble]
-        if (monto > p.umbralAutomatico && bienes.vehiculo > 0) return [codigo: 'A12', valor: bienes.vehiculo]
-        if (monto > 3000.0G) return [codigo: 'A11', valor: 0.0G]
         [codigo: 'NINGUNA', valor: 0.0G]
     }
 
@@ -473,7 +476,7 @@ class MotorScoring {
         String detalle
         BigDecimal encaje = 0.0G
         if (producto.requiereAhorro) {
-            garantia = 'AHORRO_ENCAJE'; detalle = 'Encaje del 10 % en la cuenta de ahorros'; encaje = 10.0G
+            garantia = 'AHORRO_ENCAJE'; detalle = 'Encaje del 10 % en la cuenta de ahorros'; encaje = ENCAJE_AHORRO_PCT
         } else if (e.garantia == 'A17') {
             garantia = 'AHORRO_ENCAJE'; detalle = 'Pignoración del depósito a plazo fijo (hasta el 90 % de su valor)'
         } else if (e.garantia == 'A13' || (monto > p.umbralAutomatico && tiposBien.any { it in ['CASA', 'LOTE', 'DEPARTAMENTO', 'LOCAL'] })) {

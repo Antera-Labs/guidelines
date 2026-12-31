@@ -103,11 +103,15 @@ class MotorScoringTest {
     /** CU-1.3 «extend»: la garantía con respaldo validado entra al colateral; sin respaldo la cobertura sigue en 0. */
     @Test
     void laGarantiaRespaldadaEntraAlColateral() {
-        Map bienes = [inmueble: 90000.0G, vehiculo: 0.0G]
         Map producto = [requiereAhorro: false, descripcion: 'Consumo']
-        assertEquals([codigo: 'A11', valor: 0.0G], motor.garantiaPropuesta(5000.0G, producto, 0.0G, 0.0G, bienes))
-        assertEquals([codigo: 'A11', valor: 10000.0G], motor.garantiaPropuesta(5000.0G, producto, 0.0G, 0.0G, bienes, [codigo: 'A11', valor: 10000.0G]))
-        assertEquals('A17', motor.garantiaPropuesta(5000.0G, producto + [requiereAhorro: true], 0.0G, 900.0G, bienes, [codigo: 'A11', valor: 1.0G]).codigo)
+        [5000.0G, 25000.0G].each { BigDecimal monto ->
+            assertEquals([codigo: 'NINGUNA', valor: 0.0G], motor.garantiaPropuesta(monto, producto, 0.0G, 0.0G))
+        }
+        assertEquals([codigo: 'A11', valor: 10000.0G], motor.garantiaPropuesta(5000.0G, producto, 0.0G, 0.0G, [codigo: 'A11', valor: 10000.0G]))
+        // Ahorro a la vista: solo cuenta el encaje que se retiene (10 % del monto), y nunca como póliza o depósito
+        Map conAhorro = producto + [requiereAhorro: true]
+        assertEquals([codigo: 'NINGUNA', valor: 500.00G], motor.garantiaPropuesta(5000.0G, conAhorro, 0.0G, 900.0G, [codigo: 'A11', valor: 1.0G]))
+        assertEquals([codigo: 'NINGUNA', valor: 90.0G], motor.garantiaPropuesta(5000.0G, conAhorro, 0.0G, 90.0G))
         double sin = (motor.evaluar(base()).detalle as Map).cincoC.colateral.puntos as double
         double con = (motor.evaluar(base(valorGarantia: 10000.0G)).detalle as Map).cincoC.colateral.puntos as double
         assertEquals(6d, sin, 0.001d)        // prelación A11: 1 × 6

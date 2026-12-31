@@ -34,6 +34,7 @@ class FirmasCedulaTest {
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
             if (sql.contains('FROM tb_condicion_credito')) return [[montoAprobado: 5000.0G, aceptadaSocio: true]]
             if (sql.contains("evento = 'Expediente validado'")) return [[n: 1]]
+            if (sql.contains('FROM tb_documento')) return ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
             sql.contains('solicitud') ? [[idSolicitud: 9L, idSocio: 7L, estado: 'APROBADA']] : []
         }
 

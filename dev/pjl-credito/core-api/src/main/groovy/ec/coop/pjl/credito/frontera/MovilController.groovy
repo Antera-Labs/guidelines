@@ -84,7 +84,7 @@ class MovilController {
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: solicitudes.ofertaSocio(id), documentos: repoSolicitudes.documentos(id),
+        s + [condicion: solicitudes.ofertaSocio(id), documentos: sinRevisor(repoSolicitudes.documentos(id)),
              kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
              lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
     }
@@ -146,7 +146,12 @@ class MovilController {
     @ResponseStatus(HttpStatus.CREATED)
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo) {
         propia(id)
-        solicitudes.registrarDocumento(id, tipo, archivo)
+        sinRevisor(solicitudes.registrarDocumento(id, tipo, archivo))
+    }
+
+    /** El socio ve el estado de cada documento, no quién lo revisó ni su observación interna. */
+    private static List<Map> sinRevisor(List<Map> documentos) {
+        documentos*.findAll { !(it.key in ['revisadoPor', 'observacionRevision']) }
     }
 
     /** Envía el expediente al motor automático: datos internos, buró, score y dictamen. */

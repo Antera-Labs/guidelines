@@ -16,6 +16,7 @@ export interface Login {
 }
 export interface Solicitud {
   cedula: string;
+  idSocio?: number;
   idProducto: number;
   monto: number;
   plazoMeses: number;
@@ -30,6 +31,10 @@ export interface Documento {
   archivo: Blob | File;
   garantia?: "A11" | "A12" | "A13";
   valorGarantia?: number;
+}
+export interface RevisionDocumento {
+  resultado: "VALIDADO" | "RECHAZADO";
+  observacion?: string;
 }
 export interface Desistimiento {
   estado: "DESISTIDA";
@@ -140,8 +145,9 @@ export const OPERACIONES = {
   "POST /solicitudes/{id}/kyc/desbloqueo": "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)",
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
+  "PUT /solicitudes/{id}/documentos/{idDocumento}/revision": "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó",
   "POST /solicitudes/{id}/datos-internos": "CU-2.1 Validar datos internos (core)",
-  "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)",
+  "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)",
   "POST /decisiones/{id}/comite": "CU-4.2 Deriva el caso al comité",
   "PUT /decisiones/{id}/comite/fallo": "CU-4.2 Fallo del comité",
   "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen",
@@ -173,7 +179,7 @@ export const OPERACIONES = {
   "PATCH /movil/solicitudes/{id}": "[cliente rechaza] El socio desiste",
   "POST /movil/solicitudes/{id}/kyc": "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)",
   "POST /movil/solicitudes/{id}/documentos": "CU-1.3 Documentos desde la app",
-  "POST /movil/solicitudes/{id}/envio": "Envía la solicitud: SD-02, SD-03 y CU-4.1",
+  "POST /movil/solicitudes/{id}/envio": "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle",
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
