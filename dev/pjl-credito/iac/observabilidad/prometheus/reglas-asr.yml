@@ -65,3 +65,15 @@ groups:
         for: 1m
         labels: { severidad: alta }
         annotations: { resumen: "Interruptor abierto hacia {{ $labels.sistema }}" }
+      # «sistema» es el nombre con el que CoreBancarioCliente se registra. Una réplica trabada basta para fallar pagos
+      - alert: PjlCoreBancarioSinServicio
+        expr: max(pjl_integracion_interruptor_abierto{sistema="el core bancario"}) == 1
+        for: 5m
+        labels: { severidad: critica }
+        annotations: { resumen: "Core bancario sin servicio por 5 min: no se acreditan desembolsos ni se debitan pagos" }
+      # Dinero pedido al core sin resultado registrado: una persona lo verifica en el core y reintenta la misma operación
+      - alert: PjlOperacionesCorePorConfirmar
+        expr: max by (tipo) (pjl_operaciones_core_abiertas) > 0
+        for: 5m
+        labels: { severidad: alta }
+        annotations: { resumen: "Operaciones con el core por confirmar ({{ $labels.tipo }})" }

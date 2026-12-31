@@ -121,3 +121,28 @@ tests:
         exp_alerts:
           - exp_labels: { severidad: alta, sistema: "Buró de crédito" }
             exp_annotations: { resumen: "Interruptor abierto hacia Buró de crédito" }
+  - name: el core bancario sin servicio en una réplica y dinero por confirmar
+    interval: 1m
+    input_series:
+      - series: 'pjl_integracion_interruptor_abierto{sistema="el core bancario",instance="a"}'
+        values: '0 1x10'
+      - series: 'pjl_integracion_interruptor_abierto{sistema="el core bancario",instance="b"}'
+        values: '0x11'
+      - series: 'pjl_operaciones_core_abiertas{tipo="ACREDITACION",instance="a"}'
+        values: '0 1x10'
+      - series: 'pjl_operaciones_core_abiertas{tipo="DEBITO",instance="a"}'
+        values: '0x11'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PjlCoreBancarioSinServicio
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: PjlCoreBancarioSinServicio
+        exp_alerts:
+          - exp_labels: { severidad: critica }
+            exp_annotations: { resumen: "Core bancario sin servicio por 5 min: no se acreditan desembolsos ni se debitan pagos" }
+      - eval_time: 7m
+        alertname: PjlOperacionesCorePorConfirmar
+        exp_alerts:
+          - exp_labels: { severidad: alta, tipo: ACREDITACION }
+            exp_annotations: { resumen: "Operaciones con el core por confirmar (ACREDITACION)" }
