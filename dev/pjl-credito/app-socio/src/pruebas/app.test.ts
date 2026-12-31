@@ -164,6 +164,82 @@ describe('ingreso', () => {
     await vi.waitFor(() => expect(sessionStorage.getItem(SESION)).toBeNull());
   });
 
+  it.each([
+    ['cerrar sesión', async (app: App) => app.pulsar('Cerrar sesión')],
+    [
+      'vencer la sesión',
+      async (app: App) => {
+        sessionStorage.removeItem(SESION);
+        await app.pulsar('Inicio');
+      },
+    ],
+  ])('tras %s, otro socio no ve los datos del anterior', async (_caso, terminar) => {
+    let responder!: (datos: unknown) => void;
+    const app = await App.abrir('/', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'POST /auth/login': { token: 'de-rosa', expiraEn: 60, usuario: { nombre: 'Rosa' } },
+    });
+    await app.ver('Hola, Luz');
+    await app.ver('$300.00');
+    await app.pulsar('Perfil');
+    await terminar(app);
+    await app.ver('Tu crédito, en tu teléfono');
+
+    app.respuestas['GET /movil/inicio'] = () => new Promise((r) => (responder = r));
+    await app.llenar('Cédula', '1100000015');
+    await app.llenar('Clave', 'Otra.1');
+    await app.pulsar('Ingresar');
+    await vi.waitFor(() => expect(location.pathname).toBe('/'));
+    await app.reposo();
+    // Mientras responde la red no queda nada de Luz en la pantalla
+    expect(app.texto).not.toContain('Luz');
+    expect(app.texto).not.toContain('$300.00');
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
+
+    const { socio, cuentas } = inicio();
+    responder(
+      inicio({
+        socio: { ...socio, nombres: 'Rosa Elena' },
+        cuentas: [{ ...cuentas[0], saldo: 75 }],
+      }),
+    );
+    await app.ver('Hola, Rosa');
+    await app.ver('$75.00');
+    // Al salir no se pide nada sin sesión: un 401 mostraría «Tu sesión terminó»
+    expect(app.peticiones.filter((p) => p.clave.includes('/movil/') && !p.autorizacion)).toEqual(
+      [],
+    );
+  });
+
+  it('al salir no quedan datos en memoria, aunque no se vuelva a ingresar', async () => {
+    const app = await App.abrir('/perfil', {
+      'GET /movil/inicio': inicio(),
+      'GET /movil/consentimientos': [],
+      'GET /info/agencias': { agencias: [] },
+      'GET /auth/demo': fallo(404),
+      'GET /info/productos': PRODUCTOS,
+      'POST /info/simulaciones': SIMULACION,
+    });
+    await app.ver('Luz María');
+    await app.pulsar('Cerrar sesión');
+    await app.ver('Tu crédito, en tu teléfono');
+    app.respuestas['GET /movil/inicio'] = () => new Promise(() => undefined);
+    // Otra sesión en la misma pestaña, sin pasar por el formulario
+    sessionStorage.setItem(
+      SESION,
+      JSON.stringify({ token: 'de-rosa', usuario: {}, expira: Date.now() + 60_000 }),
+    );
+    await app.pulsar('Simula');
+    await app.pulsar('Inicio');
+    await vi.waitFor(() => expect(location.pathname).toBe('/'));
+    await app.reposo();
+    expect(app.texto).not.toContain('Luz');
+    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
+  });
+
   it('una sesión vencida o ilegible no cuenta como sesión', async () => {
     sessionStorage.setItem(SESION, '{mal');
     await App.abrir('/ingreso?vencida=1', {}, false);
@@ -689,7 +765,8 @@ describe('seguimiento de la solicitud', () => {
     expect(red).toHaveBeenCalledOnce();
     responder(Response.json({ detail: 'Reintenta el rechazo.' }, { status: 409 }));
     await app.ver('Reintenta el rechazo.');
-    expect(aceptar?.disabled).toBe(false);
+    // Siguen bloqueados mientras se recarga la solicitud
+    await vi.waitFor(() => expect(aceptar?.disabled).toBe(false), { timeout: 4000 });
     expect(rechazar?.disabled).toBe(false);
   });
   it.each([
@@ -760,30 +837,90 @@ describe('seguimiento de la solicitud', () => {
     expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 1 });
   });
 
-  it('si la oferta cambió, carga la nueva y permite aceptarla', async () => {
-    const oferta = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
-    const app = await abrir(
-      { ...oferta, condicion: CONDICION },
-      { 'POST /movil/solicitudes/9/aceptacion': fallo(409, 'Las condiciones cambiaron.') },
-    );
-    await app.pulsar('Revisar y aceptar');
-    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
-      ...oferta,
-      condicion: { ...CONDICION, montoAprobado: 700, version: 2 },
+  describe('si cambian las condiciones de la oferta', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const OFERTA = { idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA' };
+    const ACEPTAR = 'POST /movil/solicitudes/9/aceptacion';
+    const CASILLA = 'Revisé las nuevas condiciones';
+    const AVISO = 'Tu asesor cambió las condiciones';
+    const version = (n: number, montoAprobado: number) =>
+      solicitud({ ...OFERTA, condicion: { ...CONDICION, montoAprobado, version: n } });
+    const boton = (app: App, texto: string) =>
+      [...app.raiz.querySelectorAll('button')].find((b) => b.textContent?.includes(texto))!;
+    const abrirOferta = async (mas: Record<string, unknown> = {}) => {
+      const app = await abrir({ ...OFERTA, condicion: CONDICION }, mas);
+      await app.pulsar('Revisar y aceptar');
+      expect(app.texto).not.toContain(CASILLA);
+      return app;
+    };
+
+    it('tras el 409 carga la nueva y pide confirmar antes de aceptarla', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      await app.pulsar('Acepto la oferta');
+      await app.ver(AVISO);
+      await app.ver('$700.00');
+      expect(app.texto).not.toContain('Las condiciones cambiaron.'); // era de la oferta anterior
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(false);
+
+      // Cerrar y volver a abrir no se salta la confirmación
+      await app.pulsar('Cerrar');
+      await app.pulsar('Revisar y aceptar');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+
+      app.respuestas[ACEPTAR] = {};
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.veces(ACEPTAR)).toBe(2);
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 2 });
     });
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Las condiciones cambiaron.');
-    await app.ver('$700.00');
 
-    // El error no sigue ahí al volver a abrir la oferta
-    await app.pulsar('Cerrar');
-    await app.pulsar('Revisar y aceptar');
-    expect(app.texto).not.toContain('Las condiciones cambiaron.');
+    it('no deja decidir mientras se carga la oferta nueva', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: fallo(409, 'Las condiciones cambiaron.') });
+      app.respuestas['GET /movil/solicitudes/9'] = version(2, 700);
+      let abrirPaso!: () => void;
+      const paso = new Promise<void>((resolve) => (abrirPaso = resolve));
+      const red = globalThis.fetch;
+      vi.stubGlobal('fetch', async (url: string, o: RequestInit) => {
+        if (o.method === 'GET') await paso;
+        return red(url, o);
+      });
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Las condiciones cambiaron.');
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      expect(boton(app, 'No me interesa').disabled).toBe(true);
+      boton(app, 'Acepto la oferta').click();
+      abrirPaso();
+      await app.ver(AVISO);
+      expect(app.veces(ACEPTAR)).toBe(1);
+    });
 
-    app.respuestas['POST /movil/solicitudes/9/aceptacion'] = {};
-    await app.pulsar('Acepto la oferta');
-    await app.ver('Oferta aceptada.');
-    expect(app.enviada('POST /movil/solicitudes/9/aceptacion').cuerpo).toEqual({ version: 2 });
+    it('también avisa si la oferta cambia al volver a la app, sin error', async () => {
+      const app = await abrirOferta({ [ACEPTAR]: {} });
+      const ahora = Date.now();
+      const reloj = vi.spyOn(Date, 'now').mockReturnValue(ahora);
+      const volver = async (n: number, monto: number, segundos: number) => {
+        app.respuestas['GET /movil/solicitudes/9'] = version(n, monto);
+        reloj.mockReturnValue(ahora + segundos * 1000);
+        window.dispatchEvent(new Event('visibilitychange'));
+        await app.ver(`$${monto}.00`);
+      };
+      await volver(2, 700, 60);
+      await app.ver(AVISO);
+      await app.pulsar(CASILLA);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(false);
+
+      // La confirmación vale solo para la versión que se revisó
+      await volver(3, 600, 120);
+      expect(boton(app, 'Acepto la oferta').disabled).toBe(true);
+      await app.pulsar(CASILLA);
+      await app.pulsar('Acepto la oferta');
+      await app.ver('Oferta aceptada.');
+      expect(app.enviada(ACEPTAR).cuerpo).toEqual({ version: 3 });
+    });
   });
 });
 
@@ -823,7 +960,7 @@ describe('perfil', () => {
 
   it.each([
     ['CREDENCIALES', false, 'verificada con tus credenciales'],
-    ['PRESENCIAL', false, 'verificada en la agencia'],
+    ['PRESENCIAL', false, 'firmada en la agencia'],
     ['HUELLA', true, 'verificada con huella o rostro'],
     [null, false, 'sin método de verificación registrado'],
   ])('muestra la versión y la verificación %s', async (metodo, biometria, texto) => {

@@ -5,10 +5,10 @@ usuario ve y lo que el navegador envía. No sustituye a las pruebas de API: veri
 
 Qué comprueba:
 
-- **web-trx:** guardas RBAC (ruta protegida → `/ingreso`; ASESOR sin `/provisiones` ni `/comite`), el JWT en
+- **web-trx:** guardas RBAC (ruta protegida → `/ingreso`; ASESOR sin `/provisiones`, `/comite` ni `/visitas`), el JWT en
   `Authorization: Bearer` de cada llamada a `/api`, la bandeja con filas reales, y el expediente con PD interna 60 %,
-  PD del buró 40 %, PD maestra 60/40, categoría y factores. También que CARTERA vea la pérdida esperada, que no haya
-  violaciones de CSP y que no haya errores JS.
+  PD del buró 40 %, PD maestra 60/40, categoría y factores. También que CARTERA vea la pérdida esperada y las
+  visitas de cobranza con el domicilio del deudor (CU-6.2), que no haya violaciones de CSP y que no haya errores JS.
 - **app-socio** (viewport móvil 390×844): inicio de sesión, saludo con el nombre del socio, manifiesto y service
   worker de la PWA, que Chrome la considere instalable, acceso a sus solicitudes, `403` en rutas del personal
   (`/cartera`) y consola sin errores.

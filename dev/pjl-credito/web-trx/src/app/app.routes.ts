@@ -81,6 +81,12 @@ export const routes: Routes = [
         loadComponent: () => import('./paginas/credito').then((m) => m.Credito),
       },
       {
+        path: 'visitas',
+        title: 'Visitas de cobranza · LorenteScore',
+        canActivate: [requiereRol('COBRANZA', 'CARTERA')],
+        loadComponent: () => import('./paginas/visitas').then((m) => m.Visitas),
+      },
+      {
         path: 'provisiones',
         title: 'Provisiones · LorenteScore',
         canActivate: [requiereRol('CARTERA', 'RIESGO', 'COMITE')],

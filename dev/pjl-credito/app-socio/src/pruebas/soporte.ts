@@ -58,7 +58,7 @@ export class App {
       idempotencia: (o.headers as Record<string, string>)['Idempotency-Key'],
     });
     const r = clave in this.respuestas ? this.respuestas[clave] : fallo(404, `Sin datos: ${clave}`);
-    const valor = typeof r === 'function' ? r() : r;
+    const valor = await (typeof r === 'function' ? r() : r);
     if (!(valor instanceof Fallo)) return Response.json(valor ?? {});
     if (valor.estado === 0) throw new TypeError('Failed to fetch');
     return valor.detalle

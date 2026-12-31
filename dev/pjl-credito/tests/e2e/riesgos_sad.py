@@ -254,6 +254,41 @@ def probar_recuperacion(api: Api, bd: Oracle, buzon: str | None, usuario: str, o
     comprobar("Recuperar: el pedido 11 de la misma IP se descarta con la misma respuesta", (sts, n, n_ip) == ([202] * 3, 10, 1), f"{sts} {n} {n_ip}")
 
 
+def probar_visitas(api: Api, bd: Oracle, t: dict, credito: int, gestor: int) -> None:
+    """AL-62 · CU-6.2: lista de visitas (mora > 90 días con domicilio), su registro y el reporte diario."""
+    hoy = hoy_ecuador().isoformat()
+
+    def visitas(rol: str) -> dict[int, dict]:
+        return {v["idCredito"]: v for v in api.llamar("GET", "/cobranzas/visitas", t[rol])[1] or []}
+
+    def gestion_del_dia() -> dict:
+        bd.ejecutar(f"BEGIN pkg_credito.generar_reporte_diario(DATE '{hoy}'); END;\n/")
+        _, rep = api.llamar("GET", f"/reportes/diarios/{hoy}", t["CARTERA"])
+        return ((rep or {}).get("contenido") or {}).get("gestion") or {}
+
+    criticos = {int(f[0]) for f in bd.filas("SELECT id_credito FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")}
+    lista = visitas("CARTERA")
+    comprobar("CU-6.2 visitas: cartera recibe los créditos con más de 90 días de mora y ningún otro",
+              credito in criticos and set(lista) == criticos, f"{len(lista)} de {len(criticos)}")
+    calle = bd.valor(f"SELECT s.calle_principal FROM tb_credito c JOIN tb_socio s ON s.id_socio = c.id_socio WHERE c.id_credito = {credito}")
+    v = lista.get(credito) or {}
+    comprobar("CU-6.2 visitas: cada fila trae al deudor con la cédula enmascarada y su domicilio",
+              bool(v.get("socio")) and "*" in str(v.get("cedula")) and bool(calle) and v.get("callePrincipal") == calle, str(calle))
+    antes, sin_asignar = gestion_del_dia(), credito not in visitas("COBRANZA")
+    asignado, estados = [], []
+    for accion in ("VISITA", "NOTIFICACION"):
+        _, g = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": credito, "fase": "JUDICIAL", "idGestor": gestor})
+        asignado.append(credito in visitas("COBRANZA"))
+        estados.append(api.llamar("PUT", f"/cobranzas/{(g or {}).get('idGestion')}", t["COBRANZA"],
+                                  {"accion": accion, "resultado": "CONTACTADO"})[0])
+    comprobar("CU-6.2 visitas: el gestor ve el caso solo mientras lo tiene asignado y registra VISITA y NOTIFICACION",
+              sin_asignar and asignado == [True, True] and estados == [200, 200] and credito not in visitas("COBRANZA"),
+              f"asignado={asignado} registro={estados}")
+    despues = gestion_del_dia()
+    suma = {k: int(despues.get(k) or 0) - int(antes.get(k) or 0) for k in ("ejecutadas", "visitas")}
+    comprobar("CU-6.2 visitas: el reporte diario suma la VISITA y la NOTIFICACION del día", suma == {"ejecutadas": 2, "visitas": 2}, str(suma))
+
+
 def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
     """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
     libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
@@ -565,6 +600,7 @@ def main() -> int:
     rechazos = bd.valor(f"""SELECT COUNT(*) FROM tb_gestion_cobranza WHERE id_gestion = {id_g} AND id_usuario =
                             (SELECT id_usuario FROM tb_usuario WHERE usuario = 'e2e_gestor2')""")
     comprobar("CU-6.2 el intento del gestor ajeno no reasignó el caso", rechazos == "0", rechazos)
+    probar_visitas(api, bd, t, int(temprana), int(id_gestor))
     bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
 
     # =========================================================== US-02. KYC: intentos, desbloqueo y PLA/FT
