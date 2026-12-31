@@ -597,6 +597,7 @@ jobs:
     permissions:
       contents: write # tag, Release y artefactos adjuntos
       pull-requests: read # PR fusionado, sus etiquetas
+      checks: read # ci-ok del commit
       packages: write # imágenes en GHCR
       id-token: write # firma de procedencia (attestations)
       attestations: write
