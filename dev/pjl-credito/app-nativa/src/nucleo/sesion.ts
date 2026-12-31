@@ -21,7 +21,7 @@ export async function iniciarSesion(
   almacen: AlmacenSeguro,
   usuario: string,
   clave: string,
-): Promise<UsuarioSocio> {
+): Promise<{ socio: UsuarioSocio; expiraEn: number }> {
   const cuerpo: Login = { usuario, clave, app: 'movil' };
   const { datos } = await llamar<RespuestaLogin>('POST /auth/login', {}, cuerpo);
   // La app del socio no acepta cuentas del personal aunque core-api las autentique.
@@ -30,7 +30,7 @@ export async function iniciarSesion(
   }
   if (!(datos.expiraEn > 0)) throw new ErrorApi('Respuesta de sesión inválida.', 502);
   await almacen.guardarToken(datos.token, datos.expiraEn);
-  return { ...datos.usuario, rol: 'SOCIO', idSocio: datos.usuario.idSocio };
+  return { socio: { ...datos.usuario, rol: 'SOCIO', idSocio: datos.usuario.idSocio }, expiraEn: datos.expiraEn };
 }
 
 /** Revoca la sesión en core-api y borra el token. Sin red también se borra: el token vence solo a los pocos minutos. */
