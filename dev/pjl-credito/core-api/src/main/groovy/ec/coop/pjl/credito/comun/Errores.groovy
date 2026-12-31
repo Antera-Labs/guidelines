@@ -50,6 +50,18 @@ class ErrorDevolucionExpediente extends ErrorNegocio {
     }
 }
 
+/** Demasiadas peticiones o fallos: 429 con los segundos que faltan (Retry-After). */
+@CompileStatic
+class ErrorLimite extends ErrorNegocio {
+    final long segundos
+
+    ErrorLimite(long segundos) {
+        super(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS',
+                "Demasiados intentos fallidos desde tu conexión. Espera ${Math.max(1L, (segundos + 59L).intdiv(60L) as long)} minutos.".toString())
+        this.segundos = segundos
+    }
+}
+
 /** Falla al comunicarse con un sistema externo (core, buró, nube privada). */
 @CompileStatic
 class ErrorIntegracion extends RuntimeException {

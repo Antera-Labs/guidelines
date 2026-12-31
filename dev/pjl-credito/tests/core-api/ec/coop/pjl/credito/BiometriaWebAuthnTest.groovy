@@ -54,7 +54,7 @@ class BiometriaWebAuthnTest {
         new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(rsa)))
     }
 
-    private static byte[] authDataCon(String rpId, int flags, int signCount) {
+    static byte[] authDataCon(String rpId, int flags, int signCount) {
         byte[] authData = new byte[37]
         byte[] rpHash = MessageDigest.getInstance('SHA-256').digest(rpId.getBytes(StandardCharsets.UTF_8))
         System.arraycopy(rpHash, 0, authData, 0, 32)
@@ -66,7 +66,7 @@ class BiometriaWebAuthnTest {
         authData
     }
 
-    private static byte[] firmarAsercion(KeyPair kp, byte[] authData, byte[] clientBytes) {
+    static byte[] firmarAsercion(KeyPair kp, byte[] authData, byte[] clientBytes) {
         byte[] clientHash = MessageDigest.getInstance('SHA-256').digest(clientBytes)
         byte[] firmado = new byte[authData.length + clientHash.length]
         System.arraycopy(authData, 0, firmado, 0, authData.length)
@@ -77,7 +77,7 @@ class BiometriaWebAuthnTest {
         signer.sign()
     }
 
-    private static Map<String, Object> entornoPrueba() {
+    static Map<String, Object> entornoPrueba() {
         BCryptPasswordEncoder pwdEnc = new BCryptPasswordEncoder()
         String hashClave = pwdEnc.encode('Pjl.2026')
         List<Map<String, Object>> creds = []
@@ -117,12 +117,13 @@ class BiometriaWebAuthnTest {
             @Override
             int ejecutar(String sql, Map params = [:]) {
                 if (sql.startsWith('INSERT INTO int_reto_webauthn')) {
-                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, expira: params.exp, usado: null]
+                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, operacion: params.o, expira: params.exp, usado: null]
                     return 1
                 }
                 if (sql.startsWith('UPDATE int_reto_webauthn')) {
                     def r = retos.find {
                         it.challenge == params.ch && it.idSocio == params.s && it.proposito == params.p &&
+                                (sql.contains('operacion IS NULL') ? it.operacion == null : it.operacion == params.o) &&
                                 it.usado == null && ((LocalDateTime) it.expira).isAfter(LocalDateTime.now())
                     }
                     if (!r) return 0
@@ -205,7 +206,7 @@ class BiometriaWebAuthnTest {
 
     @Test
     void auditoriaYConsumoDeRetoUsanTransaccionIndependienteRequiresNew() {
-        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave'].each { String nombre ->
+        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave', 'exigirIp'].each { String nombre ->
             Method m = AuditoriaSeguridad.declaredMethods.find { it.name == nombre }
             assertNotNull(m, "Falta método ${nombre}")
             Transactional tx = m.getAnnotation(Transactional)

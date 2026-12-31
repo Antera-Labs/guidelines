@@ -170,6 +170,16 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 30, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-auth-biometria-transaccion-opciones
+        methods: [POST]
+        paths: ["~/api/v1/auth/biometria/transaccion/opciones$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
       - name: get-info-productos
         methods: [GET]
         paths: ["~/api/v1/info/productos$"]
@@ -299,7 +309,7 @@ services:
         tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
-            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+            config: { minute: 60, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-solicitudes-id-kyc-desbloqueo
         methods: [POST]
         paths: ["~/api/v1/solicitudes/[^/]+/kyc/desbloqueo$"]
@@ -339,7 +349,7 @@ services:
         tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
-            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+            config: { minute: 60, policy: local, limit_by: ip, fault_tolerant: true }
       - name: get-solicitudes-id-documentos-iddocumento-archivo
         methods: [GET]
         paths: ["~/api/v1/solicitudes/[^/]+/documentos/[^/]+/archivo$"]
@@ -769,7 +779,7 @@ services:
         tags: [acceso-socio, rol-SOCIO]
         plugins:
           - name: rate-limiting
-            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+            config: { minute: 60, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-movil-solicitudes-id-documentos
         methods: [POST]
         paths: ["~/api/v1/movil/solicitudes/[^/]+/documentos$"]
@@ -779,7 +789,7 @@ services:
         tags: [acceso-socio, rol-SOCIO]
         plugins:
           - name: rate-limiting
-            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+            config: { minute: 60, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-movil-solicitudes-id-envio
         methods: [POST]
         paths: ["~/api/v1/movil/solicitudes/[^/]+/envio$"]
@@ -789,7 +799,7 @@ services:
         tags: [acceso-socio, rol-SOCIO]
         plugins:
           - name: rate-limiting
-            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+            config: { minute: 60, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-movil-solicitudes-id-aceptacion
         methods: [POST]
         paths: ["~/api/v1/movil/solicitudes/[^/]+/aceptacion$"]
@@ -813,6 +823,16 @@ services:
       - name: post-movil-creditos-id-pagos
         methods: [POST]
         paths: ["~/api/v1/movil/creditos/[^/]+/pagos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-movil-alias
+        methods: [PUT]
+        paths: ["~/api/v1/movil/alias$"]
         strip_path: false
         preserve_host: true
         protocols: [https]

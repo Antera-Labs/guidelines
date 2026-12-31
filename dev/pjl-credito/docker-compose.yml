@@ -26,6 +26,13 @@ x-registros: &registros
   driver: json-file
   options: { max-size: "10m", max-file: "5" }
 
+# Ritmo de peticiones por IP en nginx (nginx/limites.conf.template). Valores iniciales, no institucionales.
+x-limites: &limites
+  PJL_LIMITE_ACCESO: ${PJL_LIMITE_ACCESO:-120r/m}
+  PJL_LIMITE_ACCESO_RAFAGA: ${PJL_LIMITE_ACCESO_RAFAGA:-60}
+  PJL_LIMITE_OPERACION: ${PJL_LIMITE_OPERACION:-120r/m}
+  PJL_LIMITE_OPERACION_RAFAGA: ${PJL_LIMITE_OPERACION_RAFAGA:-60}
+
 services:
   oracle:
     logging: *registros
@@ -88,6 +95,7 @@ services:
       # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
       PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
       PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}
+      PJL_IDP_AUDIENCIA: ${PJL_IDP_AUDIENCIA:-}
       PJL_IDP_CLAIM_ROL: ${PJL_IDP_CLAIM_ROL:-rol}
       PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
       PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
@@ -104,6 +112,9 @@ services:
       # Bloqueo del ingreso: minutos por cuenta (mínimo 1) y tope de fallos por IP (0 = sin tope)
       PJL_ACCESO_BLOQUEO_MINUTOS: ${PJL_ACCESO_BLOQUEO_MINUTOS:-15}
       PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-30}
+      # Segundo factor al pagar y al aceptar una oferta: true, false o vacío (obligatorio solo en producción)
+      PJL_SEGUNDO_FACTOR_OBLIGATORIO: ${PJL_SEGUNDO_FACTOR_OBLIGATORIO:-}
+      PJL_SOLICITUDES_MAX_ACTIVAS: ${PJL_SOLICITUDES_MAX_ACTIVAS:-3}
       # Redis [Opcional]: deshabilitado. core-api no lo usa en el prototipo.
       PJL_CACHE_REDIS_HABILITADO: "false"
       # [Objetivo] ESB / MQ: bandeja de salida CloudEvents hacia el ESB simulado (UAT). Sin ESB institucional.
@@ -137,6 +148,9 @@ services:
   web-trx:
     logging: *registros
     build: ./web-trx
+    environment: *limites
+    volumes:
+      - ./nginx/limites.conf.template:/etc/nginx/templates/limites.conf.template:ro,z
     ports: ["8081:8080"]
     networks: { default: { ipv4_address: 172.29.10.12 } }
     depends_on: [core-api]
@@ -144,6 +158,9 @@ services:
   app-socio:
     logging: *registros
     build: ./app-socio
+    environment: *limites
+    volumes:
+      - ./nginx/limites.conf.template:/etc/nginx/templates/limites.conf.template:ro,z
     ports: ["8082:8080"]
     networks: { default: { ipv4_address: 172.29.10.13 } }
     depends_on: [core-api]
@@ -154,7 +171,9 @@ services:
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8088:8080"]
     networks: { default: { ipv4_address: 172.29.10.10 } }
+    environment: *limites
     volumes:
+      - ./nginx/limites.conf.template:/etc/nginx/templates/limites.conf.template:ro,z
       - ./nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro,z
       - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
     depends_on: [web-trx, app-socio, core-api]
@@ -165,7 +184,9 @@ services:
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8443:8443"]
     networks: { default: { ipv4_address: 172.29.10.11 } }
+    environment: *limites
     volumes:
+      - ./nginx/limites.conf.template:/etc/nginx/templates/limites.conf.template:ro,z
       - ./nginx/gateway-tls.conf:/etc/nginx/conf.d/default.conf:ro,z
       - ./nginx/seguridad.conf:/etc/nginx/snippets/seguridad.conf:ro,z
       - ./nginx/certs:/etc/nginx/certs:ro,z

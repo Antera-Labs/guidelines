@@ -221,6 +221,7 @@ class DecisionVigenteTest {
         }
         servicio = new SolicitudServicio(bd, repo, socios, catalogo, evaluaciones, core, externos, null, null, { Object evento -> } as org.springframework.context.ApplicationEventPublisher,
                 { it.run() } as java.util.concurrent.Executor)
+        servicio.segundoFactor = new SegundoFactorFalso()
         servicio.desembolsos = new DesembolsoServicio(bd, repo, socios, evaluaciones, core, null) {
             @Override
             Map desembolsar(Long id, Closure comprobar) {

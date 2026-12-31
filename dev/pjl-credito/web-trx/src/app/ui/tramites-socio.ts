@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
-import type { CambioContacto } from '../nucleo/contratos';
+import type { CambioContactoPedido } from '../nucleo/contratos';
 import { enfocador } from '../nucleo/foco';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { RegistroPedido } from './registro-pedido';
@@ -181,7 +181,7 @@ export class TramitesSocio {
   );
 
   protected readonly enviando = signal(false);
-  protected readonly cambio = signal<CambioContacto | null>(null);
+  protected readonly cambio = signal<CambioContactoPedido | null>(null);
   protected readonly errorContacto = signal<string | null>(null);
   protected readonly confirmando = signal(false);
   protected readonly errorRevocacion = signal<string | null>(null);
@@ -223,7 +223,7 @@ export class TramitesSocio {
     }
     await this.enviar(this.errorContacto, async () => {
       this.cambio.set(
-        await this.api.post<CambioContacto>(`/socios/${this.idSocio()}/contacto`, {
+        await this.api.post<CambioContactoPedido>(`/socios/${this.idSocio()}/contacto`, {
           ...(correo ? { correo } : {}),
           ...(celular ? { celular } : {}),
           ...(this.correo() ? {} : { motivo }),
@@ -240,7 +240,7 @@ export class TramitesSocio {
     this.enfocar('#celular-nuevo');
   }
 
-  protected async confirmar(c: CambioContacto): Promise<void> {
+  protected async confirmar(c: CambioContactoPedido): Promise<void> {
     const codigo = this.codigo.trim();
     if (!/^\d{6}$/.test(codigo)) {
       this.errorContacto.set('El código tiene 6 dígitos.');

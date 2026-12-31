@@ -4,6 +4,7 @@ import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import jakarta.mail.MessagingException
@@ -46,6 +47,9 @@ class RecuperacionClaveServicio {
     final String appUrl
     final String remitente
     final int minutos
+    /** Tope por IP de los enlaces rechazados, con su propia cuenta: no cierra el ingreso. */
+    @Autowired(required = false) BloqueoAcceso bloqueo
+    private static final String ENLACE = 'enlace|'
     private final SecureRandom azar = new SecureRandom()
     private final Map<String, List<Long>> pedidosPorIp = new ConcurrentHashMap<>()
 
@@ -64,8 +68,10 @@ class RecuperacionClaveServicio {
         String ip = UsuarioActual.ip()
         String u = usuario?.trim()?.toLowerCase()?.take(40)
         if (!u) return
-        if (!permitirIp(ip) || pedidosDe(ip) >= MAX_POR_IP) {
-            bd.auditar(u, 'RECUPERAR_CLAVE_LIMITE_IP', 'USUARIO', null, null, ip)
+        boolean conTope = bloqueo == null || bloqueo.distingueIp()
+        if (conTope && (!permitirIp(ip) || pedidosDe(ip) >= MAX_POR_IP)) {
+            // Una fila por ventana, aunque siga pidiendo
+            if (bloqueo == null || bloqueo.primeraVez('RECUPERAR_CLAVE_LIMITE_IP', ip)) bd.auditar(u, 'RECUPERAR_CLAVE_LIMITE_IP', 'USUARIO', null, null, ip)
             return
         }
         Map fila = bd.uno('''SELECT id_usuario, usuario, nombre_completo, correo, rol FROM tb_usuario
@@ -98,6 +104,7 @@ class RecuperacionClaveServicio {
     // ------------------------------------------------------------------ 2. abrir el enlace
     Map verificar(String token) {
         String ip = UsuarioActual.ip()
+        exigirIp(ip)
         Map r = vigente(token)
         if (!r) {
             auditarRechazo(token, ip)
@@ -112,6 +119,7 @@ class RecuperacionClaveServicio {
     @Transactional(noRollbackFor = ErrorNegocio)
     Map restablecer(String token, String clave) {
         String ip = UsuarioActual.ip()
+        exigirIp(ip)
         Map r = vigente(token)
         if (!r) {
             auditarRechazo(token, ip)
@@ -185,11 +193,15 @@ class RecuperacionClaveServicio {
     }
 
     /** Quita el bloqueo con el enlace del correo. No cambia la clave ni abre una sesión. */
-    @Transactional
+    @Transactional(noRollbackFor = ErrorNegocio)
     Map desbloquear(String token) {
         String ip = UsuarioActual.ip()
+        exigirIp(ip)
         Map r = vigente(token, DESBLOQUEO)
-        if (!r || !marcarUsado(r)) throw enlaceVencido()
+        if (!r || !marcarUsado(r)) {
+            bloqueo?.falloDesde(ENLACE + ip)
+            throw enlaceVencido()
+        }
         bd.ejecutar('UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL WHERE id_usuario = :id', [id: r.idUsuario])
         bd.auditar(r.usuario as String, 'DESBLOQUEAR_ACCESO', 'USUARIO', r.idUsuario, null, ip)
         [desbloqueado: true]
@@ -234,8 +246,11 @@ class RecuperacionClaveServicio {
         bd.uno('SELECT id_usuario FROM tb_usuario WHERE id_usuario = :id FOR UPDATE', [id: id])
     }
 
+    private void exigirIp(String ip) { bloqueo?.exigirIp(ip, null, 'RECUPERAR_CLAVE_ENLACE_LIMITE_IP', ENLACE) }
+
     /** Deja el motivo en la bitácora, sin el token ni su hash. A quien lo intenta se le responde siempre lo mismo. */
     private void auditarRechazo(String token, String ip) {
+        bloqueo?.falloDesde(ENLACE + ip)
         Map r = bienFormado(token) ? bd.uno('''SELECT r.usado, u.id_usuario, u.usuario, u.activo
                     FROM tb_recuperacion_clave r JOIN tb_usuario u ON u.id_usuario = r.id_usuario
                    WHERE r.hash_token = :h''', [h: sha256(token)]) : null
@@ -268,6 +283,11 @@ class RecuperacionClaveServicio {
     /** Freno en memoria para las ráfagas: cuenta el pedido antes de que su registro se confirme en Oracle. */
     private boolean permitirIp(String ip) {
         long ahora = System.currentTimeMillis()
+        if (pedidosPorIp.size() >= BloqueoAcceso.MAX_IPS) {
+            pedidosPorIp.values().removeIf { List<Long> x -> synchronized (x) { !x || x.last() < ahora - VENTANA_MS } }
+            // Lleno: no se anota una IP nueva; la cuenta de la bitácora sigue valiendo
+            if (pedidosPorIp.size() >= BloqueoAcceso.MAX_IPS && !pedidosPorIp.containsKey(ip ?: '-')) return true
+        }
         List<Long> l = pedidosPorIp.computeIfAbsent(ip ?: '-') { Collections.synchronizedList(new ArrayList<Long>()) }
         synchronized (l) {
             l.removeIf { it < ahora - VENTANA_MS }

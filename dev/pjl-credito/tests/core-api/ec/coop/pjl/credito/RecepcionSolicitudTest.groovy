@@ -32,6 +32,8 @@ class RecepcionSolicitudTest {
     static class BdFalsa extends Bd {
         final List<String> efectos = []
         boolean conConsentimiento = true
+        int activas = 0
+        String consultaActivas
 
         BdFalsa() { super(null) }
 
@@ -40,9 +42,18 @@ class RecepcionSolicitudTest {
             if (sql.contains('FROM v_tarifario')) {
                 return p.id == 1L ? [[idProducto: 1L, nombre: 'Consumo', segmento: 'CONSUMO', montoMinimo: 300.0G, montoMaximo: 50000.0G, plazoMaximoMeses: 60]] : []
             }
+            if (sql.contains('FROM tb_socio') && sql.contains('FOR UPDATE')) efectos << 'bloquear socio'
             if (sql.contains('FROM tb_socio')) return [[idSocio: 7L, cedula: CEDULA, agencia: 'Loja Centro']]
             if (sql.contains('tb_consentimiento_lopdp')) return conConsentimiento ? [[idConsentimiento: 3L]] : []
             sql.contains('FROM v_bandeja_solicitudes') ? [[idSolicitud: 15L, idSubetapa: '1.2', estado: 'EN_PROCESO']] : []
+        }
+
+        @Override
+        Object valor(String sql, Map p = [:]) {
+            if (!sql.contains('FROM tb_solicitud_credito') || sql.contains('id_producto')) return 0
+            assert efectos.any { it == 'bloquear socio' }: 'se cuenta con el socio bloqueado'
+            consultaActivas = sql
+            activas
         }
 
         @Override
@@ -85,6 +96,18 @@ class RecepcionSolicitudTest {
         def (int estado, Map cuerpo) = enviar(completa())
         assertEquals([201, 15], [estado, cuerpo.idSolicitud])
         assertTrue(bd.efectos.contains('INSERT tb_solicitud_credito'))
+    }
+
+    @Test
+    void unSocioTieneUnMaximoDeSolicitudesActivas() {
+        bd.activas = servicio.maxActivas - 1
+        assertEquals(201, enviar(completa())[0])
+        ['EN_PROCESO', 'BLOQUEADA', 'EN_COMITE', 'APROBADA', 'ACREDITANDO', 'SUSPENDIDA'].each { assertTrue(bd.consultaActivas.contains("'${it}'"), it) }
+        bd.efectos.clear()
+        bd.activas = servicio.maxActivas
+        def (int estado, Map cuerpo) = enviar(completa())
+        assertEquals([409, 'MAXIMO_SOLICITUDES'], [estado, cuerpo.codigo])
+        assertTrue(!bd.efectos.contains('INSERT tb_solicitud_credito'))
     }
 
     @Test

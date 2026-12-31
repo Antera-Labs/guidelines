@@ -87,6 +87,7 @@ class CarteraServicio {
     /** [Objetivo] movimientos contables por la bandeja de salida: sin efecto si la mensajería está desactivada. */
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired OperacionCoreServicio operaciones
+    @Autowired SegundoFactorServicio segundoFactor
     /** Aviso al socio de cada pago: su falla nunca cambia el resultado del dinero. */
     @Autowired(required = false) AvisoServicio avisos
     @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
@@ -110,9 +111,11 @@ class CarteraServicio {
      * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya registrado
      * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
      * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
+     *
+     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no.
      */
     Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
-              boolean soloConfirmar = false) {
+              boolean soloConfirmar = false, Map confirmacion = null) {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
@@ -123,7 +126,11 @@ class CarteraServicio {
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return previo
         // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
-        String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
+        String cuenta = null
+        if (!soloConfirmar && !operaciones.debitoAbierto(idCredito)) {
+            segundoFactor.exigir(cr.idSocio as Long, SegundoFactorServicio.PAGO, idCredito, monto, confirmacion)
+            cuenta = cuentaAhorros(cr.idSocio as Long)
+        }
         Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
     }
@@ -436,6 +443,7 @@ class CarteraServicio {
 }
 
 /** Autenticación con JWT firmado con RSA (RS256, SAD §12.1). */
+@Slf4j
 @Service
 class AutenticacionServicio {
 
@@ -451,6 +459,11 @@ class AutenticacionServicio {
     /** La clave se renueva al menos una vez al año. */
     @Value('${pjl.acceso.clave-dias:365}')
     long claveDias = 365
+    /** Con un proveedor de identidad activo, el personal entra solo por él. */
+    @Value('${pjl.seguridad.idp.jwk-set-uri:}')
+    String idpUri
+    private static final List<String> APLICACIONES = ['web', 'movil']
+    private static final String ALIAS = '[A-Za-z0-9.-]{4,40}'
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
                           RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:15}') long minutos) {
@@ -460,14 +473,12 @@ class AutenticacionServicio {
     }
 
     Map login(String usuario, String clave, String app) {
+        if (!(app in APLICACIONES)) throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', 'La aplicación debe ser web o movil.')
         String ip = UsuarioActual.ip()
-        if (!bloqueo.ipPermitida(ip)) {
-            bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_LIMITE_IP', 'USUARIO', null, app, ip)
-            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
-        }
+        bloqueo.exigirIp(ip, usuario)
         // Sin clave no se busca la cuenta (la respuesta no puede delatarla) ni se gasta un intento
         if (!clave) rechazar(null, false, usuario, app, ip)
-        Map u = usuario ? socios.usuario(usuario.trim()) : null
+        Map u = usuario ? socios.paraIngreso(usuario.trim()) : null
         // También con la cuenta bloqueada se compara su propio hash: tarda lo mismo que cualquier fallo y se descarta
         boolean coincide = encoder.matches(clave, u ? u.claveHash as String : hashFicticio)
         if (!u || !coincide) rechazar(u, u && bloqueo.registrarFallo(u.idUsuario as Long), usuario, app, ip)
@@ -475,6 +486,7 @@ class AutenticacionServicio {
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
+        if (!esSocio && idpUri?.trim()) exigirEmergencia(u, ip)
         String token = SesionServicio.emitir(jwt, u, minutos)
         // SAD §12: las claves se guardan con BCrypt; un hash heredado (p. ej. PBKDF2 de los datos de prueba) se
         // reemplaza por uno BCrypt en el primer ingreso correcto.
@@ -491,12 +503,23 @@ class AutenticacionServicio {
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
     }
 
+    /** Con el proveedor de identidad activo, la clave local queda para las cuentas de emergencia, y cada uso se registra. */
+    private void exigirEmergencia(Map u, String ip) {
+        if (u.emergencia in [true, 'S']) {
+            log.warn('Ingreso local con la cuenta de emergencia {}', u.usuario)
+            bd.auditar(u.usuario as String, 'LOGIN_EMERGENCIA', 'USUARIO', u.idUsuario, null, ip)
+            return
+        }
+        bd.auditar(u.usuario as String, 'LOGIN_LOCAL_CERRADO', 'USUARIO', u.idUsuario, null, ip)
+        throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'INGRESO_LOCAL_CERRADO', 'El personal ingresa con el proveedor de identidad de la cooperativa.')
+    }
+
     /** Datos de la sesión, con el ingreso anterior y el vencimiento de la clave que guarda la cuenta. */
     Map yo(Jwt j) {
         Object id = j.getClaim(SesionServicio.VERSION) == null ? null : j.getClaim('idUsuario')
-        Map cuenta = id == null ? null : bd.uno('SELECT ingreso_anterior, clave_cambiada FROM tb_usuario WHERE id_usuario = :id', [id: id])
+        Map cuenta = id == null ? null : bd.uno('SELECT ingreso_anterior, clave_cambiada, alias FROM tb_usuario WHERE id_usuario = :id', [id: id])
         [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio'),
-         ingresoAnterior: cuenta?.ingresoAnterior, claveVence: SesionServicio.claveVence(cuenta?.claveCambiada, claveDias)]
+         alias: cuenta?.alias, ingresoAnterior: cuenta?.ingresoAnterior, claveVence: SesionServicio.claveVence(cuenta?.claveCambiada, claveDias)]
     }
 
     /**
@@ -506,28 +529,10 @@ class AutenticacionServicio {
      */
     @Transactional(noRollbackFor = ErrorNegocio)
     Map cambiarClave(Jwt actual, String claveActual, String claveNueva) {
-        if (actual.getClaim(SesionServicio.VERSION) == null) {
-            throw ErrorNegocio.conflicto('La clave de esta cuenta la administra el proveedor de identidad.')
-        }
         String ip = UsuarioActual.ip()
-        if (!bloqueo.ipPermitida(ip)) {
-            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
-        }
-        if (!claveActual) throw ErrorNegocio.regla('Escribe tu clave actual.')
-        Map u = socios.usuario(actual.subject)
-        if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
+        Map u = comprobarClave(actual, claveActual, 'CAMBIAR_CLAVE_FALLIDO', ip)
         Long id = u.idUsuario as Long
         long version = (actual.getClaim(SesionServicio.VERSION) as Number).longValue()
-        String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
-        if (!encoder.matches(claveActual, u.claveHash as String)) {
-            boolean recienBloqueada = bloqueo.registrarFallo(id)
-            bloqueo.falloDesde(ip)
-            bd.auditar(u.usuario as String, 'CAMBIAR_CLAVE_FALLIDO', 'USUARIO', id, null, ip)
-            if (recienBloqueada) avisarBloqueo(u, ip)
-            throw ErrorNegocio.regla(rechazo)
-        }
-        // Antes que las reglas de la clave nueva: bloqueada la cuenta, nada dice si la actual era la correcta
-        if (!bloqueo.aceptar(id)) throw ErrorNegocio.regla(rechazo)
         String problema = RecuperacionClaveServicio.problemaDeClave(claveNueva, u.usuario as String)
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(claveNueva, u.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la actual.')
@@ -547,6 +552,56 @@ class AutenticacionServicio {
         }
         Map sesionNueva = u + [versionSesion: version + 1]
         [token: SesionServicio.emitir(jwt, sesionNueva, minutos), expiraEn: minutos * 60]
+    }
+
+    /**
+     * Nombre con el que ingresa el socio en lugar de su cédula, que otras personas conocen. Pide la clave actual, y solo con
+     * ella correcta se responde si el alias está libre.
+     */
+    @Transactional(noRollbackFor = ErrorNegocio)
+    Map definirAlias(Jwt actual, String alias, String claveActual) {
+        String nuevo = alias?.trim()
+        if (!nuevo?.matches(ALIAS) || nuevo.matches('[0-9]+')) {
+            throw ErrorNegocio.regla('El alias lleva de 4 a 40 caracteres: letras sin tilde, números, punto o guion, y no puede ser solo números.')
+        }
+        String ip = UsuarioActual.ip()
+        Map u = comprobarClave(actual, claveActual, 'CAMBIAR_ALIAS_FALLIDO', ip)
+        if (u.rol != 'SOCIO') throw ErrorNegocio.prohibido('El alias es solo para los socios.')
+        Number ocupado = bd.valor('SELECT COUNT(*) FROM tb_usuario WHERE id_usuario <> :id AND (LOWER(usuario) = LOWER(:a) OR LOWER(alias) = LOWER(:a))',
+                [id: u.idUsuario, a: nuevo]) as Number
+        if (ocupado) throw aliasEnUso()
+        try {
+            bd.ejecutar('UPDATE tb_usuario SET alias = :a WHERE id_usuario = :id', [a: nuevo, id: u.idUsuario])
+        } catch (DuplicateKeyException ignored) {   // otro socio lo tomó entre la consulta y el cambio
+            throw aliasEnUso()
+        }
+        bd.auditar(u.usuario as String, 'CAMBIAR_ALIAS', 'USUARIO', u.idUsuario, null, ip)
+        [alias: nuevo]
+    }
+
+    private static ErrorNegocio aliasEnUso() { new ErrorNegocio(HttpStatus.CONFLICT, 'ALIAS_EN_USO', 'Ese alias no está disponible. Elige otro.') }
+
+    /** La cuenta de la sesión, si la clave actual es correcta. Los fallos cuentan para el mismo bloqueo que el ingreso. */
+    private Map comprobarClave(Jwt actual, String claveActual, String accionFallo, String ip) {
+        if (actual.getClaim(SesionServicio.VERSION) == null) {
+            throw ErrorNegocio.conflicto('La clave de esta cuenta la administra el proveedor de identidad.')
+        }
+        bloqueo.exigirIp(ip, actual.subject)
+        if (!claveActual) throw ErrorNegocio.regla('Escribe tu clave actual.')
+        Map u = socios.usuario(actual.subject)
+        if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
+        Long id = u.idUsuario as Long
+        String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
+        if (!encoder.matches(claveActual, u.claveHash as String)) {
+            boolean recienBloqueada = bloqueo.registrarFallo(id)
+            bloqueo.falloDesde(ip)
+            bd.auditar(u.usuario as String, accionFallo, 'USUARIO', id, null, ip)
+            if (recienBloqueada) avisarBloqueo(u, ip)
+            throw ErrorNegocio.regla(rechazo)
+        }
+        // Antes que cualquier otra regla: bloqueada la cuenta, nada dice si la clave era la correcta
+        if (!bloqueo.aceptar(id)) throw ErrorNegocio.regla(rechazo)
+        u
     }
 
     private void avisarBloqueo(Map u, String ip) {

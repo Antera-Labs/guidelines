@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@ang
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
-import type { Recaudo } from '../nucleo/contratos';
+import type { RecaudoRegistrado } from '../nucleo/contratos';
 import { enfocador } from '../nucleo/foco';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
@@ -170,9 +170,9 @@ export class Recaudos implements OnInit {
   protected readonly resuelve = inject(Sesion).es('OPERACIONES');
   protected readonly estados = ESTADOS;
   protected readonly estado = signal<Recaudo['estado']>('PROPUESTO');
-  protected readonly filas = signal<Recaudo[] | null>(null);
+  protected readonly filas = signal<RecaudoRegistrado[] | null>(null);
   protected readonly error = signal<string | null>(null);
-  protected readonly elegido = signal<{ recaudo: Recaudo; accion: Accion } | null>(null);
+  protected readonly elegido = signal<{ recaudo: RecaudoRegistrado; accion: Accion } | null>(null);
   protected readonly enviando = signal(false);
   protected readonly errorEnvio = signal<string | null>(null);
   protected motivo = '';
@@ -199,7 +199,7 @@ export class Recaudos implements OnInit {
     }
   }
 
-  protected elegir(recaudo: Recaudo, accion: Accion): void {
+  protected elegir(recaudo: RecaudoRegistrado, accion: Accion): void {
     this.motivo = '';
     this.errorEnvio.set(null);
     this.elegido.set({ recaudo, accion });

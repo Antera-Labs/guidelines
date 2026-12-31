@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.control
 
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.entidad.Bd
 import groovy.transform.CompileStatic
 import org.springframework.stereotype.Service
@@ -32,12 +33,13 @@ class AuditoriaSeguridad {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    boolean consumirReto(String challenge, Long idSocio, String proposito) {
+    boolean consumirReto(String challenge, Long idSocio, String proposito, String operacion = null) {
+        // Un reto de operación solo vale para esa operación, y uno de ingreso no vale para ninguna
         bd.ejecutar('''UPDATE int_reto_webauthn
                           SET usado = LOCALTIMESTAMP
                         WHERE challenge = :ch AND id_socio = :s AND proposito = :p
-                          AND usado IS NULL AND expira > LOCALTIMESTAMP''',
-                [ch: challenge, s: idSocio, p: proposito]) == 1
+                          AND usado IS NULL AND expira > LOCALTIMESTAMP AND NVL(operacion, '-') = NVL(:o, '-')''',
+                [ch: challenge, s: idSocio, p: proposito, o: operacion] as Map<String, Object>) == 1
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -49,6 +51,12 @@ class AuditoriaSeguridad {
     boolean aceptarClave(Long idUsuario) {
         bloqueo.aceptar(idUsuario)
     }
+
+    /** Tope por IP del ingreso, contado y registrado aunque la operación se revierta. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = ErrorNegocio)
+    void exigirIp(String ip) { bloqueo.exigirIp(ip, null) }
+
+    void falloDesde(String ip) { bloqueo.falloDesde(ip) }
 
     /** Fallos desde el último desbloqueo autorizado (o desde el inicio): la bitácora es de solo inserción. */
     int contarFallosDactilar(Long idSolicitud) {

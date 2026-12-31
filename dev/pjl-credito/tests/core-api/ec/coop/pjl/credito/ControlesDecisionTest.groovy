@@ -163,6 +163,7 @@ class ControlesDecisionTest {
             @Override Map socio(String cedula) { [estado: 'ACTIVO', antiguedadMeses: 60, cuentas: [], historial: [:]] }
         }
         servicio = new SolicitudServicio(bd, repo, socios, catalogo, evaluaciones, core, null, null, new ConsentimientoServicio(bd, socios), null, null)
+        servicio.segundoFactor = new SegundoFactorFalso()
     }
 
     @AfterEach

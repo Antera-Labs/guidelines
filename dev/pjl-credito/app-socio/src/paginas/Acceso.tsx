@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft } from 'lucide-react';
 import { api, mensaje, type Inicio, type SesionYo } from '../api';
 import { ErrorCaja, Esqueleto, useAviso } from '../componentes/Base';
-import type { CambioContacto } from '../contratos';
+import type { CambioContactoPedido } from '../contratos';
 import { esAlias, fechaHora, limpiarUsuario } from '../formato';
 
 /** Contacto y usuario del socio: los dos cambios piden una comprobación aparte de la sesión. */
@@ -32,7 +32,7 @@ function Contacto() {
   const campoCodigo = useRef<HTMLInputElement>(null);
   const pedir = useMutation({
     mutationFn: () =>
-      api<CambioContacto>('/movil/contacto', {
+      api<CambioContactoPedido>('/movil/contacto', {
         cuerpo: { ...(correo && { correo }), ...(celular && { celular }) },
       }),
   });

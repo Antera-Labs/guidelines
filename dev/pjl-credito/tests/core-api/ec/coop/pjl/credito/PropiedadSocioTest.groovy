@@ -81,6 +81,7 @@ class PropiedadSocioTest {
 
     @BeforeEach
     void operacionesConElCore() {
+        cartera.segundoFactor = new SegundoFactorFalso()
         cartera.operaciones = OperacionesCoreFalsas.servicio(bd, new OperacionesCoreFalsas.Transacciones({ null }, { }))
     }
 

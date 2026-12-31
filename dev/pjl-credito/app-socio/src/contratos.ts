@@ -14,6 +14,19 @@ export interface Login {
   clave: string;
   app?: "web" | "movil";
 }
+export interface Alias {
+  alias: string;
+  claveActual: string;
+}
+export interface OperacionSegundoFactor {
+  operacion: "PAGO" | "ACEPTACION";
+  referencia: number;
+  monto: number;
+}
+export interface SegundoFactor {
+  idReto: string;
+  asercion: Record<string, unknown>;
+}
 export interface CambioClave {
   claveActual: string;
   claveNueva: string;
@@ -109,22 +122,16 @@ export interface Pago {
   clave: string;
 }
 export interface Recaudo {
-  idRecaudo: number;
-  idCredito: number;
   monto: number;
   comprobante: string;
-  estado: "PROPUESTO" | "CONFIRMADO" | "RECHAZADO";
-  propuestoPor?: string;
-  fecha?: string;
-  motivo?: string;
 }
 export interface RechazoRecaudo {
   motivo: string;
 }
 export interface CambioContacto {
-  idCambio: number;
-  expira: string;
-  enviadoA: string;
+  correo?: string;
+  celular?: string;
+  motivo?: string;
 }
 export interface ConfirmacionContacto {
   idCambio: number;
@@ -132,10 +139,12 @@ export interface ConfirmacionContacto {
 }
 export interface PagoMovil {
   monto?: number;
+  segundoFactor?: SegundoFactor;
   soloConfirmar?: boolean;
 }
 export interface AceptacionOferta {
   version: number;
+  segundoFactor?: SegundoFactor;
 }
 export interface Asignacion {
   idCredito: number;
@@ -175,9 +184,20 @@ export interface PedidoTitular {
   agencia?: string;
   diasRestantes?: number;
 }
-export interface SegundoFactor {
-  idReto: string;
-  asercion: Objeto;
+export interface RecaudoRegistrado {
+  idRecaudo: number;
+  idCredito: number;
+  monto: number;
+  comprobante: string;
+  estado: "PROPUESTO" | "CONFIRMADO" | "RECHAZADO";
+  propuestoPor?: string;
+  fecha?: string;
+  motivo?: string;
+}
+export interface CambioContactoPedido {
+  idCambio: number;
+  expira: string;
+  enviadoA: string;
 }
 export type Rol = "ASESOR" | "ANALISTA" | "RIESGO" | "COMITE" | "OPERACIONES" | "JEFE_AGENCIA" | "CARTERA" | "COBRANZA" | "CUMPLIMIENTO" | "ADMIN" | "SOCIO";
 export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "ACREDITANDO" | "RECHAZADA" | "BLOQUEADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA" | "SUSPENDIDA";
@@ -202,6 +222,7 @@ export const OPERACIONES = {
   "POST /auth/biometria/registro/verificar": "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)",
   "POST /auth/biometria/verificar/opciones": "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP",
   "POST /auth/biometria/verificar/validar": "Valida firma criptográfica WebAuthn/FIDO2; emite JWT RS256 (LOGIN) o marca LOPDP verificado",
+  "POST /auth/biometria/transaccion/opciones": "Reto WebAuthn de un solo uso, ligado a un pago o a la aceptación de una oferta por ese monto",
   "GET /info/productos": "Productos publicados en la nube privada",
   "GET /info/agencias": "Agencias",
   "GET /info/avisos": "Avisos",
@@ -267,6 +288,7 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
+  "PUT /movil/alias": "Elige el nombre con el que ingresa el socio; la cédula deja de servir para entrar",
   "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave o de contacto del socio",
   "PUT /movil/avisos/leidos": "Marca como leídos los avisos del socio",
   "POST /movil/contacto": "Pide cambiar el correo o el celular propios: envía un código al correo actual",

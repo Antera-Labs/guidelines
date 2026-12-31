@@ -77,4 +77,19 @@ class ProxiesConfiablesTest {
         assertEquals('192.168.1.50', ipVista(p, '192.168.1.50', '8.8.8.8'))
         assertEquals('172.29.20.1', ipVista(p, '172.29.20.1', '8.8.8.8'))
     }
+
+    @Test
+    void 'el release limita el ritmo de peticiones igual que nginx en desarrollo'() {
+        Map compose = new Yaml().load(new File(PRODUCTO, 'deployments/release/docker-compose.release.yaml').text) as Map
+        String release = compose.configs.borde.content
+        String plantilla = new File(PRODUCTO, 'nginx/limites.conf.template').text
+        def reglas = { String t -> t.substring(t.indexOf('map $uri')).trim() }
+        // Compose escribe $$ por $ y lleva el valor por defecto en la variable
+        assertEquals(reglas(plantilla), reglas(release.replace('$$', '$').replaceAll(/:-[0-9a-z\/]+}/, '}')))
+    }
+
+    @Test
+    void 'sin proxies de confianza vale la IP de la conexión y no la cabecera'() {
+        assertEquals('10.0.0.9', ipVista('', '10.0.0.9', '203.0.113.7'))
+    }
 }

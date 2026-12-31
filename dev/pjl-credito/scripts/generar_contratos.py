@@ -21,7 +21,10 @@ CARTERA = "CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCI
 E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 # Códigos adicionales exigidos por la Tabla 7.3 del SAD (además de 401/403/409/422 genéricos)
 EXTRA = {
-    ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
+    ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "403": "INGRESO_LOCAL_CERRADO: el personal entra por el proveedor de identidad", "429": "Demasiados fallos desde la misma IP (con Retry-After)"},
+    ("put", "/movil/alias"): {"409": "ALIAS_EN_USO", "422": "Alias con otra forma o clave actual equivocada (cuenta para el bloqueo del ingreso)", "429": "Demasiados fallos desde la misma IP (con Retry-After)"},
+    ("post", "/auth/biometria/transaccion/opciones"): {"422": "Datos no válidos o socio sin una credencial activa"},
+    ("post", "/movil/solicitudes/{id}/aceptacion"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a esta oferta", "409": "La oferta cambió, ya se aceptó o no está lista"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
@@ -32,7 +35,7 @@ EXTRA = {
     ("put", "/decisiones/{id}/condiciones"): {"422": "El monto supera el aprobado o la cuota supera la capacidad de pago (indica el monto máximo). Se conserva la oferta anterior"},
     ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                               "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
-    ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
+    ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)", "409": "Solicitud equivalente en trámite o MAXIMO_SOLICITUDES"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
@@ -46,7 +49,7 @@ EXTRA = {
     ("post", "/movil/contacto"): {"429": "Demasiados pedidos en 24 horas"},
     ("post", "/socios/{id}/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
     ("post", "/movil/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
-    ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
+    ("post", "/movil/creditos/{id}/pagos"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago", "409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
 # Cabeceras propias de una operación
@@ -78,6 +81,7 @@ e("post", "/auth/biometria/registro/opciones", "Autenticación", "Genera challen
 e("post", "/auth/biometria/registro/verificar", "Autenticación", "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)", "SOCIO", "Objeto", "201")
 e("post", "/auth/biometria/verificar/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP", "público", "Objeto")
 e("post", "/auth/biometria/verificar/validar", "Autenticación", "Valida firma criptográfica WebAuthn/FIDO2; emite JWT RS256 (LOGIN) o marca LOPDP verificado", "público", "Objeto")
+e("post", "/auth/biometria/transaccion/opciones", "Autenticación", "Reto WebAuthn de un solo uso, ligado a un pago o a la aceptación de una oferta por ese monto", "SOCIO", "OperacionSegundoFactor")
 e("get", "/info/productos", "Información", "Productos publicados en la nube privada", "público")
 e("get", "/info/agencias", "Información", "Agencias", "público")
 e("get", "/info/avisos", "Información", "Avisos", "público")
@@ -152,6 +156,7 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
+    ("put", "/movil/alias", "Elige el nombre con el que ingresa el socio; la cédula deja de servir para entrar", "Alias", "200"),
     ("get", "/movil/avisos", "Avisos de ingresos, pagos, desembolsos y cambios de clave o de contacto del socio", None, "200"),
     ("put", "/movil/avisos/leidos", "Marca como leídos los avisos del socio", None, "204"),
     ("post", "/movil/contacto", "Pide cambiar el correo o el celular propios: envía un código al correo actual", "CambioContacto", "202"),
@@ -168,6 +173,14 @@ ESQUEMAS = {
         "type": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "integer"}, "detail": {"type": "string"}, "codigo": {"type": "string"}}},
     "Login": {"type": "object", "required": ["usuario", "clave"], "properties": {
         "usuario": {"type": "string"}, "clave": {"type": "string", "format": "password"}, "app": {"type": "string", "enum": ["web", "movil"]}}},
+    "Alias": {"type": "object", "required": ["alias", "claveActual"], "properties": {
+        "alias": {"type": "string", "minLength": 4, "maxLength": 40, "pattern": "^(?![0-9]+$)[A-Za-z0-9.-]{4,40}$"}, "claveActual": {"type": "string", "format": "password"}}},
+    "OperacionSegundoFactor": {"type": "object", "required": ["operacion", "referencia", "monto"], "properties": {
+        "operacion": {"type": "string", "enum": ["PAGO", "ACEPTACION"]}, "referencia": {"type": "integer", "description": "Id del crédito o de la solicitud"},
+        "monto": {"type": "number", "description": "Monto del pago o monto aprobado de la oferta"}}},
+    "SegundoFactor": {"type": "object", "required": ["idReto", "asercion"], "properties": {
+        "idReto": {"type": "string"}, "asercion": {"type": "object", "required": ["credentialId", "clientDataJSON", "authenticatorData", "signature"], "properties": {
+            "credentialId": {"type": "string"}, "clientDataJSON": {"type": "string"}, "authenticatorData": {"type": "string"}, "signature": {"type": "string"}}}}},
     "CambioClave": {"type": "object", "required": ["claveActual", "claveNueva"], "properties": {
         "claveActual": {"type": "string", "format": "password"}, "claveNueva": {"type": "string", "format": "password", "minLength": 10}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
@@ -224,9 +237,9 @@ ESQUEMAS = {
         "motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
     "ConfirmacionContacto": {"type": "object", "required": ["idCambio", "codigo"], "properties": {
         "idCambio": {"type": "integer"}, "codigo": {"type": "string", "pattern": "^\\d{6}$"}}},
-    "PagoMovil": {"type": "object", "properties": {"monto": {"type": "number"}, "soloConfirmar": {
+    "PagoMovil": {"type": "object", "properties": {"monto": {"type": "number"}, "segundoFactor": {"$ref": "#/components/schemas/SegundoFactor"}, "soloConfirmar": {
         "type": "boolean", "description": "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"}}},
-    "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},
+    "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}, "segundoFactor": {"$ref": "#/components/schemas/SegundoFactor"}}},
     "Asignacion": {"type": "object", "required": ["idCredito"], "properties": {
         "idCredito": {"type": "integer"}, "idGestor": {"type": "integer"}, "idAlerta": {"type": "integer"},
         "fase": {"type": "string", "enum": ["PREVENTIVA", "TEMPRANA", "JUDICIAL"]}, "observacion": {"type": "string"}}},
@@ -249,14 +262,12 @@ ESQUEMAS.update({
         "fechaPedido": {"type": "string"}, "fechaLimite": {"type": "string"}, "canal": {"type": "string"},
         "resultado": {"type": "string", "enum": ["ACEPTADO", "NEGADO"]}, "respuesta": {"type": "string"}, "fechaRespuesta": {"type": "string"},
         "socio": {"type": "string"}, "agencia": {"type": "string"}, "diasRestantes": {"type": "integer"}}},
-    "Recaudo": {"type": "object", "required": ["idRecaudo", "idCredito", "monto", "comprobante", "estado"], "properties": {
+    "RecaudoRegistrado": {"type": "object", "required": ["idRecaudo", "idCredito", "monto", "comprobante", "estado"], "properties": {
         "idRecaudo": {"type": "integer"}, "idCredito": {"type": "integer"}, "monto": {"type": "number"}, "comprobante": {"type": "string"},
         "estado": {"type": "string", "enum": ["PROPUESTO", "CONFIRMADO", "RECHAZADO"]},
         "propuestoPor": {"type": "string"}, "fecha": {"type": "string"}, "motivo": {"type": "string"}}},
-    "CambioContacto": {"type": "object", "required": ["idCambio", "expira", "enviadoA"], "properties": {
+    "CambioContactoPedido": {"type": "object", "required": ["idCambio", "expira", "enviadoA"], "properties": {
         "idCambio": {"type": "integer"}, "expira": {"type": "string"}, "enviadoA": {"type": "string"}}},
-    "SegundoFactor": {"type": "object", "required": ["idReto", "asercion"], "properties": {
-        "idReto": {"type": "string"}, "asercion": {"$ref": "#/components/schemas/Objeto"}}},
 })
 
 rutas = {}
@@ -396,6 +407,8 @@ def generar_api_manager():
     Los límites de peticiones son valores iniciales de UAT, no institucionales (17-requisitos-institucionales-pendientes).
     """
     limites = {"publico": 30, "socio": 120, "personal": 600, "autenticado": 600}
+    # Operaciones que cuestan más: identidad, envío, documentos, textos y pedidos del titular
+    costosas = re.compile(r"/(kyc|envio|documentos)$|^/textos/|^/(movil/)?pedidos|^/movil/datos$")
     l = ["# [Objetivo] API Manager · configuración declarativa Kong 3.x (DB-less), una de las implementaciones posibles.",
          "# Generado por scripts/generar_contratos.py desde las mismas operaciones del OpenAPI: no editar a mano.",
          "# Verificación: python3 -I tests/iac/validar_api_manager.py [--kong] (kong config parse y prueba en vivo).",
@@ -426,7 +439,7 @@ def generar_api_manager():
               f"        tags: [acceso-{acceso}, {', '.join('rol-' + x.strip() for x in roles.split(',')) if acceso in ('personal', 'autenticado') else 'rol-' + ('SOCIO' if acceso == 'socio' else 'publico')}]",
               "        plugins:",
               "          - name: rate-limiting",
-              f"            config: {{ minute: {limites[acceso]}, policy: local, limit_by: ip, fault_tolerant: true }}"]
+              f"            config: {{ minute: {min(limites[acceso], 60) if costosas.search(r) else limites[acceso]}, policy: local, limit_by: ip, fault_tolerant: true }}"]
     l += ["plugins:",
           "  - name: correlation-id",
           "    config: { header_name: X-Correlation-Id, generator: uuid, echo_downstream: true }",
