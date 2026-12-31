@@ -550,6 +550,36 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-operaciones-core
+        methods: [GET]
+        paths: ["~/api/v1/operaciones-core$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-RIESGO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-mensajes-salida
+        methods: [GET]
+        paths: ["~/api/v1/mensajes-salida$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-mensajes-salida-id-reenvio
+        methods: [POST]
+        paths: ["~/api/v1/mensajes-salida/[^/]+/reenvio$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
       - name: get-parametros
         methods: [GET]
         paths: ["~/api/v1/parametros$"]

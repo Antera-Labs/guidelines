@@ -212,6 +212,13 @@ class OperacionCoreServicio {
     }
 
     // ================================================================ conciliación
+    /** Operaciones sin resultado confirmado, para quien las verifica en el core. De la cuenta solo salen 4 dígitos. */
+    List<Map> pendientes() {
+        bd.lista("""SELECT id_operacion, tipo, id_solicitud, id_credito, cuenta, monto, estado, intentos, creada, actualizada
+                      FROM int_operacion_core WHERE estado IN ('ABIERTA','POR_CONFIRMAR') ORDER BY id_operacion""")
+                .collect { Map f -> f + [cuenta: (f.cuenta as String)?.takeRight(4)] }
+    }
+
     /** Cuenta lo que sigue sin resultado (métrica) y avisa en el log cuando cambia. No cobra ni acredita: decide una persona. */
     int revisarAbiertas() {
         List<Map> filas = bd.lista("""SELECT id_operacion, tipo, estado, intentos FROM int_operacion_core

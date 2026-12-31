@@ -111,6 +111,9 @@ LECTORES = "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 e("get", "/reportes/diarios", "CU-06 Seguimiento y cobranza", "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)", LECTORES)
 e("get", "/reportes/diarios/{fecha}", "CU-06 Seguimiento y cobranza", "CU-6.3 Reporte del día de cierre (AAAA-MM-DD)", LECTORES)
 e("get", "/reportes/nanocredito/backtesting", "CU-06 Seguimiento y cobranza", "Backtesting del Nanocrédito por nivel: PD y pérdida esperadas frente a las reales", LECTORES)
+e("get", "/operaciones-core", "Operación", "Acreditaciones y débitos pedidos al core sin resultado confirmado (ABIERTA o POR_CONFIRMAR); la cuenta, solo sus 4 últimos dígitos", "OPERACIONES, RIESGO")
+e("get", "/mensajes-salida", "Operación", "Mensajes hacia el ESB por estado (por defecto FALLIDO), sin su carga", "OPERACIONES")
+e("post", "/mensajes-salida/{id}/reenvio", "Operación", "Devuelve a la cola un mensaje FALLIDO, con motivo auditado", "OPERACIONES", "ReenvioMensaje", "204")
 # Parámetros institucionales versionados (10 §A): doble control, vigencia y auditoría
 e("get", "/parametros", "Parámetros institucionales", "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial", "RIESGO, ANALISTA, COMITE, OPERACIONES, ADMIN")
 e("post", "/parametros/{codigo}/versiones", "Parámetros institucionales", "Propone una versión (sin efecto hasta su aprobación)", "RIESGO, ADMIN", "ParametroVersion", "201")
@@ -155,6 +158,7 @@ ESQUEMAS = {
     "Desistimiento": {"type": "object", "required": ["estado"], "properties": {
         "estado": {"type": "string", "enum": ["DESISTIDA"]}, "motivo": {"type": "string"}}},
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},
+    "ReenvioMensaje": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
     "DesbloqueoKyc": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
     "ParametroVersion": {"type": "object", "required": ["valor", "origen"], "properties": {
         "valor": {"type": "number"}, "origen": {"type": "string", "enum": ["OFICIAL", "SINTETICO_UAT"]},

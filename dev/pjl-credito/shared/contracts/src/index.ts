@@ -43,6 +43,9 @@ export interface Desistimiento {
 export interface Derivacion {
   motivo?: string;
 }
+export interface ReenvioMensaje {
+  motivo: string;
+}
 export interface DesbloqueoKyc {
   motivo: string;
 }
@@ -174,6 +177,9 @@ export const OPERACIONES = {
   "GET /reportes/diarios": "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)",
   "GET /reportes/diarios/{fecha}": "CU-6.3 Reporte del día de cierre (AAAA-MM-DD)",
   "GET /reportes/nanocredito/backtesting": "Backtesting del Nanocrédito por nivel: PD y pérdida esperadas frente a las reales",
+  "GET /operaciones-core": "Acreditaciones y débitos pedidos al core sin resultado confirmado (ABIERTA o POR_CONFIRMAR); la cuenta, solo sus 4 últimos dígitos",
+  "GET /mensajes-salida": "Mensajes hacia el ESB por estado (por defecto FALLIDO), sin su carga",
+  "POST /mensajes-salida/{id}/reenvio": "Devuelve a la cola un mensaje FALLIDO, con motivo auditado",
   "GET /parametros": "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial",
   "POST /parametros/{codigo}/versiones": "Propone una versión (sin efecto hasta su aprobación)",
   "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza una versión; quien propone no aprueba (doble control)",
