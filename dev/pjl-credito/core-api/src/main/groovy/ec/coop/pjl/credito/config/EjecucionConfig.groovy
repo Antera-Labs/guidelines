@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.config
 
 import ec.coop.pjl.credito.comun.UsuarioActual
 import org.slf4j.MDC
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.core.task.TaskDecorator
@@ -12,7 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder
 
 import java.util.concurrent.Executor
 
-/** Hilos para las consultas externas en paralelo de SD-02 (buró y central de riesgos SB/SEPS). */
+/** Hilos para las consultas externas en paralelo de SD-02 (buró y central de riesgos SB/SEPS) y para la evaluación de SD-03. */
 @Configuration
 class EjecucionConfig {
 
@@ -51,6 +52,27 @@ class EjecucionConfig {
             queueCapacity = 100
             allowCoreThreadTimeOut = true
             threadNamePrefix = 'integracion-'
+            taskDecorator = propagarContexto()
+            waitForTasksToCompleteOnShutdown = true
+            awaitTerminationSeconds = 10
+            initialize()
+        }
+    }
+
+    /**
+     * Evaluación automática (SD-03). Siempre menos hilos que conexiones tiene el pool de Hikari: una ráfaga de evaluaciones
+     * no deja sin conexiones a las peticiones. Con la cola llena, la tarea se rechaza y la toma el programador.
+     */
+    @Bean(name = 'evaluaciones')
+    Executor evaluaciones(@Value('${pjl.evaluacion.hilos:4}') int hilos, @Value('${pjl.evaluacion.cola:100}') int cola,
+                          @Value('${spring.datasource.hikari.maximum-pool-size:10}') int conexiones) {
+        int tamano = Math.max(1, Math.min(hilos, conexiones - 1))
+        new ThreadPoolTaskExecutor().tap {
+            corePoolSize = tamano
+            maxPoolSize = tamano
+            queueCapacity = cola
+            allowCoreThreadTimeOut = true
+            threadNamePrefix = 'evaluacion-'
             taskDecorator = propagarContexto()
             waitForTasksToCompleteOnShutdown = true
             awaitTerminationSeconds = 10

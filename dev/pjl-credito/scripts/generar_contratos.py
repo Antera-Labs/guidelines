@@ -80,9 +80,10 @@ e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: 
 e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
+e("put", "/solicitudes/{id}/documentos/{idDocumento}/revision", "CU-01 Solicitud y captación", "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó", "ANALISTA, OPERACIONES", "RevisionDocumento", "200", "SD-01")
 # SD-02
 e("post", "/solicitudes/{id}/datos-internos", "CU-02 Recolección y consolidación", "CU-2.1 Validar datos internos (core)", "ANALISTA, ADMIN", None, "200", "SD-02")
-e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)", "ANALISTA, ADMIN", None, "200", "SD-02")
+e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)", "ANALISTA, ADMIN", None, "200", "SD-02")
 # SD-04
 e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO, ADMIN", "Derivacion", "200", "SD-04")
 e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE, ADMIN", "Fallo", "200", "SD-04")
@@ -121,7 +122,7 @@ for m, r, s, c, cod in [
     ("patch", "/movil/solicitudes/{id}", "[cliente rechaza] El socio desiste", "Desistimiento", "200"),
     ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)", "Objeto", "200"),
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
-    ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
+    ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle", None, "200"),
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "Pago", "200"),
@@ -138,7 +139,7 @@ ESQUEMAS = {
     "Login": {"type": "object", "required": ["usuario", "clave"], "properties": {
         "usuario": {"type": "string"}, "clave": {"type": "string", "format": "password"}, "app": {"type": "string", "enum": ["web", "movil"]}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
-        "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
+        "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idSocio": {"type": "integer"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
         "plazoMeses": {"type": "integer"}, "destino": {"type": "string"}, "autorizacion": {"$ref": "#/components/schemas/Objeto"},
         "socio": {"$ref": "#/components/schemas/Objeto"}, "actividades": {"type": "array", "items": {"$ref": "#/components/schemas/Objeto"}},
         "situacion": {"$ref": "#/components/schemas/Objeto"}}},
@@ -146,6 +147,8 @@ ESQUEMAS = {
         "tipo": {"type": "string", "enum": ["CEDULA", "ROL_PAGOS", "DECLARACION_SRI", "RUC_RISE", "PLANILLA_SERVICIO", "RESPALDO_GARANTIA", "CONTRATO", "PAGARE", "OTRO"]},
         "archivo": {"type": "string", "format": "binary"},
         "garantia": {"type": "string", "enum": ["A11", "A12", "A13"]}, "valorGarantia": {"type": "number", "minimum": 0.01}}},
+    "RevisionDocumento": {"type": "object", "required": ["resultado"], "properties": {
+        "resultado": {"type": "string", "enum": ["VALIDADO", "RECHAZADO"]}, "observacion": {"type": "string", "maxLength": 400}}},
     "Desistimiento": {"type": "object", "required": ["estado"], "properties": {
         "estado": {"type": "string", "enum": ["DESISTIDA"]}, "motivo": {"type": "string"}}},
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},

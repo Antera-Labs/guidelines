@@ -1045,6 +1045,60 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/solicitudes/{id}/documentos/{idDocumento}/revision":
+    put:
+      tags:
+        - "CU-01 Solicitud y captación"
+      summary: "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó"
+      description: "Roles: ANALISTA, OPERACIONES. Diagrama: SD-01."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+        - name: "idDocumento"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RevisionDocumento"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/solicitudes/{id}/datos-internos":
     post:
       tags:
@@ -1092,7 +1146,7 @@ paths:
     post:
       tags:
         - "CU-02 Recolección y consolidación"
-      summary: "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)"
+      summary: "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)"
       description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
       parameters:
         - name: "id"
@@ -2480,7 +2534,7 @@ paths:
     post:
       tags:
         - "Canal móvil (socio)"
-      summary: "Envía la solicitud: SD-02, SD-03 y CU-4.1"
+      summary: "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -2847,6 +2901,8 @@ components:
         cedula:
           type: "string"
           pattern: "^\\d{10}$"
+        idSocio:
+          type: "integer"
         idProducto:
           type: "integer"
         monto:
@@ -2895,6 +2951,19 @@ components:
         valorGarantia:
           type: "number"
           minimum: 0.01
+    RevisionDocumento:
+      type: "object"
+      required:
+        - "resultado"
+      properties:
+        resultado:
+          type: "string"
+          enum:
+            - "VALIDADO"
+            - "RECHAZADO"
+        observacion:
+          type: "string"
+          maxLength: 400
     Desistimiento:
       type: "object"
       required:

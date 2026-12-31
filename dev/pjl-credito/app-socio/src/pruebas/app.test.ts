@@ -777,6 +777,18 @@ describe('seguimiento de la solicitud', () => {
     await app.ver(texto);
   });
 
+  it('mientras se evalúa no ofrece reenviar y muestra el dictamen cuando llega', async () => {
+    const app = await abrir({ idEtapa: 3, idSubetapa: '3.1' });
+    await app.ver('Estamos evaluando tu solicitud');
+    expect(app.texto).not.toContain('Enviar a evaluación');
+    app.respuestas['GET /movil/solicitudes/9'] = solicitud({
+      idEtapa: 4,
+      idSubetapa: '4.1',
+      dictamen: 'SUJETO_VERIFICACION',
+    });
+    await vi.waitFor(() => expect(app.texto).toContain('En revisión del comité'), 5000);
+  }, 10_000);
+
   it('bloquea ambas decisiones mientras se procesa el rechazo de la oferta', async () => {
     const app = await abrir({
       idEtapa: 5,

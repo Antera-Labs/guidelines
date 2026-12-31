@@ -83,6 +83,7 @@ class CapacidadPagoTest {
                          estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 3, provincia: 'LOJA']]
             }
             if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 6L]]
+            if (sql.contains('FROM tb_documento')) return [[tipo: 'ROL_PAGOS', estado: 'VALIDADO']]
             if (sql.contains('FROM tb_consulta_externa')) {
                 return [[fuente: 'BURO_CREDITO', scoreBuro: 810, deudaVencida: 0.0G, cuotaMensualSfn: 120.0G,
                          peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]

@@ -27,7 +27,7 @@ spring:
     password: ${PJL_DB_PASSWORD:PjlCredito2026}
     hikari:
       maximum-pool-size: 10
-      connection-timeout: 20000
+      connection-timeout: 5000   # sin conexiones libres la petición falla pronto (503) en vez de acumularse
       data-source-properties:
         oracle.jdbc.J2EE13Compliant: true
   servlet:
@@ -111,6 +111,12 @@ pjl:
     gasto-operativo: 0.038
     margen-raroc: 0.015
     canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
+  # Evaluación automática (SD-03): hilos propios, siempre menos que las conexiones de Hikari
+  evaluacion:
+    hilos: ${PJL_EVALUACION_HILOS:4}
+    cola: ${PJL_EVALUACION_COLA:100}
+    # Un crédito propio más reciente que esto puede no constar aún en el buró: su saldo y cuota se suman aparte
+    dias-sin-reporte: ${PJL_EVALUACION_DIAS_SIN_REPORTE:60}
   # Scheduler de SD-06: monitoreo de cartera (CU-6.1) y provisiones (CU-6.3) al cierre diario
   programador:
     activo: ${PJL_PROGRAMADOR_ACTIVO:true}

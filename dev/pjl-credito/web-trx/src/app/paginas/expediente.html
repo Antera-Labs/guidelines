@@ -366,7 +366,9 @@
             } @else {
               <p class="suave">El analista de crédito define las condiciones.</p>
             }
-            @if (!e['montoAprobado'] && sesion.puede('ANALISTA', 'RIESGO')) {
+            @if (
+              !e['aceptadaSocio'] && !e['contratoFirmado'] && sesion.puede('ANALISTA', 'RIESGO')
+            ) {
               <div class="sig-form">
                 <button
                   class="btn"
@@ -1699,6 +1701,15 @@
                         {{ d['valorGarantia'] | dinero }}</span
                       >
                     }
+                    @if (d['revisadoPor']) {
+                      <span class="muted"
+                        >Revisado por {{ d['revisadoPor'] }} ·
+                        {{ d['fechaRevision'] | fecha: true }}</span
+                      >
+                    }
+                    @if (d['observacionRevision']) {
+                      <span class="observacion">{{ d['observacionRevision'] }}</span>
+                    }
                   </div>
                   <span
                     class="insignia"
@@ -1728,6 +1739,57 @@
                     }
                     <span class="texto-descargar">Descargar</span>
                   </button>
+                  @if (puedeRevisar(d)) {
+                    @if (rechazando() === d['idDocumento']) {
+                      <form class="revision" (ngSubmit)="revisar(d, 'RECHAZADO')">
+                        <label [for]="'observacion-' + d['idDocumento']">Motivo del rechazo</label>
+                        <input
+                          [id]="'observacion-' + d['idDocumento']"
+                          class="entrada"
+                          name="observacionRevision"
+                          maxlength="400"
+                          [(ngModel)]="observacionRevision"
+                        />
+                        <button
+                          class="btn btn-chico btn-primario"
+                          type="submit"
+                          [disabled]="!!trabajando()"
+                        >
+                          Confirmar rechazo
+                        </button>
+                        <button
+                          class="btn btn-chico btn-fantasma"
+                          type="button"
+                          (click)="rechazando.set(null)"
+                        >
+                          Cancelar
+                        </button>
+                      </form>
+                    } @else {
+                      @if (d['estado'] !== 'VALIDADO') {
+                        <button
+                          class="btn btn-chico"
+                          type="button"
+                          (click)="revisar(d, 'VALIDADO')"
+                          [disabled]="!!trabajando()"
+                          [attr.aria-label]="'Validar ' + nombreDoc(d['tipo'])"
+                        >
+                          Validar
+                        </button>
+                      }
+                      @if (d['estado'] !== 'RECHAZADO') {
+                        <button
+                          class="btn btn-chico"
+                          type="button"
+                          (click)="abrirRechazo(d)"
+                          [disabled]="!!trabajando()"
+                          [attr.aria-label]="'Rechazar ' + nombreDoc(d['tipo'])"
+                        >
+                          Rechazar
+                        </button>
+                      }
+                    }
+                  }
                 </li>
               } @empty {
                 <li class="vacio">

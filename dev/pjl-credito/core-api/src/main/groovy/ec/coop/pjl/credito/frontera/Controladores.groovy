@@ -222,6 +222,11 @@ class SolicitudController {
         servicio.registrarDocumento(id, tipo, archivo, garantia, valorGarantia)
     }
 
+    /** SD-01 · CU-1.3: otra persona valida o rechaza el documento (403 si lo cargó ella misma); el rechazo exige observación. */
+    @PutMapping('/{id}/documentos/{idDocumento}/revision')
+    @PreAuthorize("hasAnyRole('ANALISTA','OPERACIONES')")
+    List<Map> revisar(@PathVariable Long id, @PathVariable Long idDocumento, @RequestBody Map d) { servicio.revisarDocumento(id, idDocumento, d) }
+
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
     @PreAuthorize(Acceso.EXPEDIENTE)
     ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
@@ -241,7 +246,8 @@ class SolicitudController {
 
     /**
      * SD-02 · CU-2.2 y CU-2.3 (re-verifica el consentimiento LOPDP; buró y SB/SEPS en paralelo) → datos consolidados.
-     * El evento DatosConsolidados dispara SD-03 y CU-4.1 al confirmar; la respuesta incluye su resultado si ya existe.
+     * El evento DatosConsolidados dispara SD-03 y CU-4.1 en segundo plano; la respuesta incluye su resultado solo si ya
+     * existe: el cliente vuelve a consultar el expediente hasta que haya dictamen.
      */
     @PostMapping('/{id}/datos-externos')
     @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")

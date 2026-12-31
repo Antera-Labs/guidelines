@@ -300,6 +300,16 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: put-solicitudes-id-documentos-iddocumento-revision
+        methods: [PUT]
+        paths: ["~/api/v1/solicitudes/[^/]+/documentos/[^/]+/revision$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ANALISTA, rol-OPERACIONES]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-solicitudes-id-datos-internos
         methods: [POST]
         paths: ["~/api/v1/solicitudes/[^/]+/datos-internos$"]

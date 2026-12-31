@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Rol } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
+import { ESPERA_EVALUACION } from './expediente';
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  ESPERA_EVALUACION.ms = 0;
+});
 
 const DOCUMENTOS = [
   { idDocumento: 1, tipo: 'CEDULA', nombreArchivo: 'cedula.pdf', tamanoBytes: 500 },
@@ -143,7 +147,86 @@ describe('expediente: etapas 1 a 3', () => {
       { 'POST /solicitudes/9/datos-externos': { resultado } },
     );
     await p.pulsar('Validar datos externos');
+    if (!resultado) await p.reposo(400); // agota las consultas del expediente
     expect(p.texto).toContain(aviso);
+  });
+
+  it('espera el dictamen que la evaluación deja después en el expediente', async () => {
+    let consultas = 0;
+    const p = await abrir(
+      'ANALISTA',
+      {},
+      {
+        'GET /solicitudes/9': () =>
+          expediente({
+            idEtapa: 2,
+            idSubetapa: '2.2',
+            ...(++consultas > 3 && { idSubetapa: '4.1', dictamen: 'APROBADO', score: 730 }),
+          }),
+        'POST /solicitudes/9/datos-externos': { resultado: null },
+      },
+    );
+    await p.pulsar('Validar datos externos');
+    await p.reposo(50);
+    expect(p.texto).toContain('Aprobada por la matriz · score 730');
+    expect(consultas).toBe(5); // la carga, tres esperas y el expediente final
+  });
+
+  describe('revisión de documentos', () => {
+    const REVISION = 'PUT /solicitudes/9/documentos/1/revision';
+    const docs = (cambios: Record<string, unknown> = {}) => [
+      { ...DOCUMENTOS[0], estado: 'RECIBIDO', cargadoPor: 'asesor', ...cambios },
+    ];
+    const botones = (p: Pantalla) =>
+      [...p.raiz.querySelectorAll('.documentos button')].map((b) => b.getAttribute('aria-label'));
+
+    it.each(['ANALISTA', 'OPERACIONES'] as Rol[])('%s valida y rechaza con motivo', async (rol) => {
+      const p = await abrir(rol, { idSubetapa: '1.3', documentos: docs() }, { [REVISION]: [] });
+      await p.pulsar('Documentos');
+      await p.pulsar('Validar Cédula');
+      expect(p.enviada(REVISION).cuerpo).toEqual({ resultado: 'VALIDADO', observacion: null });
+      expect(p.texto).toContain('Documento validado.');
+
+      await p.pulsar('Rechazar Cédula');
+      await p.pulsar('Confirmar rechazo');
+      expect(p.veces(REVISION)).toBe(1);
+      await p.llenar('observacionRevision', 'La foto está cortada');
+      await p.pulsar('Confirmar rechazo');
+      expect(p.enviada(REVISION).cuerpo).toEqual({
+        resultado: 'RECHAZADO',
+        observacion: 'La foto está cortada',
+      });
+    });
+
+    it.each([
+      ['a quien cargó el documento', 'ANALISTA', { documentos: docs({ cargadoPor: 'ANALISTA' }) }],
+      ['a otros roles', 'ASESOR', { documentos: docs({ cargadoPor: 'otro' }) }],
+      ['a administración', 'ADMIN', { documentos: docs() }],
+      [
+        'con el contrato firmado',
+        'OPERACIONES',
+        { estado: 'APROBADA', idSubetapa: '5.2', contratoFirmado: true, documentos: docs() },
+      ],
+      ['con la solicitud cerrada', 'ANALISTA', { estado: 'RECHAZADA', documentos: docs() }],
+    ] as [string, Rol, Record<string, unknown>][])('no se ofrece %s', async (_, rol, cambios) => {
+      const p = await abrir(rol, { idSubetapa: '1.3', ...cambios });
+      await p.pulsar('Documentos');
+      expect(botones(p)).toEqual(['Descargar Cédula de identidad (cedula.pdf)']);
+    });
+
+    it('un documento rechazado no completa el expediente y muestra la observación', async () => {
+      const documentos = DOCUMENTOS.map((d) => ({ ...d, estado: 'VALIDADO' }));
+      documentos[0] = {
+        ...documentos[0],
+        estado: 'RECHAZADO',
+        ...{ revisadoPor: 'analista2', observacionRevision: 'Ilegible' },
+      };
+      const p = await abrir('ANALISTA', { idSubetapa: '1.3', documentos });
+      expect(p.boton('Validar datos internos').disabled).toBe(true);
+      await p.pulsar('Documentos');
+      expect(p.texto).toContain('Revisado por analista2');
+      expect(p.texto).toContain('Ilegible');
+    });
   });
 
   it('si el buró no responde, la solicitud no cambia', async () => {
