@@ -73,6 +73,7 @@ class DecisionVigenteTest {
         boolean origenRepetido = false
         final List<List> escrituras = []
         final List<String> eventos = []
+        final List<String> detalles = []
         final List<String> auditorias = []
         final List<String> llamadas = []
 
@@ -157,6 +158,7 @@ class DecisionVigenteTest {
         @Override
         void avanzarEtapa(Long id, String sub, String titulo, String detalle = null, String actor = 'Sistema', boolean visibleSocio = true) {
             eventos << titulo
+            if (detalle) detalles << detalle
             solicitud = solicitud + [idSubetapa: sub]
         }
 
@@ -404,6 +406,19 @@ class DecisionVigenteTest {
         rechazo { servicio.resolverCumplimiento(ID, [resultado: 'OTRA', motivo: 'Motivo suficiente']) }
         servicio.resolverCumplimiento(ID, [resultado: 'CONFIRMADA', motivo: 'Coincide con la persona listada'])
         assertEquals('RECHAZADA', bd.solicitud.estado)
+    }
+
+    @Test
+    void elMotivoDeLaRevisionSoloLoLeeCumplimiento() {
+        bloqueada()
+        autenticar('cumplimiento.uno', 'CUMPLIMIENTO', 14L)
+        servicio.resolverCumplimiento(ID, [resultado: 'CONFIRMADA', motivo: 'Coincide con la persona listada'])
+        assertFalse(bd.detalles.any { it.contains('persona listada') }, 'el historial lo lee todo el personal')
+        def expediente = [revisionListas: 'CONFIRMADA', motivoRevision: 'Coincide con la persona listada']
+        ['ASESOR', 'JEFE_AGENCIA', 'ADMIN', null].each { String rol ->
+            assertEquals([revisionListas: 'CONFIRMADA'], SolicitudServicio.conRevisionReservada(expediente, rol))
+        }
+        assertEquals(expediente, SolicitudServicio.conRevisionReservada(expediente, 'CUMPLIMIENTO'))
     }
 
     @Test

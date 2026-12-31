@@ -119,13 +119,18 @@ class SolicitudServicio {
     }
 
     Map expedienteCompleto(Long id) {
-        Map e = repo.expediente(id) + repo.detalle(id)
+        Map e = conRevisionReservada(repo.expediente(id) + repo.detalle(id), UsuarioActual.rol())
         if (e.estado == 'EN_PROCESO' && idx(e.idSubetapa as String) < idx('1.3')) e.kycIntentosAgotados = intentosDactilarAgotados(id)
         Map kyc = repo.kyc(id)
         if (kyc) e.fechaNacimientoDifiere = difiereNacimiento(fechaLocal(kyc.fechaNacimientoRc), fechaLocal(e.fechaNacimiento))
         Map devolucion = devolucionVigente(e.lineaTiempo as List<Map>)
         if (devolucion) e.devolucionExpediente = devolucion
         e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
+    }
+
+    /** El motivo de una revisión de listas solo lo lee Cumplimiento; el resto del personal ve su resultado. */
+    static Map conRevisionReservada(Map expediente, String rol) {
+        rol == 'CUMPLIMIENTO' ? expediente : expediente.findAll { it.key != 'motivoRevision' }
     }
 
     private static Map devolucionVigente(List<Map> lineaTiempo) {
@@ -543,7 +548,8 @@ class SolicitudServicio {
             cerrar(id, 'RECHAZADO')
             bd.avanzarEtapa(id, '1.2', 'Solicitud no aprobada', 'La solicitud no puede continuar.', 'Sistema')
         }
-        bd.avanzarEtapa(id, '1.2', "Coincidencia ${resultado.toLowerCase()} por Cumplimiento".toString(), motivo, UsuarioActual.nombre(), false)
+        // El motivo queda en la revisión y en la bitácora, no en el historial que lee todo el personal
+        bd.avanzarEtapa(id, '1.2', "Coincidencia ${resultado.toLowerCase()} por Cumplimiento".toString(), null, UsuarioActual.nombre(), false)
         bd.auditar(UsuarioActual.usuario(), 'REVISION_LISTAS', 'SOLICITUD', id, "${resultado}: ${motivo}".toString(), UsuarioActual.ip())
         repo.cabecera(id)
     }
