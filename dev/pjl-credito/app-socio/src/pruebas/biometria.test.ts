@@ -94,7 +94,7 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     await revocarBiometria(1);
 
-    // Error cuando el usuario cancela
+    // El navegador responde sin credencial
     fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -133,7 +133,7 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
       rawId: bytesOf('cred-2'),
       response: { clientDataJSON: bytesOf('{}'), getPublicKey: () => null },
     });
-    await expect(registrarBiometria('Pjl.2026')).rejects.toThrow(/no expone la clave pública/);
+    await expect(registrarBiometria('Pjl.2026')).rejects.toThrow(/no pudo activar la huella/);
   });
 
   it('ejecuta ingreso biométrico, verificación LOPDP y maneja cancelación', async () => {
@@ -203,6 +203,46 @@ describe('biometria (ADR 0009 WebAuthn/FIDO2)', () => {
     const lopdp = await verificarBiometriaLopdp(10);
     expect(lopdp.verificadoBiometria).toBe(true);
 
-    await expect(ingresarConBiometria('1145525752')).rejects.toThrow(/cancelada/);
+    await expect(ingresarConBiometria('1145525752')).rejects.toThrow(/No se completó/);
+  });
+
+  // Textos que Chrome devuelve en Android: el socio nunca debe leerlos
+  const CREDENTIAL_MANAGER = 'An unknown error occurred while talking to the credential manager.';
+  const CANCELADA = 'The operation either timed out or was not allowed.';
+  const opciones = () =>
+    Response.json({
+      challenge: 'YWJjZA',
+      rp: { id: 'localhost', name: 'PJL' },
+      user: { id: 'c29jaW8tMQ', name: '******5752', displayName: 'María' },
+      pubKeyCredParams: [],
+      excludeCredentials: [],
+      allowCredentials: [],
+    });
+  it.each([
+    ['NotReadableError', CREDENTIAL_MANAGER, /no pudo activar.*Puedes seguir.*con tu clave/],
+    ['NotAllowedError', CANCELADA, /No se completó.*Puedes seguir.*con tu clave/],
+    ['InvalidStateError', 'The user attempted to register…', /ya están activados/],
+  ])('al activar, explica %s en español y no guarda nada', async (nombre, texto, esperado) => {
+    const red = vi.fn().mockImplementation(() => Promise.resolve(opciones()));
+    vi.stubGlobal('fetch', red);
+    const create = vi.fn().mockRejectedValue(new DOMException(texto, nombre));
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { create } });
+    const error = await registrarBiometria('Pjl.2026').catch((e: Error) => e.message);
+    expect(error).toMatch(esperado);
+    expect(error).not.toContain(texto);
+    expect(red).toHaveBeenCalledOnce(); // solo se pidieron las opciones
+  });
+
+  it.each([
+    ['NotReadableError', CREDENTIAL_MANAGER],
+    ['NotAllowedError', CANCELADA],
+  ])('al ingresar o confirmar, explica %s y ofrece seguir sin la huella', async (nombre, texto) => {
+    const red = vi.fn().mockImplementation(() => Promise.resolve(opciones()));
+    vi.stubGlobal('fetch', red);
+    const get = vi.fn().mockRejectedValue(new DOMException(texto, nombre));
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get } });
+    await expect(ingresarConBiometria('1145525752')).rejects.toThrow(/Ingresa con tu clave\.$/);
+    await expect(verificarBiometriaLopdp(3)).rejects.toThrow(/Tu autorización sigue vigente\.$/);
+    expect(red).toHaveBeenCalledTimes(2); // ninguna verificación llegó al servidor
   });
 });

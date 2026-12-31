@@ -42,6 +42,7 @@ export class App {
     const app = new App(respuestas);
     vi.stubGlobal('fetch', app.red);
     vi.stubGlobal('scrollTo', () => undefined);
+    Element.prototype.scrollIntoView = () => undefined; // jsdom no lo implementa
     vi.resetModules(); // cada prueba empieza con la caché vacía
     await import('../main');
     await vi.waitFor(() => app.uno('main'), { timeout: 4000, interval: 10 });
