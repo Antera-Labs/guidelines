@@ -73,7 +73,8 @@ class MovilController {
          cuentas       : c?.cuentas ?: [],
          creditos      : repoCartera.cartera([idSocio: id]),
          solicitudes   : repoSolicitudes.bandeja([idSocio: id, activas: true]),
-         consentimiento: socios.consentimientoVigente(id)?.subMap(['idConsentimiento', 'fechaOtorgamiento', 'vigenteHasta', 'verificadoBiometria', 'metodoVerificacion']),
+         consentimiento: socios.consentimientoVigente(id, ConsentimientoServicio.VERSION_TEXTO)
+                 ?.subMap(['idConsentimiento', 'versionTexto', 'fechaOtorgamiento', 'vigenteHasta', 'verificadoBiometria', 'metodoVerificacion']),
          avisos        : info.avisos().avisos]
     }
 

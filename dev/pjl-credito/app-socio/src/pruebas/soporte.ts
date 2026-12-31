@@ -1,3 +1,4 @@
+import type { Root } from 'react-dom/client';
 import { vi } from 'vitest';
 
 interface Peticion {
@@ -10,10 +11,31 @@ class Fallo {
   constructor(
     readonly estado: number,
     readonly detalle?: string,
+    readonly codigo?: string,
   ) {}
 }
 /** Respuesta de error del servidor; con estado 0, la red no responde. */
-export const fallo = (estado: number, detalle?: string) => new Fallo(estado, detalle);
+export const fallo = (estado: number, detalle?: string, codigo?: string) =>
+  new Fallo(estado, detalle, codigo);
+
+const raices: Root[] = [];
+vi.mock('react-dom/client', async (original) => {
+  const cliente = await original<typeof import('react-dom/client')>();
+  const createRoot: typeof cliente.createRoot = (...args) => {
+    const raiz = cliente.createRoot(...args);
+    raices.push(raiz);
+    return raiz;
+  };
+  return { ...cliente, createRoot };
+});
+/**
+ * Desmonta las apps abiertas. Sus avisos (4,5 s) y reintentos (1 s) siguen contando al terminar la prueba: si vencen
+ * cuando jsdom ya se cerró, React falla y vitest da la corrida por mala aunque todas las pruebas pasen.
+ */
+export async function cerrarApps(): Promise<void> {
+  raices.splice(0).forEach((raiz) => raiz.unmount());
+  await new Promise((r) => setTimeout(r)); // React termina de limpiar en la siguiente vuelta
+}
 
 /** Arranca la app real (main.tsx: rutas, caché y avisos) en una dirección y sustituye solo la red. */
 export class App {
@@ -40,6 +62,7 @@ export class App {
     const app = new App(respuestas);
     vi.stubGlobal('fetch', app.red);
     vi.stubGlobal('scrollTo', () => undefined);
+    Element.prototype.scrollIntoView = () => undefined; // jsdom no lo implementa
     vi.resetModules(); // cada prueba empieza con la caché vacía
     await import('../main');
     await vi.waitFor(() => app.uno('main'), { timeout: 4000, interval: 10 });
@@ -56,11 +79,11 @@ export class App {
       idempotencia: (o.headers as Record<string, string>)['Idempotency-Key'],
     });
     const r = clave in this.respuestas ? this.respuestas[clave] : fallo(404, `Sin datos: ${clave}`);
-    const valor = typeof r === 'function' ? r() : r;
+    const valor = await (typeof r === 'function' ? r() : r);
     if (!(valor instanceof Fallo)) return Response.json(valor ?? {});
     if (valor.estado === 0) throw new TypeError('Failed to fetch');
     return valor.detalle
-      ? Response.json({ detail: valor.detalle }, { status: valor.estado })
+      ? Response.json({ detail: valor.detalle, codigo: valor.codigo }, { status: valor.estado })
       : new Response('', { status: valor.estado });
   };
 

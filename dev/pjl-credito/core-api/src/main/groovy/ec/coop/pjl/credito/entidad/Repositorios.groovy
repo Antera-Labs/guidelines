@@ -259,15 +259,20 @@ class SocioRepositorio {
         bd.lista("SELECT usuario, nombre_completo, rol, agencia FROM tb_usuario WHERE rol <> 'SOCIO' AND activo = 'S' ORDER BY id_usuario")
     }
 
-    /** Consentimiento LOPDP vigente (no revocado y dentro de su vigencia). */
-    Map consentimientoVigente(Long idSocio) {
+    static final String VERSION_CONSENTIMIENTO = '2026.1'
+
+    /** Consentimiento LOPDP vigente (no revocado, dentro de su vigencia y con la versión de texto exigida). */
+    Map consentimientoVigente(Long idSocio, String versionTexto = VERSION_CONSENTIMIENTO) {
         bd.uno('''SELECT * FROM tb_consentimiento_lopdp
-                   WHERE id_socio = :id AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)
-                   ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''', [id: idSocio])
+                   WHERE id_socio = :id AND revocado = 'N'
+                     AND vigente_hasta >= TRUNC(SYSDATE) AND version_texto = :v
+                   ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''',
+                [id: idSocio, v: versionTexto ?: VERSION_CONSENTIMIENTO])
     }
 
     List<Map> consentimientos(Long idSocio) {
-        bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta, revocado, fecha_revocacion
+        bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta,
+                           verificado_biometria, metodo_verificacion, revocado, fecha_revocacion
                       FROM tb_consentimiento_lopdp WHERE id_socio = :id ORDER BY fecha_otorgamiento DESC''', [id: idSocio])
     }
 }

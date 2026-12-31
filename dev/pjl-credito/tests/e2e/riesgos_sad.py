@@ -55,7 +55,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, subir_documentos  # noqa: E402
+from flujo_sad import PDF, RESULTADOS, Api, codigo_dactilar, comprobar, formulario, revocar_autorizaciones, subir_documentos  # noqa: E402
 
 OMITIDAS: list[str] = []
 # Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
@@ -254,6 +254,41 @@ def probar_recuperacion(api: Api, bd: Oracle, buzon: str | None, usuario: str, o
     comprobar("Recuperar: el pedido 11 de la misma IP se descarta con la misma respuesta", (sts, n, n_ip) == ([202] * 3, 10, 1), f"{sts} {n} {n_ip}")
 
 
+def probar_visitas(api: Api, bd: Oracle, t: dict, credito: int, gestor: int) -> None:
+    """AL-62 · CU-6.2: lista de visitas (mora > 90 días con domicilio), su registro y el reporte diario."""
+    hoy = hoy_ecuador().isoformat()
+
+    def visitas(rol: str) -> dict[int, dict]:
+        return {v["idCredito"]: v for v in api.llamar("GET", "/cobranzas/visitas", t[rol])[1] or []}
+
+    def gestion_del_dia() -> dict:
+        bd.ejecutar(f"BEGIN pkg_credito.generar_reporte_diario(DATE '{hoy}'); END;\n/")
+        _, rep = api.llamar("GET", f"/reportes/diarios/{hoy}", t["CARTERA"])
+        return ((rep or {}).get("contenido") or {}).get("gestion") or {}
+
+    criticos = {int(f[0]) for f in bd.filas("SELECT id_credito FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")}
+    lista = visitas("CARTERA")
+    comprobar("CU-6.2 visitas: cartera recibe los créditos con más de 90 días de mora y ningún otro",
+              credito in criticos and set(lista) == criticos, f"{len(lista)} de {len(criticos)}")
+    calle = bd.valor(f"SELECT s.calle_principal FROM tb_credito c JOIN tb_socio s ON s.id_socio = c.id_socio WHERE c.id_credito = {credito}")
+    v = lista.get(credito) or {}
+    comprobar("CU-6.2 visitas: cada fila trae al deudor con la cédula enmascarada y su domicilio",
+              bool(v.get("socio")) and "*" in str(v.get("cedula")) and bool(calle) and v.get("callePrincipal") == calle, str(calle))
+    antes, sin_asignar = gestion_del_dia(), credito not in visitas("COBRANZA")
+    asignado, estados = [], []
+    for accion in ("VISITA", "NOTIFICACION"):
+        _, g = api.llamar("POST", "/cobranzas", t["CARTERA"], {"idCredito": credito, "fase": "JUDICIAL", "idGestor": gestor})
+        asignado.append(credito in visitas("COBRANZA"))
+        estados.append(api.llamar("PUT", f"/cobranzas/{(g or {}).get('idGestion')}", t["COBRANZA"],
+                                  {"accion": accion, "resultado": "CONTACTADO"})[0])
+    comprobar("CU-6.2 visitas: el gestor ve el caso solo mientras lo tiene asignado y registra VISITA y NOTIFICACION",
+              sin_asignar and asignado == [True, True] and estados == [200, 200] and credito not in visitas("COBRANZA"),
+              f"asignado={asignado} registro={estados}")
+    despues = gestion_del_dia()
+    suma = {k: int(despues.get(k) or 0) - int(antes.get(k) or 0) for k in ("ejecutadas", "visitas")}
+    comprobar("CU-6.2 visitas: el reporte diario suma la VISITA y la NOTIFICACION del día", suma == {"ejecutadas": 2, "visitas": 2}, str(suma))
+
+
 def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
     """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
     libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
@@ -309,6 +344,94 @@ def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
         api.llamar("PUT", f"{api.base}/sim/externos/{listada}/listas", cuerpo={})
 
 
+def comprobar_vigencia(api: Api, bd: Oracle, asesor: str, id_socio: int, cedula: str, caso: str, esperado: str) -> None:
+    """Contrastar la lista que consume BI con la autorización que la API entrega al asesor."""
+    vista = bd.valor(f"SELECT consentimiento_vigente FROM lst_socios WHERE id_socio = {id_socio}")
+    estado, ficha = api.llamar("GET", f"/core/socios/{cedula}", asesor)
+    if not comprobar(f"AL-30: consulta de ficha ({caso})", estado == 200 and "consentimiento" in ficha, f"HTTP {estado}"):
+        return
+    vigente = "S" if ficha["consentimiento"] else "N"
+    comprobar(f"AL-30: LST_SOCIOS y API coinciden ({caso})", vista == vigente == esperado,
+              f"vista={vista}, API={vigente}, esperado={esperado}")
+
+
+def consentimiento_version_anterior(api: Api, bd: Oracle, token: str, asesor: str,
+                                  id_socio: int, cedula: str, producto: int) -> None:
+    """AL-30 y AL-35: una firma de la versión anterior aún en plazo no habilita una solicitud."""
+    revocar_autorizaciones(api, token)
+    bd.ejecutar(f"""INSERT INTO tb_consentimiento_lopdp
+                      (id_socio, nombres, cedula, canal, version_texto, firma_hash, vigente_hasta, metodo_verificacion)
+                    SELECT id_socio, 'Prueba AL-30', identificacion, 'MOVIL', '2025.1', RPAD('A', 64, 'A'),
+                           TRUNC(SYSDATE) + 1, 'CREDENCIALES' FROM tb_socio WHERE id_socio = {id_socio};""")
+    try:
+        versiones = bd.filas(f"""SELECT version_texto FROM tb_consentimiento_lopdp WHERE id_socio = {id_socio}
+                                 AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)""")
+        if not comprobar("AL-30: solo existe la versión anterior sin vencer", versiones == [["2025.1"]],
+                         f"versiones en Oracle: {versiones}"):
+            return
+        comprobar_vigencia(api, bd, asesor, id_socio, cedula, "versión anterior", "N")
+        contar = f"SELECT COUNT(*) FROM tb_solicitud_credito WHERE id_socio = {id_socio}"
+        antes = int(bd.valor(contar))
+        estado, respuesta = api.llamar("POST", "/solicitudes", asesor, formulario(cedula, producto, 5000, 24, firma=False))
+        codigo = respuesta.get("codigo") if isinstance(respuesta, dict) else None
+        nuevas = int(bd.valor(contar)) - antes
+        comprobar("AL-30: versión anterior sin firma nueva → 403 y cero solicitudes nuevas en Oracle",
+                  estado == 403 and codigo == "SIN_CONSENTIMIENTO_LOPDP" and nuevas == 0,
+                  f"HTTP {estado}, código={codigo}, nuevas={nuevas}")
+    finally:
+        revocar_autorizaciones(api, token)
+
+
+def consentimiento_concurrente(api: Api, bd: Oracle, token: str, id_socio: int, asesor: str, cedula: str) -> None:
+    """AL-30: solo con la socia de demostración y el Oracle desechable del E2E."""
+    ruta = "/movil/consentimientos"
+    version = "2026.1"
+    tabla = f"FROM tb_consentimiento_lopdp WHERE id_socio = {id_socio} AND version_texto = '{version}'"
+    vigentes = tabla + " AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)"
+
+    inicio = threading.Barrier(2, timeout=15)
+
+    def firmar(en_paralelo: bool = False):
+        if en_paralelo:
+            inicio.wait()
+        return api.llamar("POST", ruta, token, {"acepta": True})
+
+    def ids_vigentes(lista):
+        return [str(c["idConsentimiento"]) for c in lista if c["versionTexto"] == version and c["revocado"] is False]
+
+    revocar_autorizaciones(api, token)
+    if not comprobar("AL-30: sin firmas vigentes antes del doble envío", bd.valor("SELECT COUNT(*) " + vigentes) == "0"):
+        return
+
+    with cf.ThreadPoolExecutor(max_workers=2) as pool:
+        envios = [pool.submit(firmar, en_paralelo=True) for _ in range(2)]
+        respuestas = [envio.result() for envio in envios]
+    estados = [estado for estado, _ in respuestas]
+    filas = bd.filas("SELECT id_consentimiento, metodo_verificacion " + vigentes)
+    if not comprobar("AL-30: dos firmas simultáneas crean una autorización vigente en Oracle",
+                     estados == [201, 201] and len(filas) == 1, f"HTTP {estados}, vigentes={len(filas)}"):
+        return
+    anterior, metodo = filas[0]
+    comprobar_vigencia(api, bd, asesor, id_socio, cedula, "doble envío de la versión actual", "S")
+    comprobar("AL-30: el servidor registra el método de la firma móvil", metodo == "CREDENCIALES")
+    comprobar("AL-30: ambos envíos devuelven la misma firma que Oracle",
+              all(ids_vigentes(lista) == [anterior] for _, lista in respuestas))
+
+    estado, lista = api.llamar("POST", f"{ruta}/{anterior}/revocacion", token)
+    restantes = int(bd.valor("SELECT COUNT(*) " + vigentes))
+    if not comprobar("AL-30: revocar deja cero autorizaciones vigentes",
+                     estado == 200 and not ids_vigentes(lista) and restantes == 0,
+                     f"HTTP {estado}, vigentes={restantes}"):
+        return
+    comprobar_vigencia(api, bd, asesor, id_socio, cedula, "revocación", "N")
+    estado, lista = firmar()
+    nuevas = bd.filas("SELECT id_consentimiento, metodo_verificacion " + vigentes)
+    historico = bd.valor(f"SELECT revocado {tabla} AND id_consentimiento = {int(anterior)}")
+    comprobar("AL-30: nueva firma tras revocación conserva el historial",
+              estado == 201 and len(nuevas) == 1 and nuevas[0][0] != anterior
+              and ids_vigentes(lista) == [nuevas[0][0]] and nuevas[0][1] == "CREDENCIALES" and historico == "S")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--api", default="http://localhost:8080")
@@ -348,6 +471,9 @@ def main() -> int:
     cedula_socia = demo["socio"]["usuario"]
     t_socia = api.login(cedula_socia, clave, app="movil")
     id_socia = int(bd.valor(f"SELECT id_socio FROM tb_socio WHERE identificacion = '{cedula_socia}'"))
+
+    consentimiento_version_anterior(api, bd, t_socia, t["ASESOR"], id_socia, cedula_socia, consumo)
+    consentimiento_concurrente(api, bd, t_socia, id_socia, t["ASESOR"], cedula_socia)
 
     # =========================================================== A. autorización vertical
     matriz = [
@@ -565,6 +691,7 @@ def main() -> int:
     rechazos = bd.valor(f"""SELECT COUNT(*) FROM tb_gestion_cobranza WHERE id_gestion = {id_g} AND id_usuario =
                             (SELECT id_usuario FROM tb_usuario WHERE usuario = 'e2e_gestor2')""")
     comprobar("CU-6.2 el intento del gestor ajeno no reasignó el caso", rechazos == "0", rechazos)
+    probar_visitas(api, bd, t, int(temprana), int(id_gestor))
     bd.ejecutar("UPDATE tb_usuario SET activo = 'N' WHERE usuario = 'e2e_gestor2';")
 
     # =========================================================== US-02. KYC: intentos, desbloqueo y PLA/FT
@@ -640,6 +767,25 @@ def main() -> int:
                   f"{len(libres)} socios libres: " + " | ".join(intentos_n))
     else:
         _, exp_n = api.llamar("PUT", f"/decisiones/{sid_n}/condiciones", t["ANALISTA"], {"justificacion": "Novación E2E"})
+        # AL-54 · CU-5.1: inconsistencia → 409 con historial y auditoría persistidos, formalización bloqueada y lectura del asesor; subsanado → 200
+        bd.ejecutar(f"UPDATE tb_solicitud_credito SET declara_licitud = 'N' WHERE id_solicitud = {sid_n};")
+        st_dev, r_dev = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid_n})
+        st_blk, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {
+            "idSolicitud": sid_n, "version": (exp_n or {}).get("versionOferta") or 1,
+            "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True, "garantiasConstituidas": True, "tipoOperacion": "NUEVA",
+        })
+        hist_dev = bd.valor(f"SELECT COUNT(*) FROM tb_historial_solicitud WHERE id_solicitud = {sid_n} AND id_subetapa = '5.1' AND evento = 'Expediente devuelto al asesor'")
+        aud_dev = bd.valor(f"SELECT COUNT(*) FROM tb_auditoria WHERE accion = 'DEVOLVER_EXPEDIENTE' AND id_entidad = '{sid_n}'")
+        st_ase, exp_ase = api.llamar("GET", f"/solicitudes/{sid_n}", t["ASESOR"])
+        dev_info = (exp_ase or {}).get("devolucionExpediente") or {}
+        bd.ejecutar(f"UPDATE tb_solicitud_credito SET declara_licitud = 'S' WHERE id_solicitud = {sid_n};")
+        st_ok_val, exp_ok_val = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid_n})
+        comprobar("CU-5.1 inconsistencia → 409, formalización bloqueada, historial/auditoría persistidos, visible al asesor; subsanado → 200",
+                  st_dev == 409 and (r_dev or {}).get("codigo") == "EXPEDIENTE_DEVUELTO" and st_blk == 409
+                  and int(hist_dev or "0") >= 1 and int(aud_dev or "0") >= 1
+                  and st_ase == 200 and dev_info.get("devuelto") is True and dev_info.get("siguiente") == "DEVUELTO_ASESOR"
+                  and st_ok_val == 200 and (exp_ok_val or {}).get("devolucionExpediente") is None,
+                  f"dev={st_dev} blk={st_blk} hist={hist_dev} aud={aud_dev} ase={st_ase} dev_info={dev_info} ok={st_ok_val}")
         ajeno = bd.valor(f"""SELECT MIN(id_credito) FROM tb_credito WHERE estado = 'VIGENTE'
                              AND id_socio <> (SELECT id_socio FROM tb_credito WHERE id_credito = {origen})""")
         base = {"idSolicitud": sid_n, "version": (exp_n or {}).get("versionOferta") or 1,

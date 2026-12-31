@@ -1,4 +1,6 @@
+import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Sesion } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
 
 beforeEach(() => {
@@ -64,6 +66,7 @@ describe('bandeja', () => {
     await p.llenar('q', ' luz ');
     await p.reposo(300);
     expect(p.enviada('GET /solicitudes').parametros['q']).toBe('luz');
+    expect(p.url).toBe('/solicitudes?etapa=3&estado=APROBADA');
 
     p.respuestas['GET /solicitudes'] = [];
     await p.pulsar('Todas las etapas');
@@ -129,7 +132,8 @@ describe('cartera', () => {
     expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA' });
     await p.llenar('q', 'OP');
     await p.reposo(300);
-    expect(p.url).toContain('q=OP');
+    expect(p.enviada('GET /cartera').parametros).toEqual({ fase: 'TEMPRANA', q: 'OP' });
+    expect(p.url).toBe('/cartera?fase=TEMPRANA');
     await p.pulsar('Página 2');
     expect(p.url).toContain('pagina=2');
     await p.pulsar('Página anterior');
@@ -146,6 +150,175 @@ describe('cartera', () => {
     await p.ir('/cartera');
     expect(p.texto).toContain('El servidor respondió 500.');
   });
+});
+
+/** Lo buscado puede ser el nombre, la cédula o la dirección de un socio. */
+describe('búsqueda en las listas', () => {
+  const valor = (p: Pantalla) => p.uno<HTMLInputElement>('[name="q"]').value;
+  const respuestas = {
+    'GET /solicitudes': Array.from({ length: 8 }, (_, i) => solicitud(i + 1)),
+    'GET /cartera': [credito(1, 0, 'PREVENTIVA')],
+    'GET /cobranzas/visitas': [],
+  };
+
+  it('se conserva al volver con «Atrás» y empieza vacía al entrar por el menú', async () => {
+    const p = await Pantalla.abrir('/solicitudes', 'ANALISTA', respuestas);
+    await p.pulsar('Página 2');
+    await p.llenar('q', 'Luz Abad');
+    await p.reposo(300);
+    expect(p.url).toBe('/solicitudes'); // vuelve a la primera página
+
+    await p.ir('/cartera');
+    expect(valor(p)).toBe(''); // cada lista tiene la suya
+    await p.atras();
+    expect(p.url).toBe('/solicitudes');
+    expect(valor(p)).toBe('Luz Abad');
+    expect(p.enviada('GET /solicitudes').parametros['q']).toBe('Luz Abad');
+
+    await p.ir('/tarifario');
+    await p.ir('/solicitudes');
+    expect(valor(p)).toBe('');
+    expect(p.enviada('GET /solicitudes').parametros['q']).toBeUndefined();
+    await p.ir('/tarifario');
+    await p.atras();
+    expect(valor(p)).toBe('');
+  });
+
+  it('no pasa de una persona a otra en el mismo equipo', async () => {
+    const p = await Pantalla.abrir('/visitas', 'CARTERA', respuestas);
+    await p.llenar('q', 'Av. del Maestro');
+    await p.reposo(300);
+    await p.ir('/tarifario');
+    const usuario = { usuario: 'otra', nombre: 'Otra', rol: 'CARTERA', agencia: 'Matriz' } as const;
+    TestBed.inject(Sesion).iniciar('otro-token', usuario, 3600);
+    await p.atras();
+    expect(p.url).toBe('/visitas');
+    expect(valor(p)).toBe('');
+  });
+
+  it('no guarda en el equipo lo buscado', async () => {
+    const p = await Pantalla.abrir('/cartera', 'CARTERA', respuestas);
+    await p.llenar('q', '1100000000');
+    await p.reposo(300);
+    const guardado = [localStorage, sessionStorage, history.state].map((x) => JSON.stringify(x));
+    expect(guardado.join()).not.toContain('1100000000');
+  });
+});
+
+const visita = (id: number, datos: Record<string, unknown> = {}) => ({
+  idCredito: id,
+  numeroOperacion: `OP-${id}`,
+  socio: `Socio ${id}`,
+  cedula: '11******01',
+  celular: '0990000001',
+  producto: 'Consumo',
+  montoVencido: 480.5,
+  cuotasVencidas: 4,
+  diasMora: 120 + id,
+  ultimaGestion: null,
+  callePrincipal: 'Av. del Maestro',
+  calleTransversal: 'Sevilla de Oro',
+  numeroCasa: '12-34',
+  referenciaUbicacion: 'Frente al parque',
+  barrio: 'Central',
+  parroquia: 'Zamora',
+  canton: 'Zamora',
+  provincia: 'Zamora Chinchipe',
+  ...datos,
+});
+
+describe('visitas de cobranza', () => {
+  it('muestra el deudor y su domicilio, busca por sector y abre el crédito listo para la visita', async () => {
+    const p = await Pantalla.abrir('/visitas', 'COBRANZA', {
+      'GET /cobranzas/visitas': [
+        visita(1),
+        visita(2, {
+          cuotasVencidas: 1,
+          callePrincipal: null,
+          calleTransversal: null,
+          numeroCasa: null,
+          referenciaUbicacion: null,
+          barrio: null,
+          parroquia: null,
+          canton: null,
+          provincia: null,
+        }),
+        ...[3, 4, 5, 6, 7].map((i) => visita(i, { barrio: 'Timbara', canton: 'Yantzaza' })),
+      ],
+      'GET /cartera/1': {
+        ...visita(1),
+        estado: 'JUDICIAL',
+        tabla: [],
+        pagos: [],
+        gestiones: [{ idGestion: 9, estado: 'ASIGNADA', gestor: 'Gestor', fase: 'JUDICIAL' }],
+      },
+      'PUT /cobranzas/9': {},
+    });
+    const fila = p.uno('tbody tr').textContent?.replace(/\s+/g, ' ');
+    expect(fila).toContain('Socio 1');
+    expect(fila).toContain('Av. del Maestro y Sevilla de Oro, 12-34');
+    expect(fila).toContain('Central, Zamora, Zamora Chinchipe'); // parroquia y cantón iguales, una sola vez
+    expect(fila).toContain('Frente al parque');
+    expect(fila).toContain('121 d');
+    expect(fila).toContain('$480.50');
+    expect(p.uno('tbody tr a').getAttribute('href')).toBe('tel:0990000001');
+    expect(p.texto).toContain('Sin domicilio registrado');
+    const cuotas = [...p.raiz.querySelectorAll('.k-vencido .secundario')].map((e) =>
+      e.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(cuotas.slice(0, 2)).toEqual(['4 cuotas', '1 cuota']);
+    expect(p.texto).toContain('1–6 de 7');
+
+    await p.llenar('q', 'timbará');
+    await p.reposo(300);
+    expect(p.url).toBe('/visitas');
+    expect(p.raiz.querySelectorAll('tbody tr')).toHaveLength(5);
+    await p.llenar('q', 'Loja');
+    await p.reposo(300);
+    expect(p.texto).toContain('Ninguna visita coincide con la búsqueda');
+    expect(p.veces('GET /cobranzas/visitas')).toBe(1); // la búsqueda no vuelve a pedir la lista
+
+    await p.llenar('q', '');
+    await p.reposo(300);
+    await p.clic('tbody tr');
+    await vi.waitFor(async () => {
+      await p.reposo(20);
+      expect(p.raiz.querySelector('#acc')).not.toBeNull();
+    });
+    expect(p.url).toBe('/cartera/1?desde=visitas');
+    expect(p.uno('.volver').getAttribute('href')).toBe('/visitas');
+    expect(p.boton('Cobranza').getAttribute('aria-pressed')).toBe('true');
+    await p.pulsar('Registrar gestión');
+    expect(p.enviada('PUT /cobranzas/9').cuerpo).toMatchObject({ accion: 'VISITA' });
+  });
+
+  it('distingue la lista vacía del gestor y la de cartera, y permite reintentar tras un error', async () => {
+    const p = await Pantalla.abrir('/visitas', 'COBRANZA', { 'GET /cobranzas/visitas': [] });
+    expect(p.texto).toContain('No tienes visitas asignadas');
+    p.respuestas['GET /cobranzas/visitas'] = fallo(503, 'Base de datos en mantenimiento.');
+    await p.ir('/tarifario');
+    await p.ir('/visitas');
+    expect(p.uno('[role="alert"]').textContent).toContain('Base de datos en mantenimiento.');
+    p.respuestas['GET /cobranzas/visitas'] = [visita(1)];
+    await p.pulsar('Reintentar');
+    expect(p.texto).toContain('Av. del Maestro');
+    expect(p.raiz.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('cartera ve toda la mora crítica', async () => {
+    const p = await Pantalla.abrir('/visitas', 'CARTERA', { 'GET /cobranzas/visitas': [] });
+    expect(p.texto).toContain('No hay créditos con más de 90 días de mora');
+  });
+
+  it.each(['OPERACIONES', 'RIESGO', 'ASESOR'] as const)(
+    '%s no entra a las visitas',
+    async (rol) => {
+      const p = await Pantalla.abrir('/visitas', rol, { 'GET /panel': fallo(500) });
+      expect(p.url).toBe('/panel');
+      const menu = [...p.raiz.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
+      expect(menu).not.toContain('Visitas de cobranza');
+    },
+  );
 });
 
 describe('provisiones', () => {

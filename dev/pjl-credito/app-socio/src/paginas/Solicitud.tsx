@@ -1,7 +1,17 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Camera, CircleCheck, FileUp, IdCard, Send } from 'lucide-react';
+import {
+  ArrowLeft,
+  Camera,
+  CircleCheck,
+  FileText,
+  FileUp,
+  IdCard,
+  Images,
+  Send,
+} from 'lucide-react';
 import { api, mensaje, type SolicitudResumen } from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
@@ -45,6 +55,16 @@ const DOCS = [
   { tipo: 'PLANILLA_SERVICIO', texto: 'Planilla de luz o agua' },
   { tipo: 'RUC_RISE', texto: 'RUC o RISE, o tu rol de pagos' },
 ];
+/**
+ * Con `capture`, Android abre la cámara y, si se le niega el permiso, no deja elegir un archivo: solo lo lleva la foto.
+ * El PDF va en su propio campo porque Chrome puede pedir la cámara si el campo acepta imágenes.
+ */
+const FOTOS = 'image/jpeg,image/png,image/webp';
+const ORIGENES = [
+  { texto: 'Tomar una foto', icono: Camera, acepta: FOTOS, camara: true },
+  { texto: 'Elegir una foto', icono: Images, acepta: FOTOS, camara: false },
+  { texto: 'Elegir un PDF', icono: FileText, acepta: 'application/pdf', camara: false },
+];
 
 export function Solicitud() {
   const { id } = useParams();
@@ -53,6 +73,9 @@ export function Solicitud() {
   const clave = ['solicitud', Number(id)];
   const q = useQuery({ queryKey: clave, queryFn: () => api<Detalle>(`/movil/solicitudes/${id}`) });
   const [ofertaAbierta, setOfertaAbierta] = useState(false);
+  // La oferta puede cambiar con la hoja abierta: por un 409 al aceptar o al recargarse cuando el socio vuelve a la app
+  const [versionAbierta, setVersionAbierta] = useState<number>();
+  const [versionRevisada, setVersionRevisada] = useState<number>();
   const [codigoDactilar, setCodigoDactilar] = useState('');
   const refrescar = () => {
     void cliente.invalidateQueries({ queryKey: clave });
@@ -99,11 +122,10 @@ export function Solicitud() {
     },
   });
   const aceptar = useMutation({
-    mutationFn: () =>
-      api(`/movil/solicitudes/${id}/aceptacion`, {
-        metodo: 'POST',
-        cuerpo: { version: q.data?.condicion?.version },
-      }),
+    mutationFn: (version: number | undefined) =>
+      api(`/movil/solicitudes/${id}/aceptacion`, { metodo: 'POST', cuerpo: { version } }),
+    // 409: el analista cambió las condiciones; se carga la oferta nueva para que el socio la revise
+    onError: () => refrescar(),
     onSuccess: () => {
       setOfertaAbierta(false);
       refrescar();
@@ -117,6 +139,7 @@ export function Solicitud() {
         metodo: 'PATCH',
         cuerpo: { estado: 'DESISTIDA', motivo: 'El socio rechazó las condiciones desde la app.' },
       }),
+    onError: () => refrescar(),
     onSuccess: () => {
       setOfertaAbierta(false);
       refrescar();
@@ -126,6 +149,19 @@ export function Solicitud() {
 
   const s = q.data;
   const seguro = s?.condicion?.seguroDesgravamen;
+  const version = s?.condicion?.version;
+  const cambio = versionAbierta !== undefined && version !== versionAbierta;
+  const decidiendo = aceptar.isPending || rechazar.isPending || q.isFetching;
+  // El error de aceptar una versión anterior ya no aplica: lo reemplaza el aviso de que la oferta cambió
+  const errorOferta = (aceptar.variables === version ? aceptar.error : null) ?? rechazar.error;
+
+  const abrirOferta = () => {
+    aceptar.reset();
+    rechazar.reset();
+    setVersionAbierta((v) => v ?? version);
+    setOfertaAbierta(true);
+  };
+
   return (
     <div className="pagina-solicitud">
       <section className="cielo compacto">
@@ -164,7 +200,7 @@ export function Solicitud() {
                 s={s}
                 onIdentidad={() => identidad.mutate()}
                 onEnviar={() => envio.mutate()}
-                onOferta={() => setOfertaAbierta(true)}
+                onOferta={abrirOferta}
                 codigoDactilar={codigoDactilar}
                 onCodigoDactilar={setCodigoDactilar}
                 ocupado={identidad.isPending || envio.isPending}
@@ -192,83 +228,103 @@ export function Solicitud() {
                 ))}
               </ol>
             </section>
-
-            {s.condicion && (
-              <Hoja
-                abierta={ofertaAbierta}
-                titulo="Tu oferta de crédito"
-                alCerrar={() => setOfertaAbierta(false)}
-              >
-                <div className="pila">
-                  <p className="monto-pagar">
-                    <span>Monto aprobado</span>
-                    <strong>{dinero(s.condicion.montoAprobado)}</strong>
-                  </p>
-                  <dl className="resumen-pago">
-                    <div>
-                      <dt>Plazo</dt>
-                      <dd>{s.condicion.plazoMeses} meses</dd>
-                    </div>
-                    <div>
-                      <dt>Cuota mensual</dt>
-                      <dd>{dinero(s.condicion.cuotaMensual)}</dd>
-                    </div>
-                    <div>
-                      <dt>Tasa nominal · efectiva</dt>
-                      <dd>
-                        {pct(s.condicion.tasaNominal)} · {pct(s.condicion.tasaEfectiva)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Garantía</dt>
-                      <dd>{s.condicion.detalleGarantia}</dd>
-                    </div>
-                    <div>
-                      <dt>Seguro de desgravamen</dt>
-                      <dd>
-                        {seguro?.valor == null ? 'Por confirmar' : dinero(seguro.valor)}
-                        {seguro?.tasa != null && ` (${pct(seguro.tasa * 100)} del monto)`}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Total a pagar</dt>
-                      <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
-                    </div>
-                  </dl>
-                  <p className="muted">
-                    {seguro?.valor == null
-                      ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
-                      : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
-                  </p>
-                  {(aceptar.isError || rechazar.isError) && (
-                    <ErrorCaja texto={mensaje(aceptar.error ?? rechazar.error)} />
-                  )}
-                  <button
-                    type="button"
-                    className="btn btn-primario btn-bloque btn-grande"
-                    disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => aceptar.mutate()}
-                  >
-                    {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-bloque"
-                    disabled={rechazar.isPending || aceptar.isPending}
-                    onClick={() => rechazar.mutate()}
-                  >
-                    {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
-                  </button>
-                  <p className="muted centro">
-                    Después firmas el contrato y el pagaré en tu agencia y recibes el dinero en tu
-                    cuenta de ahorros.
-                  </p>
-                </div>
-              </Hoja>
-            )}
           </>
         )}
       </div>
+
+      {/* Fuera de .contenido-inicio: su z-index dejaría la hoja debajo del menú inferior */}
+      {s?.condicion && (
+        <Hoja
+          abierta={ofertaAbierta}
+          titulo="Tu oferta de crédito"
+          alCerrar={() => setOfertaAbierta(false)}
+        >
+          <div className="pila">
+            <p className="monto-pagar">
+              <span>Monto aprobado</span>
+              <strong>{dinero(s.condicion.montoAprobado)}</strong>
+            </p>
+            <dl className="resumen-pago">
+              <div>
+                <dt>Plazo</dt>
+                <dd>{s.condicion.plazoMeses} meses</dd>
+              </div>
+              <div>
+                <dt>Cuota mensual</dt>
+                <dd>{dinero(s.condicion.cuotaMensual)}</dd>
+              </div>
+              <div>
+                <dt>Tasa nominal · efectiva</dt>
+                <dd>
+                  {pct(s.condicion.tasaNominal)} · {pct(s.condicion.tasaEfectiva)}
+                </dd>
+              </div>
+              <div>
+                <dt>Garantía</dt>
+                <dd>{s.condicion.detalleGarantia}</dd>
+              </div>
+              <div>
+                <dt>Seguro de desgravamen</dt>
+                <dd>
+                  {seguro?.valor == null ? 'Por confirmar' : dinero(seguro.valor)}
+                  {seguro?.tasa != null && ` (${pct(seguro.tasa * 100)} del monto)`}
+                </dd>
+              </div>
+              <div>
+                <dt>Total a pagar</dt>
+                <dd>{dinero(s.condicion.cuotaMensual * s.condicion.plazoMeses)}</dd>
+              </div>
+            </dl>
+            <p className="muted">
+              {seguro?.valor == null
+                ? 'La cooperativa aún no define la tasa del seguro de desgravamen. Pregunta su valor a tu asesor antes de firmar.'
+                : 'Se descuenta del monto cuando se acredita el crédito. Se calcula con la tasa vigente ese día.'}
+            </p>
+            {errorOferta && <ErrorCaja texto={mensaje(errorOferta)} />}
+            {cambio && (
+              <>
+                <p className="nota-aviso" role="alert">
+                  Tu asesor cambió las condiciones de esta oferta. Revísalas antes de aceptarla.
+                </p>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={versionRevisada === version}
+                    onChange={(e) => setVersionRevisada(e.target.checked ? version : undefined)}
+                  />{' '}
+                  <span>Revisé las nuevas condiciones.</span>
+                </label>
+              </>
+            )}
+            <button
+              type="button"
+              className="btn btn-primario btn-bloque btn-grande"
+              disabled={decidiendo || (cambio && versionRevisada !== version)}
+              onClick={() => {
+                rechazar.reset();
+                aceptar.mutate(version);
+              }}
+            >
+              {aceptar.isPending ? 'Aceptando…' : 'Acepto la oferta'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-bloque"
+              disabled={decidiendo}
+              onClick={() => {
+                aceptar.reset();
+                rechazar.mutate();
+              }}
+            >
+              {rechazar.isPending ? 'Cerrando…' : 'No me interesa esta oferta'}
+            </button>
+            <p className="muted centro">
+              Después firmas el contrato y el pagaré en tu agencia y recibes el dinero en tu cuenta
+              de ahorros.
+            </p>
+          </div>
+        </Hoja>
+      )}
     </div>
   );
 }
@@ -457,10 +513,34 @@ function Documentos({
       ? tipos.some((x) => ['RUC_RISE', 'ROL_PAGOS', 'DECLARACION_SRI'].includes(x))
       : tipos.includes(t);
   const completos = DOCS.every((d) => tiene(d.tipo));
-  const entradas = useRef<Record<string, HTMLInputElement | null>>({});
+  const [doc, setDoc] = useState(DOCS[0]);
+  const [eligiendo, setEligiendo] = useState(false);
+  const cerrar = useCallback(() => setEligiendo(false), []);
+  const entradas = useRef<(HTMLInputElement | null)[]>([]);
+
+  // Mientras sube, el botón se deshabilita y pierde el foco. Al terminar va a la fila ya recibida o, si falló, al botón
+  const [terminado, setTerminado] = useState<{ tipo: string; bien: boolean } | null>(null);
+  const filas = useRef<Record<string, HTMLElement | null>>({});
+  const botones = useRef<Record<string, HTMLButtonElement | null>>({});
+  const recibido = !!terminado && tiene(terminado.tipo);
+  useEffect(() => {
+    if (!terminado) return;
+    if (!terminado.bien) botones.current[terminado.tipo]?.focus();
+    else if (recibido) filas.current[terminado.tipo]?.focus();
+  }, [terminado, recibido]);
+
+  function elegido(e: ChangeEvent<HTMLInputElement>) {
+    const archivo = e.target.files?.[0];
+    if (archivo) {
+      cerrar();
+      void subir(doc.tipo, archivo);
+    }
+    e.target.value = '';
+  }
 
   async function subir(tipo: string, archivo: File) {
     setSubiendo(tipo);
+    setTerminado(null);
     const f = new FormData();
     f.append('tipo', tipo);
     f.append('archivo', archivo);
@@ -468,8 +548,10 @@ function Documentos({
       await api(`/movil/solicitudes/${s.idSolicitud}/documentos`, { formulario: f });
       alSubir();
       aviso('Documento guardado.');
+      setTerminado({ tipo, bien: true });
     } catch (e) {
       aviso(mensaje(e), 'error');
+      setTerminado({ tipo, bien: false });
     } finally {
       setSubiendo(null);
     }
@@ -489,37 +571,69 @@ function Documentos({
             ) : (
               <FileUp size={22} aria-hidden />
             )}
-            <span>{d.texto}</span>
+            <span
+              ref={(el) => {
+                filas.current[d.tipo] = el;
+              }}
+              tabIndex={-1}
+            >
+              {d.texto}
+              {tiene(d.tipo) && <span className="docs-estado">Documento recibido</span>}
+            </span>
             {!tiene(d.tipo) && (
               <button
+                ref={(el) => {
+                  botones.current[d.tipo] = el;
+                }}
                 type="button"
                 className="btn btn-chico"
                 aria-label={`${subiendo === d.tipo ? 'Subiendo' : 'Subir'} ${d.texto}`}
                 disabled={!!subiendo}
-                onClick={() => entradas.current[d.tipo]?.click()}
+                onClick={() => {
+                  setDoc(d);
+                  setEligiendo(true);
+                }}
               >
-                <Camera size={16} aria-hidden /> {subiendo === d.tipo ? 'Subiendo…' : 'Subir'}
+                {subiendo === d.tipo ? 'Subiendo…' : 'Subir'}
               </button>
             )}
-            <input
-              ref={(el) => {
-                entradas.current[d.tipo] = el;
-              }}
-              type="file"
-              accept="image/jpeg,image/png,image/webp,application/pdf"
-              capture="environment"
-              className="sr-only"
-              tabIndex={-1}
-              aria-hidden
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void subir(d.tipo, f);
-                e.target.value = '';
-              }}
-            />
           </li>
         ))}
       </ul>
+      {/* En la raíz: el z-index de .contenido-inicio la dejaría debajo del menú inferior, que tapa el PDF */}
+      {createPortal(
+        <Hoja abierta={eligiendo} titulo={`Subir ${doc.texto}`} alCerrar={cerrar}>
+          <div className="pila">
+            <p className="suave">
+              Si no das permiso a la cámara, puedes elegir una foto guardada o un PDF.
+            </p>
+            {ORIGENES.map(({ texto, icono: Icono, acepta, camara }, i) => (
+              <div key={texto}>
+                <button
+                  type="button"
+                  className="btn btn-bloque"
+                  onClick={() => entradas.current[i]?.click()}
+                >
+                  <Icono size={18} aria-hidden /> {texto}
+                </button>
+                <input
+                  ref={(el) => {
+                    entradas.current[i] = el;
+                  }}
+                  type="file"
+                  accept={acepta}
+                  capture={camara ? 'environment' : undefined}
+                  className="sr-only"
+                  tabIndex={-1}
+                  aria-hidden
+                  onChange={elegido}
+                />
+              </div>
+            ))}
+          </div>
+        </Hoja>,
+        document.getElementById('raiz')!,
+      )}
       <button
         type="button"
         className="btn btn-primario btn-bloque btn-grande"

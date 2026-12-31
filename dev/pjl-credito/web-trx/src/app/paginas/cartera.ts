@@ -10,6 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { busqueda } from '../nucleo/busqueda';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
@@ -90,8 +91,8 @@ type Mapa = Record<string, any>;
               class="entrada"
               type="search"
               placeholder="Buscar por socio, cédula u operación"
-              [ngModel]="q() ?? ''"
-              (ngModelChange)="buscar($event)"
+              [ngModel]="busqueda.texto()"
+              (ngModelChange)="busqueda.buscar($event)"
               name="q"
             />
           </label>
@@ -374,9 +375,9 @@ export class Cartera {
   protected readonly sesion = inject(Sesion);
   readonly fase = input<string>();
   readonly categoria = input<string>();
-  readonly q = input<string>();
   readonly pagina = input<string>();
 
+  protected readonly busqueda = busqueda(() => this.ir({}));
   protected readonly vistas: OpcionVista[] = [
     { id: 'resumen', texto: 'Resumen' },
     { id: 'creditos', texto: 'Créditos' },
@@ -404,14 +405,13 @@ export class Cartera {
   private readonly pagina6 = computed(() => paginar(this.filas(), this.pagina()));
   protected readonly paginaNum = computed(() => this.pagina6().actual);
   protected readonly visibles = computed(() => this.pagina6().visibles);
-  private temporizador?: ReturnType<typeof setTimeout>;
 
   constructor() {
     effect(() => {
       void this.cargar({
         fase: this.fase() ?? null,
         categoria: this.categoria() ?? null,
-        q: this.q() ?? null,
+        q: this.busqueda.texto(),
       });
     });
   }
@@ -426,9 +426,9 @@ export class Cartera {
   }
 
   /** Cambiar un filtro vuelve a la primera página. */
-  protected ir(q: Record<string, string | null>) {
+  protected ir(filtro: Record<string, string | null>) {
     void this.router.navigate([], {
-      queryParams: { ...q, pagina: null },
+      queryParams: { ...filtro, pagina: null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
@@ -440,10 +440,6 @@ export class Cartera {
       replaceUrl: true,
     });
     subirLista('lista-cartera');
-  }
-  protected buscar(t: string) {
-    clearTimeout(this.temporizador);
-    this.temporizador = setTimeout(() => this.ir({ q: t.trim() || null }), 250);
   }
   protected abrir(c: Mapa) {
     void this.router.navigate(['/cartera', c['idCredito']]);
