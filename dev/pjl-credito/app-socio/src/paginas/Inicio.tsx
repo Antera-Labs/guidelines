@@ -1,11 +1,27 @@
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FilePlus2, Landmark, PiggyBank, ShieldCheck, Wallet } from 'lucide-react';
-import { api, mensaje, type Credito, type Inicio as DatosInicio } from '../api';
+import {
+  Bell,
+  ChevronRight,
+  FilePlus2,
+  Landmark,
+  PiggyBank,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import {
+  api,
+  exigirCambioDeClave,
+  mensaje,
+  type AvisoSocio,
+  type Credito,
+  type Inicio as DatosInicio,
+  type SesionYo,
+} from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto } from '../componentes/Base';
-import { dinero, diasHasta, fecha, ultimos4 } from '../formato';
+import { dinero, diasHasta, fecha, fechaHora, ultimos4 } from '../formato';
 import { PagarCuota } from './Credito';
 
 export function Inicio() {
@@ -14,6 +30,20 @@ export function Inicio() {
     queryFn: () => api<DatosInicio>('/movil/inicio'),
   });
   const cliente = useQueryClient();
+  const navegar = useNavigate();
+  const yo = useQuery({ queryKey: ['yo'], queryFn: () => api<SesionYo>('/auth/yo') });
+  const avisos = useQuery({
+    queryKey: ['avisos'],
+    queryFn: () => api<AvisoSocio[]>('/movil/avisos'),
+  });
+  const sinLeer = avisos.data?.filter?.((a) => !a.leido).length ?? 0;
+  const vence = yo.data?.claveVence;
+  // Vale también para una clave que venció con la sesión abierta o tras ingresar con huella
+  useEffect(() => {
+    if (!vence || new Date(vence) > new Date()) return;
+    exigirCambioDeClave();
+    void navegar('/clave', { replace: true });
+  }, [vence, navegar]);
   const [pagando, setPagando] = useState<Credito | null>(null);
   const d = consulta.data;
   const activa = d?.solicitudes[0];
@@ -31,6 +61,9 @@ export function Inicio() {
             <p className="suave-claro">
               Socio {d.socio.numeroSocio} · Agencia {d.socio.agencia}
             </p>
+          )}
+          {yo.data?.ingresoAnterior && (
+            <p className="suave-claro">Tu ingreso anterior: {fechaHora(yo.data.ingresoAnterior)}</p>
           )}
           {activa ? (
             <Link to={`/solicitudes/${activa.idSolicitud}`} className="arco-tarjeta">
@@ -176,6 +209,19 @@ export function Inicio() {
               </div>
               <Link to="/perfil#autorizaciones" className="btn btn-chico">
                 Revisar
+              </Link>
+            </section>
+
+            <section className="tarjeta lopdp-estado" aria-labelledby="t-movimientos">
+              <Bell size={22} aria-hidden />
+              <div>
+                <h2 id="t-movimientos">Tus avisos</h2>
+                <p className="suave">
+                  {sinLeer ? `${sinLeer} sin leer` : 'Ingresos, pagos, desembolsos y claves.'}
+                </p>
+              </div>
+              <Link to="/avisos" className="btn btn-chico">
+                Ver
               </Link>
             </section>
 
