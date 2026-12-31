@@ -53,6 +53,7 @@ class ValidacionExpedienteTest {
                 .claim('rol', rol)
                 .claim('nombre', usuario)
                 .claim('idUsuario', idUsuario)
+                .claim('agencia', 'Loja Centro')
                 .build()
         SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority("ROLE_${rol}")])
     }
@@ -72,7 +73,7 @@ class ValidacionExpedienteTest {
                 return [[esPep: false, declaraLicitud: declaraLicitud]]
             }
             if (sql.contains('FROM tb_solicitud_credito WHERE id_solicitud')) {
-                return [[idSolicitud: 9L, idSocio: 7L, idProducto: 1L, idEtapa: 5, idSubetapa: '5.1',
+                return [[idSolicitud: 9L, idSocio: 7L, agencia: 'Loja Centro', idProducto: 1L, idEtapa: 5, idSubetapa: '5.1',
                          estado: 'APROBADA', dictamen: 'APROBADO', tipoOperacion: 'NUEVA', idCreditoOrigen: null]]
             }
             if (sql.contains('FROM tb_socio WHERE id_socio = :id FOR UPDATE')) {
@@ -104,7 +105,7 @@ class ValidacionExpedienteTest {
                 return historial.collect { new LinkedHashMap<>(it) }
             }
             if (sql.contains('FROM v_expediente_solicitud')) {
-                return [[idSolicitud: 9L, idSocio: 7L, estado: 'APROBADA', idEtapa: 5, idSubetapa: '5.1',
+                return [[idSolicitud: 9L, idSocio: 7L, agencia: 'Loja Centro', estado: 'APROBADA', idEtapa: 5, idSubetapa: '5.1',
                          montoAprobado: null, versionOferta: 1]]
             }
             []

@@ -66,7 +66,7 @@ class PagosPersonalTest {
         }
 
         private static Map presentar(Map r) {
-            r.subMap(['idRecaudo', 'idCredito', 'monto', 'comprobante', 'estado', 'motivo']) + [propuestoPor: "Usuario ${r.propuestoPor}".toString(), fecha: 'hoy']
+            [motivo: null] + r.subMap(['idRecaudo', 'idCredito', 'monto', 'comprobante', 'estado', 'motivo']) + [propuestoPor: "Usuario ${r.propuestoPor}".toString(), fecha: 'hoy']
         }
 
         @Override

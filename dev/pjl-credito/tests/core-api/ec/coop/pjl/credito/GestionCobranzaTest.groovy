@@ -71,6 +71,9 @@ class GestionCobranzaTest {
                 Map al = alertas[p.a as Long]
                 return al && al.idCredito == (p.c as Long) ? [[ok: 1]] : []
             }
+            if (sql.contains('FROM tb_gestion_cobranza') && p.c) {
+                return gestiones.values().any { it.idCredito == p.c && it.idUsuario == p.u && it.estado == 'ASIGNADA' } ? [[ok: 1]] : []
+            }
             if (sql.contains('FROM tb_gestion_cobranza') && p.id) {
                 Map g = gestiones[p.id as Long]
                 return g ? [g] : []
@@ -171,9 +174,9 @@ class GestionCobranzaTest {
         Map g1 = servicio.asignarCobranza([idCredito: 1L, idGestor: 20L, idAlerta: 50L])
         Map g2 = servicio.asignarCobranza([idCredito: 3L, idGestor: 20L])
 
-        // Gestor ajeno (21L intentando gestionar caso de 20L) → 403
+        // Gestor ajeno (21L intentando gestionar caso de 20L) → 404, como si no existiera
         autenticar('otro.gestor', 'COBRANZA', 21L)
-        assertEquals(403, assertThrows(ErrorNegocio) {
+        assertEquals(404, assertThrows(ErrorNegocio) {
             servicio.ejecutarCobranza(g1.idGestion as Long, [accion: 'LLAMADA', resultado: 'CONTACTADO'])
         }.estado.value())
 

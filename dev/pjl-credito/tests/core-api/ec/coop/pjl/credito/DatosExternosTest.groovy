@@ -440,7 +440,7 @@ class DatosExternosTest {
 
         // 2) Restablecido el servicio, el analista repite la consulta y avanza normalmente
         demoraBuroMs = 0L
-        def (int eReintento, Map cReintento) = consultarExternos('ADMIN')
+        def (int eReintento, Map cReintento) = consultarExternos('ANALISTA')
         assertEquals(200, eReintento)
         assertEquals('3.1', cReintento.solicitud.idSubetapa)
         assertEquals(2, bd.consultasExternas.size())

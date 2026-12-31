@@ -55,7 +55,7 @@ class DecisionVigenteTest {
     static final Long ID = 9L
 
     static class BdDecision extends Bd {
-        Map solicitud = [idSolicitud: ID, idSocio: 7L, idProducto: 1L, idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', dictamen: 'APROBADO',
+        Map solicitud = [idSolicitud: ID, idSocio: 7L, agencia: 'Loja Centro', idProducto: 1L, idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', dictamen: 'APROBADO',
                          idConsentimiento: 3L, montoSolicitado: 5000.0G, plazoMeses: 24, tipoOperacion: 'NUEVA']
         Map socio = [idSocio: 7L, cedula: CEDULA, estado: 'ACTIVO', agencia: 'Loja Centro', nombres: 'María', apellidoPaterno: 'Jiménez',
                      fechaNacimiento: LocalDate.of(1985, 5, 10), estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']
@@ -237,7 +237,7 @@ class DecisionVigenteTest {
 
     private static void autenticar(String usuario, String rol, Long idUsuario) {
         Jwt jwt = Jwt.withTokenValue('tok').header('alg', 'RS256').subject(usuario).issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
-                .claim('rol', rol).claim('nombre', usuario).claim('idUsuario', idUsuario).build()
+                .claim('rol', rol).claim('nombre', usuario).claim('idUsuario', idUsuario).claim('agencia', 'Loja Centro').build()
         SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority("ROLE_${rol}")])
     }
 

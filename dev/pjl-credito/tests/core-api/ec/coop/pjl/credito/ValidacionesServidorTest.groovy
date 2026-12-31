@@ -538,9 +538,9 @@ class ValidacionesServidorTest {
         assertEquals('JUDICIAL', jud.fase)
         assertEquals('JUDICIAL', creditos[3L].estado)
 
-        // Punto 7: alerta ajena para rol COBRANZA → 403; asignada → registra atendidaPor y audita; repetida → 409
+        // Punto 7: alerta ajena para rol COBRANZA → 404; asignada → registra atendidaPor y audita; repetida → 409
         autenticar('gestor.dos', 'COBRANZA', 21L)
-        assertEquals(403, assertThrows(ErrorNegocio) { serv.atenderAlerta(50L) }.estado.value())
+        assertEquals(404, assertThrows(ErrorNegocio) { serv.atenderAlerta(50L) }.estado.value())
         autenticar('gestor.uno', 'COBRANZA', 20L)
         serv.atenderAlerta(50L)
         assertEquals('S', alertas[50L].atendida)

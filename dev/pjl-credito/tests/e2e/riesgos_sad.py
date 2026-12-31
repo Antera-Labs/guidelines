@@ -542,7 +542,7 @@ def main() -> int:
                                 ON u.id_usuario = g.id_usuario WHERE g.id_credito = c.id_credito AND g.estado = 'ASIGNADA' AND u.usuario = '{usuarios['COBRANZA']}')""")
     for rol, ruta, inexistente in (("ASESOR", f"/solicitudes/{otra_sol}", "/solicitudes/999999999"),
                                    ("JEFE_AGENCIA", f"/solicitudes/{otra_sol}", "/solicitudes/999999999"),
-                                   ("ASESOR", f"/core/socios/{otra_ced}", "/core/socios/0000000000"),
+                                   ("ASESOR", f"/core/socios/{otra_ced}", "/core/socios/1104680135"),
                                    ("COBRANZA", f"/cartera/{sin_gestion}", "/cartera/999999999")):
         ajeno, nada = (api.llamar("GET", x, t[rol]) for x in (ruta, inexistente))
         comprobar(f"Alcance de {rol}: GET {ruta.rsplit('/', 1)[0]} fuera de su alcance → 404, igual que lo inexistente",

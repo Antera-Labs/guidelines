@@ -21,7 +21,7 @@ import org.springframework.security.core.context.SecurityContextHolder
 class SeparacionFuncionesTest {
 
     static final Long ID = 9L
-    static final String SOCIO = '1145525752', CONYUGE = '1104680132', GARANTE = '1102345675', PROPIA = '1103456780'
+    static final String SOCIO = '1145525752', CONYUGE = '1104680135', GARANTE = '1102345675', PROPIA = '1103456780'
     /** Acciones de negocio: ADMIN administra cuentas y parámetros, no interviene en el crédito. */
     static final List<String> SIN_ADMIN = [
         'post /solicitudes', 'patch /solicitudes/{id}', 'post /solicitudes/{id}/kyc', 'post /solicitudes/{id}/documentos',
@@ -137,6 +137,11 @@ class SeparacionFuncionesTest {
         entrar('JEFE_AGENCIA', 15L)
         servicio.legalizar(ID)
         assertTrue(bd.escrituras.contains('pkg_credito.legalizar_pagare'))
+        assertFalse(bd.auditorias.any { it[0] == 'SEGREGACION_SIN_DATO' })
+        // Un desembolso anterior sin autor en la bitácora: se legaliza y queda constancia
+        bd.desembolso = []
+        servicio.legalizar(ID)
+        assertEquals(1, bd.auditorias.count { it[0] == 'SEGREGACION_SIN_DATO' })
     }
 
     /** Un dato histórico que falta no se da por bueno en silencio ni detiene el trámite: queda en la bitácora. */

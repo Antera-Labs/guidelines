@@ -130,7 +130,7 @@ class AlcancePersonalTest {
     private List pedir(String operacion, long id) {
         def (verbo, ruta) = operacion.split(' ', 2).toList()
         String url = '/api/v1' + ruta.replace('{id}', id.toString()).replace('{idDocumento}', '1')
-                .replace('{cedula}', id == EXISTE ? CEDULA : '1104680132')
+                .replace('{cedula}', id == EXISTE ? CEDULA : '1104680135')
         def peticion = ruta.endsWith('/documentos') ? multipart(url).file(new MockMultipartFile('archivo', 'c.pdf', 'application/pdf', new byte[1])).param('tipo', 'CEDULA') :
                 request(HttpMethod.valueOf(verbo.toUpperCase()), url).contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(CUERPOS[operacion] ?: [:]))
         def r = mvc.perform(peticion).andReturn().response

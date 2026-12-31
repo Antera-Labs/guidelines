@@ -75,6 +75,9 @@ class MontosEntradaTest {
     final CarteraServicio cartera = new CarteraServicio(bd, new CarteraRepositorio(bd), null, null, null) {
         @Override
         Map pagar(Long id, BigDecimal monto, String canal, Long socio = null, String clave = null, boolean soloConfirmar = false) { pagos << monto; [ok: true] }
+
+        @Override
+        Map pagarVentanilla(Long id, BigDecimal monto, String comprobante, String clave) { pagos << monto; [ok: true] }
     }
     final SolicitudServicio solicitudes = new SolicitudServicio(bd, new SolicitudRepositorio(bd), null, null, null, null, null, null, null, null, null) {
         @Override

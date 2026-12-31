@@ -253,8 +253,8 @@ class DatosInternosTest {
     }
 
     @Test
-    void consultaCorrectaConAnalistaYAdminResponde200YGuardaUnaFilaEnTbDatosInternos() {
-        ['ANALISTA', 'ADMIN'].each { String rol ->
+    void consultaCorrectaConAnalistaResponde200YGuardaUnaFilaEnTbDatosInternos() {
+        ['ANALISTA', 'ANALISTA'].each { String rol ->      // repetirla no agrega otra fila
             bd.subetapa = '1.3'
             def (int estado, Map cuerpo) = consultar(rol)
             assertEquals(200, estado, "Rol ${rol} debe poder consultar datos internos")

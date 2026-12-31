@@ -60,6 +60,10 @@ class SeparacionFunciones {
         if (autores.any { it.idUsuario != null && (it.idUsuario as Long) == propia }) {
             throw mismaPersona('Otra persona debe legalizar el pagaré: tú hiciste el desembolso.')
         }
+        if (autores.every { it.idUsuario == null }) {
+            bd.auditar(UsuarioActual.usuario(), 'SEGREGACION_SIN_DATO', 'SOLICITUD', idSolicitud,
+                    'No consta quién hizo: DESEMBOLSO. Se permitió legalizar el pagaré.', UsuarioActual.ip())
+        }
     }
 
     /** Autor de cada paso según la solicitud, la decisión, la oferta y la bitácora. Lo que fijó el motor no tiene autor. */

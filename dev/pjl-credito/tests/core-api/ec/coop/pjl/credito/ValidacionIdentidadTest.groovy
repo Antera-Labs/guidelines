@@ -94,7 +94,7 @@ class ValidacionIdentidadTest {
                          fechaNacimiento: LocalDate.of(1990, 5, 4)]]
             }
             if (sql =~ /FROM (tb_solicitud_credito|v_bandeja_solicitudes|v_expediente_solicitud)/) {
-                return [[idSolicitud: ID, idSocio: 7L, idSubetapa: subetapa, estado: estado]]
+                return [[idSolicitud: ID, idSocio: 7L, agencia: 'Loja Centro', idSubetapa: subetapa, estado: estado]]
             }
             []
         }
@@ -195,7 +195,7 @@ class ValidacionIdentidadTest {
         Filter sesion = { req, res, chain ->
             String rol = req.getHeader('X-Rol-Prueba')
             def jwt = Jwt.withTokenValue('tok').header('alg', 'RS256').subject("${rol.toLowerCase()}.pjl".toString()).issuedAt(Instant.now())
-                    .expiresAt(Instant.now().plusSeconds(300)).claim('rol', rol).claim('nombre', rol).claim('idUsuario', 2L)
+                    .expiresAt(Instant.now().plusSeconds(300)).claim('rol', rol).claim('nombre', rol).claim('idUsuario', 2L).claim('agencia', 'Loja Centro')
             if (rol == 'SOCIO') jwt.claim('idSocio', 7L)
             SecurityContextHolder.context.authentication = SeguridadConfig.convertir(jwt.build())
             try { chain.doFilter(req, res) } finally { SecurityContextHolder.clearContext() }
