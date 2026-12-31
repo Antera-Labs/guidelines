@@ -85,6 +85,8 @@ class CarteraServicio {
     /** [Objetivo] movimientos contables por la bandeja de salida: sin efecto si la mensajería está desactivada. */
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired OperacionCoreServicio operaciones
+    /** Aviso al socio de cada pago: su falla nunca cambia el resultado del dinero. */
+    @Autowired(required = false) AvisoServicio avisos
     @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
 
     CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
@@ -121,7 +123,7 @@ class CarteraServicio {
         // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
         String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
         Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
-        paso.registrado ?: debitarYRegistrar(idCredito, paso)
+        paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
     }
 
     /** Débito pedido al core que falta registrar, para que la app muestre y repita ese monto; null si no hay. */
@@ -164,10 +166,20 @@ class CarteraServicio {
     }
 
     /** Pasos 2 y 3. PKG_CREDITO reserva lo debitado, así que otro pago no puede impedir que este se registre. */
-    private Map debitarYRegistrar(Long idCredito, Map intento) {
+    private Map debitarYRegistrar(Long idCredito, Long idSocio, Map intento) {
         String cuenta = intento.cuenta, referencia = (intento.clave as String).substring('DEB-'.length())
         BigDecimal monto = intento.monto as BigDecimal
-        String comprobante = operaciones.pedir(intento, { core.debitar(cuenta, monto, referencia) })
+        boolean rechazado = false
+        String comprobante
+        try {
+            comprobante = operaciones.pedir(intento, { core.debitar(cuenta, monto, referencia) }, {
+                rechazado = true
+                avisar(idSocio, AvisoServicio.RECHAZADO, referencia, monto)
+            })
+        } catch (Exception e) {
+            if (!rechazado) avisarPorConfirmar(idSocio, referencia, monto)
+            throw e
+        }
         try {
             operaciones.enTransaccion {
                 repo.bloquear(idCredito)
@@ -176,8 +188,28 @@ class CarteraServicio {
                 pago
             }
         } catch (Exception e) {
-            throw operaciones.pendienteDeRegistro(intento,
+            RuntimeException pendiente = operaciones.pendienteDeRegistro(intento,
                     'Tu pago se cobró, pero falta registrarlo. Confírmalo de nuevo en unos minutos: no se cobra otra vez.', e)
+            avisarPorConfirmar(idSocio, referencia, monto)
+            throw pendiente
+        }
+    }
+
+    /** En la transacción en curso: si el aviso no se puede escribir, se anota y el dinero sigue su camino. */
+    private void avisar(Long idSocio, String resultado, String referencia, BigDecimal monto) {
+        try {
+            avisos?.registrar(idSocio, AvisoServicio.PAGO, resultado, referencia, monto)
+        } catch (Exception e) {
+            log.error('No se pudo registrar el aviso {} del pago {}', resultado, referencia, e)
+        }
+    }
+
+    /** En transacción aparte: la del pago no existe o ya se revirtió. */
+    private void avisarPorConfirmar(Long idSocio, String referencia, BigDecimal monto) {
+        try {
+            operaciones.enTransaccion { avisar(idSocio, AvisoServicio.POR_CONFIRMAR, referencia, monto) }
+        } catch (Exception e) {
+            log.error('No se pudo registrar el aviso del pago por confirmar {}', referencia, e)
         }
     }
 
@@ -186,7 +218,9 @@ class CarteraServicio {
         Long idPago = (r[0] as Number).longValue()
         bd.auditar(UsuarioActual.usuario(), 'PAGO', 'CREDITO', idCredito, "Pago ${monto} canal ${canal}", UsuarioActual.ip())
         contabilidad?.pago(idPago)
-        [idPago: idPago, referencia: referencia, monto: monto, credito: repo.credito(idCredito)]
+        Map credito = repo.credito(idCredito)
+        avisar(credito?.idSocio as Long, AvisoServicio.REALIZADO, referencia, monto)
+        [idPago: idPago, referencia: referencia, monto: monto, credito: credito]
     }
 
     /** Misma clave, crédito y monto → misma referencia. Con otro monto es otro pago: lo cobrado y lo registrado siempre coinciden. */
@@ -318,9 +352,11 @@ class CarteraServicio {
     }
 
     Map provisiones(String periodo) {
-        String p = periodo ?: YearMonth.now().toString()
+        List<String> periodos = catalogo.periodosProvision()
+        // El día 1 se cierra el mes anterior: sin período pedido se muestra el último calculado
+        String p = periodo ?: (periodos ? periodos.first() : YearMonth.now().toString())
         def filas = catalogo.provisiones(p)
-        [periodo: p, periodos: catalogo.periodosProvision(), categorias: filas,
+        [periodo: p, periodos: periodos, categorias: filas,
          total: [creditos: filas.sum { it.creditos } ?: 0, ead: filas.sum { it.ead } ?: 0, perdidaEsperada: filas.sum { it.perdidaEsperada } ?: 0]]
     }
 

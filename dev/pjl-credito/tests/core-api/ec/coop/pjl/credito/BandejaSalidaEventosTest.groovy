@@ -3,12 +3,15 @@ package ec.coop.pjl.credito
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertFalse
 import static org.junit.jupiter.api.Assertions.assertNotNull
+import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 import ec.coop.pjl.credito.comun.ErrorIntegracion
+import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
+import ec.coop.pjl.credito.integracion.ErrorNoEnviado
 import ec.coop.pjl.credito.integracion.PublicadorMensajes
 import ec.coop.pjl.credito.integracion.RelevoBandejaSalida
 import ec.coop.pjl.credito.simulador.SimuladorController
@@ -16,6 +19,9 @@ import groovy.json.JsonSlurper
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import org.slf4j.MDC
+import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpStatus
+import org.springframework.web.client.HttpClientErrorException
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.TransactionDefinition
 import org.springframework.transaction.TransactionStatus
@@ -51,9 +57,12 @@ class BandejaSalidaEventosTest {
 
         @Override
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
+            if (sql.contains('COUNT(*)')) return [[n: mensajes.count { it.estado == 'FALLIDO' }]]
             if (sql.contains('FROM int_mensaje_salida')) {
+                if (sql.contains('FETCH FIRST')) return mensajes.findAll { it.estado == p.e }.collect { [idMensaje: it.idMensaje] }
+                if (p.containsKey('id') && !sql.contains('PENDIENTE')) return mensajes.findAll { it.idMensaje == (p.id as Long) }
                 sqlSeleccion = sql
-                return mensajes.findAll { it.estado == 'PENDIENTE' }.collect { Map m ->
+                return mensajes.findAll { it.estado == 'PENDIENTE' && (p.id == null || it.idMensaje == (p.id as Long)) }.collect { Map m ->
                     [idMensaje: m.idMensaje, carga: new JsonSlurper().parseText(m.carga as String), intentos: m.intentos]
                 }
             }
@@ -77,7 +86,12 @@ class BandejaSalidaEventosTest {
         int ejecutar(String sql, Map p = [:]) {
             if (sql.contains('UPDATE int_mensaje_salida')) {
                 Map m = mensajes.find { it.idMensaje == (p.id as Long) }
-                if (m) {
+                if (sql.contains("AND estado = 'FALLIDO'")) {
+                    if (m?.estado != 'FALLIDO') return 0
+                    m.putAll([estado: 'PENDIENTE', intentos: 0, ultimoError: null])
+                    return 1
+                }
+                if (m && sql.contains('estado =')) {      // la reserva solo mueve el próximo intento
                     if (sql.contains("estado = 'PUBLICADO'")) {
                         m.estado = 'PUBLICADO'
                         m.intentos = p.i
@@ -147,7 +161,7 @@ class BandejaSalidaEventosTest {
         def publicador = new PublicadorMensajes() {
             @Override
             void publicar(Map sobre) {
-                if (esbCaido) throw new ErrorIntegracion('el ESB', 'Timeout para socio 1145525752')
+                if (esbCaido) throw rechazo(HttpStatus.BAD_REQUEST, 'Rechazado el evento del socio 1145525752')
             }
         }
         def relevo = new RelevoBandejaSalida(bd, publicador, tx, new AuditoriaIntegracion(bd, tx), true, 3)
@@ -175,6 +189,74 @@ class BandejaSalidaEventosTest {
         bandeja.registrar('DatosConsolidados', 34L, [idSolicitud: 34])
         assertEquals(1, relevo.relevar(10))
         assertEquals('PUBLICADO', bd.mensajes[1].estado)
+    }
+
+    static ErrorIntegracion rechazo(HttpStatus estado, String mensaje) {
+        new ErrorIntegracion('el ESB', mensaje, HttpClientErrorException.create(estado, estado.reasonPhrase, new HttpHeaders(), new byte[0], null))
+    }
+
+    private static RelevoBandejaSalida relevoQue(BdOutbox bd, Closure publicar) {
+        def tx = new TxSinOp()
+        new RelevoBandejaSalida(bd, publicar as PublicadorMensajes, tx, new AuditoriaIntegracion(bd, tx), true, 3)
+    }
+
+    /** Ni la conexión, ni el tiempo agotado, ni un 5xx, ni el interruptor abierto acercan un mensaje a FALLIDO. */
+    @Test
+    void conElEsbCaidoElMensajeSiguePendienteSinGastarIntentosYElLoteNoLoEspera() {
+        def bd = new BdOutbox()
+        def bandeja = new BandejaSalida(bd, true)
+        bandeja.registrar('DatosConsolidados', 1L, [idSolicitud: 1])
+        bandeja.registrar('DatosConsolidados', 2L, [idSolicitud: 2])
+        List<Throwable> caidas = [new ErrorIntegracion('el ESB', 'Sin respuesta', new SocketTimeoutException()),
+                                  new ErrorNoEnviado('el ESB', 'Interruptor abierto'),
+                                  new ErrorIntegracion('el ESB', 'HTTP 503'),
+                                  rechazo(HttpStatus.TOO_MANY_REQUESTS, 'HTTP 429'),
+                                  rechazo(HttpStatus.REQUEST_TIMEOUT, 'HTTP 408')]
+        int llamadas = 0
+        Throwable falla = null
+        def relevo = relevoQue(bd) { Map sobre -> llamadas++; if (falla) throw falla }
+        20.times { i ->
+            falla = caidas[i % caidas.size()]
+            assertEquals(0, relevo.relevar(10))
+        }
+        assertEquals(20, llamadas, 'una llamada por vuelta: el resto del lote no espera a un ESB caído')
+        assertEquals([['PENDIENTE', 0], ['PENDIENTE', 0]], bd.mensajes.collect { [it.estado, it.intentos] })
+        assertEquals(60L, bd.mensajes[0].esperaSegundos, 'espera acotada')
+        assertTrue(bd.auditorias.every { it.accion != 'MENSAJE_FALLIDO' })
+        falla = null
+        assertEquals(2, relevo.relevar(10))
+        assertEquals(['PUBLICADO', 'PUBLICADO'], bd.mensajes*.estado)
+    }
+
+    @Test
+    void unRechazoDeNegocioTambienAgotaLosIntentosSinDetenerElLote() {
+        def bd = new BdOutbox()
+        def bandeja = new BandejaSalida(bd, true)
+        bandeja.registrar('DatosConsolidados', 1L, [idSolicitud: 1])
+        bandeja.registrar('DatosConsolidados', 2L, [idSolicitud: 2])
+        def relevo = relevoQue(bd) { Map sobre -> if (sobre.subject == '1') throw ErrorNegocio.regla('El ESB no acepta el evento') }
+        assertEquals(1, relevo.relevar(10))
+        2.times { relevo.relevar(10) }
+        assertEquals(['FALLIDO', 'PUBLICADO'], bd.mensajes*.estado)
+    }
+
+    @Test
+    void soloUnFallidoSeReenviaConMotivoYQuedaAuditado() {
+        def bd = new BdOutbox()
+        new BandejaSalida(bd, true).registrar('DatosConsolidados', 1L, [idSolicitud: 1])
+        def relevo = relevoQue(bd) { Map sobre -> }
+        assertEquals(409, assertThrows(ErrorNegocio) { relevo.reenviar(1L, 'Destino corregido por soporte') }.estado.value(), 'pendiente')
+        bd.mensajes[0].putAll([estado: 'FALLIDO', intentos: 8])
+        [null, '', '   ', 'corto', 'x' * 301].each { String motivo ->
+            assertEquals(422, assertThrows(ErrorNegocio) { relevo.reenviar(1L, motivo) }.estado.value())
+        }
+        assertEquals(404, assertThrows(ErrorNegocio) { relevo.reenviar(99L, 'Destino corregido por soporte') }.estado.value())
+        assertEquals('FALLIDO', bd.mensajes[0].estado)
+        assertEquals([1L], relevo.mensajes('FALLIDO')*.idMensaje)
+        relevo.reenviar(1L, '  Destino corregido por soporte  ')
+        assertEquals(['PENDIENTE', 0], [bd.mensajes[0].estado, bd.mensajes[0].intentos])
+        assertEquals(['Destino corregido por soporte'], bd.auditorias.findAll { it.accion == 'MENSAJE_REENVIO' }*.detalle)
+        assertEquals(422, assertThrows(ErrorNegocio) { relevo.mensajes('OTRO') }.estado.value())
     }
 
     @Test

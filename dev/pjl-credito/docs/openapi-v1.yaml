@@ -2154,6 +2154,125 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/operaciones-core":
+    get:
+      tags:
+        - "Operación"
+      summary: "Acreditaciones y débitos pedidos al core sin resultado confirmado (ABIERTA o POR_CONFIRMAR); la cuenta, solo sus 4 últimos dígitos"
+      description: "Roles: OPERACIONES, RIESGO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/mensajes-salida":
+    get:
+      tags:
+        - "Operación"
+      summary: "Mensajes hacia el ESB por estado (por defecto FALLIDO), sin su carga"
+      description: "Roles: OPERACIONES."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/mensajes-salida/{id}/reenvio":
+    post:
+      tags:
+        - "Operación"
+      summary: "Devuelve a la cola un mensaje FALLIDO, con motivo auditado"
+      description: "Roles: OPERACIONES."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ReenvioMensaje"
+      responses:
+        "204":
+          description: "Correcto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/parametros":
     get:
       tags:
@@ -3182,6 +3301,15 @@ components:
       properties:
         motivo:
           type: "string"
+    ReenvioMensaje:
+      type: "object"
+      required:
+        - "motivo"
+      properties:
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 300
     DesbloqueoKyc:
       type: "object"
       required:

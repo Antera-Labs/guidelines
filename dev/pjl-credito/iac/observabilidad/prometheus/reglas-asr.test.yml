@@ -132,6 +132,8 @@ tests:
         values: '0 1x10'
       - series: 'pjl_operaciones_core_abiertas{tipo="DEBITO",instance="a"}'
         values: '0x11'
+      - series: 'pjl_mensajes_fallidos{instance="a"}'
+        values: '0 1x10'
     alert_rule_test:
       - eval_time: 3m
         alertname: PjlCoreBancarioSinServicio
@@ -146,3 +148,8 @@ tests:
         exp_alerts:
           - exp_labels: { severidad: alta, tipo: ACREDITACION }
             exp_annotations: { resumen: "Operaciones con el core por confirmar (ACREDITACION)" }
+      - eval_time: 7m
+        alertname: PjlMensajesFallidos
+        exp_alerts:
+          - exp_labels: { severidad: alta }
+            exp_annotations: { resumen: "Mensajes hacia el ESB en estado FALLIDO esperan reenvío" }

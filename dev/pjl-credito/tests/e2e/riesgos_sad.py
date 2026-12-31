@@ -1449,7 +1449,7 @@ END;
         criticos = bd.valor("SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")
         comprobar("CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica",
                   sin_alerta == "0" and int(criticos) > 0, f"créditos críticos={criticos} sin alerta={sin_alerta}")
-        periodo = hoy_ecuador().strftime("%Y-%m")
+        periodo = (hoy_ecuador() - timedelta(days=1)).strftime("%Y-%m")    # el del día que se cierra
         prov = bd.filas(f"""SELECT COUNT(*), SUM(perdida_esperada),
                                    SUM(CASE WHEN pd <> DECODE(categoria,'A',0.02,'B',0.08,'C',0.25,'D',0.60,1) THEN 1 ELSE 0 END)
                               FROM tb_provision WHERE periodo = '{periodo}'""")[0]
