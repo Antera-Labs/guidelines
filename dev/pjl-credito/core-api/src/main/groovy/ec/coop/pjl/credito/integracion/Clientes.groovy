@@ -42,6 +42,18 @@ class ServiciosExternosCliente extends ClienteHttp {
         super(url, 'los servicios externos', politica)
     }
 
+    // Cada servicio tiene su interruptor: la caída de uno no detiene las consultas a los demás
+    private final Map<String, Interruptor> porServicio =
+            ['registro-civil', 'listas', 'buro', 'central-riesgos'].collectEntries { [it, nuevoInterruptor()] }
+
+    @Override
+    Interruptor interruptorDe(String ruta) { porServicio[ruta.substring(ruta.lastIndexOf('/') + 1)] ?: super.interruptorDe(ruta) }
+
+    @Override
+    protected Map<String, Interruptor> interruptores() {
+        porServicio.collectEntries { servicio, circuito -> ["los servicios externos: ${servicio}".toString(), circuito] }
+    }
+
     Map registroCivil(String cedula) { obtenerSegun('registro-civil', '/{cedula}/registro-civil', cedula) }
 
     Map listasRestrictivas(String cedula) { obtenerSegun('listas-plaft', '/{cedula}/listas', cedula) }

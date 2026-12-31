@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
+import {
+  ArrowLeft,
+  Building2,
+  Fingerprint,
+  KeyRound,
+  LogOut,
+  ShieldCheck,
+  ShieldOff,
+} from 'lucide-react';
 import {
   api,
   leerSesion,
@@ -466,6 +474,10 @@ export function Perfil() {
           ))}
         </ul>
       </section>
+
+      <Link to="/clave" className="btn btn-bloque">
+        <KeyRound size={18} aria-hidden /> Cambiar mi clave
+      </Link>
 
       <button type="button" className="btn btn-bloque" onClick={() => salir(navegar)}>
         <LogOut size={18} aria-hidden /> Cerrar sesión

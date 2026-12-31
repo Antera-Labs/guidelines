@@ -61,7 +61,7 @@ class SesionTest {
         Map uno(String sql, Map p = [:]) {
             if (caida) throw new CannotGetJdbcConnectionException('jdbc:oracle:thin:@//base-interna', new SQLException('ORA-12541 TB_USUARIO'))
             if (sql.contains('tb_recuperacion_clave')) return cuenta + [idRecuperacion: 1L]
-            consultas++
+            if (sql.contains('version_sesion')) consultas++
             p.id == 7L ? cuenta : null
         }
 

@@ -97,6 +97,7 @@ type Mapa = Record<string, any>;
                     <th class="num">Capital</th>
                     <th class="num">Interés</th>
                     <th class="num">Cuota</th>
+                    <th class="num">Mora</th>
                     <th class="num">Saldo</th>
                     <th>Estado</th>
                   </tr>
@@ -109,6 +110,7 @@ type Mapa = Record<string, any>;
                       <td class="num">{{ q['capital'] | dinero }}</td>
                       <td class="num">{{ q['interes'] | dinero }}</td>
                       <td class="num principal">{{ q['valorCuota'] | dinero }}</td>
+                      <td class="num">{{ q['moraPendiente'] | dinero }}</td>
                       <td class="num">{{ q['saldoCapital'] | dinero }}</td>
                       <td>
                         <span
@@ -503,8 +505,14 @@ export class Credito {
     try {
       const c = await this.api.get<Mapa>(`/cartera/${id}`);
       this.c.set(c);
-      const prox = (c['tabla'] as Mapa[]).find((q) => q['estado'] !== 'PAGADA');
-      this.montoPago = prox ? Math.round(prox['pendiente'] * 100) / 100 : null;
+      // Se sugiere todo lo vencido (`pendiente` incluye la mora); al día, la próxima cuota. Con mora ya venció, aunque el
+      // proceso diario todavía no la haya marcado
+      const porPagar = (c['tabla'] as Mapa[]).filter((q) => q['estado'] !== 'PAGADA');
+      const vencidas = porPagar.filter((q) => q['estado'] === 'VENCIDA' || q['moraPendiente'] > 0);
+      const cuotas = vencidas.length ? vencidas : porPagar.slice(0, 1);
+      this.montoPago = cuotas.length
+        ? Math.round(cuotas.reduce((t, q) => t + Number(q['pendiente']), 0) * 100) / 100
+        : null;
       this.asignacion.fase = c['faseCobranza'] ?? 'PREVENTIVA';
       this.gestion.montoCompromiso ??= c['cuotaMensual'] ?? null; // propone la cuota; el gestor la ajusta
       if (this.sesion.puede('CARTERA') && !this.gestores().length) {

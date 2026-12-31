@@ -65,7 +65,7 @@ class PropiedadSocioTest {
     }
     final CoreBancarioCliente core = new CoreBancarioCliente('http://core.test', new PoliticaIntegracion(1000, 1000, 0, 10)) {
         @Override
-        Map socio(String cedula) { [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]] }
+        Map socio(String cedula) { [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001', estado: 'ACTIVA']]] }
 
         @Override
         Map debitar(String cuenta, BigDecimal monto, String referencia) { bd.efectos << 'debito'; [comprobante: 'CB-1'] }

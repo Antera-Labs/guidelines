@@ -21,6 +21,7 @@ const FILTROS_ESTADO = [
   { valor: 'APROBADA', texto: 'Aprobadas' },
   { valor: 'ACREDITANDO', texto: 'Acreditando' },
   { valor: 'DESEMBOLSADA', texto: 'Desembolsadas' },
+  { valor: 'BLOQUEADA', texto: 'Bloqueadas' },
   { valor: 'RECHAZADA', texto: 'Rechazadas' },
   { valor: 'DESISTIDA', texto: 'Desistidas' },
   { valor: 'todas', texto: 'Todas' },

@@ -55,6 +55,23 @@ class SesionServicio {
     }
 
     /**
+     * Ingreso correcto, con clave o con huella: guarda el anterior y, si es un socio, se lo avisa. La renovación del token
+     * no pasa por aquí.
+     */
+    static void anotarIngreso(Bd bd, Map u) {
+        bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP, ingreso_anterior = ultimo_acceso WHERE id_usuario = :id',
+                [id: u.idUsuario])
+        if (u.rol == 'SOCIO' && u.idSocio) {
+            new AvisoServicio(bd).registrar(u.idSocio as Long, AvisoServicio.INGRESO, AvisoServicio.REALIZADO, "ING-${UUID.randomUUID()}".toString())
+        }
+    }
+
+    /** Hasta cuándo vale la clave; null si no se conoce cuándo se cambió. */
+    static LocalDateTime claveVence(Object claveCambiada, long dias) {
+        claveCambiada instanceof LocalDateTime ? ((LocalDateTime) claveCambiada).plusDays(dias) : null
+    }
+
+    /**
      * El ingreso anterior de la cuenta, si su sesión aún podría seguir abierta (dentro de la duración máxima): la app lo
      * muestra para que el titular reconozca un ingreso que no es suyo.
      */

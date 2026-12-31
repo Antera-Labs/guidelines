@@ -106,6 +106,8 @@ interface EstadoSesion {
   dura?: number;
   /** Otro ingreso reciente de la cuenta, que podría seguir abierto en otro equipo. */
   ingresoAnterior?: string | null;
+  /** La clave venció o es provisional: solo se puede cambiarla. */
+  debeCambiarClave?: boolean;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -134,12 +136,14 @@ export class Sesion {
     usuario: Usuario,
     expiraEnSeg: number,
     ingresoAnterior?: string | null,
+    debeCambiarClave?: boolean,
   ): void {
     const dura = expiraEnSeg * 1000;
     this.usoGuardado = 0;
     this.usar();
     this.busquedas.clear();
-    this.escribir({ token, usuario, expira: Date.now() + dura, dura, ingresoAnterior });
+    const expira = Date.now() + dura;
+    this.escribir({ token, usuario, expira, dura, ingresoAnterior, debeCambiarClave });
   }
 
   /** Cambia el token por el renovado, si la sesión sigue siendo la misma. */
@@ -150,6 +154,12 @@ export class Sesion {
     // Cerca de la duración máxima el servidor ya no la alarga: se deja de pedir
     const dura = expira - s.expira > 30_000 ? expiraEnSeg * 1000 : undefined;
     this.escribir({ ...s, token, expira, dura });
+  }
+
+  /** El servidor respondió que la clave venció: desde aquí solo se puede cambiarla. */
+  exigirCambioDeClave(): void {
+    const s = this.estado();
+    if (s && !s.debeCambiarClave) this.escribir({ ...s, debeCambiarClave: true });
   }
 
   usar(): void {
@@ -236,6 +246,22 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
         sesion.vencer();
         void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       }
+      if (e.status === 403) {
+        // En una descarga el error llega como Blob
+        void (async () => {
+          let cuerpo = e.error;
+          if (cuerpo instanceof Blob) {
+            try {
+              cuerpo = JSON.parse(await cuerpo.text());
+            } catch {
+              return;
+            }
+          }
+          if (cuerpo?.codigo !== 'CLAVE_VENCIDA') return;
+          sesion.exigirCambioDeClave();
+          await router.navigate(['/cambiar-clave']);
+        })();
+      }
       return throwError(() => e);
     }),
   );
@@ -243,8 +269,19 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
 
 export const requiereSesion: CanActivateFn = () => {
   const sesion = inject(Sesion);
-  return sesion.token() ? true : inject(Router).createUrlTree(['/ingreso']);
+  if (!sesion.token()) return inject(Router).createUrlTree(['/ingreso']);
+  return sesion.actual()?.debeCambiarClave
+    ? inject(Router).createUrlTree(['/cambiar-clave'])
+    : true;
 };
+
+/** Solo con uno de estos roles, sin la excepción de ADMIN: la API no se lo abre. */
+export function soloRol(...roles: Rol[]): CanActivateFn {
+  return () => {
+    const sesion = inject(Sesion);
+    return roles.some((r) => sesion.es(r)) ? true : inject(Router).createUrlTree(['/panel']);
+  };
+}
 
 /** Roles que leen expedientes y cartera: los mismos de `frontera/Acceso.groovy` en core-api. */
 export const LEE_EXPEDIENTE: Rol[] = [
@@ -256,6 +293,8 @@ export const LEE_EXPEDIENTE: Rol[] = [
   'JEFE_AGENCIA',
   'CUMPLIMIENTO',
 ];
+/** Operaciones concilia con el core; Riesgos solo lee. */
+export const LEE_CONCILIACION: Rol[] = ['OPERACIONES', 'RIESGO'];
 export const LEE_CARTERA: Rol[] = [
   'CARTERA',
   'COBRANZA',

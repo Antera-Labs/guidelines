@@ -17,6 +17,8 @@ interface Sesion {
   expira: number;
   /** Vida del token en ms: con ella se decide cuándo renovarlo. Sin ella no se renueva. */
   dura?: number;
+  /** La clave venció: el servidor solo deja ver la sesión, cambiarla y salir. */
+  debeCambiarClave?: boolean;
 }
 
 export class ErrorApi extends Error {
@@ -38,10 +40,23 @@ export function leerSesion(): Sesion | null {
   }
 }
 
-export function guardarSesion(token: string, usuario: Usuario, expiraEnSeg: number): void {
+export function guardarSesion(
+  token: string,
+  usuario: Usuario,
+  expiraEnSeg: number,
+  debeCambiarClave = false,
+): void {
   const dura = expiraEnSeg * 1000;
   anotarActividad(Date.now());
-  escribir({ token, usuario, expira: Date.now() + dura, dura });
+  escribir({ token, usuario, expira: Date.now() + dura, dura, debeCambiarClave });
+}
+
+/** Aviso a la navegación (ver GuardiaSesion) de que el servidor exige cambiar la clave. */
+export const CLAVE_VENCIDA = 'pjl:clave-vencida';
+
+function exigirCambioDeClave(): void {
+  const s = leerSesion();
+  if (s) escribir({ ...s, debeCambiarClave: true });
 }
 
 /** Último uso de la app por la persona (ver GuardiaSesion). */
@@ -150,6 +165,11 @@ export async function api<T>(
       cerrarSesion();
       window.location.assign('/ingreso?vencida=1');
     }
+    // Venció con la sesión abierta o tras ingresar con huella: solo queda cambiarla
+    if (r.status === 403 && detalle?.codigo === 'CLAVE_VENCIDA') {
+      exigirCambioDeClave();
+      window.dispatchEvent(new Event(CLAVE_VENCIDA));
+    }
     throw new ErrorApi(
       detalle?.detail ?? `El servidor respondió ${r.status}.`,
       r.status,
@@ -169,7 +189,11 @@ export interface Cuenta {
   tipo: string;
   nombre: string;
   saldo: number;
+  estado?: string;
 }
+/** Cuenta de la que se puede pagar: el servidor aplica la misma regla. */
+export const esAhorroActivo = (c: Cuenta) =>
+  c.tipo === 'AHORRO_VISTA' && (c.estado ?? 'ACTIVA') === 'ACTIVA';
 export interface Credito {
   idCredito: number;
   numeroOperacion: string;
@@ -203,6 +227,21 @@ export interface SolicitudResumen {
   fechaSolicitud: string;
   montoAprobado: number | null;
   cuotaMensual: number | null;
+}
+/** Datos de la sesión según el servidor (GET /auth/yo). */
+export interface SesionYo {
+  ingresoAnterior?: string | null;
+  claveVence?: string | null;
+}
+/** Aviso de un movimiento de la cuenta del socio (GET /movil/avisos). */
+export interface AvisoSocio {
+  idAviso: number;
+  tipo: 'INGRESO' | 'PAGO' | 'DESEMBOLSO' | 'CLAVE';
+  resultado: 'REALIZADO' | 'RECHAZADO' | 'POR_CONFIRMAR';
+  referencia: string;
+  monto: number | null;
+  ocurrido: string;
+  leido: boolean;
 }
 export interface Aviso {
   id: string;

@@ -102,6 +102,12 @@ pjl:
     bloqueo-minutos: ${PJL_ACCESO_BLOQUEO_MINUTOS:15}
     # Fallos de ingreso por IP en 15 minutos; 0 = apagado (si el proxy no deja ver la IP real del cliente)
     max-fallos-ip: ${PJL_ACCESO_MAX_FALLOS_IP:30}
+    # La clave se renueva al menos una vez al año: vencida, la sesión solo permite cambiarla
+    clave-dias: ${PJL_ACCESO_CLAVE_DIAS:365}
+  # Correo de los avisos al socio (INT_AVISO): relevo programado, con reintentos de espera creciente hasta 1 hora
+  avisos:
+    intervalo-ms: ${PJL_AVISOS_INTERVALO_MS:5000}
+    max-intentos: ${PJL_AVISOS_MAX_INTENTOS:10}
   recuperacion:
     # Dirección pública de la Web Trx: el enlace del correo apunta a <web-url>/restablecer
     web-url: ${PJL_WEB_URL:http://localhost:8081}
@@ -119,6 +125,11 @@ pjl:
     gasto-operativo: 0.038
     margen-raroc: 0.015
     canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
+  decision:
+    # Rige mientras la cooperativa no publique el parámetro VIGENCIA_CONSULTAS_DIAS
+    vigencia-consultas-dias: ${PJL_VIGENCIA_CONSULTAS_DIAS:30}
+    # Tope técnico del ingreso mensual declarado; por producto manda el parámetro INGRESO_MAXIMO_MENSUAL
+    ingreso-maximo-tecnico: ${PJL_INGRESO_MAXIMO_TECNICO:100000}
   # Evaluación automática (SD-03): hilos propios, siempre menos que las conexiones de Hikari
   evaluacion:
     hilos: ${PJL_EVALUACION_HILOS:4}

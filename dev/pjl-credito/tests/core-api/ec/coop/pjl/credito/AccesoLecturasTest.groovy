@@ -83,7 +83,7 @@ class AccesoLecturasTest {
     void elCanalMovilEsSoloDelSocioYLaSesionDeCualquierRol() {
         def r = rolesDelCodigo()
         def movil = r.findAll { it.key.contains(' /movil/') }
-        assertEquals(14, movil.size())
+        assertEquals(16, movil.size())
         assertTrue(movil.values().every { it == ['SOCIO'] as Set }, movil.toString())
         assertEquals(TODOS, r['get /auth/yo'])
     }

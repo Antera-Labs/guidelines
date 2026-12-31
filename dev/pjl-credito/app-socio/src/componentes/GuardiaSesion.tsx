@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   anotarActividad,
+  CLAVE_VENCIDA,
   api,
   enviosEnCurso,
   leerSesion,
@@ -97,6 +98,12 @@ export function GuardiaSesion() {
       window.removeEventListener('pageshow', revisar);
     };
   }, [revisar, usar]);
+
+  useEffect(() => {
+    const cambiarClave = () => void navegar('/clave', { replace: true });
+    window.addEventListener(CLAVE_VENCIDA, cambiarClave);
+    return () => window.removeEventListener(CLAVE_VENCIDA, cambiarClave);
+  }, [navegar]);
 
   useEffect(() => {
     if (!aviso) return;

@@ -79,6 +79,8 @@ SELECT b.*,
        k.cedula_verificada, k.datos_validados, k.codigo_dactilar_validado, k.metodo_biometrico_dispositivo,
        k.nombre_registro_civil, k.lista_uafe, k.lista_ofac, k.lista_onu,
        k.resultado AS kyc_resultado, k.fecha AS kyc_fecha,
+       -- Resolución de Cumplimiento sobre una coincidencia en listas; el motivo es reservado y no sale de la tabla
+       k.revision_listas,
        -- Datos internos (core)
        di.antiguedad_meses, di.saldo_ahorros, di.saldo_certificados, di.saldo_plazo_fijo, di.creditos_anteriores,
        di.creditos_cancelados, di.max_dias_mora_historico, di.comportamiento,
@@ -150,7 +152,7 @@ SELECT
   (SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO') AS creditos_activos,
   (SELECT ROUND(100 * NVL(SUM(CASE WHEN dias_mora > 30 THEN saldo_capital END), 0) / NULLIF(SUM(saldo_capital), 0), 2)
      FROM tb_credito WHERE estado <> 'CANCELADO') AS cartera_riesgo_pct,
-  (SELECT NVL(SUM(perdida_esperada), 0) FROM tb_provision WHERE periodo = TO_CHAR(SYSDATE, 'YYYY-MM')) AS provision_mes,
+  (SELECT NVL(SUM(perdida_esperada), 0) FROM tb_provision WHERE periodo = (SELECT MAX(periodo) FROM tb_provision)) AS provision_mes,
   (SELECT COUNT(*) FROM tb_alerta_cartera WHERE atendida = 'N') AS alertas_abiertas
 FROM dual;
 
@@ -172,7 +174,9 @@ SELECT c.id_credito,
        cc.tipo_garantia,
        (SELECT COUNT(*) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'PAGADA') AS cuotas_pagadas,
        (SELECT COUNT(*) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'VENCIDA') AS cuotas_vencidas,
-       (SELECT NVL(SUM(q.capital - q.capital_pagado + q.interes - q.interes_pagado), 0)
+       (SELECT NVL(SUM((q.capital - q.capital_pagado) + (q.interes - q.interes_pagado)
+                       + pkg_credito.mora_pendiente(q.capital - q.capital_pagado, c.tasa_nominal, q.fecha_vencimiento,
+                                                    q.mora_generada, q.mora_pagada, q.mora_hasta)), 0)
           FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'VENCIDA') AS monto_vencido,
        (SELECT MIN(q.fecha_vencimiento) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado <> 'PAGADA') AS proximo_vencimiento,
        (SELECT MIN(q.numero) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado <> 'PAGADA') AS proxima_cuota,
@@ -189,11 +193,14 @@ SELECT c.id_credito,
 
 -- Tabla de amortización ------------------------------------------------
 CREATE OR REPLACE VIEW v_tabla_amortizacion AS
-SELECT q.id_cuota, q.id_credito, q.numero, q.fecha_vencimiento, q.capital, q.interes, q.valor_cuota, q.saldo_capital,
-       q.capital_pagado, q.interes_pagado, q.mora_pagada, q.estado, q.fecha_pago,
-       (q.capital - q.capital_pagado) + (q.interes - q.interes_pagado) AS pendiente,
-       CASE WHEN q.estado = 'VENCIDA' THEN TRUNC(SYSDATE) - q.fecha_vencimiento ELSE 0 END AS dias_atraso
-  FROM tb_cuota q;
+SELECT t.id_cuota, t.id_credito, t.numero, t.fecha_vencimiento, t.capital, t.interes, t.valor_cuota, t.saldo_capital,
+       t.capital_pagado, t.interes_pagado, t.mora_pagada, t.estado, t.fecha_pago, t.mora_pendiente,
+       (t.capital - t.capital_pagado) + (t.interes - t.interes_pagado) + t.mora_pendiente AS pendiente,
+       CASE WHEN t.estado = 'VENCIDA' THEN TRUNC(SYSDATE) - t.fecha_vencimiento ELSE 0 END AS dias_atraso
+  FROM (SELECT q.*, CASE WHEN q.estado = 'PAGADA' THEN 0
+                         ELSE pkg_credito.mora_pendiente(q.capital - q.capital_pagado, c.tasa_nominal, q.fecha_vencimiento,
+                                                         q.mora_generada, q.mora_pagada, q.mora_hasta) END AS mora_pendiente
+          FROM tb_cuota q JOIN tb_credito c ON c.id_credito = q.id_credito) t;
 
 -- Provisiones del período por categoría --------------------------------
 CREATE OR REPLACE VIEW v_provisiones_resumen AS

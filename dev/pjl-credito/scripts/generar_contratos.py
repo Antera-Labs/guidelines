@@ -23,6 +23,7 @@ E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 EXTRA = {
     ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
+    ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -54,7 +55,8 @@ def e(m, r, t, s, roles, cuerpo=None, codigo="200", sd=""):
 e("post", "/auth/login", "Autenticación", "Ingreso: devuelve un JWT RS256", "público", "Login")
 e("post", "/auth/renovar", "Autenticación", "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso", "autenticado")
 e("post", "/auth/salir", "Autenticación", "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos", "autenticado", None, "204")
-e("get", "/auth/yo", "Autenticación", "Datos de la sesión", "autenticado")
+e("get", "/auth/yo", "Autenticación", "Datos de la sesión, con el ingreso anterior y la fecha en que vence la clave", "autenticado")
+e("post", "/auth/clave", "Autenticación", "Cambia la clave propia, cierra las demás sesiones y devuelve el token que sigue. Con la clave vencida, las demás rutas responden 403 CLAVE_VENCIDA", "autenticado", "CambioClave")
 e("get", "/auth/demo", "Autenticación", "Cuentas de demostración (perfil simulador)", "público")
 e("post", "/auth/recuperar", "Autenticación", "Pide el enlace para crear una clave nueva", "público", "Objeto", "202")
 e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", "público", "Objeto")
@@ -81,6 +83,8 @@ e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente comple
 e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
 e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA, ADMIN", "Objeto", "200", "SD-01")
 e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
+e("put", "/solicitudes/{id}/cumplimiento", "CU-01 Solicitud y captación", "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC", "CUMPLIMIENTO", "RevisionCumplimiento", "200", "SD-01")
+e("put", "/solicitudes/{id}/fecha-nacimiento", "CU-01 Solicitud y captación", "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada", "JEFE_AGENCIA", "CorreccionFechaNacimiento", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 e("put", "/solicitudes/{id}/documentos/{idDocumento}/revision", "CU-01 Solicitud y captación", "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó", "ANALISTA, OPERACIONES", "RevisionDocumento", "200", "SD-01")
@@ -111,6 +115,9 @@ LECTORES = "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 e("get", "/reportes/diarios", "CU-06 Seguimiento y cobranza", "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)", LECTORES)
 e("get", "/reportes/diarios/{fecha}", "CU-06 Seguimiento y cobranza", "CU-6.3 Reporte del día de cierre (AAAA-MM-DD)", LECTORES)
 e("get", "/reportes/nanocredito/backtesting", "CU-06 Seguimiento y cobranza", "Backtesting del Nanocrédito por nivel: PD y pérdida esperadas frente a las reales", LECTORES)
+e("get", "/operaciones-core", "Operación", "Acreditaciones y débitos pedidos al core sin resultado confirmado (ABIERTA o POR_CONFIRMAR); la cuenta, solo sus 4 últimos dígitos", "OPERACIONES, RIESGO")
+e("get", "/mensajes-salida", "Operación", "Mensajes hacia el ESB por estado (por defecto FALLIDO), sin su carga", "OPERACIONES")
+e("post", "/mensajes-salida/{id}/reenvio", "Operación", "Devuelve a la cola un mensaje FALLIDO, con motivo auditado", "OPERACIONES", "ReenvioMensaje", "204")
 # Parámetros institucionales versionados (10 §A): doble control, vigencia y auditoría
 e("get", "/parametros", "Parámetros institucionales", "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial", "RIESGO, ANALISTA, COMITE, OPERACIONES, ADMIN")
 e("post", "/parametros/{codigo}/versiones", "Parámetros institucionales", "Propone una versión (sin efecto hasta su aprobación)", "RIESGO, ADMIN", "ParametroVersion", "201")
@@ -129,6 +136,8 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
+    ("get", "/movil/avisos", "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio", None, "200"),
+    ("put", "/movil/avisos/leidos", "Marca como leídos los avisos del socio", None, "204"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
     ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
     ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
@@ -141,6 +150,8 @@ ESQUEMAS = {
         "type": {"type": "string"}, "title": {"type": "string"}, "status": {"type": "integer"}, "detail": {"type": "string"}, "codigo": {"type": "string"}}},
     "Login": {"type": "object", "required": ["usuario", "clave"], "properties": {
         "usuario": {"type": "string"}, "clave": {"type": "string", "format": "password"}, "app": {"type": "string", "enum": ["web", "movil"]}}},
+    "CambioClave": {"type": "object", "required": ["claveActual", "claveNueva"], "properties": {
+        "claveActual": {"type": "string", "format": "password"}, "claveNueva": {"type": "string", "format": "password", "minLength": 10}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
         "cedula": {"type": "string", "pattern": "^\\d{10}$"}, "idSocio": {"type": "integer"}, "idProducto": {"type": "integer"}, "monto": {"type": "number"},
         "plazoMeses": {"type": "integer"}, "destino": {"type": "string"}, "autorizacion": {"$ref": "#/components/schemas/Objeto"},
@@ -155,7 +166,11 @@ ESQUEMAS = {
     "Desistimiento": {"type": "object", "required": ["estado"], "properties": {
         "estado": {"type": "string", "enum": ["DESISTIDA"]}, "motivo": {"type": "string"}}},
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},
+    "ReenvioMensaje": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
     "DesbloqueoKyc": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
+    "RevisionCumplimiento": {"type": "object", "required": ["resultado", "motivo"], "properties": {
+        "resultado": {"type": "string", "enum": ["DESCARTADA", "CONFIRMADA"]}, "motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
+    "CorreccionFechaNacimiento": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
     "ParametroVersion": {"type": "object", "required": ["valor", "origen"], "properties": {
         "valor": {"type": "number"}, "origen": {"type": "string", "enum": ["OFICIAL", "SINTETICO_UAT"]},
         "idProducto": {"type": "integer"}, "documentoRespaldo": {"type": "string", "maxLength": 200},

@@ -13,6 +13,12 @@ const DOCUMENTOS = [
   { idDocumento: 2, tipo: 'PLANILLA_SERVICIO', nombreArchivo: 'luz.pdf', tamanoBytes: 3_000_000 },
   { idDocumento: 3, tipo: 'ROL_PAGOS', nombreArchivo: 'rol.pdf', tamanoBytes: 90_000 },
 ];
+const FIRMADOS = ['CONTRATO', 'PAGARE'].map((tipo, i) => ({
+  idDocumento: 10 + i,
+  tipo,
+  nombreArchivo: `${tipo.toLowerCase()}.pdf`,
+  tamanoBytes: 500,
+}));
 const expediente = (cambios: Record<string, unknown> = {}) => ({
   ...solicitud(9),
   idEtapa: 1,
@@ -641,6 +647,7 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     // Con el pendiente registrado la API permite desembolsar: la pantalla no espera a que la garantía se constituya
     p.respuestas['GET /solicitudes/9'] = expediente({
       ...aprobada,
+      documentos: FIRMADOS,
       contratoFirmado: true,
       pagareFirmado: true,
       garantiasConstituidas: false,
@@ -722,7 +729,12 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({ montoEsperado: 0 });
 
-    const lista = { ...firmada, garantiasConstituidas: true, montoEsperado: 1200.5 };
+    const lista = {
+      ...firmada,
+      documentos: FIRMADOS,
+      garantiasConstituidas: true,
+      montoEsperado: 1200.5,
+    };
     p.respuestas['GET /solicitudes/9'] = expediente(lista);
     await p.pulsar('Validar expediente y registrar firmas');
     expect(p.texto).toContain('Se acreditarán $1,200.50');
@@ -811,11 +823,17 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
   it('el jefe de agencia legaliza el pagaré de un crédito desembolsado', async () => {
     const p = await abrir(
       'JEFE_AGENCIA',
-      { ...aprobada, idEtapa: 6, estado: 'DESEMBOLSADA', numeroOperacion: 'OP-1', idCredito: 1 },
+      {
+        ...aprobada,
+        idEtapa: 6,
+        estado: 'DESEMBOLSADA',
+        numeroOperacion: 'OP-1',
+        idCredito: 1,
+        documentos: FIRMADOS,
+      },
       { 'PUT /desembolsos/9/legalizacion': {} },
     );
     expect(p.raiz.querySelectorAll('a[href="/cartera/1"]').length).toBeGreaterThan(0);
-    expect(p.texto).toContain('Falta el archivo del pagaré');
     await p.pulsar('Legalizar el pagaré');
     expect(p.texto).toContain('Pagaré legalizado.');
   });
@@ -825,26 +843,26 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       ...aprobada,
       idEtapa: 6,
       estado: 'DESEMBOLSADA',
-      documentos: [{ ...DOCUMENTOS[0], tipo: 'PAGARE', nombreArchivo: 'pagare.pdf' }],
+      documentos: FIRMADOS,
     });
     expect(p.boton('Legalizar el pagaré').disabled).toBe(false);
-    expect(p.texto).not.toContain('Falta el archivo del pagaré');
+    expect(p.texto).not.toContain('Faltan en el expediente');
     await p.pulsar('Documentos');
-    expect(p.uno('ul.documentos strong').textContent).toBe('Pagaré');
+    expect(p.uno('ul.documentos').textContent).toContain('Pagaré');
   });
 
   it('una solicitud en proceso todavía no admite el pagaré', async () => {
     const p = await abrir('ANALISTA', { idSubetapa: '1.3' });
     await p.pulsar('Documentos');
     expect(p.uno('#tipo-doc').textContent).not.toContain('Pagaré');
-    expect(p.texto).not.toContain('Sube el pagaré firmado');
+    expect(p.texto).not.toContain('Sube el contrato y el pagaré');
   });
 
   it('el pagaré se carga con la solicitud aprobada, y la siguiente carga conserva un tipo válido', async () => {
     const p = await abrir('ANALISTA', aprobada, { 'POST /solicitudes/9/documentos': {} });
     await p.pulsar('Documentos');
     expect(p.uno('#tipo-doc').textContent).toContain('Pagaré');
-    expect(p.texto).toContain('Sube el pagaré firmado antes del desembolso');
+    expect(p.texto).toContain('Sube el contrato y el pagaré firmados');
     const subir = async () => {
       const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
       const archivo = new File(['x'], 'pagare.pdf', { type: 'application/pdf' });
@@ -860,8 +878,55 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
       documentos: [{ ...DOCUMENTOS[0], tipo: 'PAGARE' }],
     });
     expect(await subir()).toBe('PAGARE');
-    expect(p.texto).not.toContain('Sube el pagaré firmado antes del desembolso');
-    expect(await subir()).toBe('CEDULA');
+    expect(p.texto).toContain('Sube el contrato y el pagaré firmados'); // falta el contrato
+    expect(await subir()).toBe('CONTRATO'); // el que todavía falta
+  });
+
+  it.each(['contratoFirmado', 'pagareFirmado'])(
+    'solo con %s se puede devolver al comité, y ya no desistir',
+    async (firma) => {
+      const p = await abrir('ANALISTA', { ...aprobada, [firma]: true });
+      expect(p.boton('Derivar al comité (caso firmado)').disabled).toBe(false);
+      expect(p.texto).not.toContain('El socio rechaza las condiciones');
+    },
+  );
+
+  it('si la carga falla conserva el tipo elegido', async () => {
+    const p = await abrir('ANALISTA', aprobada, {
+      'POST /solicitudes/9/documentos': fallo(500, 'No se guardó.'),
+    });
+    await p.pulsar('Cargar documentos');
+    const tipo = p.uno<HTMLSelectElement>('#tipo-doc');
+    tipo.value = 'PAGARE';
+    tipo.dispatchEvent(new Event('change'));
+    const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+    const archivo = new File(['x'], 'pagare.pdf', { type: 'application/pdf' });
+    Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+    campo.dispatchEvent(new Event('change'));
+    p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+    await p.reposo();
+    expect(p.texto).toContain('No se guardó.');
+    expect(p.uno<HTMLSelectElement>('#tipo-doc').value).toBe('PAGARE');
+  });
+
+  it('tras subir el contrato propone el pagaré, y con los dos, el primer tipo', async () => {
+    const p = await abrir('ANALISTA', aprobada, { 'POST /solicitudes/9/documentos': {} });
+    await p.pulsar('Cargar documentos');
+    const subir = async (tipos: string[]) => {
+      const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+      const archivo = new File(['x'], 'firmado.pdf', { type: 'application/pdf' });
+      Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+      campo.dispatchEvent(new Event('change'));
+      p.respuestas['GET /solicitudes/9'] = expediente({
+        ...aprobada,
+        documentos: tipos.map((tipo) => ({ ...DOCUMENTOS[0], tipo })),
+      });
+      p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+      await p.reposo();
+      return p.uno<HTMLSelectElement>('#tipo-doc').value;
+    };
+    expect(await subir(['CONTRATO'])).toBe('PAGARE');
+    expect(await subir(['CONTRATO', 'PAGARE'])).toBe('CEDULA');
   });
 
   it('sin permiso para leer la cartera no se ofrece abrir el crédito', async () => {
@@ -874,5 +939,238 @@ describe('expediente: formalización y desembolso (etapa 5)', () => {
     });
     expect(p.texto).not.toContain('Ver crédito');
     expect(p.raiz.querySelectorAll('a[href="/cartera/1"]').length).toBe(0);
+  });
+});
+
+describe('expediente: lo escrito por el comité', () => {
+  const PUT = 'PUT /decisiones/9/comite/fallo';
+
+  it('tras un error, los dos envíos llevan el mismo monto, plazo, votos, acta y motivo', async () => {
+    const p = await abrir(
+      'COMITE',
+      { idEtapa: 4, idSubetapa: '4.2', estado: 'EN_COMITE', montoSolicitado: 9000 },
+      { [PUT]: fallo(500) },
+    );
+    await p.llenar('montoComite', 5000);
+    await p.llenar('plazoComite', 18);
+    await p.llenar('vf', 4);
+    await p.llenar('vc', 1);
+    await p.llenar('acta', 'AC-1');
+    await p.llenar('motivo', 'Ingresos estables y garantía suficiente');
+    await p.pulsar('Registrar aprobación');
+    expect(p.uno<HTMLInputElement>('#montoComite').value).toBe('5000');
+    await p.pulsar('Registrar aprobación');
+    const [primero, segundo] = p.peticiones.filter((x) => x.clave === PUT).map((x) => x.cuerpo);
+    expect(primero).toMatchObject({ montoAprobado: 5000, plazo: 18 });
+    expect(segundo).toEqual(primero);
+  });
+});
+
+describe('expediente: Cumplimiento', () => {
+  const PUT = 'PUT /solicitudes/9/cumplimiento';
+  const bloqueada = { estado: 'BLOQUEADA', idSubetapa: '1.2' };
+
+  it.each([
+    ['Descartar coincidencia', 'Sí, descartar', 'DESCARTADA'],
+    ['Confirmar coincidencia', 'Sí, confirmar', 'CONFIRMADA'],
+  ])('%s exige motivo y confirmación', async (accion, si, resultado) => {
+    const p = await abrir('CUMPLIMIENTO', bloqueada, { [PUT]: {} });
+    await p.pulsar(accion);
+    expect(p.texto).toContain('mínimo 10 caracteres');
+    await p.llenar('motivoCumplimiento', ' Homónimo: la cédula no coincide ');
+    await p.pulsar(accion);
+    expect(p.veces(PUT)).toBe(0); // falta confirmar
+    await p.pulsar('Cancelar');
+    await p.pulsar(accion);
+    await p.pulsar(si);
+    expect(p.enviada(PUT).cuerpo).toEqual({
+      resultado,
+      motivo: 'Homónimo: la cédula no coincide',
+    });
+    expect(p.veces(PUT)).toBe(1);
+  });
+
+  it('un error conserva el motivo', async () => {
+    const p = await abrir('CUMPLIMIENTO', bloqueada, { [PUT]: fallo(409, 'Ya fue revisada.') });
+    await p.llenar('motivoCumplimiento', 'Homónimo verificado');
+    await p.pulsar('Descartar coincidencia');
+    await p.pulsar('Sí, descartar');
+    expect(p.texto).toContain('Ya fue revisada.');
+    expect(p.uno<HTMLTextAreaElement>('#motivoCumplimiento').value).toBe('Homónimo verificado');
+  });
+
+  it('una coincidencia confirmada cierra la solicitud y solo Cumplimiento lee el motivo', async () => {
+    const cerrada = {
+      ...bloqueada,
+      estado: 'RECHAZADA',
+      revisionListas: 'CONFIRMADA',
+      motivoRevision: 'Es la persona listada',
+    };
+    const p = await abrir('CUMPLIMIENTO', cerrada);
+    expect(p.texto).toContain('Coincidencia confirmada por Cumplimiento: Es la persona listada');
+    expect(p.texto).not.toContain('Descartar coincidencia');
+  });
+
+  it.each(['ASESOR', 'ANALISTA', 'JEFE_AGENCIA', 'ADMIN'] as Rol[])(
+    '%s no resuelve la coincidencia',
+    async (rol) => {
+      const p = await abrir(rol, bloqueada);
+      expect(p.texto).toContain('Solicitud bloqueada');
+      expect(p.texto).not.toContain('Descartar coincidencia');
+      expect(p.texto).not.toContain('Confirmar coincidencia');
+    },
+  );
+});
+
+describe('expediente: fecha de nacimiento', () => {
+  const PUT = 'PUT /solicitudes/9/fecha-nacimiento';
+  const observada = {
+    idSubetapa: '1.2',
+    kycResultado: 'OBSERVADO',
+    datosValidados: false,
+    fechaNacimientoDifiere: true,
+  };
+
+  it('el Jefe de Agencia la corrige con la del Registro Civil, con motivo', async () => {
+    const p = await abrir('JEFE_AGENCIA', observada, { [PUT]: {} });
+    await p.pulsar('Corregir con la fecha del Registro Civil');
+    expect(p.texto).toContain('mínimo 10 caracteres');
+    expect(p.veces(PUT)).toBe(0);
+    await p.llenar('motivoFecha', ' Cédula revisada en ventanilla ');
+    await p.pulsar('Corregir con la fecha del Registro Civil');
+    expect(p.enviada(PUT).cuerpo).toEqual({ motivo: 'Cédula revisada en ventanilla' });
+    expect(p.texto).toContain('Fecha de nacimiento corregida');
+  });
+
+  it.each([
+    ['ASESOR', observada],
+    ['ADMIN', observada],
+    ['JEFE_AGENCIA', { ...observada, fechaNacimientoDifiere: false }],
+    ['JEFE_AGENCIA', { idSubetapa: '1.1' }],
+  ] as [Rol, Record<string, unknown>][])('%s no la ve: %o', async (rol, cambios) => {
+    const p = await abrir(rol, cambios);
+    expect(p.texto).not.toContain('Corregir con la fecha del Registro Civil');
+  });
+});
+
+describe('expediente: contrato y pagaré', () => {
+  const aprobada = {
+    idEtapa: 5,
+    idSubetapa: '5.1',
+    estado: 'APROBADA',
+    montoAprobado: 5000,
+    plazoAprobado: 12,
+    versionOferta: 1,
+    detalleGarantia: 'Hipoteca',
+  };
+  const firmada = {
+    ...aprobada,
+    contratoFirmado: true,
+    pagareFirmado: true,
+    garantiasConstituidas: true,
+  };
+
+  it('lo firmado y guardado no se puede desmarcar, y se envía como booleano', async () => {
+    const p = await abrir(
+      'OPERACIONES',
+      { ...aprobada, contratoFirmado: true },
+      { 'POST /formalizaciones': {} },
+    );
+    expect(p.uno<HTMLInputElement>('[name="c"]').disabled).toBe(true);
+    expect(p.uno<HTMLInputElement>('[name="p"]').disabled).toBe(false);
+    await p.pulsar('Validar expediente y registrar firmas');
+    expect(p.enviada('POST /formalizaciones').cuerpo).toMatchObject({
+      contratoFirmado: true,
+      pagareFirmado: false,
+    });
+  });
+
+  it('sin CONTRATO o PAGARE indica cuáles faltan y no desembolsa', async () => {
+    const p = await abrir('OPERACIONES', firmada);
+    expect(p.texto).toContain('Faltan en el expediente: Contrato de crédito y Pagaré.');
+    expect(p.boton('Desembolsar').disabled).toBe(true);
+  });
+
+  it('el analista los carga desde el expediente', async () => {
+    const p = await abrir('ANALISTA', firmada);
+    await p.pulsar('Cargar documentos');
+    expect(p.uno<HTMLSelectElement>('#tipo-doc').value).toBe('CONTRATO');
+  });
+
+  it('con el crédito desembolsado, abrir Documentos ya propone un tipo que se admite', async () => {
+    const p = await abrir('ANALISTA', { ...firmada, idEtapa: 6, estado: 'DESEMBOLSADA' });
+    await p.pulsar('Documentos');
+    expect(p.uno<HTMLSelectElement>('#tipo-doc').value).toBe('CONTRATO');
+  });
+
+  it('el analista puede devolver al comité un caso firmado', async () => {
+    const POST = 'POST /decisiones/9/comite';
+    const p = await abrir('ANALISTA', firmada, { [POST]: {} });
+    await p.pulsar('Derivar al comité (caso firmado)');
+    expect(p.veces(POST)).toBe(1);
+  });
+
+  it('Operaciones no devuelve al comité un caso firmado', async () => {
+    const o = await abrir('OPERACIONES', firmada);
+    expect(o.texto).not.toContain('Derivar al comité');
+  });
+
+  it('un crédito desembolsado sin documentos no se legaliza hasta cargarlos', async () => {
+    const p = await abrir('ADMIN', { ...firmada, idEtapa: 6, estado: 'DESEMBOLSADA' });
+    expect(p.boton('Legalizar el pagaré').disabled).toBe(true);
+    await p.pulsar('Cargar documentos');
+    expect(p.uno('#tipo-doc').textContent).toContain('Contrato de crédito');
+  });
+
+  it('cargar un documento no borra lo escrito en la formalización', async () => {
+    const p = await abrir('ADMIN', aprobada, { 'POST /solicitudes/9/documentos': {} });
+    await p.llenar('tipoOp', 'NOVACION');
+    await p.llenar('origen', 33);
+    await p.pulsar('Documentos');
+    const campo = p.uno<HTMLInputElement>('form.subida input[type=file]');
+    const archivo = new File(['x'], 'contrato.pdf', { type: 'application/pdf' });
+    Object.defineProperty(campo, 'files', { value: [archivo], configurable: true });
+    campo.dispatchEvent(new Event('change'));
+    p.uno('form.subida').dispatchEvent(new Event('submit', { cancelable: true }));
+    await p.reposo();
+    expect(p.uno<HTMLInputElement>('[name="origen"]').value).toBe('33');
+  });
+});
+
+describe('expediente: central sin datos y derivación', () => {
+  it.each([false, 'N'])('informado = %s no se muestra como ceros', async (informado) => {
+    const p = await abrir('ANALISTA', {
+      externos: [
+        {
+          idConsulta: 1,
+          fuente: 'CENTRAL_RIESGOS_SEPS',
+          informado,
+          operacionesActivas: 0,
+          deudaTotal: 0,
+          deudaVencida: 0,
+          cuotaMensualSfn: 0,
+        },
+      ],
+    });
+    await p.pulsar('Datos y buró');
+    expect(p.texto).toContain('La fuente no entregó datos');
+    expect(p.texto).not.toContain('$0.00');
+  });
+
+  it('una oferta aceptada también se puede derivar; decide el servidor', async () => {
+    const p = await abrir(
+      'ANALISTA',
+      {
+        idEtapa: 5,
+        idSubetapa: '5.1',
+        estado: 'APROBADA',
+        montoAprobado: 18000,
+        aceptadaSocio: true,
+        contratoFirmado: false,
+      },
+      { 'POST /decisiones/9/comite': fallo(409, 'La oferta todavía cabe en el límite.') },
+    );
+    await p.pulsar('Derivar al comité (monto alto)');
+    expect(p.texto).toContain('La oferta todavía cabe en el límite.');
   });
 });

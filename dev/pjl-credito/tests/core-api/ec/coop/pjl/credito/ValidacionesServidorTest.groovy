@@ -176,8 +176,9 @@ class ValidacionesServidorTest {
                              creditosCancelados: 2, maxDiasMoraHistorico: 0, comportamiento: 'EXCELENTE']]
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
-                    return [[fuente: 'BURO_CREDITO', scoreBuro: 850, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                    return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 850, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM v_tarifario')) {
                     return [[idProducto: 1L, nombre: 'Consumo', segmento: 'CONSUMO', subsegmento: 'Consumo',
@@ -292,7 +293,8 @@ class ValidacionesServidorTest {
                     return [[n: 1]]
                 }
                 if (sql.contains('FROM tb_decision')) {
-                    return [[instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'APROBADO', montoAprobado: 300.0G, plazo: 4]]
+                    // Sin antigüedad mínima parametrizada el Nanocrédito solo se aprueba en comité
+                    return [[instancia: 'COMITE', veredictoMaestro: 'APROBADO', montoAprobado: 300.0G, plazo: 4]]
                 }
                 if (sql.contains('FROM tb_documento')) return ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
                 if (sql.contains('FROM tb_situacion_financiera')) {
@@ -304,8 +306,9 @@ class ValidacionesServidorTest {
                              creditosCancelados: 1, maxDiasMoraHistorico: 0, comportamiento: 'EXCELENTE']]
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
-                    return [[fuente: 'BURO_CREDITO', scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                    return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM tb_validacion_kyc')) {
                     return [[resultado: 'APROBADO', listaUafe: 'SATISFACTORIO', listaOfac: 'SATISFACTORIO', listaOnu: 'SATISFACTORIO']]
@@ -593,6 +596,13 @@ class ValidacionesServidorTest {
                              cuotaMensual: 77.45G, aceptadaSocio: aceptada, contratoFirmado: false, version: 2]]
                 }
                 if (sql.contains("evento = 'Expediente validado'")) return [[n: 1]]
+                if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 3L]]
+                if (sql.contains('FROM tb_validacion_kyc')) {
+                    return [[resultado: 'APROBADO', listaUafe: 'SATISFACTORIO', listaOfac: 'SATISFACTORIO', listaOnu: 'SATISFACTORIO']]
+                }
+                if (sql.contains('FROM tb_decision')) {
+                    return [[instancia: 'COMITE', veredictoMaestro: 'APROBADO', montoAprobado: 300.0G, plazo: 4]]
+                }
                 if (sql.contains('FROM tb_documento')) return ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
                 if (sql.contains('FROM tb_situacion_financiera')) {
                     return [[totalIngresos: 600.0G, sueldo: 600.0G, totalEgresos: 200.0G, gastosFinancieros: 0.0G,
@@ -603,8 +613,9 @@ class ValidacionesServidorTest {
                              creditosCancelados: 1, maxDiasMoraHistorico: 0, comportamiento: 'EXCELENTE']]
                 }
                 if (sql.contains('FROM tb_consulta_externa')) {
-                    return [[fuente: 'BURO_CREDITO', scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
-                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']]
+                    return [[fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 820, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G,
+                             peorCalificacion: 'A1', maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N'],
+                            [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaVencida: 0.0G, cuotaMensualSfn: 0.0G]]
                 }
                 if (sql.contains('FROM tb_actividad_economica')) {
                     return [[condicion: 'EMPLEADO_PRIVADO', afiliacion: 'IESS', tiempoTrabajoMeses: 24]]

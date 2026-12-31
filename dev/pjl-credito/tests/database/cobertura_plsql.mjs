@@ -11,6 +11,7 @@ const migrationDir = 'database/migraciones';
 const bio = '2026-12-26_biometria_webauthn_dactilar';
 const val = '2026-12-29_validaciones_datos_y_cobranza';
 const ope = '2026-12-30_operaciones_core_y_sesion';
+const car = '2026-12-31_cartera_avisos_y_decision';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -28,6 +29,9 @@ const specs = [
   ['PJL_COV_OPE_MIG', ope],
   ['PJL_COV_OPE_REV', ope + '_rollback'],
   ['PJL_COV_OPE_VAL', ope + '_validacion'],
+  ['PJL_COV_CAR_MIG', car],
+  ['PJL_COV_CAR_REV', car + '_rollback'],
+  ['PJL_COV_CAR_VAL', car + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -282,6 +286,13 @@ COMMIT;`));
     console.log(sql(profiled(byName.get('PJL_COV_VAL_VAL'))));
     // Migración 2026-12-30: ida, vuelta y validación sobre el esquema ya migrado.
     for (const name of ['PJL_COV_OPE_REV', 'PJL_COV_OPE_MIG', 'PJL_COV_OPE_VAL']) {
+      console.log(sql(profiled(byName.get(name))));
+    }
+    // Migración 2026-12-31: ida, vuelta y validación sobre el esquema ya migrado. Los pagos atrasados de los datos de prueba
+    // dejan mora por tramos, que la reversión no descarta por sí sola.
+    console.log(sql(`UPDATE tb_cuota SET mora_generada = 0, mora_hasta = NULL;
+COMMIT;`));
+    for (const name of ['PJL_COV_CAR_REV', 'PJL_COV_CAR_MIG', 'PJL_COV_CAR_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }
     const names = units.map(u => "'" + u.name + "'").join(',');

@@ -114,6 +114,8 @@ class DesembolsoUnicoTest {
     CoreBancarioCliente core
     OperacionCoreServicio operaciones
     DesembolsoServicio servicio
+    int comprobadas = 0
+    Closure comprobar = { Map s -> comprobadas++ }
 
     @BeforeEach
     void iniciar() {
@@ -129,7 +131,7 @@ class DesembolsoUnicoTest {
             @Override
             Map socio(String cedula) {
                 assertFalse(tm.abierta(), 'el core no se consulta con una transacción abierta')
-                [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA]]]
+                [cuentas: [[tipo: 'AHORRO_VISTA', numero: CUENTA, estado: 'ACTIVA']]]
             }
 
             @Override
@@ -197,22 +199,39 @@ class DesembolsoUnicoTest {
 
     // -------------------------------------------------------------- pruebas
     @Test
+    void lasCondicionesSeCompruebanEnLaTransaccionQuePideElDineroYNoAlRetomarlo() {
+        def impedido = { Map s ->
+            assertTrue(tm.abierta(), 'se comprueba con la solicitud bloqueada')
+            assertEquals('APROBADA', s.estado)
+            throw ErrorNegocio.conflicto('Falta un documento.')
+        }
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID, impedido) }.estado.value())
+        assertEquals(['APROBADA', [], []], [bd.estado, claves, bd.operaciones.filas])
+        modo = 'VACIA'
+        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID, comprobar) }
+        assertEquals(['ACREDITANDO', 1], [bd.estado, comprobadas])
+        modo = 'NORMAL'
+        servicio.desembolsar(ID, impedido)
+        assertEquals('DESEMBOLSADA', bd.estado)
+    }
+
+    @Test
     void unDesembolsoNormalAcreditaRegistraYConfirma() {
-        Map r = servicio.desembolsar(ID)
+        Map r = servicio.desembolsar(ID, comprobar)
         assertEquals([1L, 'OP-00000001', 'CB-1', 2000.00G], [r.idCredito, r.numeroOperacion, r.comprobante, r.montoAcreditado])
         assertEquals(['DESEMBOLSADA', 'CONFIRMADA', 'CB-1'], [bd.estado, bd.operaciones.unica().estado, bd.operaciones.unica().comprobante])
-        assertEquals([409, 1], [assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value(), claves.size()])
+        assertEquals([409, 1], [assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }.estado.value(), claves.size()])
     }
 
     @Test
     void siElCoreAcreditaPeroTardaTresIntentosAcreditanUnaSolaVez() {
         modo = 'LENTA'
         2.times {
-            assertThrows(ErrorIntegracion) { servicio.desembolsar(ID) }
+            assertThrows(ErrorIntegracion) { servicio.desembolsar(ID, comprobar) }
             assertEquals(['ACREDITANDO', 'POR_CONFIRMAR', []], [bd.estado, bd.operaciones.unica().estado, bd.creditos])
         }
         modo = 'NORMAL'
-        Map r = servicio.desembolsar(ID)
+        Map r = servicio.desembolsar(ID, comprobar)
         assertEquals(2000.00G, saldo)
         assertEquals(['ACR-SOL-191'] * 3, claves)
         assertEquals([[monto: 2000.00G, referencia: 'SOL-191']] * 3, pedidos)
@@ -224,7 +243,7 @@ class DesembolsoUnicoTest {
     void sinConfirmacionValidaNoSeRegistraElCredito() {
         ['VACIA', 'REDIRIGIDA', 'OTRA_CUENTA'].each { String m ->
             modo = m
-            assertThrows(ErrorIntegracion, { servicio.desembolsar(ID) }, m)
+            assertThrows(ErrorIntegracion, { servicio.desembolsar(ID, comprobar) }, m)
             assertEquals([[], 'ACREDITANDO', 'POR_CONFIRMAR'], [bd.creditos, bd.estado, bd.operaciones.unica().estado], m)
         }
     }
@@ -232,14 +251,14 @@ class DesembolsoUnicoTest {
     @Test
     void siElCoreRechazaLaSolicitudVuelveAAprobadaYSePuedeRepetirConLaMismaClave() {
         modo = 'RECHAZO'
-        def e = assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }
+        def e = assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }
         assertEquals([422, 'La cuenta está bloqueada.'], [e.estado.value(), e.message])
         assertEquals(['APROBADA', 'RECHAZADA', 'La cuenta está bloqueada.', []],
                 [bd.estado, bd.operaciones.unica().estado, bd.operaciones.unica().ultimoError, bd.creditos])
         modo = 'NORMAL'
         bd.neto = 1990.00G                      // otro día: el neto se vuelve a calcular porque no se movió dinero
         bd.tasa = 0.01G
-        assertEquals(1990.00G, servicio.desembolsar(ID).montoAcreditado)
+        assertEquals(1990.00G, servicio.desembolsar(ID, comprobar).montoAcreditado)
         assertEquals([['ACR-SOL-191'] * 2, 1990.00G, 2, 0.01G],
                 [claves, saldo, bd.operaciones.unica().intentos, bd.operaciones.unica().tasaDesgravamen], 'la tasa es la del neto pedido')
         assertEquals(['OPERACION_CORE_PEDIDA', 'OPERACION_CORE_RECHAZADA', 'OPERACION_CORE_PEDIDA', 'OPERACION_CORE_CONFIRMADA'],
@@ -250,9 +269,9 @@ class DesembolsoUnicoTest {
     @Test
     void unRechazoDespuesDeUnIntentoSinRespuestaNoLiberaLaSolicitud() {
         modo = 'LENTA'
-        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID) }
+        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID, comprobar) }
         modo = 'RECHAZO'
-        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value())
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }.estado.value())
         assertEquals(['ACREDITANDO', 'POR_CONFIRMAR'], [bd.estado, bd.operaciones.unica().estado])
     }
 
@@ -261,7 +280,7 @@ class DesembolsoUnicoTest {
         def original = bd.neto
         conEsperaLarga()
         retener = new CountDownLatch(1)
-        def primero = hilos.submit({ servicio.desembolsar(ID) } as Callable)
+        def primero = hilos.submit({ servicio.desembolsar(ID, comprobar) } as Callable)
         assertTrue(llego.await(5, TimeUnit.SECONDS))
         bd.neto = 1.00G                         // el registro no cuadra con lo acreditado: PKG_CREDITO lo rechaza
         retener.countDown()
@@ -270,7 +289,7 @@ class DesembolsoUnicoTest {
         assertEquals([[], 'ACREDITANDO', 'POR_CONFIRMAR', 'CB-1'],
                 [bd.creditos, bd.estado, bd.operaciones.unica().estado, bd.operaciones.unica().comprobante])
         bd.neto = original
-        assertEquals('CB-1', servicio.desembolsar(ID).comprobante)
+        assertEquals('CB-1', servicio.desembolsar(ID, comprobar).comprobante)
         assertEquals([1, 2000.00G, 1], [claves.size(), saldo, bd.creditos.size()])
     }
 
@@ -278,9 +297,9 @@ class DesembolsoUnicoTest {
     void deDosPeticionesSimultaneasSoloUnaLlamaAlCore() {
         conEsperaLarga()
         retener = new CountDownLatch(1)
-        def primera = hilos.submit({ servicio.desembolsar(ID) } as Callable<Map>)
+        def primera = hilos.submit({ servicio.desembolsar(ID, comprobar) } as Callable<Map>)
         assertTrue(llego.await(5, TimeUnit.SECONDS))
-        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value())
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }.estado.value())
         retener.countDown()
         assertEquals('CB-1', primera.get(5, TimeUnit.SECONDS).comprobante)
         assertEquals([1, 2000.00G, 1], [claves.size(), saldo, bd.creditos.size()])
@@ -294,16 +313,16 @@ class DesembolsoUnicoTest {
              estado: 'ABIERTA', comprobante: null, creada: cuando, actualizada: cuando]
         }
         bd.operaciones.filas = [fila(LocalDateTime.now())]
-        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value())
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }.estado.value())
         bd.operaciones.filas = [fila(LocalDateTime.now().minusMinutes(5))]
-        assertEquals('CB-1', servicio.desembolsar(ID).comprobante)
+        assertEquals('CB-1', servicio.desembolsar(ID, comprobar).comprobante)
         assertEquals(['ACR-SOL-191'], claves)
     }
 
     @Test
     void sinLaOperacionRegistradaNoSePideOtraAcreditacion() {
         bd.estado = 'ACREDITANDO'
-        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value())
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }.estado.value())
         assertEquals([[], 'ACREDITANDO'], [claves, bd.estado])
     }
 
@@ -321,7 +340,7 @@ class DesembolsoUnicoTest {
     @Test
     void unNetoCeroNoLlamaAlCore() {
         bd.neto = 0.0G
-        Map r = servicio.desembolsar(ID)
+        Map r = servicio.desembolsar(ID, comprobar)
         assertEquals([0.0G, null, 'DESEMBOLSADA'], [r.montoAcreditado, r.comprobante, bd.estado])
         assertEquals([[], []], [claves, bd.operaciones.filas])
     }
@@ -329,7 +348,7 @@ class DesembolsoUnicoTest {
     @Test
     void siLaPeticionNoSalioNadaQuedaPendiente() {
         servidor.stop(0)
-        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID) }
+        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID, comprobar) }
         assertEquals(['APROBADA', 'RECHAZADA'], [bd.estado, bd.operaciones.unica().estado])
     }
 
@@ -347,7 +366,7 @@ class DesembolsoUnicoTest {
         operaciones.registro = registro
         def abiertas = { String tipo -> registro.get('pjl_operaciones_core_abiertas').tag('tipo', tipo).gauge().value() }
         modo = 'LENTA'
-        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID) }
+        assertThrows(ErrorIntegracion) { servicio.desembolsar(ID, comprobar) }
         def programador = new Programador(null, null, null, null)
         programador.operaciones = operaciones
         programador.revisarOperacionesCore()
@@ -357,7 +376,7 @@ class DesembolsoUnicoTest {
         assertEquals([1d, 0d], [abiertas('ACREDITACION'), abiertas('DEBITO')])
         assertEquals(1, claves.size())
         modo = 'NORMAL'
-        servicio.desembolsar(ID)
+        servicio.desembolsar(ID, comprobar)
         programador.revisarOperacionesCore()
         assertEquals(0d, abiertas('ACREDITACION'))
     }

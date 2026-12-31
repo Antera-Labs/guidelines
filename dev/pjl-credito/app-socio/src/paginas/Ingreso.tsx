@@ -13,6 +13,7 @@ interface RespuestaIngreso {
   usuario: Usuario;
   /** Otro ingreso reciente de la cuenta, que podría seguir abierto en otro dispositivo. */
   ingresoAnterior?: string | null;
+  debeCambiarClave?: boolean;
 }
 
 export function Ingreso() {
@@ -53,14 +54,14 @@ export function Ingreso() {
 
   function entrar(r: RespuestaIngreso) {
     cliente.clear();
-    guardarSesion(r.token, r.usuario, r.expiraEn);
+    guardarSesion(r.token, r.usuario, r.expiraEn, r.debeCambiarClave);
     if (r.ingresoAnterior)
       aviso(
         `Tu cuenta tuvo otro ingreso el ${fechaHora(r.ingresoAnterior)}. Si no fuiste tú, cambia tu clave y avisa a la cooperativa.`,
         'info',
         15_000,
       );
-    void navegar('/', { replace: true });
+    void navegar(r.debeCambiarClave ? '/clave' : '/', { replace: true });
   }
 
   async function ingresarBiometria() {

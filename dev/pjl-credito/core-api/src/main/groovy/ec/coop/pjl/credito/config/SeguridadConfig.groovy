@@ -110,7 +110,8 @@ class SeguridadConfig {
     PasswordEncoder passwordEncoder() { PasswordEncoderFactories.createDelegatingPasswordEncoder() }
 
     @Bean
-    SecurityFilterChain cadena(HttpSecurity http, Environment env) {
+    SecurityFilterChain cadena(HttpSecurity http, Environment env, Bd bd, @Value('${pjl.acceso.clave-dias:365}') long claveDias) {
+        if (claveDias < 1) throw new IllegalArgumentException('PJL_ACCESO_CLAVE_DIAS debe ser 1 o más.')
         boolean simulador = env.matchesProfiles('simulador')
         // [Objetivo] APM: métricas Prometheus solo si se habilitan. El Ingress no enruta /actuator (solo /api) y la
         // NetworkPolicy limita quién llega al puerto 8080: el raspado es interno al clúster.
@@ -143,6 +144,7 @@ class SeguridadConfig {
             }
             .oauth2ResourceServer { o -> o.jwt { j -> j.jwtAuthenticationConverter(SeguridadConfig.&convertir) } }
         http.addFilterBefore(new BaseNoDisponible(), BearerTokenAuthenticationFilter)
+        http.addFilterAfter(new ClaveVencida(bd, claveDias), BearerTokenAuthenticationFilter)
         http.build()
     }
 

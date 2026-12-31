@@ -14,6 +14,10 @@ export interface Login {
   clave: string;
   app?: "web" | "movil";
 }
+export interface CambioClave {
+  claveActual: string;
+  claveNueva: string;
+}
 export interface Solicitud {
   cedula: string;
   idSocio?: number;
@@ -43,7 +47,17 @@ export interface Desistimiento {
 export interface Derivacion {
   motivo?: string;
 }
+export interface ReenvioMensaje {
+  motivo: string;
+}
 export interface DesbloqueoKyc {
+  motivo: string;
+}
+export interface RevisionCumplimiento {
+  resultado: "DESCARTADA" | "CONFIRMADA";
+  motivo: string;
+}
+export interface CorreccionFechaNacimiento {
   motivo: string;
 }
 export interface ParametroVersion {
@@ -123,7 +137,8 @@ export const OPERACIONES = {
   "POST /auth/login": "Ingreso: devuelve un JWT RS256",
   "POST /auth/renovar": "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso",
   "POST /auth/salir": "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos",
-  "GET /auth/yo": "Datos de la sesión",
+  "GET /auth/yo": "Datos de la sesión, con el ingreso anterior y la fecha en que vence la clave",
+  "POST /auth/clave": "Cambia la clave propia, cierra las demás sesiones y devuelve el token que sigue. Con la clave vencida, las demás rutas responden 403 CLAVE_VENCIDA",
   "GET /auth/demo": "Cuentas de demostración (perfil simulador)",
   "POST /auth/recuperar": "Pide el enlace para crear una clave nueva",
   "POST /auth/recuperar/verificar": "Comprueba el enlace",
@@ -149,6 +164,8 @@ export const OPERACIONES = {
   "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
   "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)",
   "POST /solicitudes/{id}/kyc/desbloqueo": "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)",
+  "PUT /solicitudes/{id}/cumplimiento": "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC",
+  "PUT /solicitudes/{id}/fecha-nacimiento": "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada",
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
   "PUT /solicitudes/{id}/documentos/{idDocumento}/revision": "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó",
@@ -174,6 +191,9 @@ export const OPERACIONES = {
   "GET /reportes/diarios": "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)",
   "GET /reportes/diarios/{fecha}": "CU-6.3 Reporte del día de cierre (AAAA-MM-DD)",
   "GET /reportes/nanocredito/backtesting": "Backtesting del Nanocrédito por nivel: PD y pérdida esperadas frente a las reales",
+  "GET /operaciones-core": "Acreditaciones y débitos pedidos al core sin resultado confirmado (ABIERTA o POR_CONFIRMAR); la cuenta, solo sus 4 últimos dígitos",
+  "GET /mensajes-salida": "Mensajes hacia el ESB por estado (por defecto FALLIDO), sin su carga",
+  "POST /mensajes-salida/{id}/reenvio": "Devuelve a la cola un mensaje FALLIDO, con motivo auditado",
   "GET /parametros": "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial",
   "POST /parametros/{codigo}/versiones": "Propone una versión (sin efecto hasta su aprobación)",
   "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza una versión; quien propone no aprueba (doble control)",
@@ -189,6 +209,8 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
+  "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio",
+  "PUT /movil/avisos/leidos": "Marca como leídos los avisos del socio",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",
   "POST /movil/consentimientos": "Firma la autorización LOPDP",
   "POST /movil/consentimientos/{id}/revocacion": "Revoca la autorización LOPDP",

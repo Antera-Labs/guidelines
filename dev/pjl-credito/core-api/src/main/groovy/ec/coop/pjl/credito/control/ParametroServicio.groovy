@@ -28,6 +28,8 @@ class ParametroServicio {
     static final String DESGRAVAMEN = 'TASA_DESGRAVAMEN'
     static final String CAPITAL_ECONOMICO = 'RAROC_CAPITAL_ECONOMICO'
     static final String COSTO_CAPITAL = 'RAROC_COSTO_CAPITAL'
+    static final String VIGENCIA_CONSULTAS = 'VIGENCIA_CONSULTAS_DIAS'
+    static final String INGRESO_MAXIMO = 'INGRESO_MAXIMO_MENSUAL'
     static final List<String> ORIGENES = ['OFICIAL', 'SINTETICO_UAT']
 
     final Bd bd

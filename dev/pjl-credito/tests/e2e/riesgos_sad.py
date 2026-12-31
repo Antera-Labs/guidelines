@@ -56,7 +56,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from flujo_sad import (PDF, RESULTADOS, Api, codigo_dactilar, comprobar, evaluar, formulario, revisar_documentos,  # noqa: E402
-                       revocar_autorizaciones, subir_documentos)
+                       revocar_autorizaciones, subir_documentos,
+                       subir_firmados)
 
 OMITIDAS: list[str] = []
 # Perfil sintético solvente (el mismo de flujo_sad.py): las pruebas que necesitan una aprobación no dependen de qué
@@ -768,6 +769,7 @@ def main() -> int:
         api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {"idSolicitud": sid_o, "version": (exp_o or {}).get("versionOferta") or 1,
                                                                  "contratoFirmado": True, "pagareFirmado": True, "firmasValidadas": True,
                                                                  "garantiasConstituidas": True, "tipoOperacion": "NUEVA"})
+        subir_firmados(api, t["ASESOR"], sid_o)
         st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_o})
         id_cred = bd.valor(f"SELECT id_credito FROM tb_credito WHERE id_solicitud = {sid_o}")
         if st_d != 201 or not id_cred:
@@ -821,6 +823,7 @@ def main() -> int:
         comprobar("CU-5.2 la auditoría guarda una sola confirmación de las firmas contra la cédula, con su usuario",
                   len(firmas) == 1 and firmas[0][0] not in ("", "sistema"), str(firmas))
         saldo_dia = float(bd.valor(f"SELECT ROUND(pkg_credito.total_adeudado({origen}, TRUNC(SYSDATE)), 2) FROM dual"))
+        subir_firmados(api, t["ASESOR"], sid_n)
         st, r = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_n})
         comprobar("CU-5.3 desembolso de la novación → 201", st == 201, str(st))
         f_orig = bd.filas(f"""SELECT estado, saldo_capital, dias_mora,
@@ -910,6 +913,7 @@ def main() -> int:
         st_x, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p + 1000})
         st_n, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": -1})
         st_y, _ = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], {**firma_op, "montoEsperado": aprobado_p})
+        subir_firmados(api, t["ASESOR"], sid_p)
         st_z, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid_p})
         sin_credito = bd.valor(f"SELECT COUNT(*) FROM tb_credito WHERE id_solicitud = {sid_p}")
         comprobar("CU-5.3 Monto Esperado: mayor que lo aprobado o negativo → 422; igual a lo aprobado con desgravamen → 422 al desembolsar y sin crédito",
@@ -1449,7 +1453,7 @@ END;
         criticos = bd.valor("SELECT COUNT(*) FROM tb_credito WHERE estado <> 'CANCELADO' AND dias_mora > 90")
         comprobar("CU-6.1 MORA_CRITICA: todo crédito con mora > 90 días (c_mora_critica_dias) tiene su alerta crítica",
                   sin_alerta == "0" and int(criticos) > 0, f"créditos críticos={criticos} sin alerta={sin_alerta}")
-        periodo = hoy_ecuador().strftime("%Y-%m")
+        periodo = (hoy_ecuador() - timedelta(days=1)).strftime("%Y-%m")    # el del día que se cierra
         prov = bd.filas(f"""SELECT COUNT(*), SUM(perdida_esperada),
                                    SUM(CASE WHEN pd <> DECODE(categoria,'A',0.02,'B',0.08,'C',0.25,'D',0.60,1) THEN 1 ELSE 0 END)
                               FROM tb_provision WHERE periodo = '{periodo}'""")[0]

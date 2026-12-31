@@ -1,11 +1,27 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, FilePlus2, Landmark, PiggyBank, ShieldCheck, Wallet } from 'lucide-react';
-import { api, mensaje, type Credito, type Inicio as DatosInicio } from '../api';
+import {
+  Bell,
+  ChevronRight,
+  FilePlus2,
+  Landmark,
+  PiggyBank,
+  ShieldCheck,
+  Wallet,
+} from 'lucide-react';
+import {
+  api,
+  mensaje,
+  esAhorroActivo,
+  type AvisoSocio,
+  type Credito,
+  type Inicio as DatosInicio,
+  type SesionYo,
+} from '../api';
 import { ArcoEtapas } from '../componentes/ArcoEtapas';
 import { ErrorCaja, Esqueleto } from '../componentes/Base';
-import { dinero, diasHasta, fecha, ultimos4 } from '../formato';
+import { dinero, diasHasta, fecha, fechaHora, ultimos4 } from '../formato';
 import { PagarCuota } from './Credito';
 
 export function Inicio() {
@@ -14,13 +30,19 @@ export function Inicio() {
     queryFn: () => api<DatosInicio>('/movil/inicio'),
   });
   const cliente = useQueryClient();
+  const yo = useQuery({ queryKey: ['yo'], queryFn: () => api<SesionYo>('/auth/yo') });
+  const avisos = useQuery({
+    queryKey: ['avisos'],
+    queryFn: () => api<AvisoSocio[]>('/movil/avisos'),
+  });
+  const sinLeer = avisos.data?.filter?.((a) => !a.leido).length ?? 0;
   const [pagando, setPagando] = useState<Credito | null>(null);
   const d = consulta.data;
   const activa = d?.solicitudes[0];
   const proximo = d?.creditos
     .filter((c) => c.proximoVencimiento)
     .sort((a, b) => (a.proximoVencimiento! < b.proximoVencimiento! ? -1 : 1))[0];
-  const ahorro = d?.cuentas.find((c) => c.tipo === 'AHORRO_VISTA');
+  const ahorro = d?.cuentas.find(esAhorroActivo);
 
   return (
     <div className="pagina-inicio">
@@ -31,6 +53,9 @@ export function Inicio() {
             <p className="suave-claro">
               Socio {d.socio.numeroSocio} · Agencia {d.socio.agencia}
             </p>
+          )}
+          {yo.data?.ingresoAnterior && (
+            <p className="suave-claro">Tu ingreso anterior: {fechaHora(yo.data.ingresoAnterior)}</p>
           )}
           {activa ? (
             <Link to={`/solicitudes/${activa.idSolicitud}`} className="arco-tarjeta">
@@ -96,13 +121,20 @@ export function Inicio() {
                     · {proximo.numeroOperacion}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-primario"
-                  onClick={() => setPagando(proximo)}
-                >
-                  Pagar cuota
-                </button>
+                {ahorro ? (
+                  <button
+                    type="button"
+                    className="btn btn-primario"
+                    onClick={() => setPagando(proximo)}
+                  >
+                    Pagar cuota
+                  </button>
+                ) : (
+                  <p className="suave">
+                    Para pagar desde la app necesitas una cuenta de ahorros activa. También puedes
+                    pagar en una agencia.
+                  </p>
+                )}
               </section>
             )}
 
@@ -176,6 +208,19 @@ export function Inicio() {
               </div>
               <Link to="/perfil#autorizaciones" className="btn btn-chico">
                 Revisar
+              </Link>
+            </section>
+
+            <section className="tarjeta lopdp-estado" aria-labelledby="t-movimientos">
+              <Bell size={22} aria-hidden />
+              <div>
+                <h2 id="t-movimientos">Tus avisos</h2>
+                <p className="suave">
+                  {sinLeer ? `${sinLeer} sin leer` : 'Ingresos, pagos, desembolsos y claves.'}
+                </p>
+              </div>
+              <Link to="/avisos" className="btn btn-chico">
+                Ver
               </Link>
             </section>
 

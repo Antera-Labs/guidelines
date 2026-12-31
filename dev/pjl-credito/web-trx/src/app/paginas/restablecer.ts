@@ -15,6 +15,20 @@ import { MarcoAcceso } from '../ui/marco-acceso';
 
 type Estado = 'verificando' | 'invalido' | 'formulario' | 'listo';
 
+/** Las mismas reglas que valida core-api para una clave nueva. */
+export function reglasClave(c: string, repetida: string, usuario: string) {
+  const u = usuario.toLowerCase();
+  return [
+    {
+      texto: 'Al menos 10 caracteres',
+      ok: c.length >= 10 && new TextEncoder().encode(c).length <= 72,
+    },
+    { texto: 'Letras y números', ok: /\p{L}/u.test(c) && /\d/.test(c) },
+    { texto: 'Sin tu usuario', ok: c.length > 0 && (!u || !c.toLowerCase().includes(u)) },
+    { texto: 'Las dos claves coinciden', ok: c.length > 0 && c === repetida },
+  ];
+}
+
 /**
  * Pasos 2 y 3 de la recuperación: abrir el enlace del correo y crear la nueva clave.
  * El token llega en el fragmento (#token=…), que el navegador no envía al servidor ni a los registros,
@@ -254,20 +268,9 @@ export class Restablecer implements OnInit {
   protected clave = '';
   protected repetir = '';
 
-  /** Las mismas reglas que valida core-api. */
   protected readonly reglas = computed(() => {
     this.version();
-    const c = this.clave;
-    const u = this.usuario().toLowerCase();
-    return [
-      {
-        texto: 'Al menos 10 caracteres',
-        ok: c.length >= 10 && new TextEncoder().encode(c).length <= 72,
-      },
-      { texto: 'Letras y números', ok: /\p{L}/u.test(c) && /\d/.test(c) },
-      { texto: 'Sin tu usuario', ok: c.length > 0 && (!u || !c.toLowerCase().includes(u)) },
-      { texto: 'Las dos claves coinciden', ok: c.length > 0 && c === this.repetir },
-    ];
+    return reglasClave(this.clave, this.repetir, this.usuario());
   });
 
   constructor() {

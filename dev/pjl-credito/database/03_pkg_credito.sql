@@ -74,6 +74,11 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
     o_id_pago       OUT NUMBER,
     p_fecha         IN  TIMESTAMP DEFAULT NULL);
 
+  -- Mora por cobrar de una cuota a la fecha: lo devengado sin pagar más la que corre sobre el capital pendiente desde
+  -- p_mora_hasta (NULL: desde el vencimiento). Único cálculo para el total adeudado, el pago y la tabla de amortización.
+  FUNCTION mora_pendiente (p_capital_pendiente NUMBER, p_tasa NUMBER, p_venc DATE, p_mora_generada NUMBER,
+                           p_mora_pagada NUMBER, p_mora_hasta DATE, p_fecha DATE DEFAULT NULL) RETURN NUMBER;
+
   FUNCTION total_adeudado (p_id_credito NUMBER, p_fecha DATE DEFAULT NULL) RETURN NUMBER;
 
   PROCEDURE actualizar_cartera (p_fecha IN DATE DEFAULT NULL);
@@ -117,6 +122,17 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     -- Interés de mora: 1,1 veces la tasa nominal, base 360 días
     RETURN ROUND(p_saldo_capital * (p_tasa * 1.1 / 100 / 360) * v_dias, 2);
   END mora_cuota;
+
+  FUNCTION mora_pendiente (p_capital_pendiente NUMBER, p_tasa NUMBER, p_venc DATE, p_mora_generada NUMBER,
+                           p_mora_pagada NUMBER, p_mora_hasta DATE, p_fecha DATE DEFAULT NULL) RETURN NUMBER IS
+    v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
+  BEGIN
+    IF p_mora_hasta IS NULL THEN
+      RETURN GREATEST(0, mora_cuota(p_capital_pendiente, p_tasa, p_venc, v_fecha) - p_mora_pagada);
+    END IF;
+    -- Lo pagado se descuenta del total: un abono que no llegó a capital pudo cubrir parte del tramo que aún corre
+    RETURN GREATEST(0, p_mora_generada + mora_cuota(p_capital_pendiente, p_tasa, p_mora_hasta, v_fecha) - p_mora_pagada);
+  END mora_pendiente;
 
   -- -------------------------------------------------------------------
   PROCEDURE avanzar_etapa (
@@ -333,13 +349,20 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
       RAISE_APPLICATION_ERROR(e_monto_invalido, 'El neto calculado no coincide con el monto acreditado por el core.');
     END IF;
 
-    INSERT INTO tb_credito (id_solicitud, id_socio, id_producto, monto, plazo_meses, tasa_nominal, cuota_mensual,
-                            cuenta_acreditacion, fecha_desembolso, fecha_vencimiento, saldo_capital, categoria_riesgo,
-                            score_comportamiento, estado, tipo_operacion, id_credito_origen, valor_desgravamen)
-    VALUES (p_id_solicitud, v_sol.id_socio, v_sol.id_producto, v_cond.monto_aprobado, v_cond.plazo_meses,
-            v_cond.tasa_nominal, v_cond.cuota_mensual, p_cuenta, v_fecha, ADD_MONTHS(v_fecha, v_cond.plazo_meses),
-            v_cond.monto_aprobado, 'A', 880, 'VIGENTE', v_sol.tipo_operacion, v_sol.id_credito_origen, v_desgravamen)
-    RETURNING id_credito INTO o_id_credito;
+    BEGIN
+      INSERT INTO tb_credito (id_solicitud, id_socio, id_producto, monto, plazo_meses, tasa_nominal, cuota_mensual,
+                              cuenta_acreditacion, fecha_desembolso, fecha_vencimiento, saldo_capital, categoria_riesgo,
+                              score_comportamiento, estado, tipo_operacion, id_credito_origen, valor_desgravamen)
+      VALUES (p_id_solicitud, v_sol.id_socio, v_sol.id_producto, v_cond.monto_aprobado, v_cond.plazo_meses,
+              v_cond.tasa_nominal, v_cond.cuota_mensual, p_cuenta, v_fecha, ADD_MONTHS(v_fecha, v_cond.plazo_meses),
+              v_cond.monto_aprobado, 'A', 880, 'VIGENTE', v_sol.tipo_operacion, v_sol.id_credito_origen, v_desgravamen)
+      RETURNING id_credito INTO o_id_credito;
+    EXCEPTION WHEN DUP_VAL_ON_INDEX THEN
+      IF INSTR(UPPER(SQLERRM), 'UK_CREDITO_ORIGEN') > 0 THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La operación de origen ya fue cancelada con otro crédito.');
+      END IF;
+      RAISE;
+    END;
 
     UPDATE tb_condicion_credito
        SET monto_esperado = v_neto
@@ -448,7 +471,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
       v_total := v_total
                + (c.capital - c.capital_pagado)
                + (c.interes - c.interes_pagado)
-               + GREATEST(0, mora_cuota(c.capital - c.capital_pagado, v_tasa, c.fecha_vencimiento, v_fecha) - c.mora_pagada);
+               + mora_pendiente(c.capital - c.capital_pagado, v_tasa, c.fecha_vencimiento, c.mora_generada, c.mora_pagada,
+                                c.mora_hasta, v_fecha);
     END LOOP;
     RETURN v_total;
   END total_adeudado;
@@ -490,6 +514,27 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   END validar_pago;
 
   -- -------------------------------------------------------------------
+  -- Cuotas vencidas, días de mora, categoría y estado de un crédito no cancelado. Quien llama ya lo tiene bloqueado: siempre
+  -- se bloquea primero el crédito y después sus cuotas. JUDICIAL solo lo cambia una persona.
+  PROCEDURE actualizar_mora (p_id_credito NUMBER, p_fecha DATE, o_dias OUT NUMBER) IS
+  BEGIN
+    UPDATE tb_cuota
+       SET estado = 'VENCIDA'
+     WHERE id_credito = p_id_credito AND estado IN ('PENDIENTE','PARCIAL') AND fecha_vencimiento < p_fecha;
+
+    SELECT NVL(MAX(GREATEST(0, p_fecha - fecha_vencimiento)), 0) INTO o_dias
+      FROM tb_cuota WHERE id_credito = p_id_credito AND estado = 'VENCIDA';
+
+    UPDATE tb_credito
+       SET dias_mora = o_dias,
+           categoria_riesgo = categoria_por_mora(o_dias),
+           estado = CASE WHEN estado = 'JUDICIAL' THEN 'JUDICIAL'
+                         WHEN o_dias > 30 THEN 'VENCIDO'
+                         ELSE 'VIGENTE' END
+     WHERE id_credito = p_id_credito;
+  END actualizar_mora;
+
+  -- -------------------------------------------------------------------
   PROCEDURE registrar_pago (
     p_id_credito    IN  NUMBER,
     p_monto         IN  NUMBER,
@@ -509,7 +554,11 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_a_mora    NUMBER;
     v_a_int     NUMBER;
     v_a_cap     NUMBER;
+    v_dia       DATE;
+    v_dias      NUMBER;
+    v_saldo     NUMBER;
   BEGIN
+    v_dia := TRUNC(CAST(v_fecha AS DATE));
     BEGIN
       SELECT * INTO v_cr FROM tb_credito WHERE id_credito = p_id_credito FOR UPDATE;
     EXCEPTION WHEN NO_DATA_FOUND THEN
@@ -525,22 +574,31 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
                FOR UPDATE) LOOP
       EXIT WHEN v_resto <= 0;
 
-      v_mora   := GREATEST(0, mora_cuota(c.capital - c.capital_pagado, v_cr.tasa_nominal, c.fecha_vencimiento, CAST(v_fecha AS DATE)) - c.mora_pagada);
+      v_mora := mora_pendiente(c.capital - c.capital_pagado, v_cr.tasa_nominal, c.fecha_vencimiento, c.mora_generada,
+                               c.mora_pagada, c.mora_hasta, v_dia);
       v_a_mora := LEAST(v_resto, v_mora);                         v_resto := v_resto - v_a_mora;
       v_a_int  := LEAST(v_resto, c.interes - c.interes_pagado);   v_resto := v_resto - v_a_int;
       v_a_cap  := LEAST(v_resto, c.capital - c.capital_pagado);   v_resto := v_resto - v_a_cap;
+      -- Si baja el capital de una cuota vencida se fija lo devengado hasta hoy: desde aquí corre sobre el que quede. Sin
+      -- abono a capital no se fija nada, para no redondear la mora de cada día por separado.
+      IF c.fecha_vencimiento < v_dia AND v_a_cap > 0 THEN
+        UPDATE tb_cuota
+           SET mora_generada = c.mora_pagada + v_mora,
+               mora_hasta = GREATEST(NVL(mora_hasta, v_dia), v_dia)
+         WHERE id_cuota = c.id_cuota;
+      END IF;
 
       UPDATE tb_cuota
          SET mora_pagada    = mora_pagada + v_a_mora,
              interes_pagado = interes_pagado + v_a_int,
              capital_pagado = capital_pagado + v_a_cap,
              estado = CASE
-                        WHEN capital_pagado + v_a_cap >= capital AND interes_pagado + v_a_int >= interes THEN 'PAGADA'
+                        WHEN capital_pagado + v_a_cap >= capital AND interes_pagado + v_a_int >= interes AND v_a_mora >= v_mora THEN 'PAGADA'
                         WHEN fecha_vencimiento < TRUNC(CAST(v_fecha AS DATE)) THEN 'VENCIDA'
                         ELSE 'PARCIAL'
                       END,
              fecha_pago = CASE
-                            WHEN capital_pagado + v_a_cap >= capital AND interes_pagado + v_a_int >= interes THEN CAST(v_fecha AS DATE)
+                            WHEN capital_pagado + v_a_cap >= capital AND interes_pagado + v_a_int >= interes AND v_a_mora >= v_mora THEN CAST(v_fecha AS DATE)
                             ELSE fecha_pago
                           END
        WHERE id_cuota = c.id_cuota;
@@ -558,7 +616,13 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
        SET saldo_capital = GREATEST(0, saldo_capital - v_cap_tot),
            estado        = CASE WHEN saldo_capital - v_cap_tot <= 0.004 THEN 'CANCELADO' ELSE estado END,
            dias_mora     = CASE WHEN saldo_capital - v_cap_tot <= 0.004 THEN 0 ELSE dias_mora END
-     WHERE id_credito = p_id_credito;
+     WHERE id_credito = p_id_credito
+     RETURNING saldo_capital INTO v_saldo;
+
+    -- Quien se pone al día deja de figurar en mora sin esperar al monitoreo diario
+    IF v_saldo > 0.004 THEN
+      actualizar_mora(p_id_credito, v_dia, v_dias);
+    END IF;
   END registrar_pago;
 
   -- -------------------------------------------------------------------
@@ -582,28 +646,21 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_atrasos NUMBER;
     v_score   NUMBER;
     v_prox    DATE;
+    v_estado  tb_credito.estado%TYPE;
   BEGIN
-    UPDATE tb_cuota
-       SET estado = 'VENCIDA'
-     WHERE estado IN ('PENDIENTE','PARCIAL') AND fecha_vencimiento < v_fecha;
+    -- Crédito por crédito y en orden estable, bloqueando primero el crédito y después sus cuotas, igual que un pago
+    FOR c IN (SELECT id_credito FROM tb_credito WHERE estado <> 'CANCELADO' ORDER BY id_credito) LOOP
+      SELECT estado INTO v_estado FROM tb_credito WHERE id_credito = c.id_credito FOR UPDATE;
+      CONTINUE WHEN v_estado = 'CANCELADO';           -- se canceló mientras se procesaban los anteriores
 
-    FOR c IN (SELECT id_credito, estado FROM tb_credito WHERE estado <> 'CANCELADO' FOR UPDATE) LOOP
-      SELECT NVL(MAX(v_fecha - fecha_vencimiento), 0) INTO v_dias
-        FROM tb_cuota WHERE id_credito = c.id_credito AND estado = 'VENCIDA';
+      actualizar_mora(c.id_credito, v_fecha, v_dias);
 
       SELECT COUNT(*) INTO v_atrasos
         FROM tb_cuota WHERE id_credito = c.id_credito AND estado = 'PAGADA' AND fecha_pago > fecha_vencimiento + 5;
 
       v_score := GREATEST(150, LEAST(950, 900 - v_dias * 6 - v_atrasos * 25));
 
-      UPDATE tb_credito
-         SET dias_mora = v_dias,
-             categoria_riesgo = categoria_por_mora(v_dias),
-             score_comportamiento = v_score,
-             estado = CASE WHEN estado = 'JUDICIAL' THEN 'JUDICIAL'
-                           WHEN v_dias > 30 THEN 'VENCIDO'
-                           ELSE 'VIGENTE' END
-       WHERE id_credito = c.id_credito;
+      UPDATE tb_credito SET score_comportamiento = v_score WHERE id_credito = c.id_credito;
 
       IF v_dias BETWEEN 1 AND 30 THEN
         alerta(c.id_credito, 'MORA_TEMPRANA', 'MEDIA', 'Cuota vencida hace ' || v_dias || ' días.', v_fecha);

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.config.ManejoErrores
+import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -66,6 +67,7 @@ class PagoUnicoTest {
                 return [[idCredito: p.id]]
             }
             if (sql.contains('FROM tb_pago')) return pagos.findAll { it.idCredito == p.id && it.referencia == p.referencia }
+            if (sql.contains('FROM int_operacion_core')) return []
             sql.contains('FROM v_cartera') ? [[idCredito: p.id, idSocio: 2L, estado: 'VIGENTE']] : []
         }
 
@@ -112,7 +114,7 @@ class PagoUnicoTest {
         Map socio(String cedula) {
             assert !enTransaccion(): 'el core no se consulta con una transacción abierta'
             if (consultaCaida) throw new ErrorIntegracion('core', 'Sin respuesta')
-            [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]]
+            [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001', estado: 'ACTIVA']]]
         }
 
         @Override
@@ -144,8 +146,74 @@ class PagoUnicoTest {
             new MovilController(null, null, servicio, cartera, socios, null, null, core))
             .setControllerAdvice(new ManejoErrores()).build()
 
+    /** Lo escrito dentro de una transacción que termina en error se deshace, igual que los pagos. */
+    static class AvisosFalsos extends AvisoServicio {
+        final List<List> escritos = []
+        Closure<Boolean> enTransaccion
+        boolean caido
+
+        AvisosFalsos() { super(null) }
+
+        @Override
+        void registrar(Long idSocio, String tipo, String resultado, String referencia, BigDecimal monto) {
+            assert enTransaccion(): 'el aviso se escribe en una transacción'
+            if (caido) throw new IllegalStateException('No se pudo escribir el aviso')
+            escritos << [idSocio, tipo, resultado, referencia, monto]
+        }
+    }
+
+    final AvisosFalsos avisos = new AvisosFalsos()
+
+    private List<String> resultados() { avisos.escritos*.get(2) }
+
+    @Test
+    void cadaPagoRegistradoLlevaSuAvisoDesdeLaAppYEnVentanilla() {
+        Map app = pagar(CLAVE)[1]
+        pagar(CLAVE)                            // repetirlo no vuelve a avisar
+        Map ventanilla = servicio.pagar(5L, 10.00G, 'VENTANILLA')
+        assertEquals([[2L, 'PAGO', 'REALIZADO', app.referencia, 112.00G],
+                      [2L, 'PAGO', 'REALIZADO', ventanilla.referencia, 10.00G]], avisos.escritos)
+    }
+
+    @Test
+    void elRechazoDelCoreYElCobroSinConfirmarTambienSeAvisan() {
+        core.sinSaldo = true
+        assertEquals(422, pagar(CLAVE)[0])
+        assertEquals(['RECHAZADO'], resultados())
+        core.sinSaldo = false
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(OTRA)[0])
+        assertEquals(['RECHAZADO', 'POR_CONFIRMAR'], resultados())
+        core.respuestaPerdida = false
+        assertEquals(200, pagar(OTRA)[0])
+        assertEquals(['RECHAZADO', 'POR_CONFIRMAR', 'REALIZADO'], resultados())
+        assertEquals(avisos.escritos[1][3], avisos.escritos[2][3], 'la referencia es la del pago')
+    }
+
+    @Test
+    void unCobroSinRegistrarSeAvisaPorConfirmarEnOtraTransaccion() {
+        bd.registroCaido = true
+        assertEquals(409, pagar(CLAVE)[0])
+        assertEquals(['POR_CONFIRMAR'], resultados())
+    }
+
+    @Test
+    void siElAvisoFallaElResultadoDelDineroNoCambia() {
+        avisos.caido = true
+        assertEquals(200, pagar(CLAVE)[0])
+        core.sinSaldo = true
+        assertEquals(422, pagar(OTRA)[0])
+        core.sinSaldo = false
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(OTRA, 50)[0])
+        assertEquals(['CONFIRMADA', 'RECHAZADA', 'POR_CONFIRMAR'], bd.operaciones.filas*.estado)
+        assertEquals(1, bd.pagos.size())
+    }
+
     @BeforeEach
     void sesion() {
+        servicio.avisos = avisos
+        avisos.enTransaccion = { tm.abierta() }
         servicio.operaciones = OperacionesCoreFalsas.servicio(bd, tm)
         core.enTransaccion = { tm.abierta() }
         Jwt jwt = Jwt.withTokenValue('t').header('alg', 'none').claim('rol', 'SOCIO').claim('idSocio', 2L).build()

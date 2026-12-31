@@ -62,6 +62,9 @@ class MotorScoring {
     ]
     /** Severidad de pérdida por prelación de la garantía (A17 cubierta al 90 % → 0, back-to-back). */
     static final Map<String, Double> LGD = [NINGUNA: 0.55d, A11: 0.45d, A12: 0.35d, A13: 0.20d, A16: 0.20d, A17: 0.10d]
+    /** Topes técnicos de las variables del GLM (no son umbrales de decisión). */
+    static final double TOPE_INGRESOS = 20000d, TOPE_DEUDA = 10000000d, TOPE_ANTIGUEDAD_ANIOS = 40d
+    static final int TOPE_PLAZO = 360, TOPE_EDAD = 75
     static final List<String> PRELACION = ['NINGUNA', 'A11', 'A12', 'A13', 'A16', 'A17']
     static final List<Double> FACTOR_INEC = [0.4d, 0.65d, 0.85d, 1.0d, 1.15d, 1.3d]
     static final Map<Integer, String> PERFILES = [1: 'Dependiente formal', 2: 'Dependiente informal', 3: 'Independiente / microempresario',
@@ -129,6 +132,8 @@ class MotorScoring {
         boolean ingresoRespaldado = true      // hay un respaldo de ingresos validado por una persona
         BigDecimal exposicionPrevia = 0.0G    // saldo vigente del socio y sus otras solicitudes aprobadas o en comité
         // Parámetros institucionales versionados (PAR_VALOR): null = no definidos por la cooperativa
+        boolean buroInformado = true          // false: la fuente no entregó datos; sus ceros no son un historial limpio
+        boolean centralInformada = true
         BigDecimal capitalEconomico           // capital económico por unidad de exposición (RAROC completo)
         BigDecimal costoCapital               // costo del capital, hurdle rate anual (RAROC completo)
     }
@@ -238,13 +243,18 @@ class MotorScoring {
         int s = e.segmento == 'MICROCREDITO' ? 1 : 0
         def b = { String k -> BETA[k][s] }
         if (e.ingresos <= 0) return [z: 10.5d, pd: 1 / (1 + Math.exp(-10.5d)), aportes: []]
-        double antig = e.tiempoTrabajoMeses / 12d
+        // Fuera de estos topes el modelo no extrapola: un dato desmesurado no puede llevar la PD a cero
+        double antig = Math.min(e.tiempoTrabajoMeses / 12d, Math.min(TOPE_ANTIGUEDAD_ANIOS, Math.max(0, e.edad - 15) as double))
+        double ingresos = Math.min(e.ingresos.doubleValue(), TOPE_INGRESOS)
+        double deuda = Math.min(e.pasivos.doubleValue(), TOPE_DEUDA)
+        int plazo = Math.min(e.plazo, TOPE_PLAZO)
+        int edad = Math.min(e.edad, TOPE_EDAD)
         boolean dual = e.ingresosFormales > 0 && e.ingresosNegocio > 0
         List<List> aportes = [
-            ['Ingresos netos del hogar', String.format('$%,.2f', e.ingresos), b('ingresosMiles') * e.ingresos.doubleValue() / 1000],
-            ['Deuda actual', String.format('$%,.2f', e.pasivos), b('deudaMiles') * e.pasivos.doubleValue() / 1000],
-            ['Plazo', "${e.plazo} meses".toString(), b('plazo') * e.plazo],
-            ['Edad', "${e.edad} años".toString(), b('edad') * e.edad],
+            ['Ingresos netos del hogar', String.format('$%,.2f', e.ingresos), b('ingresosMiles') * ingresos / 1000],
+            ['Deuda actual', String.format('$%,.2f', e.pasivos), b('deudaMiles') * deuda / 1000],
+            ['Plazo', "${e.plazo} meses".toString(), b('plazo') * plazo],
+            ['Edad', "${e.edad} años".toString(), b('edad') * edad],
             ['Antigüedad en la actividad', String.format('%.1f años', antig), b('antiguedad') * antig],
             ['Estado civil', e.estadoCivil, e.estadoCivil == 'SOLTERO' ? b('soltero') : e.estadoCivil in ['DIVORCIADO', 'VIUDO'] ? b('divorciadoViudo') : 0d],
             ['Perfil laboral', PERFILES[e.perfil], b("perfil${e.perfil}".toString())],

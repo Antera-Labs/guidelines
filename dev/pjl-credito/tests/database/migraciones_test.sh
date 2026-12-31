@@ -155,4 +155,28 @@ ALTER TABLE tb_usuario DROP COLUMN version_sesion;
 @migraciones/2026-12-30_operaciones_core_y_sesion.sql
 @migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql
 $CONTEO" 0
+paso "34. Cartera y avisos: reversión y la validación falla" "-- Los pagos atrasados de los datos de prueba dejan mora por tramos, que la reversión no descarta por sí sola
+UPDATE tb_cuota SET mora_generada = 0, mora_hasta = NULL;
+COMMIT;
+@migraciones/2026-12-31_cartera_avisos_y_decision_rollback.sql
+@migraciones/2026-12-31_cartera_avisos_y_decision_rollback.sql
+@migraciones/2026-12-31_cartera_avisos_y_decision_validacion.sql" $((20921 % 256))
+paso "35. Cartera y avisos: con un origen repetido la migración se detiene sin cambiar nada" "CREATE TABLE tmp_origen AS SELECT id_credito FROM tb_credito WHERE id_credito_origen IS NULL AND id_credito > (SELECT MIN(id_credito) FROM tb_credito) AND ROWNUM <= 2;
+UPDATE tb_credito SET id_credito_origen = (SELECT MIN(id_credito) FROM tb_credito) WHERE id_credito IN (SELECT id_credito FROM tmp_origen);
+COMMIT;
+@migraciones/2026-12-31_cartera_avisos_y_decision.sql" $((20923 % 256))
+paso "36. Cartera y avisos: migración, repetición y validación" "UPDATE tb_credito SET id_credito_origen = NULL WHERE id_credito IN (SELECT id_credito FROM tmp_origen);
+COMMIT;
+DROP TABLE tmp_origen PURGE;
+@migraciones/2026-12-31_cartera_avisos_y_decision.sql
+@migraciones/2026-12-31_cartera_avisos_y_decision.sql
+@migraciones/2026-12-31_cartera_avisos_y_decision_validacion.sql" 0
+paso "37. Cartera y avisos: con un aviso registrado la reversión se detiene" "INSERT INTO int_aviso (id_socio, tipo, resultado, referencia) SELECT MIN(id_socio), 'INGRESO', 'REALIZADO', 'PRUEBA' FROM tb_socio;
+COMMIT;
+@migraciones/2026-12-31_cartera_avisos_y_decision_rollback.sql" $((20922 % 256))
+paso "38. Cartera y avisos: reanuda una migración cortada" "DROP TABLE int_aviso PURGE;
+ALTER TABLE tb_cuota DROP COLUMN mora_hasta;
+@migraciones/2026-12-31_cartera_avisos_y_decision.sql
+@migraciones/2026-12-31_cartera_avisos_y_decision_validacion.sql
+$CONTEO" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

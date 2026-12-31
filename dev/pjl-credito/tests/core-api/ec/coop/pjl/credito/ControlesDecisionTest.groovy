@@ -63,9 +63,9 @@ class ControlesDecisionTest {
         Map evaluacion
         Map situacion = [totalIngresos: 1800.0G, sueldo: 1800.0G, totalEgresos: 500.0G, gastosFinancieros: 0.0G, totalActivos: 60000.0G, totalPasivos: 1000.0G]
         Map internos = [antiguedadMeses: 60, saldoAhorros: 800.0G, saldoCertificados: 100.0G, saldoPlazoFijo: 0.0G, creditosCancelados: 3, maxDiasMoraHistorico: 0]
-        Map buro = [fuente: 'BURO_CREDITO', scoreBuro: 850, deudaTotal: 0.0G, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G, peorCalificacion: 'A1',
+        Map buro = [fuente: 'BURO_CREDITO', fechaConsulta: java.time.LocalDateTime.now(), scoreBuro: 850, deudaTotal: 0.0G, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G, peorCalificacion: 'A1',
                     maxDiasMora24m: 0, consultas30d: 0, enDemandaJudicial: 'N']
-        Map central = [fuente: 'CENTRAL_RIESGOS_SEPS', deudaTotal: 0.0G, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G, peorCalificacion: 'A1', maxDiasMora24m: 0]
+        Map central = [fuente: 'CENTRAL_RIESGOS_SEPS', fechaConsulta: java.time.LocalDateTime.now(), deudaTotal: 0.0G, deudaVencida: 0.0G, cuotaMensualSfn: 0.0G, peorCalificacion: 'A1', maxDiasMora24m: 0]
         BigDecimal saldoPropio = 0.0G, saldoReciente = 0.0G, cuotaPropia = 0.0G, cuotaReciente = 0.0G
         BigDecimal enTramite = 0.0G, cuotaOfertas = 0.0G, pignorado = 0.0G
         BigDecimal capitalNano = 0.0G
