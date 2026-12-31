@@ -12,6 +12,7 @@ import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
+import ec.coop.pjl.credito.integracion.Antivirus
 import ec.coop.pjl.credito.integracion.BandejaSalida
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
@@ -50,6 +51,9 @@ class SolicitudServicio {
     static final List<String> ORDEN = ['1.1', '1.2', '1.3', '2.1', '2.2', '2.3', '3.1', '3.2', '3.3', '3.4', '4.1', '4.2', '4.3', '5.1', '5.2', '5.3', '6.1', '6.2', '6.3']
     static final List<String> TIPOS_DOCUMENTO = ['CEDULA', 'ROL_PAGOS', 'DECLARACION_SRI', 'RUC_RISE', 'PLANILLA_SERVICIO', 'RESPALDO_GARANTIA', 'CONTRATO', 'PAGARE', 'OTRO']
     static final List<String> MIME_PERMITIDOS = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+    /** Lo que el socio puede subir desde la app; contrato, pagaré y respaldo de garantía los carga el personal. */
+    static final List<String> DOCUMENTOS_DEL_SOCIO = ['CEDULA', 'ROL_PAGOS', 'DECLARACION_SRI', 'RUC_RISE', 'PLANILLA_SERVICIO', 'OTRO']
+    static final Map<String, String> EXTENSION = [('application/pdf'): 'pdf', ('image/jpeg'): 'jpg', ('image/png'): 'png', ('image/webp'): 'webp']
     /** Garantías que se registran con documento de respaldo (la A17 sale del core: ahorro o depósito a plazo). */
     static final List<String> GARANTIAS_RESPALDADAS = ['A11', 'A12', 'A13']
     /** Documentos que respaldan el ingreso declarado: basta uno. */
@@ -80,6 +84,7 @@ class SolicitudServicio {
     @Autowired(required = false) BandejaSalida bandeja
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
+    @Autowired(required = false) Antivirus antivirus
     @Autowired(required = false) PlatformTransactionManager txManager
     @Autowired DesembolsoServicio desembolsos
     /** Tope técnico del ingreso mensual declarado; el del producto lo fija el parámetro INGRESO_MAXIMO_MENSUAL. */
@@ -635,6 +640,9 @@ class SolicitudServicio {
     @Transactional
     List<Map> registrarDocumento(Long id, String tipo, MultipartFile archivo, String garantia = null, BigDecimal valorGarantia = null) {
         if (!(tipo in TIPOS_DOCUMENTO)) throw ErrorNegocio.regla('Tipo de documento no válido.')
+        if (UsuarioActual.rol() == 'SOCIO' && !(tipo in DOCUMENTOS_DEL_SOCIO)) {
+            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'TIPO_NO_PERMITIDO', 'Este documento lo carga la cooperativa, no la app.')
+        }
         if (!archivo || archivo.empty) throw ErrorNegocio.regla('Adjunta un archivo.')
         String mime = archivo.contentType ?: 'application/octet-stream'
         if (!(mime in MIME_PERMITIDOS)) throw ErrorNegocio.regla('Formato no permitido. Usa PDF, JPG, PNG o WEBP.')
@@ -657,11 +665,17 @@ class SolicitudServicio {
         }
         Map socio = socios.porId(s.idSocio as Long)
         byte[] bytes = archivo.bytes
-        String ext = [('application/pdf'): 'pdf', ('image/jpeg'): 'jpg', ('image/png'): 'png', ('image/webp'): 'webp'][mime]
+        if (tipoReal(bytes) != mime) throw archivoNoValido('El contenido del archivo no corresponde a su formato. Usa un PDF, JPG, PNG o WEBP.')
+        String amenaza = antivirus?.amenaza(bytes)
+        if (amenaza) {
+            log.warn('Solicitud {}: el antivirus rechazó un documento {} ({})', id, tipo, amenaza)
+            throw archivoNoValido('El archivo no pasó la revisión de seguridad. Usa otro.')
+        }
+        String ext = EXTENSION[mime]
         String nombre = "${tipo.toLowerCase().replace('_', '-')}-${System.currentTimeMillis()}.${ext}"
         String uri = nube.guardarDocumento(socio.cedula as String, id, nombre, bytes, mime)
         bd.insertar('tb_documento', [
-            id_solicitud : id, tipo: tipo, nombre_archivo: (archivo.originalFilename ?: nombre).replaceAll(/[^\w.\- ]/, '_').take(200),
+            id_solicitud : id, tipo: tipo, nombre_archivo: nombreSeguro(archivo.originalFilename, nombre, ext),
             tipo_mime    : mime, tamano_bytes: bytes.length, uri_expediente: uri,
             hash_sha256  : MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString(),
             cargado_por  : UsuarioActual.usuario().take(40), garantia: garantia ?: null, valor_garantia: valorGarantia,
@@ -670,6 +684,23 @@ class SolicitudServicio {
             bd.auditar(UsuarioActual.usuario(), 'REGISTRAR_GARANTIA', 'SOLICITUD', id, "${garantia} por ${valorGarantia.toPlainString()}".toString(), UsuarioActual.ip())
         }
         repo.documentos(id)
+    }
+
+    private static ErrorNegocio archivoNoValido(String mensaje) { new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'ARCHIVO_NO_VALIDO', mensaje) }
+
+    /** Tipo del archivo según sus primeros bytes; null si no es ninguno de los permitidos. */
+    static String tipoReal(byte[] b) {
+        String inicio = new String(b, 0, Math.min(b.length, 12), 'ISO-8859-1')
+        if (inicio.startsWith('%PDF-')) return 'application/pdf'
+        if (inicio.startsWith('\u00ff\u00d8\u00ff')) return 'image/jpeg'
+        if (inicio.startsWith('\u0089PNG\r\n\u001a\n')) return 'image/png'
+        inicio.startsWith('RIFF') && inicio.length() == 12 && inicio.endsWith('WEBP') ? 'image/webp' : null
+    }
+
+    /** Nombre original sin ruta ni extensiones, con la extensión que corresponde al contenido. */
+    private static String nombreSeguro(String original, String respaldo, String ext) {
+        String base = (original ?: '').replaceAll(/^.*[\\\/]/, '').replaceAll(/\.[^.]*$/, '').replaceAll(/[^\w\- ]/, '_').trim()
+        base ? "${base.take(190)}.${ext}".toString() : respaldo
     }
 
     /**

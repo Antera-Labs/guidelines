@@ -586,13 +586,67 @@ class DecisionVigenteTest {
     void trasElDesembolsoSoloEntranContratoYPagareMientrasNoSeLegalice() {
         autenticar('asesor.uno', 'ASESOR', 11L)
         bd.solicitud += [estado: 'DESEMBOLSADA', idSubetapa: '6.1']
-        def archivo = new org.springframework.mock.web.MockMultipartFile('archivo', 'd.pdf', 'application/pdf', '%PDF'.bytes)
+        def archivo = new org.springframework.mock.web.MockMultipartFile('archivo', 'd.pdf', 'application/pdf', '%PDF-1.7'.bytes)
         servicio = conNube()
         servicio.registrarDocumento(ID, 'PAGARE', archivo)
         assertTrue(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
         assertEquals(409, estado { servicio.registrarDocumento(ID, 'CEDULA', archivo) })
         bd.condicion += [fechaLegalizacion: LocalDateTime.now()]
         assertEquals(409, estado { servicio.registrarDocumento(ID, 'CONTRATO', archivo) })
+    }
+
+    private static final Map<String, byte[]> CABECERAS = [
+        'application/pdf': '%PDF-1.7\n'.bytes, 'image/jpeg': [0xFF, 0xD8, 0xFF, 0xE0, 0, 16] as byte[],
+        'image/png': [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0] as byte[], 'image/webp': 'RIFF\0\0\0\0WEBPVP8 '.bytes]
+
+    private static archivo(String nombre, String mime, byte[] contenido) {
+        new org.springframework.mock.web.MockMultipartFile('archivo', nombre, mime, contenido)
+    }
+
+    private ErrorNegocio rechazoDe(String tipo, Object archivo) { assertThrows(ErrorNegocio) { servicio.registrarDocumento(ID, tipo, archivo) } }
+
+    @Test
+    void elContenidoDelDocumentoDebeCorresponderASuTipo() {
+        autenticar('asesor.uno', 'ASESOR', 11L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        CABECERAS.each { String mime, byte[] real ->
+            [archivo('a.png', mime, 'MZ\u0090\0'.getBytes('ISO-8859-1')), archivo('a.png', mime, 'x'.bytes),
+             archivo('a.png', mime, CABECERAS.find { it.key != mime }.value)].each {
+                def e = rechazoDe('CEDULA', it)
+                assertEquals([422, 'ARCHIVO_NO_VALIDO'], [e.estado.value(), e.codigo], mime)
+            }
+        }
+        assertFalse(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
+        CABECERAS.each { String mime, byte[] real -> servicio.registrarDocumento(ID, 'CEDULA', archivo('foto.v2.exe', mime, real)) }
+        assertEquals(['foto_v2.pdf', 'foto_v2.jpg', 'foto_v2.png', 'foto_v2.webp'],
+                bd.escrituras.findAll { it[0] == 'INSERT tb_documento' }.collect { (it[1] as Map).nombre_archivo })
+    }
+
+    @Test
+    void laAppNoSubeDocumentosInternos() {
+        autenticar('1145525752', 'SOCIO', 40L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        ['CONTRATO', 'PAGARE', 'RESPALDO_GARANTIA'].each {
+            def e = rechazoDe(it, archivo('d.pdf', 'application/pdf', CABECERAS['application/pdf']))
+            assertEquals([422, 'TIPO_NO_PERMITIDO'], [e.estado.value(), e.codigo], it)
+        }
+        servicio.registrarDocumento(ID, 'ROL_PAGOS', archivo('d.pdf', 'application/pdf', CABECERAS['application/pdf']))
+        assertEquals(1, bd.escrituras.count { it[0] == 'INSERT tb_documento' })
+    }
+
+    @Test
+    void unArchivoConAmenazaOSinRevisarNoSeGuarda() {
+        autenticar('asesor.uno', 'ASESOR', 11L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        def pdf = archivo('d.pdf', 'application/pdf', ('%PDF-1.7 ' + new String(AntivirusTest.eicar())).bytes)
+        servicio.antivirus = { byte[] b -> new String(b).contains('EICAR') ? 'Eicar-Test-Signature' : null } as ec.coop.pjl.credito.integracion.Antivirus
+        assertEquals('ARCHIVO_NO_VALIDO', rechazoDe('CEDULA', pdf).codigo)
+        servicio.antivirus = new ec.coop.pjl.credito.integracion.ClamAv('127.0.0.1', new ServerSocket(0).withCloseable { it.localPort }, 500)
+        assertEquals([503, 'ANTIVIRUS_NO_DISPONIBLE'], rechazoDe('CEDULA', pdf).with { [it.estado.value(), it.codigo] })
+        assertFalse(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
     }
 
     private SolicitudServicio conNube() {

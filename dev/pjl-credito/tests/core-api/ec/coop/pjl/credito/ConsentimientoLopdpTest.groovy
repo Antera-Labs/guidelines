@@ -61,18 +61,20 @@ class ConsentimientoLopdpTest {
     @AfterEach
     void limpiarContexto() { SecurityContextHolder.clearContext() }
 
-    private static void autenticarSocio(Long idSocio) {
+    private static void autenticarSocio(Long idSocio) { autenticar(idSocio, 'SOCIO') }
+
+    private static void autenticar(Long idSocio, String rol) {
         Jwt jwt = Jwt.withTokenValue('tok')
                 .header('alg', 'RS256')
                 .subject('1145525752')
                 .issuedAt(Instant.now())
                 .expiresAt(Instant.now().plusSeconds(300))
-                .claim('rol', 'SOCIO')
+                .claim('rol', rol)
                 .claim('nombre', 'María Fernanda')
                 .claim('idUsuario', 50L)
                 .claim('idSocio', idSocio)
                 .build()
-        SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority('ROLE_SOCIO')])
+        SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority('ROLE_' + rol)])
     }
 
     static class BdConsentimientos extends Bd {
@@ -385,10 +387,13 @@ class ConsentimientoLopdpTest {
         assertEquals(idVigente, panelCtrl.socio('1145525752').consentimiento.idConsentimiento)
         assertTrue((eval.armarEntrada(91L, sol, socioMap).entrada as MotorScoring.Entrada).consentimientoVigente)
 
-        // Carga documental y garantías conservan sus respuestas esperadas
+        // El respaldo de la garantía lo carga el personal: la app no lo admite
         bd.subetapaSolicitud = '1.3'
         MockMultipartFile pdf = new MockMultipartFile('archivo', 'hipoteca.pdf', 'application/pdf', '%PDF-1.4'.bytes)
+        assertEquals('TIPO_NO_PERMITIDO', assertThrows(ErrorNegocio) { solServ.registrarDocumento(91L, 'RESPALDO_GARANTIA', pdf, 'A13', 25000.0G) }.codigo)
+        autenticar(null, 'ASESOR')
         List<Map> docs = solServ.registrarDocumento(91L, 'RESPALDO_GARANTIA', pdf, 'A13', 25000.0G)
+        autenticarSocio(7L)
         assertEquals(1, docs.size())
         assertEquals(['RESPALDO_GARANTIA', 'A13', 25000.0G], [docs[0].tipo, docs[0].garantia, docs[0].valorGarantia])
 
