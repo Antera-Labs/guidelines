@@ -53,7 +53,7 @@ describe('crédito en cartera', () => {
       'GET /cartera/7': credito({
         tabla: [
           { idCuota: 1, numero: 1, estado: 'VENCIDA', pendiente: 101.22, moraPendiente: 1.22 },
-          { idCuota: 2, numero: 2, estado: 'PARCIAL', diasAtraso: 3, pendiente: 50.11 },
+          { idCuota: 2, numero: 2, estado: 'PARCIAL', moraPendiente: 0.11, pendiente: 50.11 },
           { idCuota: 3, numero: 3, estado: 'PENDIENTE', pendiente: 100 },
         ],
       }),

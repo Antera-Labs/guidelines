@@ -39,13 +39,16 @@ class DesembolsoServicio {
         this.core = core; this.operaciones = operaciones
     }
 
-    /** Sin @Transactional: mientras responde el core no se retiene ninguna conexión a Oracle. */
-    Map desembolsar(Long id) {
+    /**
+     * Sin @Transactional: mientras responde el core no se retiene ninguna conexión a Oracle.
+     * @param comprobar recibe la solicitud ya bloqueada y lanza el error que impide acreditar; no se llama si ya se pidió al core
+     */
+    Map desembolsar(Long id, Closure comprobar) {
         Map s = bd.uno('SELECT id_socio, estado FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])
         if (!s) throw ErrorNegocio.noEncontrado('La solicitud')
         exigirDesembolsable(s)
         String cuenta = s.estado == 'APROBADA' ? cuentaAhorros(s.idSocio as Long) : null
-        Map paso = operaciones.enTransaccion { preparar(id, cuenta) }
+        Map paso = operaciones.enTransaccion { preparar(id, s.idSocio as Long, cuenta, comprobar) }
         Map r = paso.registrado ?: acreditarYRegistrar(id, s.idSocio as Long, paso)
         avisar(s.idSocio as Long, AvisoServicio.REALIZADO, "SOL-${id}".toString(), r.montoAcreditado as BigDecimal)
         evaluaciones.indicadores?.desembolso(id)
@@ -65,12 +68,14 @@ class DesembolsoServicio {
     }
 
     /** Paso 1. Devuelve el intento por pedir al core o, si no hay nada que acreditar, el crédito ya registrado. */
-    protected Map preparar(Long id, String cuenta) {
+    protected Map preparar(Long id, Long idSocio, String cuenta, Closure comprobar) {
+        socios.bloquear(idSocio)                    // antes que la solicitud, como en la evaluación y la aceptación
         Map s = repo.bloquear(id)
         exigirDesembolsable(s)
         String clave = "ACR-SOL-${id}"
         if (s.estado == 'ACREDITANDO') return operaciones.retomar(operaciones.porClave(clave))
         if (!cuenta) throw ErrorNegocio.conflicto('El estado de la solicitud cambió. Actualiza la página e intenta de nuevo.')
+        comprobar(s)
         // Desgravamen (parámetro versionado): en producción sin tasa OFICIAL vigente no se desembolsa (10 §A, A-02)
         if (evaluaciones.entorno.produccion &&
                 evaluaciones.parametros.faltantesOficiales(s.idProducto as Long, false, true).contains(ParametroServicio.DESGRAVAMEN)) {

@@ -125,7 +125,13 @@ export class CambiarClave {
     this.guardando.set(true);
     this.error.set(null);
     try {
-      await this.api.post('/auth/clave', { claveActual: this.actual, claveNueva: this.nueva });
+      const anterior = this.sesion.token();
+      const r = await this.api.post<{ token: string; expiraEn: number }>('/auth/clave', {
+        claveActual: this.actual,
+        claveNueva: this.nueva,
+      });
+      // El token anterior ya no vale: se cierra en el servidor con el que acaba de entregar
+      if (anterior) this.sesion.renovar(anterior, r.token, r.expiraEn);
       this.cerrarSesion({ cambiada: 1, cuenta: usuario });
     } catch (e) {
       this.error.set(mensajeError(e));

@@ -114,7 +114,7 @@ class PagoUnicoTest {
         Map socio(String cedula) {
             assert !enTransaccion(): 'el core no se consulta con una transacción abierta'
             if (consultaCaida) throw new ErrorIntegracion('core', 'Sin respuesta')
-            [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001']]]
+            [cuentas: [[tipo: 'AHORRO_VISTA', numero: '2001', estado: 'ACTIVA']]]
         }
 
         @Override

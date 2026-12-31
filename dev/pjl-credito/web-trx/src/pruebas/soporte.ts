@@ -25,9 +25,11 @@ class Fallo {
   constructor(
     readonly estado: number,
     readonly detalle?: string,
+    readonly codigo?: string,
   ) {}
 }
-export const fallo = (estado: number, detalle?: string) => new Fallo(estado, detalle);
+export const fallo = (estado: number, detalle?: string, codigo?: string) =>
+  new Fallo(estado, detalle, codigo);
 
 /**
  * Abre una ruta real de la aplicación (con sus guardas e interceptor) y sustituye solo la red.
@@ -82,7 +84,7 @@ export class Pantalla {
             new HttpErrorResponse({
               status: valor.estado,
               url: req.url,
-              error: valor.detalle ? { detail: valor.detalle } : null,
+              error: valor.detalle ? { detail: valor.detalle, codigo: valor.codigo } : null,
             }),
         )
       : of(

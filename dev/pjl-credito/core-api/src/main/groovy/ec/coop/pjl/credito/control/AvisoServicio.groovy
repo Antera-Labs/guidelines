@@ -102,7 +102,7 @@ class RelevoAvisos {
     private boolean entregar(Long idAviso, int intento) {
         try {
             Map a = bd.uno('''SELECT a.tipo, a.resultado, a.referencia, a.monto, a.ocurrido, s.nombres,
-                                     NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO'), s.correo) AS correo
+                                     NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO' AND u.activo = 'S'), s.correo) AS correo
                                 FROM int_aviso a JOIN tb_socio s ON s.id_socio = a.id_socio WHERE a.id_aviso = :id''', [id: idAviso])
             if (!a?.correo) {
                 posponer(idAviso, 'SIN_CORREO', intento - 1, 0)
@@ -123,7 +123,8 @@ class RelevoAvisos {
 
     private void posponer(Long idAviso, String estado, int intentos, long segundos) {
         bd.ejecutar('''UPDATE int_aviso SET estado_correo = :e, intentos = :i,
-                              proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND') WHERE id_aviso = :id''',
+                              proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
+                        WHERE id_aviso = :id AND estado_correo = 'PENDIENTE' ''',
                 [e: estado, i: intentos, s: segundos, id: idAviso])
     }
 

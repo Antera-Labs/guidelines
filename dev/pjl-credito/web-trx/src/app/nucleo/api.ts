@@ -156,6 +156,12 @@ export class Sesion {
     this.escribir({ ...s, token, expira, dura });
   }
 
+  /** El servidor respondió que la clave venció: desde aquí solo se puede cambiarla. */
+  exigirCambioDeClave(): void {
+    const s = this.estado();
+    if (s && !s.debeCambiarClave) this.escribir({ ...s, debeCambiarClave: true });
+  }
+
   usar(): void {
     this.ultimoUso = Date.now();
     if (this.ultimoUso - this.usoGuardado < 1000) return;
@@ -239,6 +245,10 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
       if (e.status === 401 && !/\/auth\/(login|salir)$/.test(req.url)) {
         sesion.vencer();
         void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
+      }
+      if (e.status === 403 && e.error?.codigo === 'CLAVE_VENCIDA') {
+        sesion.exigirCambioDeClave();
+        void router.navigate(['/cambiar-clave']);
       }
       return throwError(() => e);
     }),

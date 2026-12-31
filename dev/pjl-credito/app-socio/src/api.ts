@@ -51,7 +51,10 @@ export function guardarSesion(
   escribir({ token, usuario, expira: Date.now() + dura, dura, debeCambiarClave });
 }
 
-export function exigirCambioDeClave(): void {
+/** Aviso a la navegación (ver GuardiaSesion) de que el servidor exige cambiar la clave. */
+export const CLAVE_VENCIDA = 'pjl:clave-vencida';
+
+function exigirCambioDeClave(): void {
   const s = leerSesion();
   if (s) escribir({ ...s, debeCambiarClave: true });
 }
@@ -162,6 +165,11 @@ export async function api<T>(
       cerrarSesion();
       window.location.assign('/ingreso?vencida=1');
     }
+    // Venció con la sesión abierta o tras ingresar con huella: solo queda cambiarla
+    if (r.status === 403 && detalle?.codigo === 'CLAVE_VENCIDA' && !sesion?.debeCambiarClave) {
+      exigirCambioDeClave();
+      window.dispatchEvent(new Event(CLAVE_VENCIDA));
+    }
     throw new ErrorApi(
       detalle?.detail ?? `El servidor respondió ${r.status}.`,
       r.status,
@@ -181,7 +189,11 @@ export interface Cuenta {
   tipo: string;
   nombre: string;
   saldo: number;
+  estado?: string;
 }
+/** Cuenta de la que se puede pagar: el servidor aplica la misma regla. */
+export const esAhorroActivo = (c: Cuenta) =>
+  c.tipo === 'AHORRO_VISTA' && (c.estado ?? 'ACTIVA') === 'ACTIVA';
 export interface Credito {
   idCredito: number;
   numeroOperacion: string;

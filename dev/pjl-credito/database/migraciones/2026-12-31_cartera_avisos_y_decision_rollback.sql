@@ -1,7 +1,8 @@
 -- =====================================================================
 --  Reversión de 2026-12-31_cartera_avisos_y_decision.sql. No borra datos: se detiene (ORA-20922) si hay avisos, mora por tramos,
---  revisiones de Cumplimiento, consultas sin datos o valores de los parámetros nuevos. Antes despliegue el core-api anterior.
---  Idempotente. Después: 03_pkg_credito.sql y 04_vistas.sql de la versión anterior.
+--  revisiones de Cumplimiento, consultas sin datos o valores de los parámetros nuevos. Orden: 1) core-api
+--  anterior, 2) 03_pkg_credito.sql y 04_vistas.sql de la versión anterior, 3) este archivo. Así ningún objeto queda inválido
+--  mientras se atienden peticiones. Idempotente.
 -- =====================================================================
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 DECLARE

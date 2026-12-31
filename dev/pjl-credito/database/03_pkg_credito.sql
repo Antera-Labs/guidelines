@@ -575,16 +575,17 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
 
       v_mora := mora_pendiente(c.capital - c.capital_pagado, v_cr.tasa_nominal, c.fecha_vencimiento, c.mora_generada,
                                c.mora_pagada, c.mora_hasta, v_dia);
-      -- En una cuota vencida se fija lo devengado hasta hoy antes de abonar: desde aquí corre sobre el capital que quede
-      IF c.fecha_vencimiento < v_dia THEN
+      v_a_mora := LEAST(v_resto, v_mora);                         v_resto := v_resto - v_a_mora;
+      v_a_int  := LEAST(v_resto, c.interes - c.interes_pagado);   v_resto := v_resto - v_a_int;
+      v_a_cap  := LEAST(v_resto, c.capital - c.capital_pagado);   v_resto := v_resto - v_a_cap;
+      -- Si baja el capital de una cuota vencida se fija lo devengado hasta hoy: desde aquí corre sobre el que quede. Sin
+      -- abono a capital no se fija nada, para no redondear la mora de cada día por separado.
+      IF c.fecha_vencimiento < v_dia AND v_a_cap > 0 THEN
         UPDATE tb_cuota
            SET mora_generada = c.mora_pagada + v_mora,
                mora_hasta = GREATEST(NVL(mora_hasta, v_dia), v_dia)
          WHERE id_cuota = c.id_cuota;
       END IF;
-      v_a_mora := LEAST(v_resto, v_mora);                         v_resto := v_resto - v_a_mora;
-      v_a_int  := LEAST(v_resto, c.interes - c.interes_pagado);   v_resto := v_resto - v_a_int;
-      v_a_cap  := LEAST(v_resto, c.capital - c.capital_pagado);   v_resto := v_resto - v_a_cap;
 
       UPDATE tb_cuota
          SET mora_pagada    = mora_pagada + v_a_mora,

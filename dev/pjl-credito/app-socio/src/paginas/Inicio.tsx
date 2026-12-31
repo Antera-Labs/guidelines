@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useState } from 'react';
+import { Link } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
@@ -12,8 +12,8 @@ import {
 } from 'lucide-react';
 import {
   api,
-  exigirCambioDeClave,
   mensaje,
+  esAhorroActivo,
   type AvisoSocio,
   type Credito,
   type Inicio as DatosInicio,
@@ -30,27 +30,19 @@ export function Inicio() {
     queryFn: () => api<DatosInicio>('/movil/inicio'),
   });
   const cliente = useQueryClient();
-  const navegar = useNavigate();
   const yo = useQuery({ queryKey: ['yo'], queryFn: () => api<SesionYo>('/auth/yo') });
   const avisos = useQuery({
     queryKey: ['avisos'],
     queryFn: () => api<AvisoSocio[]>('/movil/avisos'),
   });
   const sinLeer = avisos.data?.filter?.((a) => !a.leido).length ?? 0;
-  const vence = yo.data?.claveVence;
-  // Vale también para una clave que venció con la sesión abierta o tras ingresar con huella
-  useEffect(() => {
-    if (!vence || new Date(vence) > new Date()) return;
-    exigirCambioDeClave();
-    void navegar('/clave', { replace: true });
-  }, [vence, navegar]);
   const [pagando, setPagando] = useState<Credito | null>(null);
   const d = consulta.data;
   const activa = d?.solicitudes[0];
   const proximo = d?.creditos
     .filter((c) => c.proximoVencimiento)
     .sort((a, b) => (a.proximoVencimiento! < b.proximoVencimiento! ? -1 : 1))[0];
-  const ahorro = d?.cuentas.find((c) => c.tipo === 'AHORRO_VISTA');
+  const ahorro = d?.cuentas.find(esAhorroActivo);
 
   return (
     <div className="pagina-inicio">

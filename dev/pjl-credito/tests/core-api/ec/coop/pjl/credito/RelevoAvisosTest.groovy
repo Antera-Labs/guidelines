@@ -44,6 +44,7 @@ class RelevoAvisosTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             Map a = avisos.find { it.idAviso == p.id }
+            if (sql.contains("AND estado_correo = 'PENDIENTE'") && a.estado != 'PENDIENTE') return 0
             a.estado = p.e; a.intentos = p.i; a.espera = p.s
             1
         }
@@ -51,10 +52,12 @@ class RelevoAvisosTest {
 
     final BdFalsa bd = new BdFalsa()
     final Tx tx = new Tx()
+    Closure alEnviar
     final BloqueoAccesoTest.CorreoFalso smtp = new BloqueoAccesoTest.CorreoFalso() {
         @Override
         void send(jakarta.mail.internet.MimeMessage m) {
             assertFalse(tx.abierta, 'se envía sin transacción abierta')
+            alEnviar?.call()
             super.send(m)
         }
     }
@@ -83,6 +86,14 @@ class RelevoAvisosTest {
         ['31/12/2026', '09:05', 'Pago', 'APP-9', '$1,234.50', 'Rechazado'].each { assertTrue(texto.contains(it), "${it}: ${texto}") }
         ['2201000001', 'http', 'eva@'].each { assertFalse(texto.contains(it), it) }
         assertEquals(0, relevo().relevar(10), 'no se envía dos veces')
+    }
+
+    @Test
+    void unEnvioLentoNoDeshaceLoQueOtraReplicaYaEntrego() {
+        Map a = aviso()
+        alEnviar = { a.estado = 'ENVIADO'; smtp.caido = true }
+        relevo(1).relevar(10)
+        assertEquals('ENVIADO', a.estado)
     }
 
     @Test

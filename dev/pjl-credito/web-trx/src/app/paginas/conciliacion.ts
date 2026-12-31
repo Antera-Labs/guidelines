@@ -160,7 +160,7 @@ const CARGANDO: Lista = { filas: null, error: null };
                     id="motivo-reenvio"
                     class="entrada"
                     name="motivo"
-                    maxlength="400"
+                    maxlength="300"
                     [(ngModel)]="motivo"
                   />
                 </div>
@@ -212,6 +212,7 @@ export class Conciliacion implements OnInit {
   }
 
   protected cargarMensajes() {
+    this.elegido.set(null); // la lista cambia: el elegido puede ya no estar
     return this.leer(this.mensajes, () =>
       this.api.get<Mapa[]>('/mensajes-salida', { estado: 'FALLIDO' }),
     );

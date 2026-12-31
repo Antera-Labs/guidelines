@@ -117,7 +117,6 @@ describe('cambio de clave', () => {
   it('una clave que venció con la sesión abierta también lleva a cambiarla', async () => {
     const app = await App.abrir('/', {
       ...BASE,
-      'GET /auth/yo': { ...YO, claveVence: '2020-01-01T00:00:00' },
       'GET /movil/inicio': fallo(403, 'Tu clave venció.', 'CLAVE_VENCIDA'),
     });
     await app.ver('Tu clave venció');
@@ -126,6 +125,36 @@ describe('cambio de clave', () => {
 });
 
 describe('pago con mora', () => {
+  it('con el saldo justo se puede pagar, y una cuota parcial con mora cuenta como vencida', async () => {
+    const app = await App.abrir('/creditos/5', {
+      ...BASE,
+      'GET /movil/inicio': {
+        ...INICIO,
+        cuentas: [
+          { numero: '1', tipo: 'AHORRO_VISTA', nombre: 'Cerrada', saldo: 0, estado: 'CERRADA' },
+          { numero: '2', tipo: 'AHORRO_VISTA', nombre: 'Ahorro', saldo: 200.3, estado: 'ACTIVA' },
+        ],
+      },
+      'GET /movil/creditos/5': {
+        idCredito: 5,
+        numeroOperacion: 'OP-5',
+        producto: 'Consumo',
+        plazoMeses: 12,
+        cuotasPagadas: 0,
+        estado: 'VIGENTE',
+        pagos: [],
+        tabla: [
+          { idCuota: 1, numero: 1, estado: 'VENCIDA', pendiente: 100.1, moraPendiente: 0.1 },
+          { idCuota: 2, numero: 2, estado: 'PARCIAL', pendiente: 100.2, moraPendiente: 0.2 },
+          { idCuota: 3, numero: 3, estado: 'PENDIENTE', pendiente: 100, moraPendiente: 0 },
+        ],
+      },
+    });
+    await app.pulsar('Pagar cuota');
+    await app.ver('Pagar $200.30');
+    expect(document.body.textContent).not.toContain('no alcanza');
+  });
+
   it('suma la mora al pago sugerido y la muestra aparte', async () => {
     const app = await App.abrir('/creditos/5', {
       ...BASE,

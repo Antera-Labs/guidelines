@@ -9,7 +9,7 @@ const MSG = 'GET /mensajes-salida';
 const REENVIO = 'POST /mensajes-salida/4/reenvio';
 const operacion = {
   idOperacion: 1,
-  tipo: 'DESEMBOLSO',
+  tipo: 'ACREDITACION',
   idSolicitud: 9,
   idCredito: null,
   cuenta: '4321',

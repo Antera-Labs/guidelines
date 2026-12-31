@@ -12,7 +12,8 @@ export function CambiarClave() {
   const [nueva, setNueva] = useState('');
   const [repetida, setRepetida] = useState('');
   const [falta, setFalta] = useState<string | null>(null);
-  const vencida = !!leerSesion()?.debeCambiarClave;
+  const [sesion] = useState(leerSesion);
+  const vencida = !!sesion?.debeCambiarClave;
   const cambio = useMutation({
     mutationFn: () =>
       api<{ token: string; expiraEn: number }>('/auth/clave', {
@@ -20,7 +21,7 @@ export function CambiarClave() {
       }),
     onSuccess: (r) => {
       // El servidor cierra las demás sesiones y entrega el token con el que sigue esta
-      guardarSesion(r.token, leerSesion()!.usuario, r.expiraEn);
+      if (sesion) guardarSesion(r.token, sesion.usuario, r.expiraEn);
       cliente.clear();
       aviso('Cambiaste tu clave.');
       void navegar('/', { replace: true });

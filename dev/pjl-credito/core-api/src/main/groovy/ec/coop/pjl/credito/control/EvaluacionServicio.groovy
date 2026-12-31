@@ -556,24 +556,24 @@ class EvaluacionServicio {
         BigDecimal parametro = parametros?.valor(ParametroServicio.VIGENCIA_CONSULTAS, null)
         int dias = parametro != null && parametro > 0.0G ? parametro.intValue() : vigenciaConsultasDias
         LocalDateTime limite = LocalDateTime.now().minusDays(dias)
-        !consultas || consultas.any { it.fechaConsulta == null || (it.fechaConsulta as LocalDateTime).isBefore(limite) }
+        !consultas*.fuente.containsAll(['BURO_CREDITO', 'CENTRAL_RIESGOS_SEPS']) || consultas.any { it.fechaConsulta == null || (it.fechaConsulta as LocalDateTime).isBefore(limite) }
     }
 
     /**
      * Antes de definir condiciones, aceptar o desembolsar: la oferta pasa los filtros excluyentes con la información actual y
-     * el dictamen de la solicitud no empeoró. Quien llama ya bloqueó la solicitud.
+     * el dictamen de la matriz sobre ella no empeoró. Quien llama ya bloqueó la solicitud.
      */
     void exigirSinImpedimentos(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
         validarCapacidadAlAceptar(id, s, condicion, excluirCredito, decision?.instancia == 'COMITE')
-        String actual = dictamenActual(id, s, excluirCredito)
+        String actual = dictamenActual(id, s, condicion, excluirCredito)
         if (actual == 'RECHAZADO') throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
         if (actual == 'SUJETO_VERIFICACION' && !cubiertoPorComite(id, decision)) {
             throw ErrorNegocio.conflicto('Con la información actual el caso requiere verificación: derívalo al comité.')
         }
     }
 
-    boolean requiereVerificacion(Long id, Map s, Long excluirCredito, Map decision) {
-        !cubiertoPorComite(id, decision) && dictamenActual(id, s, excluirCredito) == 'SUJETO_VERIFICACION'
+    boolean requiereVerificacion(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
+        !cubiertoPorComite(id, decision) && dictamenActual(id, s, condicion, excluirCredito) == 'SUJETO_VERIFICACION'
     }
 
     /** El fallo del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
@@ -586,11 +586,12 @@ class EvaluacionServicio {
     }
 
     /**
-     * El dictamen que daría hoy la matriz sobre lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
+     * El dictamen que daría hoy la matriz sobre la oferta, que puede ser menor que lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
      * que solo cambian los datos.
      */
-    private String dictamenActual(Long id, Map s, Long excluirCredito) {
-        Map datos = armarEntrada(id, s, socios.porId(s.idSocio as Long), excluirCredito)
+    private String dictamenActual(Long id, Map s, Map condicion, Long excluirCredito) {
+        Map oferta = s + [montoSolicitado: condicion.montoAprobado, plazoMeses: condicion.plazoMeses]
+        Map datos = armarEntrada(id, oferta, socios.porId(s.idSocio as Long), excluirCredito)
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
         Map producto = datos.producto as Map
         Map ev

@@ -135,6 +135,8 @@ class DecisionVigenteTest {
             if (sql.contains("estado = 'BLOQUEADA'")) solicitud = solicitud + [estado: 'BLOQUEADA']
             if (sql.contains("estado = 'RECHAZADA'")) solicitud = solicitud + [estado: 'RECHAZADA']
             if (sql.contains("estado = 'EN_COMITE'")) solicitud = solicitud + [estado: 'EN_COMITE']
+            if (sql.contains("contrato_firmado = 'N'")) condicion = condicion + [contratoFirmado: false, pagareFirmado: false]
+            if (sql.contains("tipo IN ('CONTRATO','PAGARE')")) documentos = documentos.collect { it + (it.tipo in ['CONTRATO', 'PAGARE'] ? [estado: 'RECHAZADO'] : [:]) }
             if (sql.contains("aceptada_socio = 'N'")) condicion = condicion + [aceptadaSocio: false]
             1
         }
@@ -221,7 +223,11 @@ class DecisionVigenteTest {
                 { it.run() } as java.util.concurrent.Executor)
         servicio.desembolsos = new DesembolsoServicio(bd, repo, socios, evaluaciones, core, null) {
             @Override
-            Map desembolsar(Long id) { desembolsados << id; [idCredito: 1L] }
+            Map desembolsar(Long id, Closure comprobar) {
+                if (bd.solicitud.estado == 'APROBADA') comprobar(bd.solicitud)
+                desembolsados << id
+                [idCredito: 1L]
+            }
         }
         autenticar('analista.uno', 'ANALISTA', 12L)
     }
@@ -414,11 +420,13 @@ class DecisionVigenteTest {
         autenticar('cumplimiento.uno', 'CUMPLIMIENTO', 14L)
         servicio.resolverCumplimiento(ID, [resultado: 'CONFIRMADA', motivo: 'Coincide con la persona listada'])
         assertFalse(bd.detalles.any { it.contains('persona listada') }, 'el historial lo lee todo el personal')
-        def expediente = [revisionListas: 'CONFIRMADA', motivoRevision: 'Coincide con la persona listada']
-        ['ASESOR', 'JEFE_AGENCIA', 'ADMIN', null].each { String rol ->
-            assertEquals([revisionListas: 'CONFIRMADA'], SolicitudServicio.conRevisionReservada(expediente, rol))
+        bd.kyc += [motivoRevision: 'Coincide con la persona listada']
+        ['ASESOR', 'JEFE_AGENCIA', 'ADMIN'].each { String rol ->
+            autenticar('otra.persona', rol, 20L)
+            assertNull(servicio.expedienteCompleto(ID).motivoRevision, rol)
         }
-        assertEquals(expediente, SolicitudServicio.conRevisionReservada(expediente, 'CUMPLIMIENTO'))
+        autenticar('cumplimiento.uno', 'CUMPLIMIENTO', 14L)
+        assertEquals('Coincide con la persona listada', servicio.expedienteCompleto(ID).motivoRevision)
     }
 
     @Test
@@ -492,6 +500,52 @@ class DecisionVigenteTest {
         assertFalse(bd.condicion.aceptadaSocio as boolean)
         assertTrue(bd.eventos.contains('Aceptación anterior anulada'))
         assertTrue(bd.auditorias.contains('ANULAR_ACEPTACION'))
+    }
+
+    @Test
+    void unCasoFirmadoSoloVuelveAlComiteSiLaInformacionActualImpideDesembolsar() {
+        bd.condicion += [aceptadaSocio: true, contratoFirmado: true, pagareFirmado: true]
+        bd.documentos += ['CONTRATO', 'PAGARE'].collect { [tipo: it, estado: 'VALIDADO'] }
+        assertEquals(409, estado { servicio.derivarComite(ID, [:]) })
+        bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
+        assertEquals(409, estado { servicio.desembolsar(ID) })
+        servicio.derivarComite(ID, [:])
+        assertEquals(['EN_COMITE', false, false], [bd.solicitud.estado, bd.condicion.contratoFirmado, bd.condicion.aceptadaSocio])
+        assertTrue(bd.documentos.findAll { it.tipo in ['CONTRATO', 'PAGARE'] }.every { it.estado == 'RECHAZADO' })
+        assertTrue(bd.auditorias.contains('ANULAR_FIRMAS'))
+    }
+
+    @Test
+    void noSeFirmaLoQueConLaInformacionActualNoSePodriaDesembolsar() {
+        autenticar('operaciones.uno', 'OPERACIONES', 15L)
+        bd.condicion += [aceptadaSocio: true]
+        bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
+        assertEquals(409, estado { servicio.formalizar(ID, [version: 1, contratoFirmado: true, pagareFirmado: true, firmasValidadas: true]) })
+        assertNull(bd.escrituras.find { (it[0] as String).contains('contrato_firmado = :c') })
+    }
+
+    @Test
+    void elDictamenSeMideSobreLaOfertaYNoSobreLoSolicitado() {
+        bd.solicitud += [montoSolicitado: 45000.0G, plazoMeses: 60]
+        bd.decision += [instancia: 'COMITE']
+        Map loSolicitado = bd.condicion + [montoAprobado: 45000.0G, plazoMeses: 60]
+        assertEquals(409, estado { evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, loSolicitado, null, bd.decision) })
+        evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, bd.decision)
+    }
+
+    @Test
+    void siFaltaUnaDeLasDosFuentesLasConsultasNoEstanVigentes() {
+        assertFalse(evaluaciones.consultasVencidas(ID))
+        bd.consultas = bd.consultas.findAll { it.fuente == 'BURO_CREDITO' }
+        assertTrue(evaluaciones.consultasVencidas(ID))
+    }
+
+    @Test
+    void unaFechaIlegibleDelRegistroCivilEsUnFalloDeIntegracion() {
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.2']
+        externos.rc += [fechaNacimiento: '10/05/1986']
+        autenticar('jefe.uno', 'JEFE_AGENCIA', 13L)
+        assertThrows(ErrorIntegracion) { servicio.corregirFechaNacimiento(ID, [motivo: 'Cédula revisada en ventanilla']) }
     }
 
     @Test

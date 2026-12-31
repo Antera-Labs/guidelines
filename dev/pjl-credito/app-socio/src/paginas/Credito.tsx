@@ -2,7 +2,15 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
-import { api, ErrorApi, mensaje, type Credito as TCredito, type Cuenta, type Inicio } from '../api';
+import {
+  api,
+  ErrorApi,
+  esAhorroActivo,
+  mensaje,
+  type Credito as TCredito,
+  type Cuenta,
+  type Inicio,
+} from '../api';
 import { ErrorCaja, Esqueleto, Hoja, useAviso } from '../componentes/Base';
 import { dinero, fecha, fechaHora, pct, ultimos4 } from '../formato';
 import { guardarPendiente, leerPendiente, olvidarPendiente } from '../pagoPendiente';
@@ -35,6 +43,8 @@ type Detalle = TCredito & {
   pagoPorConfirmar?: { monto: number; estado: string } | null;
 };
 
+const centavos = (v: number) => Math.round(v * 100) / 100;
+
 export function PagarCuota({
   credito,
   cuenta,
@@ -55,10 +65,15 @@ export function PagarCuota({
     enabled: abierta,
   });
   const cuota = detalle.data?.tabla.find((q) => q.estado !== 'PAGADA');
-  const vencidas = detalle.data?.tabla.filter((q) => q.estado === 'VENCIDA') ?? [];
-  const sugerido = vencidas.length
-    ? vencidas.reduce((a, q) => a + q.pendiente, 0)
-    : (cuota?.pendiente ?? credito.cuotaMensual);
+  const vencidas =
+    detalle.data?.tabla.filter(
+      (q) => q.estado === 'VENCIDA' || (q.estado !== 'PAGADA' && (q.moraPendiente ?? 0) > 0),
+    ) ?? [];
+  const sugerido = centavos(
+    vencidas.length
+      ? vencidas.reduce((a, q) => a + q.pendiente, 0)
+      : (cuota?.pendiente ?? credito.cuotaMensual),
+  );
   const mora = (vencidas.length ? vencidas : cuota ? [cuota] : []).reduce(
     (a, q) => a + (q.moraPendiente ?? 0),
     0,
@@ -71,7 +86,7 @@ export function PagarCuota({
       // El cobro abierto en el servidor manda. Puede ser de otra pestaña: se confirma sin guardarlo como propio
       const envio = abierto
         ? { clave: propio?.clave ?? crypto.randomUUID(), monto: abierto.monto }
-        : (propio ?? { clave: crypto.randomUUID(), monto: Math.round(sugerido * 100) / 100 });
+        : (propio ?? { clave: crypto.randomUUID(), monto: sugerido });
       if (!abierto) guardarPendiente(credito.idCredito, envio);
       return api<{ referencia: string; monto: number }>(
         `/movil/creditos/${credito.idCredito}/pagos`,
@@ -197,7 +212,7 @@ export function Credito() {
   const inicio = useQuery({ queryKey: ['inicio'], queryFn: () => api<Inicio>('/movil/inicio') });
   const [pagar, setPagar] = useState(false);
   const c = consulta.data;
-  const ahorro = inicio.data?.cuentas.find((x) => x.tipo === 'AHORRO_VISTA');
+  const ahorro = inicio.data?.cuentas.find(esAhorroActivo);
 
   return (
     <div className="pagina">

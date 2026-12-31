@@ -252,6 +252,12 @@ export class Expediente {
 
   private activo = true;
 
+  /** El contrato o el pagaré que falta; si no, el primer tipo que admite el estado de la solicitud. */
+  private siguienteTipo(): string {
+    const admite = this.docs().map((d) => d.tipo as string);
+    return this.faltanFirmados().find((t) => admite.includes(t)) ?? admite[0];
+  }
+
   constructor() {
     inject(DestroyRef).onDestroy(() => (this.activo = false));
     effect(() => {
@@ -691,7 +697,7 @@ export class Expediente {
         this.archivo = null;
         this.garantiaDoc = { codigo: '', valor: null };
         form.reset();
-        this.tipoDoc = 'CEDULA'; // reset() lo deja en null, y la lista muestra la primera opción
+        this.tipoDoc = this.siguienteTipo(); // reset() lo deja en null
       },
       'Documento guardado en el expediente digital.',
     );
@@ -722,6 +728,9 @@ export class Expediente {
 
   /** Abre una pestaña (o «Siguiente paso»); en pantallas pequeñas también cambia la sección visible. */
   protected verVista(v: string): void {
+    if (v === 'documentos' && !this.docs().some((d) => d.tipo === this.tipoDoc)) {
+      this.tipoDoc = this.siguienteTipo();
+    }
     if (v === 'paso') {
       this.enPaso.set(true);
       return;

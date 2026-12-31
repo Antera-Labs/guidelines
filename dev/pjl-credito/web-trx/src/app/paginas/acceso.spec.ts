@@ -266,7 +266,7 @@ describe('cambio de clave', () => {
     await p.pulsar('Guardar nueva clave');
     expect(p.texto).toContain('La clave actual no es correcta.');
 
-    p.respuestas[POST] = {};
+    p.respuestas[POST] = { token: 'nuevo', expiraEn: 900 };
     await p.pulsar('Guardar nueva clave');
     expect(p.enviada(POST).cuerpo).toEqual({
       claveActual: 'secreta',
@@ -276,6 +276,17 @@ describe('cambio de clave', () => {
     expect(p.texto).toContain('Tu clave se cambió');
     expect(sessionStorage.getItem('pjl.web.sesion')).toBeNull();
     expect(p.veces('POST /auth/salir')).toBe(1);
+    expect(p.enviada('POST /auth/salir').autorizacion).toBe('Bearer nuevo');
+  });
+
+  it('una clave que vence con la sesión abierta lleva a cambiarla', async () => {
+    const p = await Pantalla.abrir('/panel', 'ASESOR', {
+      'GET /panel': fallo(403, 'Tu clave venció.', 'CLAVE_VENCIDA'),
+    });
+    await p.reposo(50);
+    expect(p.url).toBe('/cambiar-clave');
+    await p.ir('/panel');
+    expect(p.url).toBe('/cambiar-clave');
   });
 
   it('se puede cambiar por voluntad propia desde el menú', async () => {

@@ -90,6 +90,16 @@ BEGIN
   SELECT dias_mora, estado, categoria_riesgo INTO v_dias, v_estado, v_cat FROM tb_credito WHERE id_credito = v_cred;
   exige(n = 0 AND v_dias = 0 AND v_estado = 'VIGENTE' AND v_cat = 'A', 'pagar lo sugerido deja el crédito sin cuotas vencidas y al día');
 
+  -- ---------------------------------------------------------------- abonos diarios de un centavo no alteran la mora
+  preparar(v_judicial);
+  SELECT tasa_nominal INTO v_tasa FROM tb_credito WHERE id_credito = v_judicial;
+  leer_cuota(v_judicial);
+  FOR d IN REVERSE 1 .. 20 LOOP
+    pkg_credito.registrar_pago(v_judicial, 0.01, 'VENTANILLA', 'MORA-C' || d, 'prueba', v_pago, CAST(v_hoy - d AS TIMESTAMP));
+  END LOOP;
+  EXECUTE IMMEDIATE 'SELECT mora_pendiente FROM v_tabla_amortizacion WHERE id_credito = :1 AND numero = 1' INTO v_mora USING v_judicial;
+  exige(v_mora = interes_mora(v_cuota.capital, 40) - 0.20, 'abonar centavos a diario no detiene ni infla la mora');
+
   -- ---------------------------------------------------------------- cobranza judicial se conserva
   preparar(v_judicial);
   UPDATE tb_credito SET estado = 'JUDICIAL' WHERE id_credito = v_judicial;

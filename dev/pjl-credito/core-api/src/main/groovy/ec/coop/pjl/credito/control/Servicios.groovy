@@ -139,8 +139,8 @@ class CarteraServicio {
 
     private String cuentaAhorros(Long idSocio) {
         Map ficha = core.socio(socios.porId(idSocio).cedula as String)
-        String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' }?.numero
-        if (!cuenta) throw ErrorNegocio.regla('No encontramos tu cuenta de ahorros.')
+        String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' && it.estado == 'ACTIVA' }?.numero
+        if (!cuenta) throw ErrorNegocio.regla('No encontramos una cuenta de ahorros activa.')
         cuenta
     }
 
@@ -468,15 +468,15 @@ class AutenticacionServicio {
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(claveNueva, u.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la actual.')
         int cambiadas = bd.ejecutar('''UPDATE tb_usuario SET clave_hash = :h, clave_cambiada = LOCALTIMESTAMP, version_sesion = version_sesion + 1
-                                        WHERE id_usuario = :id AND clave_hash = :anterior''',
-                [h: encoder.encode(claveNueva), id: id, anterior: u.claveHash])
-        if (cambiadas != 1) throw ErrorNegocio.conflicto('Tu clave cambió mientras tanto. Ingresa de nuevo.')
+                                        WHERE id_usuario = :id AND clave_hash = :anterior AND version_sesion = :v''',
+                [h: encoder.encode(claveNueva), id: id, anterior: u.claveHash, v: (u.versionSesion ?: 0L) as Long])
+        if (cambiadas != 1) throw ErrorNegocio.conflicto('Tu clave o tu sesión cambiaron mientras tanto. Ingresa de nuevo.')
         // Igual que al recuperarla: no quedan enlaces pendientes ni huellas enroladas con la clave anterior
         bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: id])
         bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
                         WHERE id_socio = (SELECT id_socio FROM tb_usuario WHERE id_usuario = :id) AND activa = 'S' ''', [id: id])
         bd.auditar(u.usuario as String, 'CAMBIAR_CLAVE', 'USUARIO', id, null, ip)
-        if (u.idSocio) {
+        if (u.rol == 'SOCIO' && u.idSocio) {
             new AvisoServicio(bd).registrar(u.idSocio as Long, AvisoServicio.CLAVE, AvisoServicio.REALIZADO, "CLV-${UUID.randomUUID()}".toString())
         } else {
             avisos.avisarCambioDeClave(u.nombreCompleto as String, u.correo as String)

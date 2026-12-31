@@ -166,7 +166,7 @@ class RelevoBandejaSalida {
                 publicador.publicar(m.carga as Map)
                 tx.execute {
                     bd.ejecutar('''UPDATE int_mensaje_salida SET estado = 'PUBLICADO', intentos = :i, publicado = SYS_EXTRACT_UTC(SYSTIMESTAMP),
-                                          ultimo_error = NULL WHERE id_mensaje = :id''', [i: intentos, id: m.idMensaje])
+                                          ultimo_error = NULL WHERE id_mensaje = :id AND estado = 'PENDIENTE' ''', [i: intentos, id: m.idMensaje])
                 }
                 publicados++
             } catch (ErrorIntegracion | RuntimeException e) {
@@ -199,10 +199,12 @@ class RelevoBandejaSalida {
         } as Map
     }
 
+    /** Solo si sigue pendiente: un envío lento no deshace lo que otra réplica ya entregó. */
     private void anotar(Map m, String estado, int intentos, long espera, Throwable error) {
         tx.execute {
             bd.ejecutar('''UPDATE int_mensaje_salida SET estado = :e, intentos = :i, ultimo_error = :err,
-                                  proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND') WHERE id_mensaje = :id''',
+                                  proximo_intento = SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(:s, 'SECOND')
+                            WHERE id_mensaje = :id AND estado = 'PENDIENTE' ''',
                     [e: estado, i: intentos, err: AuditoriaIntegracion.enmascarar(error.message)?.take(400), s: espera, id: m.idMensaje])
         }
     }

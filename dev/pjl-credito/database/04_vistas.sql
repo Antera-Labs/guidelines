@@ -79,8 +79,8 @@ SELECT b.*,
        k.cedula_verificada, k.datos_validados, k.codigo_dactilar_validado, k.metodo_biometrico_dispositivo,
        k.nombre_registro_civil, k.lista_uafe, k.lista_ofac, k.lista_onu,
        k.resultado AS kyc_resultado, k.fecha AS kyc_fecha,
-       -- Resolución de Cumplimiento sobre una coincidencia en listas
-       k.revision_listas, k.motivo_revision,
+       -- Resolución de Cumplimiento sobre una coincidencia en listas; el motivo es reservado y no sale de la tabla
+       k.revision_listas,
        -- Datos internos (core)
        di.antiguedad_meses, di.saldo_ahorros, di.saldo_certificados, di.saldo_plazo_fijo, di.creditos_anteriores,
        di.creditos_cancelados, di.max_dias_mora_historico, di.comportamiento,

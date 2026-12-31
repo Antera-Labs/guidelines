@@ -89,60 +89,59 @@
             </p>
           </div>
           @if (sesion.es('CUMPLIMIENTO')) {
-            @if (e['revisionListas'] === 'CONFIRMADA') {
-              <p class="suave">Coincidencia confirmada: la solicitud permanece bloqueada.</p>
-            } @else {
-              <div class="sig-form formulario">
-                <div class="campo c12">
-                  <label for="motivoCumplimiento">Motivo de la resolución</label>
-                  <textarea
-                    id="motivoCumplimiento"
-                    class="entrada"
-                    name="motivoCumplimiento"
-                    rows="2"
-                    maxlength="400"
-                    [(ngModel)]="motivoCumplimiento"
-                  ></textarea>
-                </div>
-                <div class="c12 acciones">
-                  @if (porConfirmar(); as r) {
-                    <p role="alert">
-                      {{
-                        r === 'DESCARTADA'
-                          ? 'Vas a descartar la coincidencia: la solicitud podrá continuar.'
-                          : 'Vas a confirmar la coincidencia: la solicitud no podrá continuar.'
-                      }}
-                    </p>
-                    <button
-                      class="btn"
-                      [class.btn-primario]="r === 'DESCARTADA'"
-                      [class.btn-peligro]="r === 'CONFIRMADA'"
-                      type="button"
-                      (click)="resolverCoincidencia()"
-                      [disabled]="!!trabajando()"
-                    >
-                      {{ r === 'DESCARTADA' ? 'Sí, descartar' : 'Sí, confirmar' }}
-                    </button>
-                    <button class="btn btn-fantasma" type="button" (click)="porConfirmar.set(null)">
-                      Cancelar
-                    </button>
-                  } @else {
-                    <button class="btn" type="button" (click)="pedirConfirmacion('DESCARTADA')">
-                      Descartar coincidencia
-                    </button>
-                    <button class="btn" type="button" (click)="pedirConfirmacion('CONFIRMADA')">
-                      Confirmar coincidencia
-                    </button>
-                  }
-                </div>
+            <div class="sig-form formulario">
+              <div class="campo c12">
+                <label for="motivoCumplimiento">Motivo de la resolución</label>
+                <textarea
+                  id="motivoCumplimiento"
+                  class="entrada"
+                  name="motivoCumplimiento"
+                  rows="2"
+                  maxlength="400"
+                  [(ngModel)]="motivoCumplimiento"
+                ></textarea>
               </div>
-            }
+              <div class="c12 acciones">
+                @if (porConfirmar(); as r) {
+                  <p role="alert">
+                    {{
+                      r === 'DESCARTADA'
+                        ? 'Vas a descartar la coincidencia: la solicitud podrá continuar.'
+                        : 'Vas a confirmar la coincidencia: la solicitud no podrá continuar.'
+                    }}
+                  </p>
+                  <button
+                    class="btn"
+                    [class.btn-primario]="r === 'DESCARTADA'"
+                    [class.btn-peligro]="r === 'CONFIRMADA'"
+                    type="button"
+                    (click)="resolverCoincidencia()"
+                    [disabled]="!!trabajando()"
+                  >
+                    {{ r === 'DESCARTADA' ? 'Sí, descartar' : 'Sí, confirmar' }}
+                  </button>
+                  <button class="btn btn-fantasma" type="button" (click)="porConfirmar.set(null)">
+                    Cancelar
+                  </button>
+                } @else {
+                  <button class="btn" type="button" (click)="pedirConfirmacion('DESCARTADA')">
+                    Descartar coincidencia
+                  </button>
+                  <button class="btn" type="button" (click)="pedirConfirmacion('CONFIRMADA')">
+                    Confirmar coincidencia
+                  </button>
+                }
+              </div>
+            </div>
           }
         }
         @case ('RECHAZADA') {
           <div class="sig-texto">
             <h2 id="sig-titulo">Solicitud cerrada sin aprobación</h2>
             <p>{{ ultimaDecision()?.['motivo'] ?? 'La solicitud no superó la validación.' }}</p>
+            @if (sesion.es('CUMPLIMIENTO') && e['revisionListas'] === 'CONFIRMADA') {
+              <p>Coincidencia confirmada por Cumplimiento: {{ e['motivoRevision'] }}</p>
+            }
           </div>
         }
         @case ('ACREDITANDO') {
@@ -671,6 +670,20 @@
             } @else {
               <p class="suave">Operaciones ejecuta el desembolso.</p>
             }
+            @if (sesion.puede('ANALISTA', 'RIESGO')) {
+              <p class="suave">
+                Si la información actual del socio impide desembolsar, deriva el caso: se anulan las
+                firmas y resuelve el comité.
+              </p>
+              <button
+                class="btn"
+                type="button"
+                (click)="derivarComite()"
+                [disabled]="!!trabajando()"
+              >
+                <pjl-icono nombre="comite" /> Derivar al comité (caso firmado)
+              </button>
+            }
           }
         }
         @case ('DESISTIDA') {
@@ -691,7 +704,7 @@
             @if (
               sesion.es('JEFE_AGENCIA') &&
               e['kycResultado'] === 'OBSERVADO' &&
-              e['datosValidados'] === false
+              e['fechaNacimientoDifiere']
             ) {
               <div class="sig-form formulario">
                 <div class="campo c12">
@@ -1699,7 +1712,7 @@
                           }}
                         </td>
                         @if (x['informado'] === false || x['informado'] === 'N') {
-                          <td colspan="6">La central no entregó datos</td>
+                          <td colspan="6">La fuente no entregó datos</td>
                         } @else {
                           <td class="num">{{ x['scoreBuro'] ?? '—' }}</td>
                           <td class="num">{{ x['operacionesActivas'] }}</td>
@@ -1735,8 +1748,7 @@
             ) {
               @if (e['estado'] === 'APROBADA' && !tieneDoc('PAGARE')) {
                 <p class="suave">
-                  Sube el pagaré firmado antes del desembolso: después el expediente ya no admite
-                  documentos.
+                  Sube el contrato y el pagaré firmados: sin ellos no se puede desembolsar.
                 </p>
               }
               <form #f class="subida" (ngSubmit)="subir(f)">

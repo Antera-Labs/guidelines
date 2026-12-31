@@ -505,9 +505,10 @@ export class Credito {
     try {
       const c = await this.api.get<Mapa>(`/cartera/${id}`);
       this.c.set(c);
-      // Se sugiere todo lo vencido (`pendiente` incluye la mora); al día, la próxima cuota
+      // Se sugiere todo lo vencido (`pendiente` incluye la mora); al día, la próxima cuota. Con mora ya venció, aunque el
+      // proceso diario todavía no la haya marcado
       const porPagar = (c['tabla'] as Mapa[]).filter((q) => q['estado'] !== 'PAGADA');
-      const vencidas = porPagar.filter((q) => q['estado'] === 'VENCIDA' || q['diasAtraso'] > 0);
+      const vencidas = porPagar.filter((q) => q['estado'] === 'VENCIDA' || q['moraPendiente'] > 0);
       const cuotas = vencidas.length ? vencidas : porPagar.slice(0, 1);
       this.montoPago = cuotas.length
         ? Math.round(cuotas.reduce((t, q) => t + Number(q['pendiente']), 0) * 100) / 100
