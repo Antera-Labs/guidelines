@@ -8,17 +8,21 @@
 #   TAG      versión a restaurar, p. ej. v1.2.0
 #   MOTIVO   texto libre para el mensaje del commit
 #   EXCLUIR  pathspecs de git que NO se restauran (separados por espacios). Por
-#            defecto el pipeline y la documentación (la raíz y la de cada
-#            producto): el rollback es del producto, no de las reglas que lo
-#            verifican ni de los entregables. Además, GITHUB_TOKEN no puede
-#            escribir en .github/workflows.
+#            defecto el pipeline, la documentación (la raíz y la de cada
+#            producto) y las migraciones: el rollback es del código, no de las
+#            reglas que lo verifican, de los entregables ni del historial de la
+#            base (cada migración conserva su reversión). Además, GITHUB_TOKEN
+#            no puede escribir en .github/workflows.
+#   GENERADOS  pathspecs que SÍ se restauran aunque estén excluidos: se generan
+#            desde el código y el CI exige que coincidan con él.
 # Salida ($GITHUB_OUTPUT): rama, titulo, hay_cambios=true|false
 set -euo pipefail
 
 TAG="${TAG:?Falta TAG}"
 MOTIVO="${MOTIVO:-sin motivo indicado}"
 # dev/*/docs/* es un pathspec de git (el * cruza carpetas), no un glob de bash.
-EXCLUIR="${EXCLUIR:-.github devops docs dev/*/docs/*}"
+EXCLUIR="${EXCLUIR:-.github devops docs dev/*/docs/* dev/*/database/migraciones/*}"
+GENERADOS="${GENERADOS:-dev/*/docs/openapi-v1.yaml docs/V9/diagramas/*.puml}"
 SALIDA="${GITHUB_OUTPUT:-/dev/stdout}"
 # Todo corre desde la raíz del repo: git restore usa rutas relativas y node
 # resuelve el require relativo (una ruta /c/… de Git Bash no la entiende).
@@ -47,6 +51,12 @@ rutas=(.)
 read -r -a excluidas <<<"$EXCLUIR"
 for ruta in "${excluidas[@]}"; do rutas+=(":(exclude)$ruta"); done
 git restore --source="$TAG" --staged --worktree -- "${rutas[@]}"
+read -r -a generados <<<"$GENERADOS"
+for ruta in "${generados[@]}"; do
+  # git restore falla si el pathspec no existe ni en main ni en el tag.
+  [[ -n "$(git ls-files --with-tree="$TAG" -- "$ruta")" ]] || continue
+  git restore --source="$TAG" --staged --worktree -- "$ruta"
+done
 
 if git diff --cached --quiet; then
   echo "::notice::main ya tiene el código de $TAG (fuera de: $EXCLUIR). No hay nada que revertir."

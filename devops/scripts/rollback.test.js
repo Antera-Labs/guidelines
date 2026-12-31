@@ -84,3 +84,20 @@ test('planRevert: rama y título que la política acepta como hotfix', () => {
   assert.equal(parseTitulo(plan.titulo).tipo, 'fix');
   assert.throws(() => planRevert('x'), /Versión inválida/);
 });
+
+test('validar: avisa de las migraciones que la versión elegida no tiene', async () => {
+  const dir = 'dev/p/database/migraciones';
+  const est = estado();
+  const archivo = (name) => ({ name, type: 'file' });
+  est.contenidos = {
+    'm9:dev': [{ name: 'p', path: 'dev/p', type: 'dir' }],
+    [`m9:${dir}`]: [archivo('a.sql'), archivo('b.sql'), archivo('b_rollback.sql')],
+    [`v1.1.0:${dir}`]: [archivo('a.sql')],
+  };
+  const { salida } = await correr(validar, { context: { ...contexto(), sha: 'm9' }, entrada: 'v1.1.0' }, est);
+  assert.equal(salida.outputs.tag, 'v1.1.0');
+  assert.match(salida.summary, /dev\/p\/database\/migraciones\/b\.sql/);
+  assert.match(salida.summary, /b_rollback\.sql/);
+  assert.doesNotMatch(salida.summary, /a\.sql/);
+  assert.equal(salida.advertencias.length, 1);
+});
