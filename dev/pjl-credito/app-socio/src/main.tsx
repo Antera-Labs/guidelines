@@ -14,6 +14,8 @@ import { Solicitar } from './paginas/Solicitar';
 import { Solicitud } from './paginas/Solicitud';
 import { Credito } from './paginas/Credito';
 import { Perfil, Simulador } from './paginas/Otras';
+import { Avisos } from './paginas/Avisos';
+import { CambiarClave } from './paginas/CambiarClave';
 
 const consultas = new QueryClient({
   defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } },
@@ -68,6 +70,22 @@ const rutas = createBrowserRouter([
             element: (
               <RequiereSesion>
                 <Credito />
+              </RequiereSesion>
+            ),
+          },
+          {
+            path: '/avisos',
+            element: (
+              <RequiereSesion>
+                <Avisos />
+              </RequiereSesion>
+            ),
+          },
+          {
+            path: '/clave',
+            element: (
+              <RequiereSesion>
+                <CambiarClave />
               </RequiereSesion>
             ),
           },

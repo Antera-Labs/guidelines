@@ -391,7 +391,7 @@ class BiometriaWebAuthnServicio {
         }
 
         String token = SesionServicio.emitir(jwt, u, minutosJwt, [amr: 'webauthn_biometric'] as Map<String, Object>)
-        bd.ejecutar('UPDATE tb_usuario SET ultimo_acceso = LOCALTIMESTAMP WHERE id_usuario = :id', [id: u.idUsuario])
+        SesionServicio.anotarIngreso(bd, u)
         bd.auditar(u.usuario as String, 'LOGIN_BIOMETRICO', 'USUARIO', u.idUsuario,
                 "Acceso WebAuthn (${cred.metodoBiometrico})", UsuarioActual.ip())
         [

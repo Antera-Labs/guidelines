@@ -95,9 +95,13 @@ class AuthController {
 
     @GetMapping('/yo')
     @PreAuthorize(Acceso.SESION)
-    Map yo() {
-        def j = UsuarioActual.jwt()
-        [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio')]
+    Map yo() { auth.yo(UsuarioActual.jwt()) }
+
+    /** Cambia la clave propia; las demás sesiones de la cuenta se cierran. */
+    @PostMapping('/clave')
+    @PreAuthorize(Acceso.SESION)
+    Map cambiarClave(@RequestBody Map cuerpo) {
+        auth.cambiarClave(UsuarioActual.jwt(), cuerpo.claveActual as String, cuerpo.claveNueva as String)
     }
 
     /** Cuentas de demostración (solo con el perfil simulador). */

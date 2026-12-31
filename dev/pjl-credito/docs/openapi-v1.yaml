@@ -121,7 +121,7 @@ paths:
     get:
       tags:
         - "Autenticación"
-      summary: "Datos de la sesión"
+      summary: "Datos de la sesión, con el ingreso anterior y la fecha en que vence la clave"
       description: "Roles: autenticado."
       responses:
         "200":
@@ -150,6 +150,55 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/clave":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Cambia la clave propia, cierra las demás sesiones y devuelve el token que sigue. Con la clave vencida, las demás rutas responden 403 CLAVE_VENCIDA"
+      description: "Roles: autenticado."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CambioClave"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "La cuenta la administra el proveedor de identidad"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados fallos desde la misma IP"
           content:
             "application/problem+json":
               schema:
@@ -2797,6 +2846,76 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/movil/avisos":
+    get:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio"
+      description: "Roles: SOCIO."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/avisos/leidos":
+    put:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Marca como leídos los avisos del socio"
+      description: "Roles: SOCIO."
+      responses:
+        "204":
+          description: "Correcto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/movil/consentimientos":
     get:
       tags:
@@ -2959,6 +3078,19 @@ components:
           enum:
             - "web"
             - "movil"
+    CambioClave:
+      type: "object"
+      required:
+        - "claveActual"
+        - "claveNueva"
+      properties:
+        claveActual:
+          type: "string"
+          format: "password"
+        claveNueva:
+          type: "string"
+          format: "password"
+          minLength: 10
     Solicitud:
       type: "object"
       required:

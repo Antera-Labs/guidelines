@@ -176,8 +176,16 @@ abstract class ClienteHttp {
                 }.build()
         this.sistema = sistema
         this.politica = politica
-        this.interruptor = new Interruptor(politica.fallasApertura, politica.aperturaMs)
+        this.interruptor = nuevoInterruptor()
     }
+
+    protected Interruptor nuevoInterruptor() { new Interruptor(politica.fallasApertura, politica.aperturaMs) }
+
+    /** Interruptor de una llamada. Un cliente que atiende servicios independientes da uno a cada uno. */
+    Interruptor interruptorDe(String ruta) { interruptor }
+
+    /** Los interruptores del cliente, por el nombre con que se miden. */
+    protected Map<String, Interruptor> interruptores() { [(sistema): interruptor] }
 
     @Autowired(required = false)
     void setAuditoria(AuditoriaIntegracion auditoria) { this.auditoria = auditoria }
@@ -188,8 +196,10 @@ abstract class ClienteHttp {
     @Autowired(required = false)
     void setRegistro(MeterRegistry registro) {
         this.registro = registro
-        registro.gauge('pjl_integracion_interruptor_abierto', [io.micrometer.core.instrument.Tag.of('sistema', sistema)],
-                interruptor) { Interruptor i -> i.getEstado() == Interruptor.Estado.CERRADO ? 0d : 1d }
+        interruptores().each { String nombre, Interruptor circuito ->
+            registro.gauge('pjl_integracion_interruptor_abierto', [io.micrometer.core.instrument.Tag.of('sistema', nombre)],
+                    circuito) { Interruptor i -> i.getEstado() == Interruptor.Estado.CERRADO ? 0d : 1d }
+        }
     }
 
     private void medir(long inicio, String resultado) {
@@ -292,7 +302,8 @@ abstract class ClienteHttp {
     protected <T> T llamar(String ruta, Closure<T> accion) { llamar(ruta, null, accion) }
 
     protected <T> T llamar(String ruta, Object[] vars, Closure<T> accion) {
-        if (!interruptor.permite()) {
+        Interruptor circuito = interruptorDe(ruta)
+        if (!circuito.permite()) {
             medir(System.nanoTime(), 'circuito_abierto')
             throw new ErrorNoEnviado(sistema, "Interruptor abierto: ${sistema} falló repetidamente; se reintentará en ${politica.aperturaMs} ms.")
         }
@@ -301,7 +312,7 @@ abstract class ClienteHttp {
         try {
             T r = accion.call()
             anotada = true
-            interruptor.exito()
+            circuito.exito()
             medir(inicio, 'ok')
             return r
         } catch (HttpClientErrorException e) {
@@ -314,7 +325,7 @@ abstract class ClienteHttp {
                 medir(inicio, 'respuesta_invalida')
                 throw new ErrorIntegracion(sistema, 'HTTP 422 ilegible', e)
             }
-            interruptor.exito()                          // 4xx: el sistema está disponible
+            circuito.exito()                             // 4xx: el sistema está disponible
             medir(inicio, rechazo ? 'rechazo_negocio' : 'error_4xx')
             if (rechazo) {
                 throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), rechazo)
@@ -334,7 +345,7 @@ abstract class ClienteHttp {
             if (sinRespuesta && e.cause instanceof ConnectException) throw new ErrorNoEnviado(sistema, detalle, e)
             throw new ErrorIntegracion(sistema, detalle, e)
         } finally {
-            if (!anotada) interruptor.liberar()
+            if (!anotada) circuito.liberar()
         }
     }
 
@@ -350,7 +361,7 @@ abstract class ClienteHttp {
     }
 
     private void fallo(String ruta, Object[] vars, String causa) {
-        boolean abierto = interruptor.falla()
+        boolean abierto = interruptorDe(ruta).falla()
         auditoria?.registrar(sistema, abierto ? 'INTEGRACION_CIRCUITO_ABIERTO' : 'INTEGRACION_FALLA', ruta, vars, causa)
         if (abierto) log.error('Integración {}: interruptor ABIERTO tras {} fallas seguidas', sistema, politica.fallasApertura)
     }

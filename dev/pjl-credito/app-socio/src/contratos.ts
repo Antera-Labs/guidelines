@@ -14,6 +14,10 @@ export interface Login {
   clave: string;
   app?: "web" | "movil";
 }
+export interface CambioClave {
+  claveActual: string;
+  claveNueva: string;
+}
 export interface Solicitud {
   cedula: string;
   idSocio?: number;
@@ -123,7 +127,8 @@ export const OPERACIONES = {
   "POST /auth/login": "Ingreso: devuelve un JWT RS256",
   "POST /auth/renovar": "Alarga la sesión en uso con un token nuevo, hasta la duración máxima desde el ingreso",
   "POST /auth/salir": "Cierra en el servidor todas las sesiones de la cuenta, también en otros dispositivos",
-  "GET /auth/yo": "Datos de la sesión",
+  "GET /auth/yo": "Datos de la sesión, con el ingreso anterior y la fecha en que vence la clave",
+  "POST /auth/clave": "Cambia la clave propia, cierra las demás sesiones y devuelve el token que sigue. Con la clave vencida, las demás rutas responden 403 CLAVE_VENCIDA",
   "GET /auth/demo": "Cuentas de demostración (perfil simulador)",
   "POST /auth/recuperar": "Pide el enlace para crear una clave nueva",
   "POST /auth/recuperar/verificar": "Comprueba el enlace",
@@ -189,6 +194,8 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
+  "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio",
+  "PUT /movil/avisos/leidos": "Marca como leídos los avisos del socio",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",
   "POST /movil/consentimientos": "Firma la autorización LOPDP",
   "POST /movil/consentimientos/{id}/revocacion": "Revoca la autorización LOPDP",

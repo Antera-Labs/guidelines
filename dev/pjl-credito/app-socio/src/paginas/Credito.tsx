@@ -15,7 +15,9 @@ interface Cuota {
   interes: number;
   valorCuota: number;
   estado: string;
+  /** Incluye la mora por pagar. */
   pendiente: number;
+  moraPendiente?: number;
   diasAtraso: number;
 }
 interface Pago {
@@ -57,6 +59,10 @@ export function PagarCuota({
   const sugerido = vencidas.length
     ? vencidas.reduce((a, q) => a + q.pendiente, 0)
     : (cuota?.pendiente ?? credito.cuotaMensual);
+  const mora = (vencidas.length ? vencidas : cuota ? [cuota] : []).reduce(
+    (a, q) => a + (q.moraPendiente ?? 0),
+    0,
+  );
   const abierto = detalle.data?.pagoPorConfirmar;
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
   const pago = useMutation({
@@ -134,6 +140,12 @@ export function PagarCuota({
                     ? 'Incluye interés de mora'
                     : `Vence el ${fecha(cuota?.fechaVencimiento)}`}
                 </dd>
+              </div>
+            )}
+            {!pendiente && mora > 0 && (
+              <div>
+                <dt>Interés de mora </dt>
+                <dd>{dinero(mora)}</dd>
               </div>
             )}
             <div>
@@ -254,6 +266,7 @@ export function Credito() {
                     {fecha(q.fechaVencimiento)}
                     <small>
                       Capital {dinero(q.capital)} · interés {dinero(q.interes)}
+                      {(q.moraPendiente ?? 0) > 0 && ` · mora ${dinero(q.moraPendiente)}`}
                     </small>
                   </span>
                   <span className="q-valor">

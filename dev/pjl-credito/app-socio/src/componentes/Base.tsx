@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { CircleAlert, CircleCheck, House, Calculator, FilePlus2, UserRound, X } from 'lucide-react';
 import { leerSesion, terminarSesion } from '../api';
 
@@ -179,11 +179,18 @@ export function Marco() {
 
 export function RequiereSesion({ children }: { children: ReactNode }) {
   const navegar = useNavigate();
-  const hay = !!leerSesion();
+  const { pathname } = useLocation();
+  const sesion = leerSesion();
+  // Con la clave vencida no hay otra pantalla que la del cambio
+  const destino = !sesion
+    ? '/ingreso'
+    : sesion.debeCambiarClave && pathname !== '/clave'
+      ? '/clave'
+      : null;
   useEffect(() => {
-    if (!hay) void navegar('/ingreso', { replace: true });
-  }, [hay, navegar]);
-  return hay ? <>{children}</> : null;
+    if (destino) void navegar(destino, { replace: true });
+  }, [destino, navegar]);
+  return destino ? null : <>{children}</>;
 }
 
 export function salir(navegar: (a: string) => void) {

@@ -76,16 +76,17 @@ class IntegracionContratosTest {
     @Test
     void elInterruptorSeAbreTrasFallasSeguidasYSeCierraAlRecuperarse() {
         def c = new ServiciosExternosCliente(base, new PoliticaIntegracion(1000, 2000, 0, 0, 2, 300))
+        def circuito = c.interruptorDe('/{cedula}/central-riesgos')
         2.times { assertThrows(ErrorIntegracion) { c.centralRiesgos('1104680132') } }
-        assertEquals(Interruptor.Estado.ABIERTO, c.interruptor.estado)
+        assertEquals(Interruptor.Estado.ABIERTO, circuito.estado)
         def abierto = assertThrows(ErrorIntegracion) { c.centralRiesgos('1104680132') }
         assertTrue(abierto.message.startsWith('Interruptor abierto'), abierto.message)
         assertEquals(2, llamadasCaido.get(), 'abierto, no se llama al sistema caído')
         Thread.sleep(350)
         centralRecuperada = true
-        assertEquals(Interruptor.Estado.SEMIABIERTO, c.interruptor.estado)
+        assertEquals(Interruptor.Estado.SEMIABIERTO, circuito.estado)
         assertEquals(0, c.centralRiesgos('1104680132').deudaTotal)              // llamada de prueba
-        assertEquals(Interruptor.Estado.CERRADO, c.interruptor.estado)
+        assertEquals(Interruptor.Estado.CERRADO, circuito.estado)
         assertEquals(3, llamadasCaido.get())
     }
 

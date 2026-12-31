@@ -125,6 +125,21 @@ class IntegracionResilienciaTest {
     }
 
     @Test
+    void laCaidaDelBuroYLaCentralNoImpideValidarLaIdentidad() {
+        ['buro', 'central-riesgos'].each { servidor.createContext("/1100000009/${it}") { ex -> responder(ex, 503, '{}') } }
+        servidor.createContext('/1100000009/registro-civil') { ex -> responder(ex, 404, '{}') }
+        servidor.createContext('/1100000009/listas') { ex -> responder(ex, 404, '{}') }
+        def c = new ServiciosExternosCliente(base, new PoliticaIntegracion(1000, 2000, 0, 0, 2, 30000))
+        2.times {
+            assertThrows(ErrorIntegracion) { c.buro('1100000009') }
+            assertThrows(ErrorIntegracion) { c.centralRiesgos('1100000009') }
+        }
+        assertTrue(assertThrows(ErrorIntegracion) { c.buro('1100000009') }.message.startsWith('Interruptor abierto'))
+        assertNull(c.registroCivil('1100000009'))
+        assertNull(c.listasRestrictivas('1100000009'))
+    }
+
+    @Test
     void politicaRechazaValoresInvalidos() {
         assertThrows(IllegalArgumentException) { new PoliticaIntegracion(0, 1000, 1, 10) }
         assertThrows(IllegalArgumentException) { new PoliticaIntegracion(1000, 1000, 9, 10) }
