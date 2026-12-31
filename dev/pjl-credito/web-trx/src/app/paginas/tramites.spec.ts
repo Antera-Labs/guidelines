@@ -82,6 +82,265 @@ describe('recaudos', () => {
   });
 });
 
+describe('pedidos del titular', () => {
+  const LISTA = 'GET /pedidos-titular';
+  const PUT = 'PUT /pedidos-titular/1/respuesta';
+  const pedido = (cambios: Record<string, unknown> = {}) => ({
+    idPedido: 1,
+    tipo: 'ELIMINACION',
+    socio: 'Luz Prueba',
+    agencia: 'Matriz',
+    motivo: 'Ya no soy socia',
+    estado: 'RECIBIDO',
+    canal: 'MOVIL',
+    fechaPedido: '2026-12-01T10:00:00',
+    fechaLimite: '2026-12-16',
+    diasRestantes: 3,
+    ...cambios,
+  });
+
+  it('Cumplimiento responde con motivo; negar es el valor inicial', async () => {
+    const p = await Pantalla.abrir('/pedidos-titular', 'CUMPLIMIENTO', {
+      [LISTA]: [pedido()],
+      [PUT]: fallo(422, 'Falta la política de conservación.'),
+    });
+    expect(menu(p)).toContain('Pedidos del titular');
+    expect(p.enviada(LISTA).parametros).toEqual({ estado: 'RECIBIDO' });
+    expect(p.texto).toContain('Quedan 3 días');
+    await p.pulsar('Responder el pedido de Luz Prueba');
+    expect(p.texto).toContain('Ya no soy socia');
+    await p.pulsar('Enviar respuesta');
+    expect(p.texto).toContain('Escribe la respuesta para el socio.');
+    expect(p.veces(PUT)).toBe(0);
+    await p.llenar('respuesta', ' Tienes un crédito vigente. ');
+    await p.pulsar('Enviar respuesta');
+    expect(p.texto).toContain('Falta la política de conservación.');
+    p.respuestas[PUT] = {};
+    p.respuestas[LISTA] = [];
+    await p.pulsar('Enviar respuesta');
+    expect(p.enviada(PUT).cuerpo).toEqual({
+      resultado: 'NEGADO',
+      respuesta: 'Tienes un crédito vigente.',
+    });
+    expect(p.texto).toContain('No hay pedidos');
+  });
+
+  it('la revisión de un rechazo la responde el comité, no Cumplimiento', async () => {
+    const revision = pedido({ tipo: 'IMPUGNACION', idSolicitud: 9, diasRestantes: -2 });
+    const c = await Pantalla.abrir('/pedidos-titular', 'CUMPLIMIENTO', { [LISTA]: [revision] });
+    expect(c.texto).toContain('Venció hace 2 días');
+    expect(c.texto).toContain('Lo responde el comité');
+    expect(c.raiz.querySelector('.tabla button')).toBeNull();
+  });
+
+  it('el comité abre el expediente y acepta la revisión', async () => {
+    const p = await Pantalla.abrir('/pedidos-titular', 'COMITE', {
+      [LISTA]: [pedido({ tipo: 'IMPUGNACION', idSolicitud: 9 }), pedido({ idPedido: 2 })],
+      [PUT]: {},
+    });
+    expect(p.raiz.querySelectorAll('.tabla button')).toHaveLength(1); // solo la revisión
+    await p.pulsar('Responder el pedido de Luz Prueba');
+    expect(p.uno('form a').getAttribute('href')).toBe('/solicitudes/9');
+    expect(p.texto).toContain('vuelve al comité');
+    await p.llenar('resultado', 'ACEPTADO');
+    await p.llenar('respuesta', 'Revisaremos tu caso.');
+    await p.pulsar('Enviar respuesta');
+    expect(p.enviada(PUT).cuerpo.resultado).toBe('ACEPTADO');
+  });
+
+  it('el jefe de agencia sigue los de su agencia sin responderlos', async () => {
+    const p = await Pantalla.abrir('/pedidos-titular', 'JEFE_AGENCIA', {
+      [LISTA]: [
+        pedido({ diasRestantes: 0 }),
+        pedido({
+          idPedido: 2,
+          estado: 'RESUELTO',
+          resultado: 'NEGADO',
+          respuesta: 'Tienes un crédito vigente.',
+        }),
+      ],
+    });
+    expect(p.texto).toContain('Vence hoy');
+    expect(p.texto).toContain('Tienes un crédito vigente.');
+    expect(p.raiz.querySelector('.tabla button')).toBeNull();
+  });
+
+  it('el asesor registra en agencia el pedido de un socio, con respaldo', async () => {
+    const POST = 'POST /pedidos-titular';
+    const p = await Pantalla.abrir('/pedidos-titular', 'ASESOR', {
+      'GET /core/socios/1100000007': {
+        core: { nombres: 'Luz', apellidos: 'Prueba' },
+        ficha: { idSocio: 8, cedula: '1100000007' },
+      },
+      [POST]: fallo(409, 'Ya hay un pedido igual en trámite.', 'PEDIDO_ABIERTO'),
+    });
+    expect(p.veces(LISTA)).toBe(0); // no lee la bandeja
+    await p.llenar('cedula-pedido', '1100000007');
+    await p.pulsar('Buscar socio');
+    expect(p.texto).toContain('Luz Prueba');
+    await p.llenar('tipo-pedido', 'RECTIFICACION');
+    await p.pulsar('Registrar pedido');
+    expect(p.texto).toContain('Escribe el motivo del socio');
+    await p.llenar('motivo-pedido', 'La dirección está mal');
+    await p.pulsar('Registrar pedido');
+    expect(p.texto).toContain('Escribe el respaldo');
+    expect(p.veces(POST)).toBe(0);
+    await p.llenar('respaldo-pedido', 'Carta 15');
+    await p.pulsar('Registrar pedido');
+    expect(p.texto).toContain('Ya hay un pedido igual en trámite.');
+    p.respuestas[POST] = { idPedido: 5 };
+    await p.pulsar('Registrar pedido');
+    expect(p.enviada(POST).cuerpo).toEqual({
+      idSocio: 8,
+      tipo: 'RECTIFICACION',
+      motivo: 'La dirección está mal',
+      respaldo: 'Carta 15',
+    });
+    expect(p.texto).toContain('Pedido registrado');
+  });
+
+  it('avisa si la bandeja falla y permite reintentar', async () => {
+    const p = await Pantalla.abrir('/pedidos-titular', 'CUMPLIMIENTO', { [LISTA]: fallo(500) });
+    expect(p.texto).toContain('El servidor respondió 500.');
+    p.respuestas[LISTA] = [];
+    await p.pulsar('Reintentar');
+    expect(p.texto).toContain('No hay pedidos');
+  });
+
+  it.each(['COBRANZA', 'ADMIN'] as Rol[])('%s no entra', async (rol) => {
+    const p = await Pantalla.abrir('/pedidos-titular', rol, { 'GET /panel': PANEL });
+    expect(p.url).toBe('/panel');
+  });
+});
+
+describe('trámites del socio en el expediente', () => {
+  const abrir = async (
+    rol: Rol,
+    cambios: Record<string, unknown> = {},
+    mas: Record<string, unknown> = {},
+  ) => {
+    const p = await Pantalla.abrir('/solicitudes/9', rol, {
+      'GET /solicitudes/9': {
+        ...solicitud(9),
+        idSocio: 8,
+        idEtapa: 1,
+        idSubetapa: '1.3',
+        correo: 'luz@ejemplo.test',
+        celular: '0990000000',
+        idConsentimiento: 3,
+        documentos: [],
+        decisiones: [],
+        lineaTiempo: [],
+        factores: [],
+        tieneConsentimiento: true,
+        ...cambios,
+      },
+      ...mas,
+    });
+    await p.pulsar('Datos y buró');
+    return p;
+  };
+  const PEDIR = 'POST /socios/8/contacto';
+  const CONFIRMAR = 'POST /socios/8/contacto/confirmacion';
+  const CAMBIO = { idCambio: 7, expira: '2026-12-31T10:15:00', enviadoA: 'l***@ejemplo.test' };
+
+  it('cambia el contacto con el código que recibe el socio', async () => {
+    const p = await abrir(
+      'ASESOR',
+      {},
+      { [PEDIR]: CAMBIO, [CONFIRMAR]: fallo(422, 'Código errado.') },
+    );
+    await p.pulsar('Enviar código al socio');
+    expect(p.texto).toContain('Escribe el correo o el celular nuevo.');
+    await p.llenar('celular-nuevo', '12');
+    await p.pulsar('Enviar código al socio');
+    expect(p.texto).toContain('10 dígitos');
+    expect(p.veces(PEDIR)).toBe(0);
+    await p.llenar('celular-nuevo', '0980000000');
+    await p.pulsar('Enviar código al socio');
+    expect(p.enviada(PEDIR).cuerpo).toEqual({ celular: '0980000000' });
+    expect(p.texto).toContain('l***@ejemplo.test');
+    expect(document.activeElement?.id).toBe('codigo-contacto');
+    await p.llenar('codigo-contacto', '12');
+    await p.pulsar('Confirmar cambio');
+    expect(p.texto).toContain('El código tiene 6 dígitos.');
+    await p.llenar('codigo-contacto', '123456');
+    await p.pulsar('Confirmar cambio');
+    expect(p.texto).toContain('Código errado.');
+    p.respuestas[CONFIRMAR] = {};
+    await p.pulsar('Confirmar cambio');
+    expect(p.enviada(CONFIRMAR).cuerpo).toEqual({ idCambio: 7, codigo: '123456' });
+    expect(p.texto).toContain('Contacto actualizado');
+    expect(p.veces('GET /solicitudes/9')).toBe(2);
+  });
+
+  it('sin correo registrado solo el jefe de agencia lo cambia, con motivo', async () => {
+    const a = await abrir('ASESOR', { correo: null });
+    expect(a.texto).toContain('lo registra el Jefe de Agencia');
+    expect(a.raiz.querySelector('#correo-nuevo')).toBeNull();
+  });
+
+  it('el jefe de agencia registra el primer correo con su motivo', async () => {
+    const p = await abrir('JEFE_AGENCIA', { correo: null }, { [PEDIR]: CAMBIO });
+    await p.llenar('correo-nuevo', 'nuevo@ejemplo.test');
+    await p.pulsar('Enviar código al socio');
+    expect(p.texto).toContain('Escribe el motivo');
+    await p.llenar('motivo-contacto', 'Cédula revisada en ventanilla');
+    await p.pulsar('Enviar código al socio');
+    expect(p.enviada(PEDIR).cuerpo).toEqual({
+      correo: 'nuevo@ejemplo.test',
+      motivo: 'Cédula revisada en ventanilla',
+    });
+  });
+
+  it('revoca la autorización en agencia con respaldo y confirmación', async () => {
+    const POST = 'POST /socios/8/consentimiento/revocacion';
+    const p = await abrir('ASESOR', {}, { [POST]: {} });
+    await p.pulsar('Revocar la autorización');
+    expect(p.texto).toContain('Escribe el respaldo');
+    await p.llenar('respaldo-revocacion', 'Acta 20');
+    await p.pulsar('Revocar la autorización');
+    expect(p.texto).toContain('Solo el socio podrá firmar otra, desde la app');
+    expect(p.veces(POST)).toBe(0);
+    p.respuestas['GET /solicitudes/9'] = {
+      ...(p.respuestas['GET /solicitudes/9'] as object),
+      estado: 'SUSPENDIDA',
+      idConsentimiento: null,
+    };
+    await p.pulsar('Sí, revocar');
+    expect(p.enviada(POST).cuerpo).toEqual({ respaldo: 'Acta 20' });
+    expect(p.texto).toContain('Solicitud en pausa');
+  });
+
+  it('registra la revisión de un rechazo desde el expediente', async () => {
+    const POST = 'POST /pedidos-titular';
+    const p = await abrir('JEFE_AGENCIA', { estado: 'RECHAZADA' }, { [POST]: {} });
+    await p.llenar('tipo-pedido', 'IMPUGNACION');
+    await p.llenar('motivo-pedido', 'Cambió su ingreso');
+    await p.llenar('respaldo-pedido', 'Carta 16');
+    await p.pulsar('Registrar pedido');
+    expect(p.enviada(POST).cuerpo).toEqual({
+      idSocio: 8,
+      tipo: 'IMPUGNACION',
+      idSolicitud: 9,
+      motivo: 'Cambió su ingreso',
+      respaldo: 'Carta 16',
+    });
+  });
+
+  it('la revisión solo se ofrece en una solicitud rechazada', async () => {
+    const p = await abrir('ASESOR');
+    const tipos = [...p.uno<HTMLSelectElement>('#tipo-pedido').options].map((o) => o.value);
+    expect(tipos).toContain('ACCESO');
+    expect(tipos).not.toContain('IMPUGNACION');
+  });
+
+  it.each(['ANALISTA', 'ADMIN', 'OPERACIONES'] as Rol[])('%s no los ve', async (rol) => {
+    const p = await abrir(rol);
+    expect(p.texto).not.toContain('Trámites del socio');
+  });
+});
+
 describe('acciones de negocio sin administración', () => {
   const base = {
     ...solicitud(9),

@@ -1,17 +1,9 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  ElementRef,
-  Injector,
-  OnInit,
-  afterNextRender,
-  inject,
-  signal,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
-import { Recaudo } from '../nucleo/contratos';
+import type { Recaudo } from '../nucleo/contratos';
+import { enfocador } from '../nucleo/foco';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 
@@ -174,8 +166,7 @@ const ESTADOS: { valor: Recaudo['estado']; texto: string }[] = [
 export class Recaudos implements OnInit {
   private readonly api = inject(Api);
   private readonly avisos = inject(Avisos);
-  private readonly injector = inject(Injector);
-  private readonly raiz = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly enfocar = enfocador();
   protected readonly resuelve = inject(Sesion).es('OPERACIONES');
   protected readonly estados = ESTADOS;
   protected readonly estado = signal<Recaudo['estado']>('PROPUESTO');
@@ -219,12 +210,6 @@ export class Recaudos implements OnInit {
     const x = this.elegido();
     this.elegido.set(null);
     if (x) this.enfocar(`#${x.accion}-${x.recaudo.idRecaudo}`);
-  }
-
-  private enfocar(selector: string): void {
-    afterNextRender(() => this.raiz.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
-      injector: this.injector,
-    });
   }
 
   protected async resolver(): Promise<void> {

@@ -318,6 +318,8 @@ export const LEE_EXPEDIENTE: Rol[] = [
 ];
 /** Operaciones concilia con el core; Riesgos solo lee. */
 export const LEE_CONCILIACION: Rol[] = ['OPERACIONES', 'RIESGO'];
+/** Pedidos del titular: Cumplimiento y el comité los responden; el Jefe de Agencia sigue los de su agencia. */
+export const LEE_PEDIDOS: Rol[] = ['CUMPLIMIENTO', 'COMITE', 'JEFE_AGENCIA'];
 /** Operaciones confirma los recaudos; Cartera y quien los propuso los consultan. */
 export const LEE_RECAUDOS: Rol[] = ['OPERACIONES', 'CARTERA', 'COBRANZA'];
 export const LEE_CARTERA: Rol[] = [

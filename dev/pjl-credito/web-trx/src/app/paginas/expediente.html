@@ -1634,6 +1634,11 @@
                 </p>
               }
             </section>
+            @if (sesion.actua('ASESOR', 'JEFE_AGENCIA') && e['idSocio']) {
+              <section>
+                <pjl-tramites-socio [expediente]="e" (cambiado)="cargar()" />
+              </section>
+            }
             <section>
               <h3>Validación de identidad</h3>
               @if (e['kycResultado']) {

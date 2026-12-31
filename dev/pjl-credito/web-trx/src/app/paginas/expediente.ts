@@ -18,6 +18,7 @@ import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
 import { ESTADOS } from '../ui/tabla-solicitudes';
 import { Metodologia } from '../ui/metodologia';
+import { TramitesSocio } from '../ui/tramites-socio';
 
 type Exp = Record<string, any>;
 type Pestana = 'evaluacion' | 'solicitud' | 'datos' | 'documentos' | 'linea';
@@ -87,6 +88,7 @@ const CORTES = [
     Icono,
     Vistas,
     Metodologia,
+    TramitesSocio,
     ...FORMATOS,
   ],
   templateUrl: './expediente.html',

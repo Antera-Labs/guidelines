@@ -4,6 +4,7 @@ import {
   LEE_CARTERA,
   LEE_CONCILIACION,
   LEE_EXPEDIENTE,
+  LEE_PEDIDOS,
   LEE_RECAUDOS,
   Sesion,
   requiereRol,
@@ -85,6 +86,12 @@ export const routes: Routes = [
         title: 'Expediente · LorenteScore',
         canActivate: [requiereRol(...LEE_EXPEDIENTE)],
         loadComponent: () => import('./paginas/expediente').then((m) => m.Expediente),
+      },
+      {
+        path: 'pedidos-titular',
+        title: 'Pedidos del titular · LorenteScore',
+        canActivate: [soloRol('ASESOR', ...LEE_PEDIDOS)],
+        loadComponent: () => import('./paginas/pedidos').then((m) => m.Pedidos),
       },
       {
         path: 'cartera',

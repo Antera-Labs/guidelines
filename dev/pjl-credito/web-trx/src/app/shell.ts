@@ -6,6 +6,7 @@ import {
   LEE_CARTERA,
   LEE_CONCILIACION,
   LEE_EXPEDIENTE,
+  LEE_PEDIDOS,
   LEE_RECAUDOS,
   ROL_NOMBRE,
   Rol,
@@ -47,6 +48,13 @@ const NAV: ItemNav[] = [
     texto: 'Comité de crédito',
     icono: 'comite',
     roles: ['COMITE', 'ANALISTA', 'RIESGO'],
+  },
+  {
+    ruta: '/pedidos-titular',
+    texto: 'Pedidos del titular',
+    icono: 'escudo',
+    roles: ['ASESOR', ...LEE_PEDIDOS],
+    sinAdmin: true,
   },
   { ruta: '/cartera', texto: 'Cartera y cobranza', icono: 'cartera', roles: LEE_CARTERA },
   {
