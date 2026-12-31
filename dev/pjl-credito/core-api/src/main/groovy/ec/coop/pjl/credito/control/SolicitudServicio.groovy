@@ -18,6 +18,7 @@ import ec.coop.pjl.credito.integracion.ServiciosExternosCliente
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Qualifier
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
@@ -80,6 +81,21 @@ class SolicitudServicio {
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
     @Autowired(required = false) PlatformTransactionManager txManager
     @Autowired DesembolsoServicio desembolsos
+    /** Tope técnico del ingreso mensual declarado; el del producto lo fija el parámetro INGRESO_MAXIMO_MENSUAL. */
+    @Value('${pjl.decision.ingreso-maximo-tecnico:100000}') BigDecimal ingresoMaximoTecnico = 100000.0G
+    static final int EDAD_MINIMA = 18
+    static final int EDAD_MAXIMA = 120
+    /** Edad desde la que puede contarse antigüedad laboral. */
+    static final int EDAD_LABORAL = 15
+    static final List<String> CAMPOS_INGRESO = ['sueldo', 'sueldoConyuge', 'arriendos', 'pensionJubilacion', 'comisiones', 'remesasIntereses',
+                                                'ingresoVentas', 'ingresoVentasConyuge', 'otrosIngresos']
+    static final List<String> FIRMAS = ['contratoFirmado', 'pagareFirmado']
+    /** Documentos que dan mérito ejecutivo: sin ellos no se desembolsa ni se legaliza. */
+    static final List<String> DOCUMENTOS_FIRMADOS = ['CONTRATO', 'PAGARE']
+    static final List<String> SECCIONES_OBJETO = ['socio', 'conyuge', 'situacion', 'croquis', 'autorizacion', 'declaraciones']
+    static final List<String> SECCIONES_LISTA = ['actividades', 'referencias', 'bienes']
+    static final List<String> REVISIONES_LISTAS = ['DESCARTADA', 'CONFIRMADA']
+    static final List<String> LISTAS = ['uafe', 'ofac', 'onu']
     static final int MAX_INTENTOS_DACTILAR = 5
     static final String EVENTO_EXPEDIENTE_VALIDADO = 'Expediente validado'
     static final String EVENTO_EXPEDIENTE_DEVUELTO = 'Expediente devuelto al asesor'
@@ -105,6 +121,8 @@ class SolicitudServicio {
     Map expedienteCompleto(Long id) {
         Map e = repo.expediente(id) + repo.detalle(id)
         if (e.estado == 'EN_PROCESO' && idx(e.idSubetapa as String) < idx('1.3')) e.kycIntentosAgotados = intentosDactilarAgotados(id)
+        Map kyc = repo.kyc(id)
+        if (kyc) e.fechaNacimientoDifiere = difiereNacimiento(fechaLocal(kyc.fechaNacimientoRc), fechaLocal(e.fechaNacimiento))
         Map devolucion = devolucionVigente(e.lineaTiempo as List<Map>)
         if (devolucion) e.devolucionExpediente = devolucion
         e.montoAprobado == null ? e : e + [seguroDesgravamen: evaluaciones.parametros.seguroDesgravamen(id)]
@@ -130,6 +148,7 @@ class SolicitudServicio {
     // ================================================================ 1.1 Recepción de solicitud
     @Transactional
     Map crear(Map f, String canal) {
+        exigirEstructura(f)
         exigirDatos(f)
         String cedula = (f.cedula as String).trim()
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
@@ -143,6 +162,8 @@ class SolicitudServicio {
             throw ErrorNegocio.regla("El plazo máximo de ${producto.nombre} es ${producto.plazoMaximoMeses} meses.")
         }
 
+        exigirIngresoAdmisible((f.situacion ?: [:]) as Map, producto.idProducto as Long)
+
         String actividadPrincipal = actividadPrincipal(f)
         Map ficha = socios.porCedula(cedula)
         if (!vacio(f.idSocio) && f.idSocio.toString().trim() != ficha?.idSocio?.toString()) {
@@ -151,6 +172,7 @@ class SolicitudServicio {
         // En agencia, la ficha de un socio que ya existe solo se actualiza si quien la llena confirmó de qué socio se trata
         boolean actualizaFicha = !ficha || canal == 'MOVIL' || !vacio(f.idSocio)
         Map socio = ficha ?: registrarSocio(cedula, f.socio as Map, actividadPrincipal)
+        exigirAntiguedadPosible(f, fechaLocal(socio.fechaNacimiento))
         Long idSocio = socio.idSocio as Long
         socios.bloquear(idSocio)
         rechazarEquivalente(idSocio, producto, monto, plazo)
@@ -247,14 +269,79 @@ class SolicitudServicio {
                     .each { noValidos << "${LARGOS[it][0]}${texto[0]} (máximo ${LARGOS[it][1]} caracteres)".toString() }
         }
         if (bienes.any { it.valorComercial.toString().trim().startsWith('-') }) noValidos << 'valor comercial de los bienes'
+        noValidos.addAll(datosPersonalesNoValidos(f, socio, conyuge, actividades))
         if (noValidos) throw ErrorNegocio.regla("Revisa estos datos, su valor no es válido: ${noValidos.join(', ')}.")
 
-        [socio.fechaNacimiento, conyuge.fechaNacimiento].findAll { !vacio(it) }.each {
+        [' del socio': socio.fechaNacimiento, ' del cónyuge': conyuge.fechaNacimiento].findAll { !vacio(it.value) }.each { quien, valor ->
+            LocalDate fecha
             try {
-                LocalDate.parse(it as String)
+                fecha = LocalDate.parse(valor as String)
             } catch (DateTimeParseException ignored) {
                 throw ErrorNegocio.regla('La fecha de nacimiento no es válida (formato AAAA-MM-DD).')
             }
+            exigirEdadAdmisible(fecha, "fecha de nacimiento${quien}".toString())
+        }
+    }
+
+    /** Las secciones del cuerpo son objetos o listas de objetos; cualquier otra forma responde 422 con el nombre del campo. */
+    private static void exigirEstructura(Map f) {
+        List<String> mal = SECCIONES_OBJETO.findAll { f[it] != null && !(f[it] instanceof Map) } +
+                SECCIONES_LISTA.findAll { f[it] != null && !(f[it] instanceof List && (f[it] as List).every { x -> x instanceof Map }) }
+        if (mal) throw ErrorNegocio.regla("Revisa estos datos, su formato no es válido: ${mal.join(', ')}.")
+    }
+
+    /** Correo, cédula del cónyuge y ubicación: lo que Oracle admite pero no puede ser cierto. */
+    private static List<String> datosPersonalesNoValidos(Map f, Map socio, Map conyuge, List<Map> actividades) {
+        List<String> r = []
+        def correo = { String nombre, Object valor ->
+            if (valor != null && valor.toString() =~ /[\s\p{Z}\p{Cc}]/) r << nombre
+        }
+        correo('correo del socio', socio.correo)
+        correo('correo del cónyuge', conyuge.correo)
+        actividades.each { correo('correo de la actividad económica', it.correo) }
+        correo('correo de la autorización', (f.autorizacion as Map)?.correo)
+        if (!vacio(conyuge.cedula) && !Cedula.valida(conyuge.cedula.toString().trim())) r << 'cédula del cónyuge'
+        Map croquis = (f.croquis ?: [:]) as Map
+        // Ecuador continental y Galápagos
+        [casaLat: ['latitud de la casa', -5.1G, 1.7G], casaLng: ['longitud de la casa', -92.1G, -75.1G],
+         negocioLat: ['latitud del negocio', -5.1G, 1.7G], negocioLng: ['longitud del negocio', -92.1G, -75.1G]].each { campo, regla ->
+            String texto = croquis[campo]?.toString()?.trim()
+            if (texto && texto.isBigDecimal()) {
+                BigDecimal v = new BigDecimal(texto)
+                if (v < (regla[1] as BigDecimal) || v > (regla[2] as BigDecimal)) r << (regla[0] as String)
+            }
+        }
+        r
+    }
+
+    static int edad(LocalDate nacimiento) { java.time.Period.between(nacimiento, LocalDate.now()).years }
+
+    private static void exigirEdadAdmisible(LocalDate nacimiento, String campo) {
+        int anios = edad(nacimiento)
+        if (anios < EDAD_MINIMA || anios > EDAD_MAXIMA) {
+            throw ErrorNegocio.regla("Revisa la ${campo}: la edad debe estar entre ${EDAD_MINIMA} y ${EDAD_MAXIMA} años.")
+        }
+    }
+
+    private static void exigirAntiguedadPosible(Map f, LocalDate nacimientoSocio) {
+        Map conyuge = (f.conyuge ?: [:]) as Map
+        def revisar = { Object meses, LocalDate nacimiento, String campo ->
+            if (vacio(meses) || nacimiento == null) return
+            int maximo = Math.max(0, (edad(nacimiento) - EDAD_LABORAL) * 12)
+            if (numero(meses, campo) > maximo) throw ErrorNegocio.regla("El ${campo} supera lo posible para la edad (máximo ${maximo} meses).")
+        }
+        ((f.actividades ?: []) as List<Map>).take(2).each { revisar(it.tiempoTrabajoMeses, nacimientoSocio, 'tiempo de trabajo') }
+        if (conyuge.nombres && !vacio(conyuge.fechaNacimiento)) {
+            revisar(conyuge.tiempoTrabajoMeses, LocalDate.parse(conyuge.fechaNacimiento as String), 'tiempo de trabajo del cónyuge')
+        }
+    }
+
+    private void exigirIngresoAdmisible(Map situacion, Long idProducto) {
+        BigDecimal total = CAMPOS_INGRESO.inject(0.0G) { BigDecimal suma, String campo -> suma + (Montos.leer(situacion[campo] ?: 0, campo) ?: 0.0G) }
+        BigDecimal delProducto = evaluaciones?.parametros?.valor(ParametroServicio.INGRESO_MAXIMO, idProducto)
+        BigDecimal tope = delProducto != null && delProducto > 0.0G ? delProducto : ingresoMaximoTecnico
+        if (total > tope) {
+            throw ErrorNegocio.regla(String.format('Los ingresos mensuales declarados superan el máximo admitido ($%,.2f).', tope))
         }
     }
 
@@ -336,7 +423,9 @@ class SolicitudServicio {
             socios.porId(s.idSocio as Long).cedula
         }
         Map rc = externos.registroCivil(cedula) ?: [:]
-        Map listas = externos.listasRestrictivas(cedula) ?: [:]
+        Map listas = externos.listasRestrictivas(cedula)
+        // Sin respuesta no hay coincidencia ni descarte: se intenta más tarde
+        if (!listas) throw new ErrorIntegracion('las listas de control', 'Las listas de control no entregaron respuesta.')
         Map r = enTransaccion { guardarIdentidad(id, codigoEnviado, rc, listas) }
         // El fallo ya quedó confirmado en la bitácora: el error se lanza después para que no lo revierta
         if (r.error) throw (ErrorNegocio) r.error
@@ -361,7 +450,11 @@ class SolicitudServicio {
         boolean datosOk = nombreOk && fechaOk
         String codigoEsperado = (rc.codigoDactilar as String)?.trim()?.toUpperCase(Locale.ROOT)
         boolean dactilarOk = codigoEsperado && codigoEnviado == codigoEsperado
-        boolean listasOk = ['uafe', 'ofac', 'onu'].every { listas[it] == 'SATISFACTORIO' }
+        // Una coincidencia que Cumplimiento ya descartó no vuelve a bloquear mientras sea la misma
+        Map previa = repo.kyc(id)
+        boolean descartada = !LISTAS.every { listas[it] == 'SATISFACTORIO' } && previa?.revisionListas == 'DESCARTADA' &&
+                [previa.listaUafe, previa.listaOfac, previa.listaOnu] == LISTAS.collect { listas[it] }
+        boolean listasOk = descartada || LISTAS.every { listas[it] == 'SATISFACTORIO' }
         // PLA/FT es independiente del código: con coincidencia se bloquea aunque el código falle o el Registro Civil no lo entregue
         // Envíos simultáneos: otro pudo agotar los intentos durante la consulta
         if (listasOk && intentosDactilarAgotados(id)) throw dactilarInvalido(DACTILAR_AGOTADO)
@@ -395,7 +488,8 @@ class SolicitudServicio {
             lista_uafe: listas.uafe ?: 'NO_SATISFACTORIO', lista_ofac: listas.ofac ?: 'NO_SATISFACTORIO',
             lista_onu    : listas.onu ?: 'NO_SATISFACTORIO', resultado: resultado, id_usuario: UsuarioActual.idUsuario(),
             observaciones: obs,
-        ])
+        ] + (descartada ? [revision_listas: previa.revisionListas, revisado_por: previa.revisadoPor,
+                           motivo_revision: previa.motivoRevision, fecha_revision: previa.fechaRevision] : [:]))
         String actor = UsuarioActual.rol() == 'SOCIO' ? 'Socio (app móvil)' : UsuarioActual.nombre()
         switch (resultado) {
             case 'APROBADO':
@@ -415,7 +509,86 @@ class SolicitudServicio {
         bd.auditar(UsuarioActual.usuario(), 'KYC', 'SOLICITUD', id, "Resultado ${resultado}", UsuarioActual.ip())
         [resultado: resultado, bloqueada: resultado == 'RECHAZADO', derivadaA: resultado == 'RECHAZADO' ? 'CUMPLIMIENTO' : null,
          cedulaVerificada: cedulaOk, datosValidados: datosOk, codigoDactilarValidado: dactilarOk,
+         fechaNacimientoDifiere: difiereNacimiento(nacimientoRc, fechaLocal(socio.fechaNacimiento)),
          listas: listas, solicitud: repo.cabecera(id)]
+    }
+
+    private static boolean difiereNacimiento(LocalDate registroCivil, LocalDate ficha) {
+        registroCivil != null && ficha != null && registroCivil != ficha
+    }
+
+    /**
+     * Cumplimiento resuelve una coincidencia en listas: descartada, la solicitud vuelve a 1.2 para repetir el KYC;
+     * confirmada, queda rechazada. No la resuelve quien hizo el KYC.
+     */
+    @Transactional
+    Map resolverCumplimiento(Long id, Map d) {
+        Map s = repo.bloquear(id)
+        exigirEstado(s, 'BLOQUEADA')
+        String resultado = d?.resultado
+        if (!(resultado in REVISIONES_LISTAS)) throw ErrorNegocio.regla('El resultado debe ser DESCARTADA o CONFIRMADA.')
+        String motivo = motivoObligatorio(d)
+        Map kyc = repo.kyc(id)
+        if (!kyc) throw ErrorNegocio.conflicto('La solicitud no tiene una validación de identidad que revisar.')
+        if (kyc.idUsuario != null && (kyc.idUsuario as Long) == UsuarioActual.idUsuario()) {
+            throw ErrorNegocio.prohibido('Otra persona debe resolver la coincidencia: tú hiciste la validación de identidad.')
+        }
+        bd.ejecutar('''UPDATE tb_validacion_kyc SET revision_listas = :r, revisado_por = :u, motivo_revision = :m,
+                              fecha_revision = LOCALTIMESTAMP WHERE id_solicitud = :id''',
+                [r: resultado, u: UsuarioActual.usuario().take(40), m: motivo, id: id])
+        if (resultado == 'DESCARTADA') {
+            bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_PROCESO' WHERE id_solicitud = :id", [id: id])
+            bd.avanzarEtapa(id, '1.2', 'Revisión completada', 'Para continuar, repite la verificación de identidad.', 'Sistema')
+        } else {
+            cerrar(id, 'RECHAZADO')
+            bd.avanzarEtapa(id, '1.2', 'Solicitud no aprobada', 'La solicitud no puede continuar.', 'Sistema')
+        }
+        bd.avanzarEtapa(id, '1.2', "Coincidencia ${resultado.toLowerCase()} por Cumplimiento".toString(), motivo, UsuarioActual.nombre(), false)
+        bd.auditar(UsuarioActual.usuario(), 'REVISION_LISTAS', 'SOLICITUD', id, "${resultado}: ${motivo}".toString(), UsuarioActual.ip())
+        repo.cabecera(id)
+    }
+
+    /**
+     * Corrige la fecha de nacimiento de la ficha con la del Registro Civil (no con una enviada), mientras el socio no tenga
+     * una identidad aprobada. Después se puede repetir el KYC.
+     */
+    Map corregirFechaNacimiento(Long id, Map d) {
+        String motivo = motivoObligatorio(d)
+        String cedula = enTransaccion { socios.porId(sinIdentidadAprobada(id).idSocio as Long).cedula }
+        Map rc = externos.registroCivil(cedula)
+        if (!rc?.fechaNacimiento) throw new ErrorIntegracion('el Registro Civil', 'El Registro Civil no entregó la fecha de nacimiento.')
+        LocalDate fecha = LocalDate.parse(rc.fechaNacimiento as String)
+        exigirEdadAdmisible(fecha, 'fecha de nacimiento del Registro Civil')
+        enTransaccion {
+            Long idSocio = sinIdentidadAprobada(id).idSocio as Long
+            LocalDate anterior = fechaLocal(socios.porId(idSocio).fechaNacimiento)
+            if (anterior == fecha) throw ErrorNegocio.conflicto('La fecha de nacimiento ya coincide con la del Registro Civil.')
+            bd.ejecutar('UPDATE tb_socio SET fecha_nacimiento = :f WHERE id_socio = :s', [f: fecha, s: idSocio])
+            bd.avanzarEtapa(id, '1.2', 'Fecha de nacimiento corregida', 'Tomada del Registro Civil. Repite la validación de identidad.',
+                    UsuarioActual.nombre(), false)
+            bd.auditar(UsuarioActual.usuario(), 'CORREGIR_FECHA_NACIMIENTO', 'SOCIO', idSocio,
+                    "Solicitud ${id}: ${anterior} → ${fecha}. ${motivo}".toString().take(1000), UsuarioActual.ip())
+            repo.cabecera(id)
+        }
+    }
+
+    /** Bloquea al socio y luego la solicitud, en el mismo orden que la evaluación. */
+    private Map sinIdentidadAprobada(Long id) {
+        Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
+        if (idSocio != null) socios.bloquear(idSocio)
+        Map s = bloquearSinKyc(id)
+        Number aprobadas = bd.valor('''SELECT COUNT(*) FROM tb_validacion_kyc k JOIN tb_solicitud_credito s ON s.id_solicitud = k.id_solicitud
+                                        WHERE s.id_socio = :s AND k.resultado = 'APROBADO' ''', [s: s.idSocio]) as Number
+        if (aprobadas && aprobadas.intValue() > 0) {
+            throw ErrorNegocio.conflicto('La identidad del socio ya fue aprobada: la fecha de nacimiento no se cambia.')
+        }
+        s
+    }
+
+    private static String motivoObligatorio(Map d) {
+        String motivo = (d?.motivo as String)?.trim()
+        if (!motivo || motivo.length() < 10 || motivo.length() > 400) throw ErrorNegocio.regla('Escribe el motivo (entre 10 y 400 caracteres).')
+        motivo
     }
 
     /**
@@ -453,7 +626,10 @@ class SolicitudServicio {
         String mime = archivo.contentType ?: 'application/octet-stream'
         if (!(mime in MIME_PERMITIDOS)) throw ErrorNegocio.regla('Formato no permitido. Usa PDF, JPG, PNG o WEBP.')
         Map s = repo.bloquear(id)
-        if (!(s.estado in ['EN_PROCESO', 'APROBADA'])) throw ErrorNegocio.conflicto('La solicitud ya no admite documentos.')
+        // Un crédito ya desembolsado sin contrato o pagaré cargados los recibe antes de legalizarlo
+        boolean porLegalizar = s.estado == 'DESEMBOLSADA' && tipo in DOCUMENTOS_FIRMADOS && UsuarioActual.rol() != 'SOCIO' &&
+                !repo.condicion(id)?.fechaLegalizacion
+        if (!(s.estado in ['EN_PROCESO', 'APROBADA']) && !porLegalizar) throw ErrorNegocio.conflicto('La solicitud ya no admite documentos.')
         if (s.estado == 'EN_PROCESO' && idx(s.idSubetapa as String) < idx('1.3')) {
             throw ErrorNegocio.conflicto('Primero valida la identidad del socio (KYC).')
         }
@@ -663,7 +839,7 @@ class SolicitudServicio {
         String comportamiento = h.comportamiento ?: (h.creditosAnteriores ? 'NO_INFORMADO' : 'SIN_HISTORIAL')
         def cuentas = (c.cuentas ?: []) as List<Map>
         def saldo = { String tipo ->
-            cuentas.findAll { it.tipo == tipo && it.saldo != null }
+            cuentas.findAll { it.estado == 'ACTIVA' && it.tipo == tipo && it.saldo != null }
                     .inject(0.0G) { BigDecimal total, Map cta -> total + new BigDecimal(cta.saldo.toString()) }
         }
         bd.ejecutar('DELETE FROM tb_datos_internos WHERE id_solicitud = :id', [id: id])
@@ -688,18 +864,9 @@ class SolicitudServicio {
             Map consentimiento = socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)
             if (!consentimiento) throw ErrorNegocio.sinConsentimiento()
             Long idCons = consentimiento.idConsentimiento as Long
-            bd.ejecutar('DELETE FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
-            [[fuente: 'BURO_CREDITO', d: externo.buro], [fuente: 'CENTRAL_RIESGOS_SEPS', d: externo.sbSeps]].each { Map x ->
-                Map d = x.d as Map
-                bd.insertar('tb_consulta_externa', [
-                    id_solicitud: id, id_consentimiento: idCons, fuente: x.fuente, score_buro: x.fuente == 'BURO_CREDITO' ? d.score : null,
-                    operaciones_activas: d.operacionesActivas ?: 0, deuda_total: d.deudaTotal ?: 0, deuda_vencida: d.deudaVencida ?: 0,
-                    cuota_mensual_sfn: d.cuotaMensual ?: 0, peor_calificacion: (d.peorCalificacion as String)?.take(2),
-                    max_dias_mora_24m: d.maxDiasMora24m ?: 0, consultas_30d: d.consultas30d, en_demanda_judicial: d.demandaJudicial ? 'S' : 'N',
-                ])
-            }
+            guardarConsultas(id, idCons, externo)
             bd.ejecutar('UPDATE tb_solicitud_credito SET id_consentimiento = :c WHERE id_solicitud = :id AND id_consentimiento IS NULL', [c: idCons, id: id])
-            bd.avanzarEtapa(id, '2.3', 'Buró y central de riesgos consultados', 'Consultas en paralelo autorizadas por el socio (LOPDP).', ACTOR_AUTO)
+            registrarConsultas(id, '2.3', externo)
         }
         if (idx(repo.cabecera(id).idSubetapa as String) <= idx('2.3')) {
             // CU-2.3 Centralizar y limpiar: vector consolidado con imputaciones y normalización (tb_feature_vector_local)
@@ -712,6 +879,58 @@ class SolicitudServicio {
         eventos.publishEvent(new DatosConsolidados(id))      // SD-03 corre al confirmar esta transacción
         bandeja?.registrar('DatosConsolidados', id, [idSolicitud: id])   // [Objetivo] mismo evento hacia el ESB (bandeja de salida)
         [resultado: null, solicitud: repo.cabecera(id)]
+    }
+
+    /** Una fuente sin datos queda como no informada: sus ceros no son un historial limpio. */
+    private void guardarConsultas(Long id, Long idConsentimiento, Map<String, Map> externo) {
+        bd.ejecutar('DELETE FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
+        [[fuente: 'BURO_CREDITO', d: externo.buro], [fuente: 'CENTRAL_RIESGOS_SEPS', d: externo.sbSeps]].each { Map x ->
+            Map d = x.d as Map
+            bd.insertar('tb_consulta_externa', [
+                id_solicitud: id, id_consentimiento: idConsentimiento, fuente: x.fuente, score_buro: x.fuente == 'BURO_CREDITO' ? d.score : null,
+                operaciones_activas: d.operacionesActivas ?: 0, deuda_total: d.deudaTotal ?: 0, deuda_vencida: d.deudaVencida ?: 0,
+                cuota_mensual_sfn: d.cuotaMensual ?: 0, peor_calificacion: (d.peorCalificacion as String)?.take(2),
+                max_dias_mora_24m: d.maxDiasMora24m ?: 0, consultas_30d: d.consultas30d, en_demanda_judicial: d.demandaJudicial ? 'S' : 'N',
+                informado: d.isEmpty() ? 'N' : 'S',
+            ])
+        }
+    }
+
+    private void registrarConsultas(Long id, String subetapa, Map<String, Map> externo) {
+        List<String> sinDatos = [externo.buro ? null : 'el buró', externo.sbSeps ? null : 'la central de riesgos'].findAll()
+        if (sinDatos) {
+            bd.avanzarEtapa(id, subetapa, 'Consulta externa sin información',
+                    "Sin datos de ${sinDatos.join(' ni ')}: el caso requiere verificación.".toString(), ACTOR_AUTO)
+        } else {
+            bd.avanzarEtapa(id, subetapa, 'Buró y central de riesgos consultados', 'Consultas en paralelo autorizadas por el socio (LOPDP).', ACTOR_AUTO)
+        }
+    }
+
+    /**
+     * Vuelve a consultar el buró y la central cuando las consultas de una solicitud aprobada vencieron. Exige
+     * consentimiento vigente y llama a las fuentes fuera de toda transacción.
+     * @param idSocio si lo pide el socio, solo actúa sobre una solicitud suya
+     */
+    private void actualizarConsultas(Long id, Long idSocio = null) {
+        Map s = bd.uno('SELECT id_socio, estado FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])
+        if (s?.estado != 'APROBADA' || (idSocio != null && (s.idSocio as Long) != idSocio) || !evaluaciones?.consultasVencidas(id)) return
+        if (!socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)) throw ErrorNegocio.sinConsentimiento()
+        bd.auditar(UsuarioActual.usuario(), 'ACTUALIZAR_CONSULTAS', 'SOLICITUD', id, 'Consultas vencidas: buró y central de riesgos', UsuarioActual.ip())
+        Map<String, Map> externo = consultarExternosEnParalelo(socios.porId(s.idSocio as Long).cedula as String)
+        enTransaccion {
+            Map actual = repo.bloquear(id)
+            exigirEstado(actual, 'APROBADA')
+            Map consentimiento = socios.consentimientoVigente(actual.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)
+            if (!consentimiento) throw ErrorNegocio.sinConsentimiento()
+            guardarConsultas(id, consentimiento.idConsentimiento as Long, externo)
+            registrarConsultas(id, actual.idSubetapa as String, externo)
+        }
+    }
+
+    /** Antes de formalizar, si la llamada va a aceptar la oferta o a cambiar su operación. */
+    void actualizarConsultasAlFormalizar(Long id, Map f) {
+        Map c = repo.condicion(id)
+        if (c && (!c.aceptadaSocio || f.tipoOperacion != null || f.idCreditoOrigen != null)) actualizarConsultas(id)
     }
 
     /** CU-2.2: buró (AVAL) y central de riesgos SB/SEPS a la vez; se esperan ambas respuestas antes de integrar. */
@@ -742,15 +961,35 @@ class SolicitudServicio {
         Map s = repo.bloquear(id)
         boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
-        boolean montoAlto = s.estado == 'APROBADA' && (!c || (!c.aceptadaSocio && !c.contratoFirmado && evaluaciones.excedeUmbral(id, s, c)))
+        boolean montoAlto = s.estado == 'APROBADA' && (!c || (!c.contratoFirmado && pideComite(id, s, c)))
         if (!zonaGris && !montoAlto) {
-            throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris, los aprobados sin condiciones y las ofertas sin aceptar que superan el límite automático.')
+            throw ErrorNegocio.conflicto('Solo se derivan al comité los casos en zona gris, los aprobados sin condiciones y las ofertas sin contrato firmado que requieren su fallo.')
         }
         String motivo = (d?.motivo as String)?.trim() ?: (zonaGris ? 'Dictamen de la matriz: sujeto a verificación.' : 'Monto alto: requiere fallo del comité.')
+        if (c?.aceptadaSocio) anularAceptacion(id, c)
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_COMITE' WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, '4.2', 'Derivado a revisión de comité', motivo.take(500), UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'DERIVAR_COMITE', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)
+    }
+
+    /**
+     * ¿La oferta necesita el fallo del comité? Si ya fue aceptada, la exposición se mide sin descontar ninguna operación de
+     * origen, porque la operación puede formalizarse como nueva.
+     */
+    private boolean pideComite(Long id, Map s, Map c) {
+        Map decision = decisionFinal(id)
+        boolean delComite = decision?.instancia == 'COMITE'
+        if (!c.aceptadaSocio && evaluaciones.excedeUmbral(id, s, c)) return true
+        if (c.aceptadaSocio && !delComite && evaluaciones.excedeUmbral(id, s + [idCreditoOrigen: null], c)) return true
+        evaluaciones.requiereVerificacion(id, s, s.idCreditoOrigen as Long, decision)
+    }
+
+    private void anularAceptacion(Long id, Map c) {
+        bd.ejecutar("UPDATE tb_condicion_credito SET aceptada_socio = 'N', fecha_aceptacion = NULL WHERE id_solicitud = :id", [id: id])
+        String detalle = "v${c.version ?: 1} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} aceptada=${c.fechaAceptacion ?: 'sin fecha'}"
+        bd.avanzarEtapa(id, '4.2', 'Aceptación anterior anulada', 'La oferta debe revisarla el comité antes de volver a aceptarse.', UsuarioActual.nombre())
+        bd.auditar(UsuarioActual.usuario(), 'ANULAR_ACEPTACION', 'SOLICITUD', id, detalle.toString(), UsuarioActual.ip())
     }
 
     /** PUT /decisiones/{id}/comite/fallo: fallo del comité con acta, votos, responsable, monto y plazo (dictamen final). */
@@ -794,8 +1033,12 @@ class SolicitudServicio {
      * piso, techo legal como tope), el plazo, el cupo y las garantías. Un caso en zona gris («Verificación») nunca
      * llega aquí sin el fallo aprobatorio del comité. Mientras el socio no firme, se pueden volver a ajustar.
      */
-    @Transactional
     Map definirCondiciones(Long id, Map a) {
+        actualizarConsultas(id)
+        enTransaccion { guardarOferta(id, a) }
+    }
+
+    private Map guardarOferta(Long id, Map a) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
         Map decision = decisionFinal(id)
@@ -824,32 +1067,46 @@ class SolicitudServicio {
                 throw ErrorNegocio.regla('El plazo supera el aprobado en el dictamen final.')
             }
         }
-        evaluaciones.guardarCondiciones(id, ev, e, s, ajuste)
+        Map oferta = evaluaciones.guardarCondiciones(id, ev, e, s, ajuste)
+        // Los filtros y el dictamen se comprueban sobre lo que se va a ofrecer; si fallan, la transacción no guarda nada
+        exigirConsultasVigentes(id)
+        evaluaciones.exigirSinImpedimentos(id, s, [montoAprobado: oferta.monto, plazoMeses: oferta.plazo], s.idCreditoOrigen as Long, decision)
         bd.auditar(UsuarioActual.usuario(), 'DEFINIR_CONDICIONES', 'SOLICITUD', id, (a?.justificacion as String)?.take(200), UsuarioActual.ip())
         expedienteCompleto(id)
     }
 
     /** Dictamen final (SD-04): el del comité si revisó el caso; si no, el de la matriz, que debe ser APROBADO. */
     private Map decisionFinal(Long id) {
-        bd.uno('''SELECT instancia, veredicto_maestro, monto_aprobado, plazo FROM tb_decision WHERE id_solicitud = :id
+        bd.uno('''SELECT instancia, veredicto_maestro, monto_aprobado, plazo, fecha FROM tb_decision WHERE id_solicitud = :id
                                 ORDER BY CASE instancia WHEN 'COMITE' THEN 0 WHEN 'ANALISTA' THEN 1 ELSE 2 END, fecha DESC, id_decision DESC
                                 FETCH FIRST 1 ROWS ONLY''', [id: id])
     }
 
-    /** Antes de aceptar: la oferta no pasa del dictamen final y el socio todavía soporta la exposición y la cuota. */
+    private void exigirConsultasVigentes(Long id) {
+        if (evaluaciones?.consultasVencidas(id)) {
+            throw ErrorNegocio.conflicto('Las consultas al buró y a la central de riesgos vencieron. Vuelve a intentarlo para actualizarlas.')
+        }
+    }
+
+    /** Antes de aceptar o desembolsar: la oferta no pasa del dictamen final y el socio todavía supera los filtros. */
     private void comprobarOferta(Long id, Map s, Map c, Long origen) {
         Map d = decisionFinal(id)
         boolean excede = (d?.montoAprobado != null && (c.montoAprobado as BigDecimal) > (d.montoAprobado as BigDecimal)) ||
                 (d?.plazo != null && (c.plazoMeses as Integer) > (d.plazo as Integer))
         if (excede) throw ErrorNegocio.conflicto('La oferta supera el dictamen final: el analista debe volver a definir las condiciones.')
-        evaluaciones?.validarCapacidadAlAceptar(id, s, c, origen, d?.instancia == 'COMITE')
+        exigirConsultasVigentes(id)
+        evaluaciones?.exigirSinImpedimentos(id, s, c, origen, d)
     }
 
     // ================================================================ 5.1 Oferta y aceptación del socio
     /** POST /movil/solicitudes/{id}/aceptacion: el socio acepta la oferta desde la app mientras operaciones valida el expediente. */
-    @Transactional
     Map aceptarOferta(Long id, Long idSocio, Integer version) {
         if (version == null) throw ErrorNegocio.regla('Indica la versión de la oferta que deseas aceptar.')
+        actualizarConsultas(id, idSocio)
+        enTransaccion { registrarAceptacion(id, idSocio, version) }
+    }
+
+    private Map registrarAceptacion(Long id, Long idSocio, Integer version) {
         socios.bloquear(idSocio)
         Map s = repo.bloquear(id)
         if ((s.idSocio as Long) != idSocio) throw ErrorNegocio.prohibido('Esta solicitud no te pertenece.')
@@ -899,6 +1156,9 @@ class SolicitudServicio {
             throw ErrorNegocio.regla('Indica la versión de la oferta que deseas formalizar.')
         }
         // El formato de lo enviado se comprueba antes de consultar la base o el core
+        FIRMAS.each { String campo ->
+            if (f.containsKey(campo) && !(f[campo] instanceof Boolean)) throw ErrorNegocio.regla("El dato «${campo}» debe ser true o false.")
+        }
         int versionEnviada = entero(f.version, 'versión')
         Long origen = Montos.identificador(f.idCreditoOrigen, 'operación de origen')
         BigDecimal esperado = Montos.leer(f.montoEsperado, 'Monto Esperado')
@@ -914,6 +1174,11 @@ class SolicitudServicio {
         if (versionActual != versionEnviada) {
             throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de formalizar.')
         }
+        if ((c.contratoFirmado && f.contratoFirmado == false) || (c.pagareFirmado && f.pagareFirmado == false)) {
+            throw ErrorNegocio.conflicto('El contrato o el pagaré ya constan como firmados y no se pueden marcar como no firmados.')
+        }
+        boolean contrato = c.contratoFirmado || f.contratoFirmado == true
+        boolean pagare = c.pagareFirmado || f.pagareFirmado == true
         boolean firmado = f.contratoFirmado || f.pagareFirmado
         if (firmado && f.firmasValidadas != true) {
             throw ErrorNegocio.regla('Confirma que comparaste las firmas del contrato y del pagaré con la cédula del socio.')
@@ -940,12 +1205,17 @@ class SolicitudServicio {
         if (esperado != null && (esperado < 0.0G || esperado > (c.montoAprobado as BigDecimal))) {
             throw ErrorNegocio.regla('El Monto Esperado no puede ser negativo ni superar el monto aprobado.')
         }
-        bd.ejecutar('UPDATE tb_solicitud_credito SET tipo_operacion = :t, id_credito_origen = :o WHERE id_solicitud = :id', [t: tipo, o: origen, id: id])
+        try {
+            bd.ejecutar('UPDATE tb_solicitud_credito SET tipo_operacion = :t, id_credito_origen = :o WHERE id_solicitud = :id', [t: tipo, o: origen, id: id])
+        } catch (DuplicateKeyException ex) {
+            if (!ex.message?.toUpperCase(Locale.ROOT)?.contains('UK_SOL_ORIGEN_EN_CURSO')) throw ex
+            throw ErrorNegocio.conflicto('Ya hay otra solicitud en curso que cancela esa operación de origen.')
+        }
         bd.ejecutar('''UPDATE tb_condicion_credito SET contrato_firmado = :c, pagare_firmado = :p, garantias_constituidas = :g,
                               aceptada_socio = 'S', fecha_aceptacion = NVL(fecha_aceptacion, LOCALTIMESTAMP),
                               pendientes_garantia = :pend, monto_esperado = :esperado
                        WHERE id_solicitud = :id''',
-                [c: f.contratoFirmado as boolean, p: f.pagareFirmado as boolean, g: f.garantiasConstituidas as boolean,
+                [c: contrato, p: pagare, g: f.garantiasConstituidas as boolean,
                  pend: (f.pendientesGarantia as String)?.trim()?.take(400) ?: null,
                  esperado: esperado, id: id])
         if (!c.aceptadaSocio) {
@@ -954,7 +1224,7 @@ class SolicitudServicio {
                     "v${versionActual} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
                     UsuarioActual.ip())
         }
-        if (f.contratoFirmado && f.pagareFirmado) {
+        if (firmado && contrato && pagare) {
             String garantias = f.garantiasConstituidas ? 'garantías constituidas' :
                     "garantías con pendientes registrados${f.pendientesGarantia ? ': ' + (f.pendientesGarantia as String).take(200) : ''}"
             bd.avanzarEtapa(id, '5.2', 'Operación instrumentada y firmada',
@@ -1028,13 +1298,37 @@ class SolicitudServicio {
     }
 
     // ================================================================ 5.3 Desembolsar y legalizar (CU-5.3)
-    /** POST /desembolsos (Oficial de Operaciones). Sin @Transactional a propósito: ver {@link DesembolsoServicio}. */
-    Map desembolsar(Long id) { desembolsos.desembolsar(id) }
+    /**
+     * POST /desembolsos (Oficial de Operaciones). Sin @Transactional a propósito: ver {@link DesembolsoServicio}. Los filtros
+     * se comprueban antes de pedir la acreditación; una ya pedida al core (ACREDITANDO) se termina sin volver a aplicarlos.
+     */
+    Map desembolsar(Long id) {
+        Map s = bd.uno('SELECT id_socio, estado FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])
+        if (s?.estado == 'APROBADA') {
+            exigirDocumentosFirmados(id)
+            actualizarConsultas(id)
+            enTransaccion {
+                socios.bloquear(s.idSocio as Long)
+                Map actual = repo.bloquear(id)
+                Map c = actual.estado == 'APROBADA' ? repo.condicion(id) : null
+                if (c) comprobarOferta(id, actual, c, actual.idCreditoOrigen as Long)
+            }
+        }
+        desembolsos.desembolsar(id)
+    }
+
+    private void exigirDocumentosFirmados(Long id) {
+        List<String> cargados = repo.documentos(id).findAll { it.estado != 'RECHAZADO' }*.tipo as List<String>
+        List<String> faltan = DOCUMENTOS_FIRMADOS - cargados
+        if (faltan) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'FALTA_DOCUMENTO', "Carga en el expediente: ${faltan.join(' y ').toLowerCase()}.".toString())
+        }
+    }
 
     /** PUT /desembolsos/{id}/legalizacion (Jefe de Agencia): legalización y carga de pagarés al cierre del día. */
     @Transactional
     Map legalizar(Long id) {
-        repo.bloquear(id)
+        if (repo.bloquear(id).estado == 'DESEMBOLSADA') exigirDocumentosFirmados(id)
         bd.llamar('pkg_credito.legalizar_pagare', [id, UsuarioActual.idUsuario(), UsuarioActual.nombre()], [])
         bd.auditar(UsuarioActual.usuario(), 'LEGALIZAR_PAGARE', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)

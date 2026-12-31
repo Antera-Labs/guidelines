@@ -83,6 +83,8 @@ e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente comple
 e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
 e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA, ADMIN", "Objeto", "200", "SD-01")
 e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
+e("put", "/solicitudes/{id}/cumplimiento", "CU-01 Solicitud y captación", "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC", "CUMPLIMIENTO", "RevisionCumplimiento", "200", "SD-01")
+e("put", "/solicitudes/{id}/fecha-nacimiento", "CU-01 Solicitud y captación", "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada", "JEFE_AGENCIA", "CorreccionFechaNacimiento", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 e("put", "/solicitudes/{id}/documentos/{idDocumento}/revision", "CU-01 Solicitud y captación", "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó", "ANALISTA, OPERACIONES", "RevisionDocumento", "200", "SD-01")
@@ -166,6 +168,9 @@ ESQUEMAS = {
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},
     "ReenvioMensaje": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
     "DesbloqueoKyc": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
+    "RevisionCumplimiento": {"type": "object", "required": ["resultado", "motivo"], "properties": {
+        "resultado": {"type": "string", "enum": ["DESCARTADA", "CONFIRMADA"]}, "motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
+    "CorreccionFechaNacimiento": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
     "ParametroVersion": {"type": "object", "required": ["valor", "origen"], "properties": {
         "valor": {"type": "number"}, "origen": {"type": "string", "enum": ["OFICIAL", "SINTETICO_UAT"]},
         "idProducto": {"type": "integer"}, "documentoRespaldo": {"type": "string", "maxLength": 200},

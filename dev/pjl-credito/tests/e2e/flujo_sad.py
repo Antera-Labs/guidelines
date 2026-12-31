@@ -148,6 +148,13 @@ def subir_documentos(api: Api, token: str, id_sol: int) -> list[int]:
     return codigos
 
 
+def subir_firmados(api: Api, token: str, id_sol: int) -> list[int]:
+    """CU-5.2: contrato y pagaré al expediente; sin ellos no se desembolsa ni se legaliza."""
+    return [api.llamar("POST", f"/solicitudes/{id_sol}/documentos", token,
+                       multipart={"tipo": tipo, "archivo": (f"{tipo.lower()}.pdf", PDF, "application/pdf")})[0]
+            for tipo in ("CONTRATO", "PAGARE")]
+
+
 def revisar_documentos(api: Api, token: str, id_sol: int) -> list[int]:
     """CU-1.3: una persona distinta de quien los cargó valida los documentos recibidos."""
     docs = (api.llamar("GET", f"/solicitudes/{id_sol}", token)[1] or {}).get("documentos") or []
@@ -338,6 +345,11 @@ def main() -> int:
                   st == 422 and "cédula" in str(r) and st_d in (409, 422), f"{st} {st_d}")
         st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma | {"firmasValidadas": True})
         comprobar("CU-5.2 instrumentar con pendientes de garantía registrados → 200", st == 200, str(st))
+        st, r = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid})
+        comprobar("CU-5.3 sin contrato y pagaré en el expediente → 409 FALTA_DOCUMENTO",
+                  st == 409 and (r or {}).get("codigo") == "FALTA_DOCUMENTO", f"{st} {(r or {}).get('codigo')}")
+        codigos = subir_firmados(api, t["ASESOR"], sid)
+        comprobar("CU-5.2 contrato y pagaré cargados → 201", codigos == [201, 201], str(codigos))
         with cf.ThreadPoolExecutor(2) as ex:
             codigos = sorted(f.result()[0] for f in [ex.submit(api.llamar, "POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid}) for _ in range(2)])
         comprobar("CU-5.3 desembolso concurrente: uno 201 y el duplicado 409", codigos == [201, 409], str(codigos))

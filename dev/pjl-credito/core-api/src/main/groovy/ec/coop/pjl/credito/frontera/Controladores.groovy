@@ -231,6 +231,16 @@ class SolicitudController {
     @PreAuthorize("hasRole('JEFE_AGENCIA')")
     Map desbloquearKyc(@PathVariable Long id, @RequestBody Map d) { servicio.desbloquearDactilar(id, d) }
 
+    /** CU-1.2: Cumplimiento descarta o confirma una coincidencia en listas, con motivo. */
+    @PutMapping('/{id}/cumplimiento')
+    @PreAuthorize("hasRole('CUMPLIMIENTO')")
+    Map cumplimiento(@PathVariable Long id, @RequestBody Map d) { servicio.resolverCumplimiento(id, d) }
+
+    /** CU-1.2: el Jefe de Agencia corrige la fecha de nacimiento con la del Registro Civil antes de aprobar la identidad. */
+    @PutMapping('/{id}/fecha-nacimiento')
+    @PreAuthorize("hasRole('JEFE_AGENCIA')")
+    Map fechaNacimiento(@PathVariable Long id, @RequestBody Map d) { servicio.corregirFechaNacimiento(id, d) }
+
     /** SD-01 · CU-1.3: carga documental al expediente digital → 201 Created; con RESPALDO_GARANTIA, la garantía y su valor. */
     @PostMapping(path = '/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
@@ -321,7 +331,11 @@ class FormalizacionController {
     /** CU-5.2 [cliente acepta]: operación según su tipo, contrato, pagaré, garantías y firmas. */
     @PostMapping('/formalizaciones')
     @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
-    Map formalizar(@RequestBody Map f) { servicio.formalizar(idSolicitud(f), f) }
+    Map formalizar(@RequestBody Map f) {
+        Long id = idSolicitud(f)
+        servicio.actualizarConsultasAlFormalizar(id, f)     // fuera de la transacción de la formalización
+        servicio.formalizar(id, f)
+    }
 
     /** CU-5.3: acredita en el core (débito de desgravamen) y genera la tabla de amortización → 201 Created. */
     @PostMapping('/desembolsos')

@@ -36,6 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate
 
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
@@ -93,6 +94,8 @@ class EvaluacionServicio {
     @Autowired(required = false) @Qualifier('evaluaciones') Executor ejecutor
     /** Días en que un crédito propio recién desembolsado puede no constar aún en el buró ni en la central de riesgos. */
     @Value('${pjl.evaluacion.dias-sin-reporte:60}') int diasSinReporte = 60
+    /** Días que valen las consultas externas mientras no rija el parámetro VIGENCIA_CONSULTAS_DIAS. */
+    @Value('${pjl.decision.vigencia-consultas-dias:30}') int vigenciaConsultasDias = 30
 
     EvaluacionServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
                        MotorScoring motor, MotorNanocredito nano, ScoringMlCliente ml, CoreBancarioCliente core,
@@ -356,6 +359,7 @@ class EvaluacionServicio {
         Integer moraPropia = bd.valor('SELECT COUNT(*) FROM tb_credito WHERE id_socio = :s AND estado <> \'CANCELADO\' AND dias_mora > 0',
                 [s: s.idSocio]) as Integer
         boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO) != null
+        def sinDatos = { Map fuente -> fuente.informado in [false, 'N'] }
         def e = new MotorScoring.Entrada(
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
             tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
@@ -374,7 +378,9 @@ class EvaluacionServicio {
             demandaJudicial: (buro.enDemandaJudicial in ['S', true]) || (central.enDemandaJudicial in ['S', true]),
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
             tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
-            listasOk: kyc ? (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO') : true,
+            listasOk: kyc ? (kyc.revisionListas == 'DESCARTADA' ||
+                    (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO')) : true,
+            buroInformado: !sinDatos(buro), centralInformada: !sinDatos(central),
             identidadValidada: kyc ? kyc.resultado == 'APROBADO' : false,
             socioActivo: socio.estado == 'ACTIVO', consentimientoVigente: consentimiento, moraVigenteInterna: (moraPropia ?: 0) > 0,
             ingresoRespaldado: repo.documentos(id).any { it.estado == 'VALIDADO' && it.tipo in SolicitudServicio.RESPALDOS_INGRESO },
@@ -407,7 +413,12 @@ class EvaluacionServicio {
 
     /** Motor que corresponde al producto; el KISS GLM v15 pide la PD interna a scoring-ml (respaldo: GLM v15). */
     Map evaluarMotor(MotorScoring.Entrada e, Map producto, boolean explicar) {
-        Map ev = aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+        controlar(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), e, producto)
+    }
+
+    /** Controles alrededor del motor: parámetros institucionales y condiciones que dejan el caso a una persona. */
+    private Map controlar(Map resultadoMotor, MotorScoring.Entrada e, Map producto) {
+        Map ev = aplicarParametros(resultadoMotor, producto)
         BigDecimal exposicion = e.monto + e.exposicionPrevia
         List<String> verificar = []
         if (e.ingresos <= 0.0G) verificar << 'Ingreso mensual no declarado o en cero: requiere verificación manual.'
@@ -415,6 +426,8 @@ class EvaluacionServicio {
         if (exposicion > motor.p.umbralAutomatico && e.exposicionPrevia > 0.0G) {
             verificar << String.format('La exposición total del socio ($%,.2f) supera $%,.2f: lo resuelve el comité.', exposicion, motor.p.umbralAutomatico)
         }
+        if (!e.centralInformada) verificar << 'La central de riesgos no entregó información: no cuenta como historial limpio.'
+        if (!e.buroInformado) verificar << 'El buró no entregó información: no cuenta como historial limpio.'
         if (verificar && ev.dictamen == 'APROBADO') {
             ev.dictamen = 'SUJETO_VERIFICACION'
             ev.motivo = "${verificar.join(' ')} ${ev.motivo}".toString()
@@ -502,6 +515,12 @@ class EvaluacionServicio {
         Map producto = datos.producto as Map
         e.monto = condicion.montoAprobado as BigDecimal
         e.plazo = (condicion.plazoMeses as Number).intValue()
+        Map deOferta = (MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : motor.evaluar(e)).filtros as Map
+        List<String> fallas = [edad: 'la edad al vencimiento', mora: 'mora vigente o demanda judicial', listas: 'las listas de control']
+                .findAll { String filtro, String texto -> !deOferta[filtro] }.values().toList()
+        if (fallas) {
+            throw ErrorNegocio.conflicto("Con la información actual el socio no supera los filtros de crédito: ${fallas.join(', ')}.".toString())
+        }
         boolean esNano = MotorNanocredito.esNanocredito(producto)
         if (esNano) {
             BigDecimal capitalComprometido = ((bd.valor('''SELECT NVL(SUM(c.monto_aprobado), 0) FROM tb_condicion_credito c
@@ -529,6 +548,60 @@ class EvaluacionServicio {
         if (!filtros.capacidad || !filtros.sobreendeudamiento) {
             throw ErrorNegocio.conflicto('Las obligaciones vigentes del socio superan la capacidad de pago para aceptar esta oferta.')
         }
+    }
+
+    /** ¿Falta alguna consulta externa o alguna es más antigua que la vigencia? */
+    boolean consultasVencidas(Long id) {
+        List<Map> consultas = bd.lista('SELECT fuente, fecha_consulta, informado FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
+        BigDecimal parametro = parametros?.valor(ParametroServicio.VIGENCIA_CONSULTAS, null)
+        int dias = parametro != null && parametro > 0.0G ? parametro.intValue() : vigenciaConsultasDias
+        LocalDateTime limite = LocalDateTime.now().minusDays(dias)
+        !consultas || consultas.any { it.fechaConsulta == null || (it.fechaConsulta as LocalDateTime).isBefore(limite) }
+    }
+
+    /**
+     * Antes de definir condiciones, aceptar o desembolsar: la oferta pasa los filtros excluyentes con la información actual y
+     * el dictamen de la solicitud no empeoró. Quien llama ya bloqueó la solicitud.
+     */
+    void exigirSinImpedimentos(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
+        validarCapacidadAlAceptar(id, s, condicion, excluirCredito, decision?.instancia == 'COMITE')
+        String actual = dictamenActual(id, s, excluirCredito)
+        if (actual == 'RECHAZADO') throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
+        if (actual == 'SUJETO_VERIFICACION' && !cubiertoPorComite(id, decision)) {
+            throw ErrorNegocio.conflicto('Con la información actual el caso requiere verificación: derívalo al comité.')
+        }
+    }
+
+    boolean requiereVerificacion(Long id, Map s, Long excluirCredito, Map decision) {
+        !cubiertoPorComite(id, decision) && dictamenActual(id, s, excluirCredito) == 'SUJETO_VERIFICACION'
+    }
+
+    /** El fallo del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
+    private boolean cubiertoPorComite(Long id, Map decision) {
+        if (decision?.instancia != 'COMITE') return false
+        LocalDateTime fallo = decision.fecha as LocalDateTime
+        bd.lista('SELECT fecha_consulta, informado FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id]).every {
+            !(it.informado in [false, 'N']) || fallo == null || !(it.fechaConsulta as LocalDateTime)?.isAfter(fallo)
+        }
+    }
+
+    /**
+     * El dictamen que daría hoy la matriz sobre lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
+     * que solo cambian los datos.
+     */
+    private String dictamenActual(Long id, Map s, Long excluirCredito) {
+        Map datos = armarEntrada(id, s, socios.porId(s.idSocio as Long), excluirCredito)
+        MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        Map producto = datos.producto as Map
+        Map ev
+        if (MotorNanocredito.esNanocredito(producto)) {
+            ev = nano.evaluar(e, producto)
+        } else {
+            Map previa = resultado(id)
+            boolean delModelo = previa?.pdInterna != null && previa.modelo != null && previa.modelo != MotorScoring.MODELO_GLM
+            ev = motor.evaluar(e, delModelo ? [pd: previa.pdInterna, modelo: previa.modelo] : null)
+        }
+        controlar(ev, e, producto).dictamen
     }
 
     /**

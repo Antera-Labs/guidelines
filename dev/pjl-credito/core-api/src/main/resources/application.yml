@@ -125,6 +125,11 @@ pjl:
     gasto-operativo: 0.038
     margen-raroc: 0.015
     canasta-inec: 558.5        # canasta familiar vital, hogar de 4 miembros
+  decision:
+    # Rige mientras la cooperativa no publique el parámetro VIGENCIA_CONSULTAS_DIAS
+    vigencia-consultas-dias: ${PJL_VIGENCIA_CONSULTAS_DIAS:30}
+    # Tope técnico del ingreso mensual declarado; por producto manda el parámetro INGRESO_MAXIMO_MENSUAL
+    ingreso-maximo-tecnico: ${PJL_INGRESO_MAXIMO_TECNICO:100000}
   # Evaluación automática (SD-03): hilos propios, siempre menos que las conexiones de Hikari
   evaluacion:
     hilos: ${PJL_EVALUACION_HILOS:4}
