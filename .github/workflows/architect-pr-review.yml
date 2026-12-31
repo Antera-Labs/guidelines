@@ -5,14 +5,13 @@ name: Architect PR Review
 # - No hace checkout ni ejecuta código del PR (cero riesgo de ejecución arbitraria).
 # - Nunca coloca secretos en URLs, logs ni comentarios (GEMINI_API_KEY va por header x-goog-api-key).
 # - Bloquea y redacta cualquier posible secreto/archivo sensible antes de llamar a Gemini.
-# - Nunca auto-aprueba cambios en .github/, devops/ ni contratos críticos (openapi-v1.yaml,
-#   shared/contracts/, kong.yaml) ni PRs provenientes de forks; siempre exige revisión humana.
-# - Nunca ejecuta merge. Evita duplicar revisiones sobre el mismo commit (head_sha).
+# - Nunca auto-aprueba ni ejecuta merge: opera en modo asesor (COMMENT) usando únicamente
+#   GITHUB_TOKEN (sin PAT personal en Secrets) para evitar riesgos de impersonación o prompt injection.
+#   La aprobación oficial (APPROVED) permanece siempre bajo control humano del Arquitecto.
+# - Evita duplicar revisiones sobre el mismo commit (head_sha).
 #
 # Secretos en Settings -> Secrets and variables -> Actions:
 #   * GEMINI_API_KEY (recomendado): habilita análisis semántico con Gemini 2.5 Flash.
-#   * ARCHITECT_REVIEW_TOKEN (opcional): Fine-Grained PAT de AndresCardenas05
-#     (Contents: Read, Checks: Read, Pull requests: Read & write) para emitir APPROVED oficial.
 #   * JIRA_EMAIL + JIRA_API_TOKEN (opcional): valida criterios de tickets AL-* en Jira.
 
 on:
@@ -53,9 +52,8 @@ jobs:
           JIRA_BASE_URL: https://romeroyaguanaanthonyjoel.atlassian.net
           JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
           JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
-          USE_ARCHITECT_TOKEN: ${{ secrets.ARCHITECT_REVIEW_TOKEN != '' }}
         with:
-          github-token: ${{ secrets.ARCHITECT_REVIEW_TOKEN || secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const { owner, repo } = context.repo;
             const prNumber = context.eventName === 'workflow_dispatch'
@@ -116,6 +114,7 @@ jobs:
               .filter(
                 (name) =>
                   name.includes('openapi-v1.yaml') ||
+                  name.includes('/shared/contracts/') ||
                   name.startsWith('shared/contracts/') ||
                   name.includes('kong.yaml')
               );
@@ -159,7 +158,9 @@ jobs:
               warnings.push(`Archivos CI/CD o DevSecOps modificados (${touchedSensitiveInfra.map((c) => `\`${c}\``).join(', ')}): requiere revisión humana obligatoria (no auto-aprobable).`);
             }
 
-            const sensitiveFileRe = /(^|\/)(\.env(\..+)?|.*\.(pem|key|p12|pfx|jks|keystore))$/i;
+            const sensitiveFileRe = /(^|\/)(\.env(\..+)?|.*\.(pem|key|p12|pfx|jks|keystore|xlsx|xls|csv|dmp|bak|sqlite|ipynb))$/i;
+            const isSensitivePath = (name) =>
+              sensitiveFileRe.test(name) || name.includes('scoring-ml/modelos/');
             const secretPatterns = [
               { label: 'Clave privada PEM', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----/g },
               { label: 'Token de GitHub', re: /\bgh[pousr]_[A-Za-z0-9_]{36,}\b/g },
@@ -178,8 +179,8 @@ jobs:
             }
 
             for (const f of files) {
-              if (sensitiveFileRe.test(f.filename)) {
-                findings.push(`Archivo sensible o de credenciales incluido en el PR: \`${f.filename}\`.`);
+              if (isSensitivePath(f.filename)) {
+                findings.push(`Archivo sensible, de datos/modelo o credenciales incluido en el PR (LOPDP): \`${f.filename}\`.`);
               }
               const addedLines = (f.patch || '')
                 .split('\n')
@@ -251,7 +252,7 @@ jobs:
 
             if (isSameRepo && process.env.GEMINI_API_KEY && !hasSecretFinding) {
               const diffSnippet = files
-                .filter((f) => !sensitiveFileRe.test(f.filename))
+                .filter((f) => !isSensitivePath(f.filename))
                 .map((f) => `### ${f.filename} (+${f.additions}/-${f.deletions})\n${redactSecrets((f.patch || '').slice(0, 3500))}`)
                 .join('\n\n')
                 .slice(0, 30000);
@@ -317,33 +318,32 @@ jobs:
               warnings.push('`GEMINI_API_KEY` no configurado: revisión ejecutada en modo determinista (contratos, flujo de ramas, secretos y CI/CD).');
             }
 
-            // 7. Decisión final (NUNCA hacer merge; cambios críticos siempre exigen revisión humana)
-            const requiresHumanReview =
-              !isSameRepo ||
-              touchedContracts.length > 0 ||
-              touchedSensitiveInfra.length > 0;
-
-            const canApprove =
-              !requiresHumanReview &&
-              process.env.USE_ARCHITECT_TOKEN === 'true' &&
+            // 7. Decisión final: modo asesor (COMMENT únicamente; nunca auto-aprueba ni hace merge)
+            const event = 'COMMENT';
+            const readyForHumanApproval =
+              isSameRepo &&
               findings.length === 0 &&
-              pendingChecks.length === 0 &&
-              otherChecks.length > 0 &&
-              pr.mergeable !== false &&
               !aiBlocking &&
-              Boolean(process.env.GEMINI_API_KEY);
+              pr.mergeable !== false &&
+              touchedContracts.length === 0 &&
+              touchedSensitiveInfra.length === 0;
 
-            const event = canApprove ? 'APPROVE' : 'COMMENT';
+            const verdictLabel =
+              findings.length > 0 || aiBlocking
+                ? '❌ HALLAZGOS BLOQUEANTES (corregir antes de aprobar)'
+                : readyForHumanApproval
+                  ? '✅ SIN HALLAZGOS BLOQUEANTES (listo para aprobación humana del Arquitecto cuando CI/Sonar estén en verde)'
+                  : '⚠️ REVISIÓN HUMANA OBLIGATORIA (contratos, CI/CD o fork externo)';
 
             const bodyLines = [
               marker,
-              `## Revisión Automática de Arquitectura — PR #${prNumber}`,
+              `## Revisión Automática de Arquitectura (Asesor) — PR #${prNumber}`,
               '',
               `- **Commit revisado:** \`${headSha.slice(0, 7)}\``,
               `- **Flujo:** \`${headRef}\` → \`${baseRef}\``,
               `- **Tickets Jira:** ${jiraKeys.length ? jiraKeys.join(', ') : 'No referenciados'}`,
-              `- **Checks CI/CD:** ${otherChecks.length} detectados (${failedChecks.length} fallidos, ${pendingChecks.length} pendientes)`,
-              `- **Veredicto:** ${event === 'APPROVE' ? '✅ APPROVED' : '💬 COMMENTED (requiere verificación humana o checks completos)'}`,
+              `- **Checks CI/CD al momento del disparo:** ${otherChecks.length} detectados (${failedChecks.length} fallidos, ${pendingChecks.length} en curso)`,
+              `- **Diagnóstico:** ${verdictLabel}`,
               '',
             ];
 
