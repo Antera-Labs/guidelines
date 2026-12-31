@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
   effect,
   inject,
@@ -45,6 +46,8 @@ const DETALLE_GARANTIA: Record<string, string | undefined> = {
 const UN_GARANTE = 'Un garante personal con ingresos demostrables';
 const DOS_GARANTES = 'Dos garantes personales';
 const MONTO_DOS_GARANTES = 20000;
+/** Consultas del expediente mientras la evaluación termina en segundo plano. */
+export const ESPERA_EVALUACION = { intentos: 20, ms: 1500 };
 const FILTROS = [
   {
     clave: 'filtroEdad',
@@ -125,6 +128,9 @@ export class Expediente {
   protected motivoDesistimiento = '';
   protected codigoDactilarKyc = '';
   protected motivoDesbloqueo = '';
+  /** Documento cuyo rechazo se está escribiendo. */
+  protected readonly rechazando = signal<number | null>(null);
+  protected observacionRevision = '';
   protected readonly desistiendo = signal(false);
   protected readonly actualizando = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
@@ -156,8 +162,11 @@ export class Expediente {
     () => ESTADOS[this.exp()?.['estado']] ?? { texto: '', clase: 'neutro' },
   );
   protected readonly sub = computed(() => String(this.exp()?.['idSubetapa'] ?? '1.1'));
+  /** Un documento rechazado no cuenta: hay que volver a cargarlo. */
   protected readonly docsCargados = computed<string[]>(() =>
-    (this.exp()?.['documentos'] ?? []).map((d: Exp) => d['tipo']),
+    (this.exp()?.['documentos'] ?? [])
+      .filter((d: Exp) => d['estado'] !== 'RECHAZADO')
+      .map((d: Exp) => d['tipo']),
   );
   protected readonly docsCompletos = computed(() => {
     const t = this.docsCargados();
@@ -216,7 +225,10 @@ export class Expediente {
     );
   });
 
+  private activo = true;
+
   constructor() {
+    inject(DestroyRef).onDestroy(() => (this.activo = false));
     effect(() => {
       void this.cargar(this.id());
     });
@@ -323,15 +335,18 @@ export class Expediente {
     this.trabajando.set('motor');
     this.errorAccion.set(null);
     try {
-      const r = await this.api.post<{ resultado: Exp }>(`/solicitudes/${this.id()}/datos-externos`);
+      const id = this.id();
+      const r = await this.api.post<{ resultado: Exp | null }>(`/solicitudes/${id}/datos-externos`);
+      const evaluada = r.resultado ?? (await this.esperarDictamen(id));
+      if (!this.activo || id !== this.id()) return;
       await this.cargar();
       this.verVista('evaluacion');
-      const d = r.resultado?.['dictamen'];
+      const d = evaluada?.['dictamen'];
       this.avisos.mostrar(
         !d
           ? 'Datos consolidados. La evaluación quedó pendiente y se reintentará automáticamente.'
           : d === 'APROBADO'
-            ? `Aprobada por la matriz · score ${r.resultado['score']}. Define las condiciones.`
+            ? `Aprobada por la matriz · score ${evaluada?.['score']}. Define las condiciones.`
             : d === 'RECHAZADO'
               ? 'La matriz rechazó la solicitud. Revisa los factores.'
               : 'Sujeto a verificación: deriva el caso al comité.',
@@ -342,6 +357,54 @@ export class Expediente {
     } finally {
       this.trabajando.set(null);
     }
+  }
+
+  /** La API responde al consolidar los datos; el dictamen aparece después en el expediente. */
+  private async esperarDictamen(id: string): Promise<Exp | null> {
+    for (let i = 0; i < ESPERA_EVALUACION.intentos && this.activo && id === this.id(); i++) {
+      if (i) await new Promise((listo) => setTimeout(listo, ESPERA_EVALUACION.ms));
+      const e = await this.api.get<Exp>(`/solicitudes/${id}`).catch(() => null);
+      if (e?.['dictamen']) return e;
+    }
+    return null;
+  }
+
+  /** CU-1.3: revisa los documentos otra persona, nunca quien los cargó. La API aplica la misma regla. */
+  protected puedeRevisar(d: Exp): boolean {
+    const e = this.exp();
+    const usuario = this.sesion.usuario()?.usuario.toLowerCase();
+    return (
+      (this.sesion.es('ANALISTA') || this.sesion.es('OPERACIONES')) &&
+      usuario !== String(d['cargadoPor'] ?? '').toLowerCase() &&
+      ['EN_PROCESO', 'EN_COMITE', 'APROBADA'].includes(e?.['estado']) &&
+      this.sub() >= '1.3' &&
+      !e?.['contratoFirmado'] &&
+      !e?.['pagareFirmado']
+    );
+  }
+
+  protected abrirRechazo(d: Exp) {
+    this.observacionRevision = '';
+    this.rechazando.set(d['idDocumento']);
+  }
+
+  protected async revisar(d: Exp, resultado: 'VALIDADO' | 'RECHAZADO') {
+    const observacion = this.observacionRevision.trim();
+    if (resultado === 'RECHAZADO' && !observacion) {
+      this.avisos.mostrar('Escribe por qué rechazas el documento.', 'error');
+      return;
+    }
+    const lista = await this.accion(
+      'revision',
+      () =>
+        this.api.put(`/solicitudes/${this.id()}/documentos/${d['idDocumento']}/revision`, {
+          resultado,
+          observacion: resultado === 'RECHAZADO' ? observacion : null,
+        }),
+      resultado === 'VALIDADO' ? 'Documento validado.' : 'Documento rechazado.',
+    );
+    if (lista) this.rechazando.set(null);
+    else this.avisos.mostrar(this.errorAccion() ?? 'No se pudo revisar el documento.', 'error');
   }
 
   /** SD-04 · CU-4.2: el analista deriva el caso al comité. */
