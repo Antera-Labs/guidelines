@@ -169,7 +169,7 @@ jobs:
               { label: 'Clave API Google/Gemini', re: /\bAIza[0-9A-Za-z_-]{35}\b/g },
               { label: 'Clave AWS', re: /\bAKIA[0-9A-Z]{16}\b/g },
               { label: 'JWT hardcodeado', re: /\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\b/g },
-              { label: 'Contraseña explícita', re: /\b(?:password|passwd|pwd|clave(?:_[a-z0-9]+)?|contrase(?:n|ñ)a|api_secret|client_secret|app_secret|db_pass(?:word)?)\s*[:=]\s*(?:["'][^"'\r\n]{4,}["']|[^\s"'`,;)}\]]{4,})/gi },
+              { label: 'Contraseña explícita', re: /\b(?:password|passwd|pwd|clave(?:_[a-z0-9]+)?|contrase(?:n|ñ)a|api_secret|client_secret|app_secret|db_pass(?:word)?)\s*[:=]\s*(?:["'][^"'\r\n]{4,}["']|(?!(?:true|false|null|undefined|none|process|env|config)\b)(?![A-Za-z_$][A-Za-z0-9_$]*[.(<\[])[^\s"'`,;)}\]<>()]{4,}(?=$|[\s,;)}\]]))/gi },
             ];
             const piiPatterns = [
               { label: 'Correo', re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g },
