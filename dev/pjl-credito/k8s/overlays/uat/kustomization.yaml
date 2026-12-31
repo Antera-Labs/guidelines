@@ -1,0 +1,35 @@
+# UAT: Oracle propia con datos sintéticos y cuentas de demostración. Nunca se usa con datos reales ni como producción.
+# Perfil «simulador»: las integraciones externas (core, buró, Registro Civil, ESB) son simuladas dentro de core-api y
+# el correo institucional no se usa.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pjl-credito
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pjl-credito
+    includeSelectors: false
+resources:
+  - ../../base
+  - oracle.yaml
+  - red-oracle.yaml
+images:
+  - name: pjl-credito-oracle
+    newName: ghcr.io/antera-labs/pjl-credito-oracle
+    newTag: "2.1.0"
+patches:
+  - target: { kind: ConfigMap, name: core-api-config }
+    patch: |
+      - { op: replace, path: /data/SPRING_PROFILES_ACTIVE, value: simulador }
+      - { op: replace, path: /data/PJL_ENTORNO, value: uat }
+      - { op: replace, path: /data/PJL_DB_URL, value: "jdbc:oracle:thin:@//oracle:1521/FREEPDB1" }
+      # Sin estas direcciones, core-api usa los simuladores de su propio pod
+      - { op: remove, path: /data/PJL_CORE_URL }
+      - { op: remove, path: /data/PJL_EXTERNOS_URL }
+      - { op: remove, path: /data/PJL_NUBE_URL }
+      - { op: replace, path: /data/PJL_SMTP_HOST, value: localhost }
+      - { op: replace, path: /data/PJL_SMTP_PORT, value: "1025" }
+      - { op: replace, path: /data/PJL_SMTP_TLS, value: "false" }
+      - { op: replace, path: /data/PJL_SMTP_AUTH, value: "false" }
+      # ESB simulado dentro del pod: la bandeja de salida publica y se verifica en riesgos_sad.py (sección J)
+      - { op: replace, path: /data/PJL_MENSAJERIA_HABILITADA, value: "true" }
+      - { op: replace, path: /data/PJL_MENSAJERIA_URL, value: "http://localhost:8080/sim/esb" }

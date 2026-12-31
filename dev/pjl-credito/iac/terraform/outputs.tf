@@ -1,6 +1,6 @@
 output "namespace" {
   value       = module.pjl_credito.namespace
-  description = "Namespace donde se aplica k8s/ (kubectl apply -k k8s/)"
+  description = "Namespace donde se aplica k8s/overlays/<entorno> (kubectl apply -k)"
 }
 
 output "cuota" {

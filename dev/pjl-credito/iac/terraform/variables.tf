@@ -15,7 +15,7 @@ variable "entorno" {
 variable "crear_namespace" {
   type        = bool
   default     = false
-  description = "true si Terraform crea el namespace; false si ya lo crea k8s/namespace.yaml (kustomize)"
+  description = "true si Terraform crea el namespace; false si ya lo crea k8s/base/namespace.yaml (kustomize)"
 }
 
 variable "cuota" {

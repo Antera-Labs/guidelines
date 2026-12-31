@@ -1,6 +1,6 @@
-# Oracle 23 privado (solo dentro del clúster, ClusterIP:1521) para desarrollo y UAT, con el esquema SCORE_PJL
-# cargado por la imagen pjl-credito-oracle (database/Dockerfile). [Objetivo] En producción se reemplaza por la
-# base institucional (TDE, respaldos RMAN): el Service «oracle» pasa a apuntar a ella (ver README.md).
+# Oracle 23 privado (solo dentro del clúster, ClusterIP:1521) para UAT, con el esquema SCORE_PJL y los datos de prueba
+# cargados por la imagen pjl-credito-oracle (database/Dockerfile). Producción no la incluye: usa la base institucional
+# (TDE, respaldos RMAN), ver overlays/produccion.
 apiVersion: v1
 kind: Service
 metadata:
@@ -73,6 +73,9 @@ spec:
             # Misma zona que core-api y que Compose: las sesiones de SQL*Plus y de los procesos de la base escriben la hora local de la cooperativa
             - name: TZ
               value: America/Guayaquil
+            # Carga database/05_datos_prueba.sql en el primer arranque. Sin esta variable la base queda sin cuentas.
+            - name: PJL_DATOS_PRUEBA
+              value: "si"
             - name: APP_USER_PASSWORD
               valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_DB_PASSWORD } }
           securityContext:

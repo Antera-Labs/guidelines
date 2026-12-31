@@ -183,7 +183,7 @@ ok(all(v and k in n.todo for k, v in real.items()), 'versiones del texto = versi
 raiz = P.parents[1]
 flujos, reglas = len(list((raiz / '.github/workflows').glob('*.yml'))), len(list((raiz / '.github/rulesets').glob('*.json')))
 ok((flujos, reglas) == (7, 4) and '7 flujos' in n.todo and '4 rulesets' in n.todo, '7 flujos y 4 rulesets', (flujos, reglas))
-k8s = '\n'.join(p.read_text(encoding='utf-8') for p in (P / 'k8s').glob('*.yaml'))
+k8s = '\n'.join(p.read_text(encoding='utf-8') for p in (P / 'k8s').rglob('*.yaml'))
 ok(k8s.count('kind: PodDisruptionBudget') == 4 and 'Cuatro PodDisruptionBudget' in n.todo, '4 PodDisruptionBudget')
 hpa = sorted((int(x), int(y)) for x, y in re.findall(r'minReplicas: (\d+)\s+maxReplicas: (\d+)', k8s))
 ok(hpa == [(2, 4), (2, 6)] and '2–4 réplicas' in n.todo and '2–6 réplicas' in n.todo, 'HPA 2–4 y 2–6', hpa)

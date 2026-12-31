@@ -134,6 +134,7 @@
                   inputmode="numeric"
                   maxlength="10"
                   [(ngModel)]="m['cedula']"
+                  (ngModelChange)="cambiarCedula()"
                   [attr.aria-invalid]="!!errores()['cedula']"
                   aria-describedby="e-cedula"
                   (keydown.enter)="$event.preventDefault(); buscarSocio()"

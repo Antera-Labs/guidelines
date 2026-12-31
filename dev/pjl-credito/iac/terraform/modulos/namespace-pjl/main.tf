@@ -12,7 +12,7 @@ locals {
   }
 }
 
-# Mismo Pod Security Admission que k8s/namespace.yaml: pods sin root, sin escalamiento, seccomp RuntimeDefault
+# Mismo Pod Security Admission que k8s/base/namespace.yaml: pods sin root, sin escalamiento, seccomp RuntimeDefault
 resource "kubernetes_namespace_v1" "pjl" {
   count = var.crear_namespace ? 1 : 0
   metadata {

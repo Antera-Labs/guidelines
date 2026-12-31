@@ -21,7 +21,7 @@ trap limpia EXIT
 docker run -d --rm --name "$nombre" --label antera.dba.test=AL-69-COBERTURA \
   --health-cmd healthcheck.sh --health-interval 10s --health-timeout 5s --health-retries 60 \
   --health-start-period 30s \
-  -e ORACLE_PASSWORD -e APP_USER -e APP_USER_PASSWORD -e NLS_LANG \
+  -e ORACLE_PASSWORD -e APP_USER -e APP_USER_PASSWORD -e NLS_LANG -e PJL_DATOS_PRUEBA=si \
   --mount "type=bind,source=$(pwd)/database,target=/opt/pjl/sql,readonly" \
   --mount "type=bind,source=$(pwd)/database/init,target=/container-entrypoint-initdb.d,readonly" \
   gvenzl/oracle-free:23-slim-faststart >/dev/null

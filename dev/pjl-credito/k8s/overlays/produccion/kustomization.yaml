@@ -1,0 +1,20 @@
+# Producción: la base es la institucional (TDE, RMAN); aquí no se despliega ninguna Oracle ni se cargan datos.
+# Antes de aplicar, reemplaza los dos valores marcados con REEMPLAZAR. Mientras no se cambien, core-api no arranca.
+# core-api tampoco arranca si la base tiene cuentas de demostración (GuardiaCuentasDemostracion).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pjl-credito
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pjl-credito
+    includeSelectors: false
+resources:
+  - ../../base
+  - red-base-institucional.yaml
+patches:
+  - target: { kind: ConfigMap, name: core-api-config }
+    patch: |
+      - { op: replace, path: /data/SPRING_PROFILES_ACTIVE, value: produccion }
+      - { op: replace, path: /data/PJL_ENTORNO, value: produccion }
+      # REEMPLAZAR: host, puerto y servicio de la base institucional
+      - { op: replace, path: /data/PJL_DB_URL, value: "jdbc:oracle:thin:@tcps://reemplazar.invalid:2484/REEMPLAZAR" }

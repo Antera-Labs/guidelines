@@ -36,6 +36,8 @@ services:
       APP_USER_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
       NLS_LANG: AMERICAN_AMERICA.AL32UTF8
       TZ: America/Guayaquil
+      # Personas ficticias y cuentas de demostración, solo en el primer arranque. Con otro valor, la base queda sin cuentas.
+      PJL_DATOS_PRUEBA: ${PJL_DATOS_PRUEBA:-si}
     ports: ["1521:1521"]
     volumes:
       - ./database:/opt/pjl/sql:ro,z
