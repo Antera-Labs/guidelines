@@ -3125,6 +3125,7 @@ components:
         - "EN_PROCESO"
         - "EN_COMITE"
         - "APROBADA"
+        - "ACREDITANDO"
         - "RECHAZADA"
         - "BLOQUEADA"
         - "DESEMBOLSADA"

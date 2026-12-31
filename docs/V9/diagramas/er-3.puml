@@ -163,6 +163,15 @@ class tb_auditoria <<entity>> {
   {field} entidad: VARCHAR2(40)
   {field} fecha: TIMESTAMP
 }
+class int_operacion_core <<complementaria>> {
+  {field} id_operacion: NUMBER «PK»
+  {field} id_solicitud: NUMBER «FK»
+  {field} id_credito: NUMBER «FK»
+  {field} clave_idempotencia: VARCHAR2(80)
+  {field} tipo: VARCHAR2(12)
+  {field} monto: NUMBER(12,2)
+  {field} estado: VARCHAR2(14)
+}
 tb_evaluacion -[hidden]right- tb_solicitud_credito
 tb_solicitud_credito -[hidden]right- tb_condicion_credito
 tb_decision -[hidden]right- tb_credito
@@ -185,8 +194,10 @@ tb_cuota -[hidden]down- par_valor
 tb_alerta_cartera -[hidden]down- int_mensaje_salida
 tb_gestion_cobranza -[hidden]down- int_reto_webauthn
 rep_diario -[hidden]right- tb_auditoria
+tb_auditoria -[hidden]right- int_operacion_core
 par_definicion -[hidden]down- rep_diario
 par_valor -[hidden]down- tb_auditoria
+int_mensaje_salida -[hidden]down- int_operacion_core
 tb_solicitud_credito "1" -[norank]- "0..1" tb_evaluacion
 tb_credito "0..1" -[norank]- "0..*" tb_solicitud_credito
 tb_solicitud_credito "1" -[norank]- "0..1" tb_condicion_credito
@@ -201,4 +212,6 @@ tb_credito "1" -[norank]- "0..*" tb_alerta_cartera
 tb_credito "1" -[norank]- "0..*" tb_gestion_cobranza
 tb_alerta_cartera "0..1" -[norank]- "0..*" tb_gestion_cobranza
 par_definicion "1" -[norank]- "0..*" par_valor
+tb_solicitud_credito "0..1" -[norank]- "0..*" int_operacion_core
+tb_credito "0..1" -[norank]- "0..*" int_operacion_core
 @enduml

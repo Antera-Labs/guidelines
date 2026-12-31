@@ -111,4 +111,19 @@ COMMIT;
 @migraciones/2026-12-29_validaciones_datos_y_cobranza.sql
 @migraciones/2026-12-29_validaciones_datos_y_cobranza_validacion.sql
 DROP TABLE bk_sit_negativos PURGE;" 0
+paso "26. Operaciones con el core y sesión: reversión y la validación falla" "@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql" $((20917 % 256))
+paso "27. Operaciones con el core y sesión: migración, repetición y validación" "@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql" 0
+paso "28. Operaciones con el core y sesión: con un documento revisado la reversión se detiene" "UPDATE tb_documento SET revisado_por = 'revisor.prueba', fecha_revision = LOCALTIMESTAMP WHERE id_documento = (SELECT MIN(id_documento) FROM tb_documento);
+COMMIT;
+@migraciones/2026-12-30_operaciones_core_y_sesion_rollback.sql" $((20918 % 256))
+paso "29. Operaciones con el core y sesión: reanuda una migración cortada" "UPDATE tb_documento SET revisado_por = NULL, fecha_revision = NULL WHERE revisado_por = 'revisor.prueba';
+COMMIT;
+DROP TABLE int_operacion_core PURGE;
+ALTER TABLE tb_usuario DROP COLUMN version_sesion;
+@migraciones/2026-12-30_operaciones_core_y_sesion.sql
+@migraciones/2026-12-30_operaciones_core_y_sesion_validacion.sql
+$CONTEO" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

@@ -105,7 +105,7 @@ export interface Gestion {
   observacion?: string;
 }
 export type Rol = "ASESOR" | "ANALISTA" | "RIESGO" | "COMITE" | "OPERACIONES" | "JEFE_AGENCIA" | "CARTERA" | "COBRANZA" | "CUMPLIMIENTO" | "ADMIN" | "SOCIO";
-export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "RECHAZADA" | "BLOQUEADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA";
+export type EstadoSolicitud = "EN_PROCESO" | "EN_COMITE" | "APROBADA" | "ACREDITANDO" | "RECHAZADA" | "BLOQUEADA" | "DESEMBOLSADA" | "DESISTIDA" | "ANULADA";
 export type Dictamen = "APROBADO" | "SUJETO_VERIFICACION" | "RECHAZADO";
 export type RolPersonal = Exclude<Rol, "SOCIO">;
 
