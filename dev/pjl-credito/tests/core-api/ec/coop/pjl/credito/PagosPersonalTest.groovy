@@ -86,7 +86,7 @@ class PagosPersonalTest {
         Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
             if (tabla == 'tb_auditoria') auditorias = auditorias + [fila]
             if (tabla != 'cob_recaudo') return 1L
-            if (recaudos.any { it.comprobante == fila.comprobante }) throw new DuplicateKeyException('ORA-00001: UK_COB_RECAUDO_COMPROBANTE')
+            if (recaudos.any { it.comprobante == fila.comprobante && it.estado != 'RECHAZADO' }) throw new DuplicateKeyException('ORA-00001: UK_COB_RECAUDO_COMPROBANTE')
             recaudos = recaudos + [[idRecaudo: recaudos.size() + 1L, idCredito: fila.id_credito, monto: fila.monto, comprobante: fila.comprobante,
                                     estado: 'PROPUESTO', propuestoPor: fila.propuesto_por]]
             recaudos.size() as Long

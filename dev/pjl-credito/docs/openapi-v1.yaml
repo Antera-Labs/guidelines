@@ -3957,15 +3957,32 @@ components:
     Recaudo:
       type: "object"
       required:
+        - "idRecaudo"
+        - "idCredito"
         - "monto"
         - "comprobante"
+        - "estado"
       properties:
+        idRecaudo:
+          type: "integer"
+        idCredito:
+          type: "integer"
         monto:
           type: "number"
         comprobante:
           type: "string"
-          minLength: 3
-          maxLength: 40
+        estado:
+          type: "string"
+          enum:
+            - "PROPUESTO"
+            - "CONFIRMADO"
+            - "RECHAZADO"
+        propuestoPor:
+          type: "string"
+        fecha:
+          type: "string"
+        motivo:
+          type: "string"
     RechazoRecaudo:
       type: "object"
       required:
@@ -3977,17 +3994,17 @@ components:
           maxLength: 300
     CambioContacto:
       type: "object"
+      required:
+        - "idCambio"
+        - "expira"
+        - "enviadoA"
       properties:
-        correo:
+        idCambio:
+          type: "integer"
+        expira:
           type: "string"
-          maxLength: 120
-        celular:
+        enviadoA:
           type: "string"
-          pattern: "^09\\d{8}$"
-        motivo:
-          type: "string"
-          minLength: 10
-          maxLength: 300
     ConfirmacionContacto:
       type: "object"
       required:
@@ -4139,48 +4156,6 @@ components:
           type: "string"
         diasRestantes:
           type: "integer"
-    Recaudo:
-      type: "object"
-      required:
-        - "idRecaudo"
-        - "idCredito"
-        - "monto"
-        - "comprobante"
-        - "estado"
-      properties:
-        idRecaudo:
-          type: "integer"
-        idCredito:
-          type: "integer"
-        monto:
-          type: "number"
-        comprobante:
-          type: "string"
-        estado:
-          type: "string"
-          enum:
-            - "PROPUESTO"
-            - "CONFIRMADO"
-            - "RECHAZADO"
-        propuestoPor:
-          type: "string"
-        fecha:
-          type: "string"
-        motivo:
-          type: "string"
-    CambioContacto:
-      type: "object"
-      required:
-        - "idCambio"
-        - "expira"
-        - "enviadoA"
-      properties:
-        idCambio:
-          type: "integer"
-        expira:
-          type: "string"
-        enviadoA:
-          type: "string"
     SegundoFactor:
       type: "object"
       required:

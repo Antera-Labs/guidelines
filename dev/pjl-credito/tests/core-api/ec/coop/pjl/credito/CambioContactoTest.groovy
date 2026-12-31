@@ -175,7 +175,7 @@ class CambioContactoTest {
         enviar('/movil/contacto', [celular: '0987654321'])
         String segundo = codigo(correoEnviado())
         assertEquals(409, enviar('/movil/contacto/confirmacion', [idCambio: 1, codigo: primero])[0])
-        bd.ahora = bd.ahora.plusMinutes(ContactoServicio.MINUTOS + 1)
+        bd.ahora = bd.ahora.plusMinutes(16)
         assertEquals([422, 'CODIGO_INVALIDO'], enviar('/movil/contacto/confirmacion', [idCambio: 2, codigo: segundo]).with { [it[0], it[1].codigo] })
         assertEquals('0991112223', bd.socio.celular)
         3.times { enviar('/movil/contacto', [correo: NUEVO]) }

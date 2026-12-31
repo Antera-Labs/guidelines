@@ -109,16 +109,22 @@ export interface Pago {
   clave: string;
 }
 export interface Recaudo {
+  idRecaudo: number;
+  idCredito: number;
   monto: number;
   comprobante: string;
+  estado: "PROPUESTO" | "CONFIRMADO" | "RECHAZADO";
+  propuestoPor?: string;
+  fecha?: string;
+  motivo?: string;
 }
 export interface RechazoRecaudo {
   motivo: string;
 }
 export interface CambioContacto {
-  correo?: string;
-  celular?: string;
-  motivo?: string;
+  idCambio: number;
+  expira: string;
+  enviadoA: string;
 }
 export interface ConfirmacionContacto {
   idCambio: number;
@@ -168,21 +174,6 @@ export interface PedidoTitular {
   socio?: string;
   agencia?: string;
   diasRestantes?: number;
-}
-export interface Recaudo {
-  idRecaudo: number;
-  idCredito: number;
-  monto: number;
-  comprobante: string;
-  estado: "PROPUESTO" | "CONFIRMADO" | "RECHAZADO";
-  propuestoPor?: string;
-  fecha?: string;
-  motivo?: string;
-}
-export interface CambioContacto {
-  idCambio: number;
-  expira: string;
-  enviadoA: string;
 }
 export interface SegundoFactor {
   idReto: string;

@@ -105,6 +105,11 @@ pjl:
     # La clave se renueva al menos una vez al año: vencida, la sesión solo permite cambiarla
     clave-dias: ${PJL_ACCESO_CLAVE_DIAS:365}
   # Correo de los avisos al socio (INT_AVISO): relevo programado, con reintentos de espera creciente hasta 1 hora
+  # Cambio de correo o celular del socio, con código
+  contacto:
+    vigencia-minutos: ${PJL_CONTACTO_VIGENCIA_MINUTOS:15}
+    max-intentos: ${PJL_CONTACTO_MAX_INTENTOS:5}
+    max-pedidos-dia: ${PJL_CONTACTO_MAX_PEDIDOS_DIA:5}
   avisos:
     intervalo-ms: ${PJL_AVISOS_INTERVALO_MS:5000}
     max-intentos: ${PJL_AVISOS_MAX_INTENTOS:10}

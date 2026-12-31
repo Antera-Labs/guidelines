@@ -7,6 +7,7 @@ import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.stereotype.Service
@@ -25,15 +26,15 @@ import java.time.LocalDateTime
 @Service
 class ContactoServicio {
 
-    static final int MINUTOS = 15
-    static final int MAX_INTENTOS = 5
-    static final int MAX_PEDIDOS_DIA = 5
     private static final SecureRandom AZAR = new SecureRandom()
 
     final Bd bd
     final SocioRepositorio socios
     final RecuperacionClaveServicio correo
     final AvisoServicio avisos
+    @Value('${pjl.contacto.vigencia-minutos:15}') int minutos = 15
+    @Value('${pjl.contacto.max-intentos:5}') int maxIntentos = 5
+    @Value('${pjl.contacto.max-pedidos-dia:5}') int maxPedidosDia = 5
     /** Sin el prefijo del codificador de claves: así cabe en la columna. Lento a propósito, porque el código es corto. */
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder()
     private final TransactionTemplate tx
@@ -56,12 +57,12 @@ class ContactoServicio {
             String destino = actual ?: destinoSinCorreo(nuevoCorreo, datos?.motivo as String)
             Number pedidos = bd.valor('''SELECT COUNT(*) FROM soc_cambio_contacto
                                           WHERE id_socio = :s AND creado > LOCALTIMESTAMP - NUMTODSINTERVAL(24, 'HOUR')''', [s: idSocio]) as Number
-            if (pedidos && pedidos.intValue() >= MAX_PEDIDOS_DIA) {
+            if (pedidos && pedidos.intValue() >= maxPedidosDia) {
                 throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_PEDIDOS', 'Ya se pidieron varios cambios hoy. Intenta de nuevo mañana.')
             }
             // Un pedido nuevo anula el anterior: solo vale el último código
             bd.ejecutar("UPDATE soc_cambio_contacto SET estado = 'ANULADO', resuelto = LOCALTIMESTAMP WHERE id_socio = :s AND estado = 'PENDIENTE'", [s: idSocio])
-            LocalDateTime expira = (bd.valor('SELECT LOCALTIMESTAMP AS ahora FROM dual') as LocalDateTime).plusMinutes(MINUTOS)
+            LocalDateTime expira = (bd.valor('SELECT LOCALTIMESTAMP AS ahora FROM dual') as LocalDateTime).plusMinutes(minutos)
             Long id = bd.insertar('soc_cambio_contacto', [id_socio: idSocio, correo: nuevoCorreo, celular: nuevoCelular, hash_codigo: encoder.encode(codigo),
                                                           pedido_por: UsuarioActual.usuario().take(40), ip_origen: UsuarioActual.ip()?.take(45), expira: expira], 'ID_CAMBIO')
             String detalle = "Cambio ${id}: ${campos(nuevoCorreo, nuevoCelular)}"
@@ -70,7 +71,7 @@ class ContactoServicio {
             [idCambio: id, expira: expira, destino: destino]
         } as Map
         enviar(r.destino as String, socio, 'Código para cambiar tus datos de contacto',
-                ["Código: ${codigo}".toString(), "Vence en ${MINUTOS} minutos.".toString(), "Cambio pedido: ${campos(nuevoCorreo, nuevoCelular)}.".toString(),
+                ["Código: ${codigo}".toString(), "Vence en ${minutos} minutos.".toString(), "Cambio pedido: ${campos(nuevoCorreo, nuevoCelular)}.".toString(),
                  'No compartas este código si no pediste el cambio.'])
         [idCambio: r.idCambio, expira: r.expira, enviadoA: enmascarar(r.destino as String)]
     }
@@ -101,7 +102,7 @@ class ContactoServicio {
         if (!(codigo ==~ /\d{6}/) || !encoder.matches(codigo, (c.hashCodigo as String).trim())) {
             int intentos = (c.intentos as int) + 1
             bd.auditar(UsuarioActual.usuario(), 'CODIGO_CONTACTO_FALLIDO', 'SOCIO', idSocio, "Cambio ${idCambio}, intento ${intentos}".toString(), UsuarioActual.ip())
-            if (intentos >= MAX_INTENTOS) {
+            if (intentos >= maxIntentos) {
                 anular(idCambio, intentos)
                 return [error: codigoInvalido('Se agotaron los intentos. Pide un código nuevo.')]
             }
