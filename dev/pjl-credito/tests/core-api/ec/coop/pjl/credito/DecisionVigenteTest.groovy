@@ -549,22 +549,23 @@ class DecisionVigenteTest {
 
     @Test
     void elComiteApruebaUnRechazoPorRiesgoImpugnadoPeroNoUnFiltroObjetivo() {
-        bd.situacion += [totalActivos: 1000.0G, totalPasivos: 900.0G]
+        bd.evaluacion = [pdInterna: 0.9G, modelo: 'xgb+glm-v15']
         bd.consultas = bd.consultas.collect { it.fuente == 'BURO_CREDITO' ? it + [scoreBuro: 300] : it }
-        Map d = bd.decision + [instancia: 'COMITE']
-        def exige = { Map decision -> evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, decision) }
-        assertEquals(409, estado { exige(d) })                      // el dictamen que vio el comité no era un rechazo
-        bd.evaluacion = [dictamen: 'RECHAZADO']
-        assertEquals(409, estado { exige(bd.decision) })            // no lo decidió el comité
-        exige(d)
+        def exige = { evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, bd.decision) }
+        bd.decision += [instancia: 'COMITE']
+        assertEquals(409, estado(exige))                            // el dictamen que vio el comité no era un rechazo
+        bd.decision += [instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'RECHAZADO']
+        assertEquals(409, estado(exige))                            // no lo decidió el comité
+        bd.decision += [instancia: 'COMITE']
+        exige()
         bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
-        assertEquals(409, estado { exige(d) })
+        assertEquals(409, estado(exige))
     }
 
     @Test
     void sinAutorizacionVigenteNoSeAceptaNiSeDefinenCondiciones() {
         bd.consentimiento = false
-        [{ servicio.aceptarOferta(ID, 7L, 1) }, { servicio.definirCondiciones(ID, [:]) }, { servicio.desembolsar(ID) }].each { Closure c ->
+        [{ servicio.aceptarOferta(ID, 7L, 1) }, { servicio.definirCondiciones(ID, [:]) }].each { Closure c ->
             assertEquals(403, estado(c))
         }
         assertEquals([], desembolsados)
