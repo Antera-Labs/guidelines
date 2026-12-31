@@ -65,6 +65,7 @@ export class Borradores {
   }
 
   private escribir(l: Borrador[]): void {
+    if (!this.sesion.usuario()) return; // sin sesión no hay a quién guardarle datos de un socio
     this.lista.set(l);
     try {
       sessionStorage.setItem(this.clave(), JSON.stringify(l));

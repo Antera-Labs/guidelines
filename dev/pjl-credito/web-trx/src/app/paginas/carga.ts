@@ -12,6 +12,7 @@ import {
 import { Router, RouterLink } from '@angular/router';
 import { Api, ROL_NOMBRE, Sesion } from '../nucleo/api';
 import { Borradores } from '../nucleo/borradores';
+import { fecha } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 
 /** Duración mínima de la pantalla, para que la marca no parpadee si todo carga de inmediato. */
@@ -38,6 +39,13 @@ const MINIMO_MS = 1400;
           Hola, <strong>{{ sesion.usuario()?.nombre }}</strong>.
         </p>
         <p class="puesto">{{ rol() }} · {{ sesion.usuario()?.agencia }}</p>
+
+        @if (sesion.actual()?.ingresoAnterior; as anterior) {
+          <p class="otro-ingreso" role="status">
+            Esta cuenta tuvo otro ingreso el {{ fecha(anterior, true) }}. Si no fuiste tú, cambia tu
+            clave desde «¿Olvidaste tu clave?» y avisa a Sistemas.
+          </p>
+        }
 
         <div class="zona">
           @if (!listo()) {
@@ -175,7 +183,8 @@ const MINIMO_MS = 1400;
       font-weight: 600;
       color: var(--azul-100);
     }
-    .aviso {
+    .aviso,
+    .otro-ingreso {
       font-size: var(--t-13);
       font-weight: 600;
       color: var(--ambar-300);
@@ -233,6 +242,7 @@ export class Carga implements OnInit {
   private readonly borradores = inject(Borradores);
   private readonly injector = inject(Injector);
   protected readonly sesion = inject(Sesion);
+  protected readonly fecha = fecha;
 
   protected readonly avance = signal(0);
   protected readonly paso = signal('Preparando…');
@@ -276,6 +286,7 @@ export class Carga implements OnInit {
   }
 
   protected cambiarUsuario(): void {
+    this.api.salir();
     this.borradores.limpiar();
     this.sesion.cerrar();
     void this.router.navigate(['/ingreso']);
