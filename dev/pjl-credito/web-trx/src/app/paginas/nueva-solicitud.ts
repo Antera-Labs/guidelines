@@ -198,6 +198,25 @@ function modeloVacio(): Mapa {
 }
 const VACIO = JSON.stringify(modeloVacio());
 
+/** Todo lo que describe a la persona. El resto (producto, monto, plazo, destino…) es del crédito. */
+const DATOS_PERSONALES = [
+  'socio',
+  'actividades',
+  'conyuge',
+  'referencias',
+  'bienes',
+  'situacion',
+  'declaraciones',
+  'autorizacion',
+  'croquis',
+  'observaciones',
+];
+
+/** Cédula a la que pertenece una búsqueda del core. */
+function cedulaDe(s: Mapa | null | undefined): string | null {
+  return s?.['cedula'] ?? s?.['ficha']?.['cedula'] ?? null;
+}
+
 @Component({
   selector: 'pjl-nueva-solicitud',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -229,6 +248,8 @@ export class NuevaSolicitud implements OnInit {
   private sucio = false;
   private registrada = false;
   private temporizador: ReturnType<typeof setTimeout> | undefined;
+  /** Número de la búsqueda en curso: una respuesta de otra anterior se descarta. */
+  private busqueda = 0;
 
   protected readonly pasos = PASOS;
   protected readonly grupos = GRUPOS_SITUACION;
@@ -349,6 +370,12 @@ export class NuevaSolicitud implements OnInit {
     this.paso.set(b?.paso ?? 1);
     this.visitado.set(b?.visitado ?? 1);
     this.socioCore.set(b?.socio ?? null);
+    this.anularRespuestaPendiente();
+    // Un borrador sin búsqueda, o con la de otra cédula, vuelve al paso 1 sin datos personales
+    if (b && !this.socioBuscado()) {
+      this.vaciarSocio();
+      this.paso.set(1);
+    }
     this.errores.set({});
     this.errorGeneral.set(null);
     this.porDescartar.set(null);
@@ -406,17 +433,54 @@ export class NuevaSolicitud implements OnInit {
     return c ? `la cédula ${enmascarar(c)}` : 'un socio sin buscar';
   }
 
+  /** La búsqueda vigente corresponde a la cédula escrita. */
+  private socioBuscado(): boolean {
+    const c = cedulaDe(this.socioCore());
+    return c !== null && c === String(this.m['cedula'] ?? '').trim();
+  }
+
+  private anularRespuestaPendiente(): void {
+    this.busqueda++;
+    this.buscando.set(false);
+  }
+
+  /** Quita la búsqueda y todos los datos de la persona; conserva los del crédito. */
+  private vaciarSocio(): void {
+    const vacio = modeloVacio();
+    for (const k of DATOS_PERSONALES) this.m[k] = vacio[k];
+    this.socioCore.set(null);
+    this.visitado.set(1);
+  }
+
+  /** Otra cédula es otra persona: hay que volver a buscar. */
+  protected cambiarCedula(): void {
+    const habia = this.socioCore() !== null;
+    this.anularRespuestaPendiente();
+    this.vaciarSocio();
+    this.errores.set({});
+    this.tocar();
+    if (habia)
+      this.avisos.mostrar(
+        'Cambiaste la cédula: se vaciaron los datos del socio. Búscalo de nuevo.',
+        'info',
+      );
+  }
+
   protected async buscarSocio(): Promise<void> {
     const c = String(this.m['cedula'] ?? '').trim();
     if (!cedulaValida(c)) {
       this.errores.set({ cedula: 'La cédula no es válida (10 dígitos, verificador módulo 10).' });
       return;
     }
+    const turno = ++this.busqueda;
     this.buscando.set(true);
     this.errores.set({});
     try {
       const r = await this.api.get<Mapa>(`/core/socios/${c}`);
-      this.socioCore.set(r);
+      if (turno !== this.busqueda) return;
+      // Sin esto, los campos que la ficha nueva no trae conservarían los del socio anterior
+      if (!this.socioBuscado()) this.m['socio'] = modeloVacio()['socio'];
+      this.socioCore.set({ ...r, cedula: c });
       const f = r['ficha'];
       if (f) {
         for (const k of Object.keys(this.m['socio']))
@@ -427,10 +491,11 @@ export class NuevaSolicitud implements OnInit {
         this.m['autorizacion']['actividadEconomica'] || '';
       this.tocar();
     } catch (e) {
+      if (turno !== this.busqueda) return;
       this.socioCore.set(null);
       this.errores.set({ cedula: mensajeError(e) });
     } finally {
-      this.buscando.set(false);
+      if (turno === this.busqueda) this.buscando.set(false);
     }
   }
 
@@ -439,7 +504,7 @@ export class NuevaSolicitud implements OnInit {
     const m = this.m;
     if (paso === 1) {
       if (!cedulaValida(String(m['cedula']))) e['cedula'] = 'Ingresa una cédula válida.';
-      else if (!this.socioCore()) e['cedula'] = 'Busca al socio en el core antes de continuar.';
+      else if (!this.socioBuscado()) e['cedula'] = 'Busca al socio en el core antes de continuar.';
       const p = this.producto();
       if (!p) e['idProducto'] = 'Elige un producto del tarifario.';
       const monto = Number(m['monto']);
@@ -525,6 +590,11 @@ export class NuevaSolicitud implements OnInit {
   }
 
   protected async registrar(): Promise<void> {
+    if (!this.socioBuscado()) {
+      this.paso.set(1);
+      this.errores.set({ cedula: 'Busca al socio en el core antes de continuar.' });
+      return;
+    }
     const e = this.validar(8);
     if (Object.keys(e).length) {
       this.errores.set(e);
@@ -533,6 +603,8 @@ export class NuevaSolicitud implements OnInit {
     this.enviando.set(true);
     this.errorGeneral.set(null);
     const m = structuredClone(this.m);
+    const idSocio = this.socioCore()?.['ficha']?.['idSocio'];
+    if (idSocio != null) m['idSocio'] = idSocio; // el servidor lo compara con la cédula
     if (!this.conConyuge()) m['conyuge'] = null;
     m['actividades'] = m['actividades'].filter((a: Mapa) => a['condicion']);
     try {
