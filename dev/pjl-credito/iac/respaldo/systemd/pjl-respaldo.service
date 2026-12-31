@@ -1,0 +1,12 @@
+# Copiar iac/respaldo a /opt/pjl/respaldo. ORACLE_HOME/bin debe estar en el PATH del archivo de entorno.
+[Unit]
+Description=Respaldo cifrado de la base de PJL Crédito
+
+[Service]
+Type=oneshot
+User=oracle
+EnvironmentFile=/etc/pjl/respaldo.env
+ExecStart=/usr/bin/bash /opt/pjl/respaldo/oracle.sh respaldar
+ExecStart=/usr/bin/bash /opt/pjl/respaldo/respaldar.sh --comprobar-rpo
+PrivateTmp=true
+NoNewPrivileges=true
