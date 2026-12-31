@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { Rol, mensajeError } from '../nucleo/api';
 import { Pantalla, fallo } from '../../pruebas/soporte';
 
 beforeEach(() => sessionStorage.clear());
@@ -35,17 +37,91 @@ describe('crédito en cartera', () => {
     });
     expect(p.texto).toContain('Sin movimientos todavía.');
     await p.pulsar('Registrar pago');
-    expect(p.enviada('POST /cartera/7/pagos').cuerpo).toEqual({ monto: 350.46 });
+    expect(p.texto).toContain('Escribe el número del comprobante');
+    expect(p.veces('POST /cartera/7/pagos')).toBe(0);
+    await p.llenar('comprobante', ' V-001 ');
+    await p.pulsar('Registrar pago');
+    expect(p.enviada('POST /cartera/7/pagos').cuerpo).toEqual({
+      monto: 350.46,
+      comprobante: 'V-001',
+      clave: expect.stringMatching(/^[A-Za-z0-9-]{16,64}$/),
+    });
     expect(p.veces('GET /cartera/7')).toBe(2);
+    expect(p.uno<HTMLInputElement>('#comprobante').value).toBe('');
     expect(p.texto).toContain('Pago registrado');
     await p.pulsar('Cerrar aviso');
     expect(p.texto).not.toContain('Pago registrado');
 
     p.respuestas['POST /cartera/7/pagos'] = fallo(422, 'El pago supera lo adeudado.');
     await p.llenar('monto', 99999);
+    await p.llenar('comprobante', 'V-002');
     await p.pulsar('Registrar pago');
     expect(p.texto).toContain('El pago supera lo adeudado.');
     expect(p.raiz.querySelector('#acc')).toBeNull(); // Operaciones no gestiona cobranza
+  });
+
+  it('reintenta el pago con la misma clave y usa otra en el siguiente', async () => {
+    const POST = 'POST /cartera/7/pagos';
+    const p = await Pantalla.abrir('/cartera/7', 'OPERACIONES', {
+      'GET /cartera/7': credito(),
+      [POST]: fallo(503),
+    });
+    const clave = () => p.enviada(POST).cuerpo.clave;
+    await p.llenar('comprobante', 'V-001');
+    await p.pulsar('Registrar pago');
+    const primera = clave();
+    expect(p.uno<HTMLInputElement>('#comprobante').value).toBe('V-001');
+    p.respuestas[POST] = {};
+    await p.pulsar('Registrar pago');
+    expect(clave()).toBe(primera);
+    p.respuestas[POST] = fallo(
+      409,
+      'Ese comprobante ya respalda otro pago.',
+      'COMPROBANTE_REPETIDO',
+    );
+    await p.llenar('comprobante', 'V-001');
+    await p.pulsar('Registrar pago');
+    expect(clave()).not.toBe(primera);
+    expect(p.texto).toContain('Ese comprobante ya respalda otro pago.');
+  });
+
+  it('el gestor propone el recaudo de su caso; no registra pagos', async () => {
+    const POST = 'POST /cartera/7/recaudos';
+    const asignada = { idGestion: 3, estado: 'ASIGNADA', gestor: 'Gestor' };
+    const p = await Pantalla.abrir('/cartera/7', 'COBRANZA', {
+      'GET /cartera/7': credito({ gestiones: [asignada] }),
+      [POST]: { idRecaudo: 1, estado: 'PROPUESTO' },
+    });
+    expect(p.texto).not.toContain('Registrar pago');
+    await p.llenar('monto', 40);
+    await p.llenar('comprobante', 'R-001');
+    await p.pulsar('Proponer recaudo');
+    expect(p.enviada(POST).cuerpo).toEqual({ monto: 40, comprobante: 'R-001' });
+    expect(p.texto).toContain('Operaciones lo confirma');
+  });
+
+  it.each([
+    ['COBRANZA', 'sin un caso asignado'],
+    ['CARTERA', 'aunque asigne casos'],
+  ] as [Rol, string][])('%s no recibe dinero %s', async (rol) => {
+    const p = await Pantalla.abrir('/cartera/7', rol, {
+      'GET /cartera/7': credito(),
+      'GET /cobranzas/gestores': [],
+    });
+    expect(p.raiz.querySelector('#monto-pago')).toBeNull();
+  });
+
+  it('un crédito ajeno o inexistente se explica sin distinguirlos', async () => {
+    const p = await Pantalla.abrir('/cartera/7', 'COBRANZA', { 'GET /cartera/7': fallo(404) });
+    expect(p.texto).toContain('El crédito no existe. También puede estar a cargo de otra agencia');
+  });
+
+  it('un exceso de peticiones indica cuánto esperar', async () => {
+    const e = new HttpErrorResponse({
+      status: 429,
+      headers: new HttpHeaders({ 'Retry-After': '180' }),
+    });
+    expect(mensajeError(e)).toContain('Espera 3 minutos');
   });
 
   it('sugiere todas las cuotas vencidas, con la mora que muestra aparte', async () => {

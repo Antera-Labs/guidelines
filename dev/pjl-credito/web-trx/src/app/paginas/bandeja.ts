@@ -22,6 +22,7 @@ const FILTROS_ESTADO = [
   { valor: 'ACREDITANDO', texto: 'Acreditando' },
   { valor: 'DESEMBOLSADA', texto: 'Desembolsadas' },
   { valor: 'BLOQUEADA', texto: 'Bloqueadas' },
+  { valor: 'SUSPENDIDA', texto: 'En pausa' },
   { valor: 'RECHAZADA', texto: 'Rechazadas' },
   { valor: 'DESISTIDA', texto: 'Desistidas' },
   { valor: 'todas', texto: 'Todas' },
@@ -37,7 +38,7 @@ const FILTROS_ESTADO = [
         <div>
           <h1>{{ comite() ? 'Comité de crédito' : 'Bandeja de solicitudes' }}</h1>
         </div>
-        @if (!comite() && sesion.puede('ASESOR', 'ANALISTA')) {
+        @if (!comite() && sesion.actua('ASESOR', 'ANALISTA')) {
           <a class="btn btn-primario" routerLink="/solicitudes/nueva"
             ><pjl-icono nombre="mas" /> Nueva solicitud</a
           >

@@ -69,7 +69,7 @@ interface DatosPanel {
           <button class="btn" type="button" (click)="cargar()" [disabled]="cargando()">
             <pjl-icono nombre="refrescar" [tam]="17" /> Actualizar
           </button>
-          @if (sesion.puede('ASESOR', 'ANALISTA')) {
+          @if (sesion.actua('ASESOR', 'ANALISTA')) {
             <a class="btn btn-primario" routerLink="/solicitudes/nueva"
               ><pjl-icono nombre="mas" /> Nueva solicitud</a
             >

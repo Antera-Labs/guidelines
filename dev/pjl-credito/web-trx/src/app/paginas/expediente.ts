@@ -11,7 +11,7 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
+import { Api, ETAPAS, LEE_CARTERA, Sesion, errorAlAbrir, mensajeError } from '../nucleo/api';
 import { Avisos, FORMATOS, dinero, porcentaje } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
@@ -294,7 +294,7 @@ export class Expediente {
       if (e['score'] == null && !this.sinPd() && this.pestana() === 'evaluacion')
         this.pestana.set('solicitud');
     } catch (err) {
-      this.error.set(mensajeError(err));
+      this.error.set(errorAlAbrir(err, 'La solicitud'));
     }
   }
 
