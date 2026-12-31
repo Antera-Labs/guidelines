@@ -174,7 +174,9 @@ SELECT c.id_credito,
        cc.tipo_garantia,
        (SELECT COUNT(*) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'PAGADA') AS cuotas_pagadas,
        (SELECT COUNT(*) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'VENCIDA') AS cuotas_vencidas,
-       (SELECT NVL(SUM(q.capital - q.capital_pagado + q.interes - q.interes_pagado), 0)
+       (SELECT NVL(SUM((q.capital - q.capital_pagado) + (q.interes - q.interes_pagado)
+                       + pkg_credito.mora_pendiente(q.capital - q.capital_pagado, c.tasa_nominal, q.fecha_vencimiento,
+                                                    q.mora_generada, q.mora_pagada, q.mora_hasta)), 0)
           FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado = 'VENCIDA') AS monto_vencido,
        (SELECT MIN(q.fecha_vencimiento) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado <> 'PAGADA') AS proximo_vencimiento,
        (SELECT MIN(q.numero) FROM tb_cuota q WHERE q.id_credito = c.id_credito AND q.estado <> 'PAGADA') AS proxima_cuota,
