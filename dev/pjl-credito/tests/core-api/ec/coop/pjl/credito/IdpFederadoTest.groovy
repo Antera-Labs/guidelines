@@ -6,6 +6,7 @@ import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import com.sun.net.httpserver.HttpServer
 import ec.coop.pjl.credito.config.DecodificadorJwt
 import ec.coop.pjl.credito.config.SeguridadConfig
+import ec.coop.pjl.credito.entidad.Bd
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -14,7 +15,6 @@ import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters
 import org.springframework.security.oauth2.jwt.JwtException
-import org.springframework.security.oauth2.jwt.JwtValidators
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 
@@ -40,6 +40,19 @@ class IdpFederadoTest {
     // Tabla de equivalencias de PRUEBA (la real la define la cooperativa en el IdP / directorio)
     static final String MAPA = 'CN=PJL-Analistas,OU=Credito,DC=pjl,DC=test=ANALISTA;CN=PJL-Riesgos,OU=Credito,DC=pjl,DC=test=RIESGO'
 
+    /** El «jperez» del IdP está enlazado a una cuenta con el rol que da cada prueba. */
+    static class BdCuenta extends Bd {
+        String rol = 'ANALISTA'
+
+        BdCuenta() { super(null) }
+
+        @Override
+        Map<String, Object> uno(String sql, Map p = [:]) {
+            p.sub == 'jperez' ? [idUsuario: 7L, usuario: 'jperez', nombreCompleto: 'Juan', rol: rol, agencia: 'Matriz', activo: true] as Map<String, Object> : null
+        }
+    }
+
+    final BdCuenta bd = new BdCuenta()
     HttpServer servidor
     volatile List<RSAKey> publicadas = [clave(IDP_1, 'idp-2026-1')]
     DecodificadorJwt decodificador
@@ -53,7 +66,7 @@ class IdpFederadoTest {
 
     static String firmar(KeyPair k, String kid, Map claims, String emisor = EMISOR) {
         def enc = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(clave(k, kid, true))))
-        def c = JwtClaimsSet.builder().issuer(emisor).subject('jperez').issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
+        def c = JwtClaimsSet.builder().issuer(emisor).subject('jperez').audience(['pjl-credito']).issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
         claims.each { kk, v -> c.claim(kk as String, v) }
         enc.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).keyId(kid).build(), c.build())).tokenValue
     }
@@ -68,10 +81,9 @@ class IdpFederadoTest {
             ex.responseBody.withCloseable { it.write(b) }
         }
         servidor.start()
-        def externo = NimbusJwtDecoder.withJwkSetUri("http://127.0.0.1:${servidor.address.port}/realms/pjl/protocol/openid-connect/certs").build()
-        externo.jwtValidator = JwtValidators.createDefaultWithIssuer(EMISOR)
+        def externo = DecodificadorJwt.remoto("http://127.0.0.1:${servidor.address.port}/realms/pjl/protocol/openid-connect/certs", EMISOR, 'pjl-credito')
         def local = NimbusJwtDecoder.withPublicKey((RSAPublicKey) CORE.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
-        decodificador = new DecodificadorJwt(local, externo, 'groups', true, DecodificadorJwt.mapaDe(MAPA))
+        decodificador = new DecodificadorJwt(local, externo, 'groups', true, DecodificadorJwt.mapaDe(MAPA), bd, EMISOR)
     }
 
     @AfterEach
@@ -115,7 +127,8 @@ class IdpFederadoTest {
     @Test
     void laRotacionDeClavesDelIdpSeAplicaSinReiniciar() {
         publicadas = [clave(IDP_1, 'idp-2026-1'), clave(IDP_2, 'idp-2026-2')]   // el IdP publica la clave nueva
-        String t = firmar(IDP_2, 'idp-2026-2', [groups: ['CN=PJL-Riesgos,OU=Credito,DC=pjl,DC=test'], amr: ['hwk']])
+        String t = firmar(IDP_2, 'idp-2026-2', [groups: ['CN=PJL-Riesgos,OU=Credito,DC=pjl,DC=test'], amr: ['pwd', 'hwk']])
+        bd.rol = 'RIESGO'
         assertEquals('RIESGO', decodificador.decode(t).getClaimAsString('rol'))
     }
 
@@ -123,18 +136,18 @@ class IdpFederadoTest {
     void laConfiguracionExigeHttpsYEmisor() {
         def cfg = new SeguridadConfig()
         def ex = assertThrows(IllegalStateException) {
-            cfg.jwtDecoder(CORE, "http://127.0.0.1:${servidor.address.port}/certs", EMISOR, 'rol', true, '', null)
+            cfg.jwtDecoder(CORE, "http://127.0.0.1:${servidor.address.port}/certs", EMISOR, 'pjl-credito', 'rol', true, '', null)
         }
         assertTrue(ex.message.contains('HTTPS'), ex.message)
     }
 
     @Test
     void grupoAsignadoAAsesorConMfaEntraConAutoridadRoleAsesor() {
-        def externo = NimbusJwtDecoder.withJwkSetUri("http://127.0.0.1:${servidor.address.port}/realms/pjl/protocol/openid-connect/certs").build()
-        externo.jwtValidator = JwtValidators.createDefaultWithIssuer(EMISOR)
+        def externo = DecodificadorJwt.remoto("http://127.0.0.1:${servidor.address.port}/realms/pjl/protocol/openid-connect/certs", EMISOR, 'pjl-credito')
         def local = NimbusJwtDecoder.withPublicKey((RSAPublicKey) CORE.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
+        bd.rol = 'ASESOR'
         def mapa = DecodificadorJwt.mapaDe('CN=PJL-Asesores,OU=Credito,DC=pjl,DC=test=ASESOR')
-        def dec = new DecodificadorJwt(local, externo, 'groups', true, mapa)
+        def dec = new DecodificadorJwt(local, externo, 'groups', true, mapa, bd, EMISOR)
 
         String t = firmar(IDP_1, 'idp-2026-1', [groups: ['CN=PJL-Asesores,OU=Credito,DC=pjl,DC=test'], amr: ['mfa']])
         def jwt = dec.decode(t)

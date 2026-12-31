@@ -90,6 +90,7 @@ class SeguridadConfig {
     JwtDecoder jwtDecoder(KeyPair claves,
                           @Value('${pjl.seguridad.idp.jwk-set-uri:}') String jwkSetUri,
                           @Value('${pjl.seguridad.idp.emisor:}') String emisor,
+                          @Value('${pjl.seguridad.idp.audiencia:}') String audiencia,
                           @Value('${pjl.seguridad.idp.claim-rol:rol}') String claimRol,
                           @Value('${pjl.seguridad.idp.exigir-mfa:true}') boolean exigirMfa,
                           @Value('${pjl.seguridad.idp.mapa-grupos:}') String mapaGrupos,
@@ -98,12 +99,11 @@ class SeguridadConfig {
         local.jwtValidator = new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefault(), new VigenciaSesion(bd))
         if (!jwkSetUri?.trim()) return new DecodificadorJwt(local)
         if (!emisor?.trim()) throw new IllegalStateException('pjl.seguridad.idp.emisor es obligatorio con jwk-set-uri')
+        if (!audiencia?.trim()) throw new IllegalStateException('PJL_IDP_AUDIENCIA (pjl.seguridad.idp.audiencia) es obligatoria con jwk-set-uri')
         if (!jwkSetUri.startsWith('https://')) throw new IllegalStateException('pjl.seguridad.idp.jwk-set-uri debe usar HTTPS')
-        // El JWKS se descarga en el primer token externo: el arranque no depende del IdP
-        def externo = NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build()
-        externo.jwtValidator = JwtValidators.createDefaultWithIssuer(emisor)
+        def externo = DecodificadorJwt.remoto(jwkSetUri.trim(), emisor.trim(), audiencia.trim())
         log.info('JWT: se aceptan además tokens del IdP {} (claim de rol «{}», MFA exigido: {})', emisor, claimRol, exigirMfa)
-        new DecodificadorJwt(local, externo, claimRol, exigirMfa, DecodificadorJwt.mapaDe(mapaGrupos))
+        new DecodificadorJwt(local, externo, claimRol, exigirMfa, DecodificadorJwt.mapaDe(mapaGrupos), bd, emisor.trim())
     }
 
     @Bean
