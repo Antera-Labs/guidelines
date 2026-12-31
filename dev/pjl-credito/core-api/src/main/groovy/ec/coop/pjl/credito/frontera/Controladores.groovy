@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.frontera
 import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.CarteraServicio
@@ -117,7 +118,7 @@ class InformacionController {
 
     @PostMapping('/simulacion')
     Map simular(@RequestBody Map c) {
-        info.simular(c.idProducto as Long, c.monto != null ? new BigDecimal(c.monto.toString()) : null, c.plazoMeses as Integer)
+        info.simular(Montos.identificador(c.idProducto, 'producto'), Montos.leer(c.monto, 'monto'), Montos.entero(c.plazoMeses, 'plazo'))
     }
 }
 
@@ -178,7 +179,7 @@ class SolicitudController {
     @GetMapping
     @PreAuthorize(Acceso.EXPEDIENTE)
     List<Map> bandeja(@RequestParam Map<String, String> f) {
-        repo.bandeja([etapa: f.etapa, estado: f.estado, q: f.q, activas: f.activas == 'true', limite: f.limite])
+        repo.bandeja([etapa: Montos.entero(f.etapa ?: null, 'etapa'), estado: f.estado, q: f.q, activas: f.activas == 'true', limite: Montos.entero(f.limite ?: null, 'límite')])
     }
 
     @PreAuthorize(Acceso.EXPEDIENTE)
@@ -218,8 +219,8 @@ class SolicitudController {
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo,
-                        @RequestParam(required = false) String garantia, @RequestParam(required = false) BigDecimal valorGarantia) {
-        servicio.registrarDocumento(id, tipo, archivo, garantia, valorGarantia)
+                        @RequestParam(required = false) String garantia, @RequestParam(required = false) String valorGarantia) {
+        servicio.registrarDocumento(id, tipo, archivo, garantia, Montos.leer(valorGarantia?.trim() ?: null, 'valor de la garantía'))
     }
 
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
@@ -312,7 +313,7 @@ class FormalizacionController {
 
     private static Long idSolicitud(Map m) {
         if (!(m?.idSolicitud)) throw ErrorNegocio.regla('Indica la solicitud (idSolicitud).')
-        m.idSolicitud as Long
+        Montos.identificador(m.idSolicitud, 'solicitud')
     }
 }
 
@@ -340,7 +341,7 @@ class CarteraController {
     @PostMapping('/cartera/{id}/pagos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
     Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        servicio.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'VENTANILLA')
+        servicio.pagar(id, Montos.leer(p.monto, 'monto'), 'VENTANILLA')
     }
 
     /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */

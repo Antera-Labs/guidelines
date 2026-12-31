@@ -6,10 +6,13 @@ import groovy.util.logging.Slf4j
 import org.springframework.dao.DataAccessException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
+import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+
+import tools.jackson.core.exc.StreamConstraintsException
 
 import java.sql.SQLException
 
@@ -18,6 +21,8 @@ import java.sql.SQLException
 @RestControllerAdvice
 class ManejoErrores {
 
+    static final int LARGO_MENSAJE = 500
+
     @ExceptionHandler(ErrorNegocio)
     ProblemDetail negocio(ErrorNegocio e) {
         problema(e.estado, e.codigo, e.message)
@@ -25,7 +30,7 @@ class ManejoErrores {
 
     @ExceptionHandler(ErrorIntegracion)
     ProblemDetail integracion(ErrorIntegracion e) {
-        log.warn('Integración {} falló: {}', e.sistema, e.message)
+        log.warn('Integración {} falló: {}', e.sistema, recortar(e.message))
         problema(HttpStatus.BAD_GATEWAY, 'INTEGRACION', "No se pudo contactar a ${e.sistema}. Intenta de nuevo en unos minutos.")
     }
 
@@ -51,13 +56,34 @@ class ManejoErrores {
             def estado = sql.errorCode == 20001 ? HttpStatus.NOT_FOUND : HttpStatus.UNPROCESSABLE_ENTITY
             return problema(estado, "ORA-${sql.errorCode}", msg)
         }
-        log.error('Error de base de datos', e)
+        log.error('Error de base de datos: {} [{}] en {}', e.class.simpleName, recortar(e.message), origen(e))
         problema(HttpStatus.SERVICE_UNAVAILABLE, 'BASE_DE_DATOS', 'La base de datos no respondió como se esperaba.')
     }
 
     @ExceptionHandler(IllegalArgumentException)
     ProblemDetail argumento(IllegalArgumentException e) {
-        problema(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', e.message)
+        problema(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', recortar(e.message))
+    }
+
+    /** El límite de cifras de un número (spring.jackson.factory.constraints) es una regla de los datos; lo demás, un cuerpo mal formado. */
+    @ExceptionHandler(HttpMessageNotReadableException)
+    ProblemDetail cuerpoIlegible(HttpMessageNotReadableException e) {
+        for (Throwable t = e; t != null; t = t.cause) {
+            if (t instanceof StreamConstraintsException) {
+                return problema(HttpStatus.UNPROCESSABLE_ENTITY, 'REGLA_DE_NEGOCIO', 'Un dato numérico tiene demasiadas cifras.')
+            }
+        }
+        problema(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', 'El cuerpo de la solicitud no es un JSON válido.')
+    }
+
+    /** Los mensajes de una excepción pueden repetir lo que envió el cliente: se recortan antes de registrarlos o devolverlos. */
+    static String recortar(String mensaje) {
+        mensaje == null || mensaje.length() <= LARGO_MENSAJE ? mensaje : mensaje.substring(0, LARGO_MENSAJE) + '…'
+    }
+
+    /** Línea del core-api donde se produjo: reemplaza a la traza completa, que repetía el mensaje entero. */
+    private static String origen(Throwable t) {
+        t.stackTrace.find { it.className.startsWith('ec.coop.pjl.credito.') && !it.className.startsWith('ec.coop.pjl.credito.entidad.Bd') } ?: 'origen desconocido'
     }
 
     private static SQLException causaSql(Throwable t) {

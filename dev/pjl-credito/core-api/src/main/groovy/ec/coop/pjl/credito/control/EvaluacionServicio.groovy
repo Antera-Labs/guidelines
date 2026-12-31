@@ -5,6 +5,7 @@ import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
@@ -484,8 +485,8 @@ class EvaluacionServicio {
 
     /** 4.3 Definición de condiciones y oferta al socio (5.1). */
     Map guardarCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s, Map ajuste, String actor = null) {
-        if (ajuste.montoAprobado != null) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
-        if (ajuste.plazoMeses != null) e.plazo = ajuste.plazoMeses as Integer
+        if (ajuste.montoAprobado != null) e.monto = Montos.leer(ajuste.montoAprobado, 'monto aprobado')
+        if (ajuste.plazoMeses != null) e.plazo = Montos.entero(ajuste.plazoMeses, 'plazo')
         Map c = calcularCondiciones(id, ev, e, s)
         Number previa = bd.valor('SELECT version FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id]) as Number
         int version = (previa ? previa.intValue() : 0) + 1

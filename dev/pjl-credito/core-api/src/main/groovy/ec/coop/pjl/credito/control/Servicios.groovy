@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.control
 
 import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -149,16 +150,16 @@ class CarteraServicio {
      */
     @Transactional
     Map asignarCobranza(Map a) {
-        Long idCredito = a?.idCredito as Long
+        Long idCredito = Montos.identificador(a?.idCredito, 'crédito')
         if (!idCredito) throw ErrorNegocio.regla('Indica el crédito (idCredito).')
         Map cr = repo.credito(idCredito)
         if (!cr) throw ErrorNegocio.noEncontrado('El crédito')
         if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado.')
-        Long gestor = (a.idGestor as Long) ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
+        Long gestor = Montos.identificador(a.idGestor, 'gestor') ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
         if (!gestor || !bd.uno("SELECT 1 AS ok FROM tb_usuario WHERE id_usuario = :u AND rol = 'COBRANZA' AND activo = 'S'", [u: gestor])) {
             throw ErrorNegocio.regla('El gestor indicado no tiene el rol de cobranza.')
         }
-        Long idAlerta = a.idAlerta as Long
+        Long idAlerta = Montos.identificador(a.idAlerta, 'alerta')
         if (idAlerta && !bd.uno('SELECT 1 AS ok FROM tb_alerta_cartera WHERE id_alerta = :a AND id_credito = :c', [a: idAlerta, c: idCredito])) {
             throw ErrorNegocio.noEncontrado('La alerta')
         }
@@ -195,15 +196,7 @@ class CarteraServicio {
                 throw ErrorNegocio.regla('La fecha de compromiso no es válida (formato AAAA-MM-DD).')
             }
         }
-        BigDecimal montoCompromiso = null
-        if (g.montoCompromiso != null && g.montoCompromiso.toString().trim()) {
-            try {
-                montoCompromiso = new BigDecimal(g.montoCompromiso.toString().trim())
-            } catch (NumberFormatException ignored) {
-                throw ErrorNegocio.regla('El monto del compromiso debe ser un número válido.')
-            }
-            if (montoCompromiso < 0.0G) throw ErrorNegocio.regla('El monto del compromiso no puede ser negativo.')
-        }
+        BigDecimal montoCompromiso = Montos.leer(g.montoCompromiso?.toString()?.trim() ? g.montoCompromiso : null, 'monto del compromiso')
         if (g.accion == 'ACUERDO_PAGO') {
             LocalDate hoy = LocalDate.now(ZoneId.of('America/Guayaquil'))
             if (!fechaCompromiso.isAfter(hoy)) {

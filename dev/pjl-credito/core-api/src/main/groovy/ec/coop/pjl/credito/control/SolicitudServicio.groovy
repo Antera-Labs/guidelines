@@ -5,6 +5,7 @@ import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorDevolucionExpediente
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
@@ -240,20 +241,16 @@ class SolicitudServicio {
         String texto = valor instanceof Boolean ? (valor ? 'S' : 'N') : valor.toString().trim()
         if (regla instanceof List) return texto in regla
         try {
-            BigDecimal numero = new BigDecimal(texto)
+            BigDecimal numero = Montos.leer(valor, 'valor', permiteNegativo ? 18 : Montos.DECIMALES, permiteNegativo)
             if (!permiteNegativo && numero < 0.0G) return false
             numero.abs() < BigDecimal.TEN.pow(regla as int)
-        } catch (NumberFormatException ignored) {
+        } catch (ErrorNegocio ignored) {
             false
         }
     }
 
     private static BigDecimal numero(Object valor, String nombre) {
-        try {
-            new BigDecimal(valor.toString().trim())
-        } catch (NumberFormatException ignored) {
-            throw ErrorNegocio.regla("El ${nombre} debe ser un número.")
-        }
+        Montos.leer(valor, nombre)
     }
 
     private static int entero(Object valor, String nombre) {
@@ -651,14 +648,14 @@ class SolicitudServicio {
         if (!acta) throw ErrorNegocio.regla('Registra el número del acta del comité.')
         Long idEvaluacion = bd.valor('SELECT id_evaluacion FROM tb_evaluacion WHERE id_solicitud = :id', [id: id]) as Long
         if (!idEvaluacion) throw ErrorNegocio.conflicto('La solicitud no tiene evaluación del motor (SD-03).')
-        BigDecimal monto = r.montoAprobado != null ? new BigDecimal(r.montoAprobado.toString()) : s.montoSolicitado as BigDecimal
-        Integer plazo = r.plazo != null ? r.plazo as Integer : s.plazoMeses as Integer
+        BigDecimal monto = r.montoAprobado != null ? Montos.leer(r.montoAprobado, 'monto aprobado') : s.montoSolicitado as BigDecimal
+        Integer plazo = r.plazo != null ? Montos.entero(r.plazo, 'plazo') : s.plazoMeses as Integer
         if (dictamen == 'APROBADO') evaluaciones.validarAprobacion(id, s, monto, plazo)
         bd.insertar('tb_decision', [
             id_evaluacion: idEvaluacion, id_solicitud: id, instancia: 'COMITE', veredicto_maestro: dictamen,
             monto_aprobado: dictamen == 'APROBADO' ? monto : null, plazo: dictamen == 'APROBADO' ? plazo : null,
             cumple_politica: dictamen == 'APROBADO', cruce_score_monto: null, motivo: motivo.take(600), acta_comite: acta.take(120),
-            votos_favor: r.votosFavor, votos_contra: r.votosContra, id_usuario: UsuarioActual.idUsuario(),
+            votos_favor: Montos.entero(r.votosFavor, 'votos a favor'), votos_contra: Montos.entero(r.votosContra, 'votos en contra'), id_usuario: UsuarioActual.idUsuario(),
             usuario_dec: UsuarioActual.usuario().take(120),
         ])
         if (dictamen == 'APROBADO') {
@@ -699,7 +696,7 @@ class SolicitudServicio {
         if (decision.montoAprobado != null) {
             BigDecimal aprobado = decision.montoAprobado as BigDecimal
             if (ajuste.montoAprobado == null) ajuste.montoAprobado = aprobado
-            if (new BigDecimal(ajuste.montoAprobado.toString()) > aprobado) throw ErrorNegocio.regla('El monto supera el aprobado en el dictamen final.')
+            if (Montos.leer(ajuste.montoAprobado, 'monto aprobado') > aprobado) throw ErrorNegocio.regla('El monto supera el aprobado en el dictamen final.')
         }
         if (decision.plazo != null) {
             int plazoAprobado = (decision.plazo as Number).intValue()
@@ -795,7 +792,7 @@ class SolicitudServicio {
         Long origenAnterior = s.idCreditoOrigen != null ? (s.idCreditoOrigen as Number).longValue() : null
         String tipo = (f.tipoOperacion ?: tipoAnterior) as String
         if (!(tipo in TIPOS_OPERACION)) throw ErrorNegocio.regla('Tipo de operación no válido.')
-        Long origen = f.idCreditoOrigen != null ? (f.idCreditoOrigen as Number).longValue() : null
+        Long origen = Montos.identificador(f.idCreditoOrigen, 'operación de origen')
         if (tipo != 'NUEVA') {
             if (!origen) throw ErrorNegocio.regla("La ${tipo.toLowerCase()} requiere la operación de origen (idCreditoOrigen).")
             Map cr = bd.uno('SELECT id_socio, estado FROM tb_credito WHERE id_credito = :c', [c: origen])
@@ -809,7 +806,7 @@ class SolicitudServicio {
             evaluaciones?.validarCapacidadAlAceptar(id, s, c, origen)
         }
         // El neto exacto (desgravamen y saldo de origen del día) lo controla PKG_CREDITO al desembolsar
-        BigDecimal esperado = f.montoEsperado != null ? new BigDecimal(f.montoEsperado.toString()) : null
+        BigDecimal esperado = Montos.leer(f.montoEsperado, 'Monto Esperado')
         if (esperado != null && (esperado < 0.0G || esperado > (c.montoAprobado as BigDecimal))) {
             throw ErrorNegocio.regla('El Monto Esperado no puede ser negativo ni superar el monto aprobado.')
         }
@@ -1054,7 +1051,7 @@ class SolicitudServicio {
             def v = datos[campo]
             if (v instanceof String) v = v.trim() ?: null
             if (v instanceof Boolean) v = v ? 'S' : 'N'
-            if (numeros) v = v == null ? 0.0G : new BigDecimal(v.toString())
+            if (numeros) v = Montos.leer(v, campo) ?: 0.0G
             if (col == 'fecha_nacimiento' && v) v = LocalDate.parse(v as String)
             r[col] = v
         }

@@ -2,6 +2,7 @@ package ec.coop.pjl.credito.frontera
 
 import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
@@ -160,15 +161,7 @@ class MovilController {
     @PostMapping('/solicitudes/{id}/aceptacion')
     Map aceptar(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         propia(id)
-        Integer version = null
-        if (datos?.version != null) {
-            try {
-                version = new BigDecimal(datos.version.toString().trim()).intValueExact()
-            } catch (NumberFormatException | ArithmeticException ignored) {
-                throw ErrorNegocio.regla('La versión de la oferta debe ser un número entero.')
-            }
-        }
-        solicitudes.aceptarOferta(id, socio(), version)
+        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'))
     }
 
     @GetMapping('/creditos/{id}')
@@ -181,7 +174,7 @@ class MovilController {
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, p.monto != null ? new BigDecimal(p.monto.toString()) : null, 'MOVIL', socio(), clave)
+        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave)
     }
 
     @GetMapping('/consentimientos')
