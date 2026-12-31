@@ -255,6 +255,13 @@ class SocioRepositorio {
         bd.uno('SELECT * FROM tb_usuario WHERE usuario = :u AND activo = \'S\'', [u: usuario])
     }
 
+    /** La cuenta con la que se ingresa: por su alias o, si no tiene uno, por su usuario. Con alias, el usuario ya no sirve. */
+    Map paraIngreso(String nombre) {
+        Map cuenta = usuario(nombre)
+        if (cuenta) return cuenta.alias ? null : cuenta
+        bd.uno('SELECT * FROM tb_usuario WHERE LOWER(alias) = LOWER(:u) AND activo = \'S\'', [u: nombre])
+    }
+
     List<Map> personalDemo() {
         bd.lista("SELECT usuario, nombre_completo, rol, agencia FROM tb_usuario WHERE rol <> 'SOCIO' AND activo = 'S' ORDER BY id_usuario")
     }

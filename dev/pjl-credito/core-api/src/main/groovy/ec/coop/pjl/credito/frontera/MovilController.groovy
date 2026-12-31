@@ -4,6 +4,7 @@ import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
@@ -50,6 +51,8 @@ class MovilController {
     final CoreBancarioCliente core
     @Autowired
     AvisoServicio avisos
+    @Autowired
+    AutenticacionServicio auth
 
     MovilController(SolicitudServicio solicitudes, SolicitudRepositorio repoSolicitudes, CarteraServicio cartera, CarteraRepositorio repoCartera,
                     SocioRepositorio socios, ConsentimientoServicio consentimientos, InformacionServicio info, CoreBancarioCliente core) {
@@ -171,7 +174,7 @@ class MovilController {
     @PostMapping('/solicitudes/{id}/aceptacion')
     Map aceptar(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         propia(id)
-        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'))
+        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'), confirmacion(datos))
     }
 
     @GetMapping('/creditos/{id}')
@@ -184,8 +187,15 @@ class MovilController {
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true)
+        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true, confirmacion(p))
     }
+
+    /** Lo que confirma el segundo factor: {idReto, asercion}. */
+    private static Map confirmacion(Map datos) { datos?.segundoFactor instanceof Map ? datos.segundoFactor as Map : null }
+
+    /** Nombre con el que ingresa el socio en lugar de su cédula. */
+    @PutMapping('/alias')
+    Map alias(@RequestBody Map datos) { auth.definirAlias(UsuarioActual.jwt(), datos.alias as String, datos.claveActual as String) }
 
     @GetMapping('/avisos')
     List<Map> misAvisos() { avisos.delSocio(socio()) }

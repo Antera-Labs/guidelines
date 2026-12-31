@@ -3,7 +3,9 @@ package ec.coop.pjl.credito.frontera
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
+import ec.coop.pjl.credito.control.SegundoFactorServicio
 import groovy.transform.CompileStatic
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.DeleteMapping
@@ -25,6 +27,8 @@ import org.springframework.web.bind.annotation.RestController
 class BiometriaController {
 
     final BiometriaWebAuthnServicio biometria
+    @Autowired
+    SegundoFactorServicio segundoFactor
 
     BiometriaController(BiometriaWebAuthnServicio biometria) {
         this.biometria = biometria
@@ -60,6 +64,13 @@ class BiometriaController {
     @ResponseStatus(HttpStatus.CREATED)
     Map<String, Object> registrar(@RequestBody Map datos) {
         biometria.registrarCredencial(socio(), datos)
+    }
+
+    /** Reto para confirmar un pago o la aceptación de una oferta. */
+    @PostMapping('/transaccion/opciones')
+    @PreAuthorize("hasRole('SOCIO')")
+    Map<String, Object> opcionesTransaccion(@RequestBody Map datos) {
+        segundoFactor.opciones(socio(), datos)
     }
 
     @PostMapping('/verificar/opciones')

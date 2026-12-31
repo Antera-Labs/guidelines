@@ -14,6 +14,19 @@ export interface Login {
   clave: string;
   app?: "web" | "movil";
 }
+export interface Alias {
+  alias: string;
+  claveActual: string;
+}
+export interface OperacionSegundoFactor {
+  operacion: "PAGO" | "ACEPTACION";
+  referencia: number;
+  monto: number;
+}
+export interface SegundoFactor {
+  idReto: string;
+  asercion: Record<string, unknown>;
+}
 export interface CambioClave {
   claveActual: string;
   claveNueva: string;
@@ -108,10 +121,12 @@ export interface Pago {
 }
 export interface PagoMovil {
   monto?: number;
+  segundoFactor?: SegundoFactor;
   soloConfirmar?: boolean;
 }
 export interface AceptacionOferta {
   version: number;
+  segundoFactor?: SegundoFactor;
 }
 export interface Asignacion {
   idCredito: number;
@@ -150,6 +165,7 @@ export const OPERACIONES = {
   "POST /auth/biometria/registro/verificar": "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)",
   "POST /auth/biometria/verificar/opciones": "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP",
   "POST /auth/biometria/verificar/validar": "Valida firma criptográfica WebAuthn/FIDO2; emite JWT RS256 (LOGIN) o marca LOPDP verificado",
+  "POST /auth/biometria/transaccion/opciones": "Reto WebAuthn de un solo uso, ligado a un pago o a la aceptación de una oferta por ese monto",
   "GET /info/productos": "Productos publicados en la nube privada",
   "GET /info/agencias": "Agencias",
   "GET /info/avisos": "Avisos",
@@ -209,6 +225,7 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
+  "PUT /movil/alias": "Elige el nombre con el que ingresa el socio; la cédula deja de servir para entrar",
   "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio",
   "PUT /movil/avisos/leidos": "Marca como leídos los avisos del socio",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",

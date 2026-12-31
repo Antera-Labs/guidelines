@@ -41,8 +41,14 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+        "403":
+          description: "INGRESO_LOCAL_CERRADO: el personal entra por el proveedor de identidad"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
         "429":
-          description: "Demasiados fallos desde la misma IP"
+          description: "Demasiados fallos desde la misma IP (con Retry-After)"
           content:
             "application/problem+json":
               schema:
@@ -549,6 +555,49 @@ paths:
                 "$ref": "#/components/schemas/Objeto"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/auth/biometria/transaccion/opciones":
+    post:
+      tags:
+        - "Autenticación"
+      summary: "Reto WebAuthn de un solo uso, ligado a un pago o a la aceptación de una oferta por ese monto"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/OperacionSegundoFactor"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Datos no válidos o socio sin una credencial activa"
           content:
             "application/problem+json":
               schema:
@@ -2660,7 +2709,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Estado no admite la acción"
+          description: "Solicitud equivalente en trámite o MAXIMO_SOLICITUDES"
           content:
             "application/problem+json":
               schema:
@@ -2941,13 +2990,13 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "403":
-          description: "Rol sin permiso"
+          description: "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a esta oferta"
           content:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Estado no admite la acción"
+          description: "La oferta cambió, ya se aceptó o no está lista"
           content:
             "application/problem+json":
               schema:
@@ -3040,7 +3089,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "403":
-          description: "Rol sin permiso"
+          description: "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago"
           content:
             "application/problem+json":
               schema:
@@ -3059,6 +3108,55 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "502":
           description: "El core no respondió: se repite con la misma clave"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/alias":
+    put:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Elige el nombre con el que ingresa el socio; la cédula deja de servir para entrar"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Alias"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "ALIAS_EN_USO"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Alias con otra forma o clave actual equivocada (cuenta para el bloqueo del ingreso)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados fallos desde la misma IP (con Retry-After)"
           content:
             "application/problem+json":
               schema:
@@ -3295,6 +3393,62 @@ components:
           enum:
             - "web"
             - "movil"
+    Alias:
+      type: "object"
+      required:
+        - "alias"
+        - "claveActual"
+      properties:
+        alias:
+          type: "string"
+          minLength: 4
+          maxLength: 40
+          pattern: "^(?![0-9]+$)[A-Za-z0-9.-]{4,40}$"
+        claveActual:
+          type: "string"
+          format: "password"
+    OperacionSegundoFactor:
+      type: "object"
+      required:
+        - "operacion"
+        - "referencia"
+        - "monto"
+      properties:
+        operacion:
+          type: "string"
+          enum:
+            - "PAGO"
+            - "ACEPTACION"
+        referencia:
+          type: "integer"
+          description: "Id del crédito o de la solicitud"
+        monto:
+          type: "number"
+          description: "Monto del pago o monto aprobado de la oferta"
+    SegundoFactor:
+      type: "object"
+      required:
+        - "idReto"
+        - "asercion"
+      properties:
+        idReto:
+          type: "string"
+        asercion:
+          type: "object"
+          required:
+            - "credentialId"
+            - "clientDataJSON"
+            - "authenticatorData"
+            - "signature"
+          properties:
+            credentialId:
+              type: "string"
+            clientDataJSON:
+              type: "string"
+            authenticatorData:
+              type: "string"
+            signature:
+              type: "string"
     CambioClave:
       type: "object"
       required:
@@ -3574,6 +3728,8 @@ components:
       properties:
         monto:
           type: "number"
+        segundoFactor:
+          "$ref": "#/components/schemas/SegundoFactor"
         soloConfirmar:
           type: "boolean"
           description: "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"
@@ -3585,6 +3741,8 @@ components:
         version:
           type: "integer"
           minimum: 1
+        segundoFactor:
+          "$ref": "#/components/schemas/SegundoFactor"
     Asignacion:
       type: "object"
       required:

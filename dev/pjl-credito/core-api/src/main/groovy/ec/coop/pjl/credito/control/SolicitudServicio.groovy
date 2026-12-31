@@ -82,6 +82,9 @@ class SolicitudServicio {
     @Autowired(required = false) AuditoriaSeguridad auditoriaSeguridad
     @Autowired(required = false) PlatformTransactionManager txManager
     @Autowired DesembolsoServicio desembolsos
+    @Autowired SegundoFactorServicio segundoFactor
+    /** Solicitudes activas a la vez por socio. Valor inicial, no institucional. */
+    @Value('${pjl.solicitudes.max-activas:3}') int maxActivas = 3
     /** Tope técnico del ingreso mensual declarado; el del producto lo fija el parámetro INGRESO_MAXIMO_MENSUAL. */
     @Value('${pjl.decision.ingreso-maximo-tecnico:100000}') BigDecimal ingresoMaximoTecnico = 100000.0G
     static final int EDAD_MINIMA = 18
@@ -179,6 +182,7 @@ class SolicitudServicio {
         Long idSocio = socio.idSocio as Long
         socios.bloquear(idSocio)
         rechazarEquivalente(idSocio, producto, monto, plazo)
+        exigirCupoDeSolicitudes(idSocio)
         if (f.socio && actualizaFicha) actualizarSocio(idSocio, f.socio as Map)
         if (actividadPrincipal && actualizaFicha) {
             bd.ejecutar('UPDATE tb_socio SET actividad_economica = :a WHERE id_socio = :s', [a: actividadPrincipal, s: idSocio])
@@ -235,6 +239,17 @@ class SolicitudServicio {
         if (activas && activas.intValue() > 0) {
             throw ErrorNegocio.conflicto(nano ? 'Ya existe una solicitud activa de Nanocrédito en trámite para este socio.' :
                     'El socio ya tiene una solicitud activa con el mismo producto, monto y plazo.')
+        }
+    }
+
+    /** El socio ya está bloqueado: los envíos simultáneos se cuentan uno tras otro. */
+    private void exigirCupoDeSolicitudes(Long idSocio) {
+        Number activas = bd.valor("""SELECT COUNT(*) FROM tb_solicitud_credito WHERE id_socio = :s
+                                        AND estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','ACREDITANDO','SUSPENDIDA')""",
+                [s: idSocio]) as Number
+        if (activas && activas.intValue() >= maxActivas) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'MAXIMO_SOLICITUDES',
+                    "El socio ya tiene ${activas} solicitudes en trámite, el máximo permitido. Espera el resultado de una antes de crear otra.".toString())
         }
     }
 
@@ -1134,10 +1149,23 @@ class SolicitudServicio {
 
     // ================================================================ 5.1 Oferta y aceptación del socio
     /** POST /movil/solicitudes/{id}/aceptacion: el socio acepta la oferta desde la app mientras operaciones valida el expediente. */
-    Map aceptarOferta(Long id, Long idSocio, Integer version) {
+    Map aceptarOferta(Long id, Long idSocio, Integer version, Map confirmacion = null) {
         if (version == null) throw ErrorNegocio.regla('Indica la versión de la oferta que deseas aceptar.')
+        // El monto confirmado es el de esta versión: si cambia, cambia la versión y el registro la vuelve a comprobar bajo bloqueo
+        Map oferta = ofertaVigente(id, version)
+        segundoFactor.exigir(idSocio, SegundoFactorServicio.ACEPTACION, id, oferta.montoAprobado as BigDecimal, confirmacion)
         actualizarConsultas(id, idSocio)
         enTransaccion { registrarAceptacion(id, idSocio, version) }
+    }
+
+    private Map ofertaVigente(Long id, Integer version) {
+        Map c = repo.condicion(id)
+        if (!c) throw ErrorNegocio.conflicto('La oferta aún no está lista.')
+        if (c.aceptadaSocio) throw ErrorNegocio.conflicto('Ya aceptaste esta oferta.')
+        if (((c.version ?: 1) as Number).intValue() != version) {
+            throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de aceptar.')
+        }
+        c
     }
 
     private Map registrarAceptacion(Long id, Long idSocio, Integer version) {
@@ -1145,19 +1173,13 @@ class SolicitudServicio {
         Map s = repo.bloquear(id)
         if ((s.idSocio as Long) != idSocio) throw ErrorNegocio.prohibido('Esta solicitud no te pertenece.')
         exigirEstado(s, 'APROBADA')
-        Map c = repo.condicion(id)
-        if (!c) throw ErrorNegocio.conflicto('La oferta aún no está lista.')
-        if (c.aceptadaSocio) throw ErrorNegocio.conflicto('Ya aceptaste esta oferta.')
-        int versionActual = ((c.version ?: 1) as Number).intValue()
-        if (versionActual != version) {
-            throw ErrorNegocio.conflicto('Las condiciones de la oferta cambiaron. Revísalas nuevamente antes de aceptar.')
-        }
+        Map c = ofertaVigente(id, version)
         comprobarOferta(id, s, c, null)
         bd.ejecutar("UPDATE tb_condicion_credito SET aceptada_socio = 'S', fecha_aceptacion = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, '5.1', 'Oferta aceptada por el socio',
                 'Acércate a tu agencia para firmar el contrato y el pagaré, o espera la visita de tu asesor.', 'Socio (app móvil)')
         bd.auditar(UsuarioActual.usuario(), 'ACEPTAR_OFERTA', 'SOLICITUD', id,
-                "v${versionActual} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
+                "v${version} monto=${c.montoAprobado} plazo=${c.plazoMeses} tasa=${c.tasaNominal} cuota=${c.cuotaMensual}".toString(),
                 UsuarioActual.ip())
         repo.cabecera(id)
     }

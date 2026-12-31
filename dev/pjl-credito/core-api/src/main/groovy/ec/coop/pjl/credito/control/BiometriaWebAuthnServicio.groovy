@@ -45,6 +45,8 @@ class BiometriaWebAuthnServicio {
     static final Pattern PATRON_DACTILAR = Pattern.compile('^[A-Z0-9]{10}$')
     static final long TTL_CHALLENGE_SEG = 300L
     static final Set<String> PROPOSITOS_VALIDOS = ['LOGIN', 'CONSENTIMIENTO_LOPDP'] as Set<String>
+    /** Confirmación de una operación: solo la verifica SegundoFactorServicio, nunca los endpoints de verificación. */
+    static final String TRANSACCION = 'TRANSACCION'
     static final Set<String> ALGORITMOS_VALIDOS = ['ES256', 'RS256'] as Set<String>
     static final String FALLO_GENERICO = 'No se pudo verificar tu biometría. Intenta nuevamente o usa tu clave.'
     private static final SecureRandom RNG = new SecureRandom()
@@ -149,7 +151,7 @@ class BiometriaWebAuthnServicio {
     Map<String, Object> registrarCredencial(Long idSocio, Map datos) {
         String clave = (datos?.clave as String) ?: ''
         Map<String, Object> u = bd.uno(
-                'SELECT id_usuario, usuario, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND activo = \'S\'',
+                'SELECT id_usuario, usuario, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
                 [s: idSocio])
         if (!u) {
             auditarFallo(null, idSocio, 'REGISTRO_USUARIO_INACTIVO')
@@ -249,52 +251,112 @@ class BiometriaWebAuthnServicio {
             List<Map<String, Object>> creds = listarCredenciales(idSocioAutenticado)
             if (!creds) throw ErrorNegocio.regla('No tienes biometría activada en este dispositivo.')
             guardarReto(challenge, idSocioAutenticado, prop)
-            return [
-                challenge       : challenge,
-                rpId            : rpId,
-                timeout         : 60000,
-                userVerification: 'required',
-                proposito       : prop,
-                allowCredentials: creds.collect { Map c -> [id: c.credentialId, type: 'public-key'] },
-            ]
+            return opcionesPara(challenge, prop, creds)
         }
 
+        auditoriaSeguridad.exigirIp(UsuarioActual.ip())
         // LOGIN público: respuesta idéntica exista o no la cédula / tenga o no biometría activa
-        Map u = usuario?.trim() ? socios.usuario(usuario.trim()) : null
+        Map u = usuario?.trim() ? socios.paraIngreso(usuario.trim()) : null
         Long idSocio = u?.idSocio as Long
         if (idSocio && !estaBloqueado(u?.bloqueadoHasta) && !listarCredenciales(idSocio).empty) {
             guardarReto(challenge, idSocio, prop)
         }
+        opcionesPara(challenge, prop, [])
+    }
+
+    /** Reto ligado a una operación del socio (tipo, referencia y monto). */
+    @Transactional
+    Map<String, Object> opcionesTransaccion(Long idSocio, String operacion) {
+        List<Map<String, Object>> creds = listarCredenciales(idSocio)
+        if (!creds) throw ErrorNegocio.regla('Activa primero la biometría de tu dispositivo.')
+        String challenge = nuevoChallenge()
+        guardarReto(challenge, idSocio, TRANSACCION, operacion)
+        opcionesPara(challenge, TRANSACCION, creds)
+    }
+
+    /** Comprueba la confirmación de una operación; cualquier falla es un ErrorNegocio y gasta el reto. */
+    void verificarTransaccion(Long idSocio, String operacion, Map segundoFactor) {
+        Object asercion = segundoFactor.asercion
+        verificarAsercion(asercion instanceof Map ? (Map) asercion : [:], idSocio, TRANSACCION, operacion, segundoFactor.idReto as String)
+    }
+
+    private Map<String, Object> opcionesPara(String challenge, String proposito, List<Map<String, Object>> creds) {
         [
             challenge       : challenge,
             rpId            : rpId,
             timeout         : 60000,
             userVerification: 'required',
-            proposito       : prop,
-            allowCredentials: [],
+            proposito       : proposito,
+            allowCredentials: creds.collect { Map c -> [id: c.credentialId, type: 'public-key'] },
+        ] as Map<String, Object>
+    }
+
+    /** Ingreso o confirmación LOPDP con la biometría del dispositivo. */
+    @Transactional
+    Map<String, Object> validarVerificacion(Map datos, Long idSocioAutenticado = null) {
+        String prop = ((datos?.proposito as String)?.trim()?.toUpperCase(Locale.ROOT)) ?: 'LOGIN'
+        if (!(prop in PROPOSITOS_VALIDOS)) {
+            auditarFallo(null, idSocioAutenticado, 'VERIF_PROPOSITO_INVALIDO')
+            throw ErrorNegocio.regla('Propósito biométrico no válido.')
+        }
+        boolean ingreso = prop == 'LOGIN'
+        if (ingreso) auditoriaSeguridad.exigirIp(UsuarioActual.ip())
+        Map<String, Map<String, Object>> verificada
+        try {
+            verificada = verificarAsercion(datos, idSocioAutenticado, prop)
+        } catch (ErrorNegocio e) {
+            if (ingreso) auditoriaSeguridad.falloDesde(UsuarioActual.ip())
+            throw e
+        }
+        Map<String, Object> cred = verificada.cred, u = verificada.cuenta
+        Long idSocio = (cred.idSocio as Number).longValue()
+
+        if (prop == 'CONSENTIMIENTO_LOPDP') {
+            Long idC = datos.idConsentimiento ? (datos.idConsentimiento as Number).longValue() : null
+            if (idC) {
+                bd.ejecutar('''UPDATE tb_consentimiento_lopdp
+                                  SET verificado_biometria = 'S', metodo_verificacion = :m
+                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' ''',
+                        [m: cred.metodoBiometrico, c: idC, s: idSocio])
+            }
+            bd.auditar(u.usuario as String, 'BIOMETRIA_LOPDP', 'SOCIO', idSocio,
+                    "Consentimiento ${idC ?: 'pendiente'} (${cred.metodoBiometrico})", UsuarioActual.ip())
+            return [verificadoBiometria: true, metodoVerificacion: cred.metodoBiometrico, idConsentimiento: idC]
+        }
+
+        String token = SesionServicio.emitir(jwt, u, minutosJwt, [amr: 'webauthn_biometric'] as Map<String, Object>)
+        SesionServicio.anotarIngreso(bd, u)
+        bd.auditar(u.usuario as String, 'LOGIN_BIOMETRICO', 'USUARIO', u.idUsuario,
+                "Acceso WebAuthn (${cred.metodoBiometrico})", UsuarioActual.ip())
+        [
+            token   : token,
+            expiraEn: minutosJwt * 60,
+            ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
+            usuario : [
+                usuario: Cedula.enmascarar(u.usuario as String),
+                nombre : u.nombreCompleto,
+                rol    : u.rol,
+                agencia: u.agencia,
+                idSocio: u.idSocio,
+            ],
         ]
     }
 
     /**
      * Valida la firma criptográfica WebAuthn/FIDO2 (ECDSA P-256 o RSA-SHA256) emitida por el enclave
      * seguro del teléfono, verificando origin, rpIdHash, banderas UP+UV, signCount estricto y bloqueo.
+     * Con idReto, el reto firmado debe ser ese. Devuelve la credencial y la cuenta de su titular.
      */
-    @Transactional
-    Map<String, Object> validarVerificacion(Map datos, Long idSocioAutenticado = null) {
+    private Map<String, Map<String, Object>> verificarAsercion(Map datos, Long idSocioAutenticado, String prop,
+                                                               String operacion = null, String idReto = null) {
         String credentialId = (datos?.credentialId as String)?.trim()
         String clientDataB64 = (datos?.clientDataJSON as String)?.trim()
         String authDataB64 = (datos?.authenticatorData as String)?.trim()
         String firmaB64 = (datos?.signature as String)?.trim()
-        String prop = ((datos?.proposito as String)?.trim()?.toUpperCase(Locale.ROOT)) ?: 'LOGIN'
         if (!credentialId || !clientDataB64 || !authDataB64 || !firmaB64) {
             auditarFallo(null, idSocioAutenticado, 'VERIF_DATOS_INCOMPLETOS')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
-        if (!(prop in PROPOSITOS_VALIDOS)) {
-            auditarFallo(null, idSocioAutenticado, 'VERIF_PROPOSITO_INVALIDO')
-            throw ErrorNegocio.regla('Propósito biométrico no válido.')
-        }
-
         Map<String, Object> cred = bd.uno('''SELECT id_credencial, id_socio, clave_publica_cose, algoritmo, sign_count, metodo_biometrico
                                                FROM tb_credencial_webauthn
                                               WHERE credential_id = :cid AND activa = 'S' ''', [cid: credentialId])
@@ -303,13 +365,13 @@ class BiometriaWebAuthnServicio {
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
         Long idSocio = (cred.idSocio as Number).longValue()
-        if (prop == 'CONSENTIMIENTO_LOPDP' && (!idSocioAutenticado || idSocioAutenticado != idSocio)) {
+        if (prop != 'LOGIN' && (!idSocioAutenticado || idSocioAutenticado != idSocio)) {
             auditarFallo(UsuarioActual.usuario(), idSocioAutenticado, 'VERIF_SOCIO_NO_COINCIDE')
             throw ErrorNegocio.prohibido('La credencial no pertenece al socio autenticado.')
         }
 
         Map<String, Object> u = bd.uno(
-                'SELECT id_usuario, usuario, nombre_completo, rol, agencia, id_socio, bloqueado_hasta, version_sesion, ultimo_acceso FROM tb_usuario WHERE id_socio = :s AND activo = \'S\'',
+                'SELECT id_usuario, usuario, nombre_completo, rol, agencia, id_socio, bloqueado_hasta, version_sesion, ultimo_acceso FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
                 [s: idSocio])
         if (!u) {
             auditarFallo(null, idSocio, 'VERIF_USUARIO_INACTIVO')
@@ -320,16 +382,20 @@ class BiometriaWebAuthnServicio {
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
 
-        byte[] clientDataBytes = decodificarB64Url(clientDataB64)
+        byte[] clientDataBytes = bytesDe(clientDataB64, u.usuario as String, idSocio)
         Map clientData = decodificarClientDataBytes(clientDataBytes, u.usuario as String, idSocio)
         if (clientData.type != 'webauthn.get') {
             auditarFallo(u.usuario as String, idSocio, 'VERIF_TIPO_INVALIDO')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
         validarOrigen(clientData.origin as String, u.usuario as String, idSocio)
-        consumirReto(clientData.challenge as String, idSocio, prop, u.usuario as String)
+        if (prop == TRANSACCION && (!idReto || clientData.challenge as String != idReto)) {
+            auditarFallo(u.usuario as String, idSocio, 'RETO_DISTINTO')
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
+        }
+        consumirReto(clientData.challenge as String, idSocio, prop, u.usuario as String, operacion)
 
-        byte[] authData = decodificarB64Url(authDataB64)
+        byte[] authData = bytesDe(authDataB64, u.usuario as String, idSocio)
         if (authData.length < 37) {
             auditarFallo(u.usuario as String, idSocio, 'VERIF_AUTHDATA_CORTO')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
@@ -366,66 +432,35 @@ class BiometriaWebAuthnServicio {
 
         PublicKey pub = decodificarClavePublica(cred.clavePublicaCose as String, cred.algoritmo as String, u.usuario as String, idSocio)
         String jcaAlg = (cred.algoritmo as String) == 'RS256' ? 'SHA256withRSA' : 'SHA256withECDSA'
-        Signature verifier = Signature.getInstance(jcaAlg)
-        verifier.initVerify(pub)
-        verifier.update(firmado)
-        if (!verifier.verify(decodificarB64Url(firmaB64))) {
+        if (!firmaValida(jcaAlg, pub, firmado, bytesDe(firmaB64, u.usuario as String, idSocio))) {
             auditarFallo(u.usuario as String, idSocio, 'VERIF_FIRMA_INVALIDA')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
 
         bd.ejecutar('UPDATE tb_credencial_webauthn SET sign_count = :sc, ultimo_uso = LOCALTIMESTAMP WHERE id_credencial = :id',
                 [sc: signCount, id: cred.idCredencial])
-
-        if (prop == 'CONSENTIMIENTO_LOPDP') {
-            Long idC = datos.idConsentimiento ? (datos.idConsentimiento as Number).longValue() : null
-            if (idC) {
-                bd.ejecutar('''UPDATE tb_consentimiento_lopdp
-                                  SET verificado_biometria = 'S', metodo_verificacion = :m
-                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' ''',
-                        [m: cred.metodoBiometrico, c: idC, s: idSocio])
-            }
-            bd.auditar(u.usuario as String, 'BIOMETRIA_LOPDP', 'SOCIO', idSocio,
-                    "Consentimiento ${idC ?: 'pendiente'} (${cred.metodoBiometrico})", UsuarioActual.ip())
-            return [verificadoBiometria: true, metodoVerificacion: cred.metodoBiometrico, idConsentimiento: idC]
-        }
-
-        String token = SesionServicio.emitir(jwt, u, minutosJwt, [amr: 'webauthn_biometric'] as Map<String, Object>)
-        SesionServicio.anotarIngreso(bd, u)
-        bd.auditar(u.usuario as String, 'LOGIN_BIOMETRICO', 'USUARIO', u.idUsuario,
-                "Acceso WebAuthn (${cred.metodoBiometrico})", UsuarioActual.ip())
-        [
-            token   : token,
-            expiraEn: minutosJwt * 60,
-            ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
-            usuario : [
-                usuario: Cedula.enmascarar(u.usuario as String),
-                nombre : u.nombreCompleto,
-                rol    : u.rol,
-                agencia: u.agencia,
-                idSocio: u.idSocio,
-            ],
-        ]
+        [cred: cred, cuenta: u]
     }
 
-    private void guardarReto(String challenge, Long idSocio, String proposito) {
+    private void guardarReto(String challenge, Long idSocio, String proposito, String operacion = null) {
         bd.ejecutar('DELETE FROM int_reto_webauthn WHERE expira < LOCALTIMESTAMP OR usado IS NOT NULL', [:])
-        bd.ejecutar('''INSERT INTO int_reto_webauthn (challenge, id_socio, proposito, expira)
-                       VALUES (:ch, :s, :p, :exp)''', [
+        bd.ejecutar('''INSERT INTO int_reto_webauthn (challenge, id_socio, proposito, operacion, expira)
+                       VALUES (:ch, :s, :p, :o, :exp)''', [
             ch : challenge,
             s  : idSocio,
             p  : proposito,
+            o  : operacion,
             exp: LocalDateTime.now().plusSeconds(TTL_CHALLENGE_SEG),
         ])
     }
 
-    private void consumirReto(String challenge, Long idSocio, String proposito, String usuario) {
+    private void consumirReto(String challenge, Long idSocio, String proposito, String usuario, String operacion = null) {
         if (!challenge) {
             auditarFallo(usuario, idSocio, 'RETO_AUSENTE')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
         // OWASP A09: se consume en transacción REQUIRES_NEW para no revertirse si falla una validación posterior
-        if (!auditoriaSeguridad.consumirReto(challenge, idSocio, proposito)) {
+        if (!auditoriaSeguridad.consumirReto(challenge, idSocio, proposito, operacion)) {
             auditarFallo(usuario, idSocio, 'RETO_EXPIRADO_O_REUSADO')
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
@@ -439,7 +474,7 @@ class BiometriaWebAuthnServicio {
     }
 
     private Map decodificarClientData(String b64, String usuario, Long idSocio) {
-        decodificarClientDataBytes(decodificarB64Url(b64), usuario, idSocio)
+        decodificarClientDataBytes(bytesDe(b64, usuario, idSocio), usuario, idSocio)
     }
 
     private Map decodificarClientDataBytes(byte[] bytes, String usuario, Long idSocio) {
@@ -475,6 +510,26 @@ class BiometriaWebAuthnServicio {
     private void auditarFallo(String usuario, Long idSocio, String motivo) {
         String actor = usuario ? Cedula.enmascarar(usuario) : (UsuarioActual.usuario() ?: 'anonimo')
         auditoriaSeguridad.auditar(actor, 'BIOMETRIA_FALLO', 'CREDENCIAL_WEBAUTHN', idSocio, motivo, UsuarioActual.ip())
+    }
+
+    private byte[] bytesDe(String b64, String usuario, Long idSocio) {
+        try {
+            decodificarB64Url(b64)
+        } catch (IllegalArgumentException ignored) {
+            auditarFallo(usuario, idSocio, 'BASE64_INVALIDO')
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
+        }
+    }
+
+    private static boolean firmaValida(String algoritmo, PublicKey clave, byte[] datos, byte[] firma) {
+        try {
+            Signature s = Signature.getInstance(algoritmo)
+            s.initVerify(clave)
+            s.update(datos)
+            s.verify(firma)
+        } catch (GeneralSecurityException ignored) {   // una firma mal formada no es una firma válida
+            false
+        }
     }
 
     private static byte[] decodificarB64Url(String valor) {
