@@ -85,8 +85,9 @@ services:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
-    # nginx sin root escucha en 8080 dentro del contenedor
-    ports: ["8081:8080"]
+    # nginx sin root escucha en 8080 dentro del contenedor. Sirven HTTP: delante va el proxy TLS de la cooperativa, y
+    # por eso solo escuchan en la propia máquina. PJL_BIND cambia la interfaz si el proxy está en otro equipo.
+    ports: ["${PJL_BIND:-127.0.0.1}:8081:8080"]
     networks: { default: { ipv4_address: 172.29.20.12 } }
     depends_on: [core-api]
     restart: unless-stopped
@@ -95,7 +96,7 @@ services:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
-    ports: ["8082:8080"]
+    ports: ["${PJL_BIND:-127.0.0.1}:8082:8080"]
     networks: { default: { ipv4_address: 172.29.20.13 } }
     depends_on: [core-api]
     restart: unless-stopped
