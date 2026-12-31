@@ -150,9 +150,11 @@ class BiometriaWebAuthnServicio {
      */
     @Transactional
     Map<String, Object> registrarCredencial(Long idSocio, Map datos) {
+        String ip = UsuarioActual.ip()
+        auditoriaSeguridad.exigirIp(ip)
         String clave = (datos?.clave as String) ?: ''
         Map<String, Object> u = bd.uno(
-                'SELECT id_usuario, usuario, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
+                'SELECT id_usuario, usuario, rol, nombre_completo, correo, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
                 [s: idSocio])
         if (!u) {
             auditarFallo(null, idSocio, 'REGISTRO_USUARIO_INACTIVO')
@@ -165,8 +167,10 @@ class BiometriaWebAuthnServicio {
         }
         if (clave.empty || !passwordEncoder.matches(clave, u.claveHash as String)) {
             // OWASP A07 / SEPS-CE Art. 8 num. 8: aplica el mismo tope de 3 fallos en transacción REQUIRES_NEW
-            auditoriaSeguridad.registrarFalloClave(idUsuario)
+            boolean recienBloqueada = auditoriaSeguridad.registrarFalloClave(idUsuario)
+            auditoriaSeguridad.falloDesde(ip)
             auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CLAVE_INVALIDA')
+            if (recienBloqueada) auditoriaSeguridad.avisarBloqueo(u, socios.correoAvisos(idSocio), ip)
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Debes confirmar tu clave actual para activar la biometría.')
         }
         if (!auditoriaSeguridad.aceptarClave(idUsuario)) {

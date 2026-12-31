@@ -15,6 +15,7 @@ import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
 import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import groovy.json.JsonOutput
@@ -150,6 +151,11 @@ class BiometriaWebAuthnTest {
                     }
                     return 1
                 }
+                if (sql.contains('SET intentos_fallidos = :maximo + 1')) {      // marca el bloqueo una sola vez
+                    if (!estadoUsuario.bloqueadoHasta || estadoUsuario.intentosFallidos != params.maximo) return 0
+                    estadoUsuario.intentosFallidos = (params.maximo as int) + 1
+                    return 1
+                }
                 if (sql.contains('SET activa = \'N\'')) {
                     def c = creds.find { it.idCredencial == params.id && it.idSocio == params.s && it.activa == 'S' }
                     if (!c) return 0
@@ -208,7 +214,7 @@ class BiometriaWebAuthnTest {
 
     @Test
     void auditoriaYConsumoDeRetoUsanTransaccionIndependienteRequiresNew() {
-        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave', 'exigirIp'].each { String nombre ->
+        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave', 'exigirIp', 'avisarBloqueo'].each { String nombre ->
             Method m = AuditoriaSeguridad.declaredMethods.find { it.name == nombre }
             assertNotNull(m, "Falta método ${nombre}")
             Transactional tx = m.getAnnotation(Transactional)
@@ -223,6 +229,11 @@ class BiometriaWebAuthnTest {
         BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
         List<Map<String, Object>> auditoria = env.auditoria as List<Map<String, Object>>
         Map<String, Object> estadoUsuario = env.estadoUsuario as Map<String, Object>
+        List<String> avisados = []
+        svc.auditoriaSeguridad.avisos = new RecuperacionClaveServicio(null, null, null, 'x', 'x', 'x', 30) {
+            @Override
+            boolean avisarBloqueo(Map u, String destino, int minutos, String ip) { avisados << (u.usuario as String); true }
+        }
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance('EC')
         ecGen.initialize(new ECGenParameterSpec('secp256r1'))
@@ -239,6 +250,9 @@ class BiometriaWebAuthnTest {
         }
         assertNotNull(estadoUsuario.bloqueadoHasta, 'La cuenta debe quedar bloqueada al 3er fallo de clave')
         assertEquals(3, auditoria.count { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CLAVE_INVALIDA' })
+
+        assertEquals(['1145525752'], avisados, 'El tercer fallo avisa al titular una sola vez')
+        assertEquals(1, auditoria.count { it.evento == 'LOGIN_BLOQUEADO' })
 
         // Aunque ahora envíe la clave correcta, sigue bloqueada
         Map ops4 = svc.opcionesRegistro(1L)

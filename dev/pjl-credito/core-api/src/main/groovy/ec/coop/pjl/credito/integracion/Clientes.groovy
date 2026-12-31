@@ -73,11 +73,20 @@ class ServiciosExternosCliente extends ClienteHttp {
 class NubePrivadaCliente extends ClienteHttp {
 
     private static final Duration TTL = Duration.ofMinutes(5)
+    private static final String BORRADO = 'borrado'
     private final Map<String, List> cache = new ConcurrentHashMap<>()
+    // El borrado diferido tiene su propio interruptor: si falla, no detiene las cargas ni las lecturas
+    private final Interruptor delBorrado = nuevoInterruptor()
 
     NubePrivadaCliente(@Value('${pjl.integraciones.nube-url}') String url, PoliticaIntegracion politica) {
         super(url, 'la nube privada', politica)
     }
+
+    @Override
+    Interruptor interruptorDe(String ruta) { ruta == BORRADO ? delBorrado : super.interruptorDe(ruta) }
+
+    @Override
+    protected Map<String, Interruptor> interruptores() { super.interruptores() + [(BORRADO + ' en la nube'): delBorrado] }
 
     Map informacion(String recurso) {
         def guardado = cache[recurso]
@@ -107,7 +116,7 @@ class NubePrivadaCliente extends ClienteHttp {
     void borrarDocumento(String uri) {
         List<String> p = partes(uri)
         if (!p) throw new ErrorIntegracion(sistema, 'El expediente tiene un archivo con una dirección no válida.')
-        llamar {
+        llamar(BORRADO) {
             try {
                 http.delete().uri('/expediente/{cedula}/{sol}/{nombre}', p[0], p[1], p[2]).retrieve().toBodilessEntity()
             } catch (HttpClientErrorException.NotFound ignored) {

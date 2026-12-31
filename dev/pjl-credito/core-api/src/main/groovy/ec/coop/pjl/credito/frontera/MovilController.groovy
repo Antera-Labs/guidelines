@@ -81,7 +81,7 @@ class MovilController {
         Map ficha = socios.porId(id)
         Map c = core.socio(ficha.cedula as String)
         [socio         : [nombres: ficha.nombres, apellidos: "${ficha.apellidoPaterno} ${ficha.apellidoMaterno ?: ''}".trim(), numeroSocio: ficha.numeroSocio,
-                          agencia: ficha.agencia, celular: ficha.celular, correo: ficha.correo],
+                          agencia: ficha.agencia, celular: ficha.celular, correo: socios.correoAvisos(id)],
          cuentas       : c?.cuentas ?: [],
          creditos      : repoCartera.cartera([idSocio: id]),
          solicitudes   : repoSolicitudes.bandeja([idSocio: id, activas: true]),
@@ -91,7 +91,10 @@ class MovilController {
     }
 
     @GetMapping('/solicitudes')
-    List<Map> misSolicitudes() { repoSolicitudes.bandeja([idSocio: socio()]) }
+    List<Map> misSolicitudes() {
+        List<Long> impugnables = derechos?.impugnables(socio()) ?: []
+        repoSolicitudes.bandeja([idSocio: socio()]).collect { it + [impugnable: (it.idSolicitud as Long) in impugnables] }
+    }
 
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {

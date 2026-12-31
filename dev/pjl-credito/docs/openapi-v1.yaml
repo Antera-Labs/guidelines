@@ -585,7 +585,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "403":
-          description: "Rol sin permiso"
+          description: "SEGUNDO_FACTOR_REQUERIDO: el socio no tiene una credencial activa"
           content:
             "application/problem+json":
               schema:
@@ -597,7 +597,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "422":
-          description: "Datos no válidos o socio sin una credencial activa"
+          description: "Datos no válidos"
           content:
             "application/problem+json":
               schema:

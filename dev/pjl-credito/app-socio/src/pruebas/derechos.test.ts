@@ -110,8 +110,14 @@ describe('mis derechos', () => {
   it('la revisión de una decisión se pide sobre una solicitud rechazada', async () => {
     const app = await abrir({
       'GET /movil/solicitudes': [
-        { idSolicitud: 8, numero: 'SC-8', producto: 'Consumo', estado: 'RECHAZADA' },
-        { idSolicitud: 9, numero: 'SC-9', producto: 'Consumo', estado: 'EN_COMITE' },
+        {
+          idSolicitud: 8,
+          numero: 'SC-8',
+          producto: 'Consumo',
+          estado: 'RECHAZADA',
+          impugnable: true,
+        },
+        { idSolicitud: 9, numero: 'SC-9', producto: 'Consumo', estado: 'RECHAZADA' },
       ],
       [PEDIR]: pedido({ tipo: 'IMPUGNACION', idSolicitud: 8 }),
     });
@@ -122,8 +128,10 @@ describe('mis derechos', () => {
     await app.pulsar('Enviar pedido');
     await app.ver('Elige la solicitud que quieres que revisemos.');
     await app.llenar('Solicitud', 8);
+    const consultas = app.veces('GET /movil/solicitudes');
     await app.pulsar('Enviar pedido');
     await app.ver('Recibimos tu pedido.');
+    expect(app.veces('GET /movil/solicitudes')).toBe(consultas + 1); // la enviada ya no se ofrece
     expect(app.enviada(PEDIR).cuerpo).toEqual({
       tipo: 'IMPUGNACION',
       idSolicitud: 8,
@@ -131,12 +139,11 @@ describe('mis derechos', () => {
     });
   });
 
-  it('no ofrece una solicitud que ya tiene su revisión pedida', async () => {
+  it('no ofrece una solicitud que el servidor no admite revisar', async () => {
     const app = await abrir({
       'GET /movil/solicitudes': [
         { idSolicitud: 8, numero: 'SC-8', producto: 'Consumo', estado: 'RECHAZADA' },
       ],
-      'GET /movil/pedidos': [pedido({ tipo: 'IMPUGNACION', idSolicitud: 8 })],
     });
     await app.llenar('¿Qué quieres pedir?', 'IMPUGNACION');
     await app.ver('No tienes solicitudes rechazadas');

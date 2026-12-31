@@ -593,16 +593,18 @@ class EvaluacionServicio {
 
     /**
      * El socio impugnó un rechazo automático y el comité lo aprobó: el mismo rechazo por riesgo o puntaje no vuelve a impedirlo.
-     * Los filtros objetivos (edad, mora, listas y capacidad) sí, y también un riesgo que empeoró después de otro dictamen.
+     * Los filtros objetivos (edad, mora, listas y capacidad) sí, y también un rechazo por una causa que el comité no revisó.
      */
     private boolean revisadoPorComite(Long id, Map ev, Map decision) {
-        (ev.detalle as Map)?.veredicto in [MotorScoring.RECHAZO_RIESGO, MotorNanocredito.RECHAZO_PUNTAJE] &&
-                cubiertoPorComite(id, decision) && resultado(id)?.dictamen == 'RECHAZADO'
+        String causa = (ev.detalle as Map)?.veredicto
+        if (!(causa in [MotorScoring.RECHAZO_RIESGO, MotorNanocredito.RECHAZO_PUNTAJE]) || !cubiertoPorComite(id, decision)) return false
+        Map previo = resultado(id)
+        previo?.dictamen == 'RECHAZADO' && (previo.detalle as Map)?.veredicto == causa
     }
 
-    /** El fallo del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
+    /** El fallo aprobatorio del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
     private boolean cubiertoPorComite(Long id, Map decision) {
-        if (decision?.instancia != 'COMITE') return false
+        if (decision?.instancia != 'COMITE' || decision.veredictoMaestro != 'APROBADO') return false
         LocalDateTime fallo = decision.fecha as LocalDateTime
         bd.lista('SELECT fecha_consulta, informado FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id]).every {
             !(it.informado in [false, 'N']) || fallo == null || !(it.fechaConsulta as LocalDateTime)?.isAfter(fallo)

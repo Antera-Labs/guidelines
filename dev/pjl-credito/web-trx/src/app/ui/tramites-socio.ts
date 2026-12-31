@@ -178,7 +178,9 @@ export class TramitesSocio {
   /** El trámite cambió datos del expediente. */
   readonly cambiado = output<void>();
   protected readonly idSocio = computed<number>(() => this.expediente()['idSocio']);
-  protected readonly correo = computed<string | null>(() => this.expediente()['correo'] || null);
+  protected readonly correo = computed<string | null>(
+    () => this.expediente()['correoAvisos'] || null,
+  );
   protected readonly autorizado = computed(() => !!this.expediente()['autorizacionAbierta']);
   protected readonly rechazada = computed<number | null>(() =>
     this.expediente()['impugnacion']?.disponible ? this.expediente()['idSolicitud'] : null,

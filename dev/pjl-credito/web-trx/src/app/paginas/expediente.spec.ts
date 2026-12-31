@@ -31,6 +31,7 @@ const expediente = (cambios: Record<string, unknown> = {}) => ({
   consultas: [],
   tieneConsentimiento: true,
   autorizacionAbierta: true,
+  autorizacion: { fechaOtorgamiento: '2026-01-15', vigenteHasta: '2028-01-15', canal: 'MOVIL' },
   ...cambios,
 });
 const abrir = (rol: Rol, cambios: Record<string, unknown>, mas: Record<string, unknown> = {}) =>
@@ -85,10 +86,10 @@ describe('expediente: etapas 1 a 3', () => {
   it('sin los documentos no se habilitan los datos internos; subirlos exige archivo y valor de garantía', async () => {
     const p = await abrir(
       'ANALISTA',
-      { idSubetapa: '1.3', autorizacionAbierta: false },
+      { idSubetapa: '1.3', autorizacion: null },
       { 'POST /solicitudes/9/documentos': {}, 'POST /solicitudes/9/datos-internos': {} },
     );
-    expect(p.texto).toContain('El socio aún no firma la autorización');
+    expect(p.texto).toContain('no tiene una autorización LOPDP');
     expect(p.boton('Validar datos internos').disabled).toBe(true);
     await p.pulsar('Subir documentos');
 

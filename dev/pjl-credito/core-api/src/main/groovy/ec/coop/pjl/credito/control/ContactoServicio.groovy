@@ -53,7 +53,7 @@ class ContactoServicio {
         String codigo = String.format('%06d', AZAR.nextInt(1_000_000))
         Map r = tx.execute {
             socios.bloquear(idSocio)
-            String actual = correoActual(idSocio)
+            String actual = socios.correoAvisos(idSocio)
             String destino = actual ?: destinoSinCorreo(nuevoCorreo, datos?.motivo as String)
             Number pedidos = bd.valor('''SELECT COUNT(*) FROM soc_cambio_contacto
                                           WHERE id_socio = :s AND creado > LOCALTIMESTAMP - NUMTODSINTERVAL(24, 'HOUR')''', [s: idSocio]) as Number
@@ -109,7 +109,7 @@ class ContactoServicio {
             bd.ejecutar('UPDATE soc_cambio_contacto SET intentos = :n WHERE id_cambio = :c', [n: intentos, c: idCambio])
             return [error: codigoInvalido('El código no es correcto.')]
         }
-        String anterior = correoActual(idSocio)
+        String anterior = socios.correoAvisos(idSocio)
         if (c.correo) {
             bd.ejecutar('UPDATE tb_socio SET correo = :v WHERE id_socio = :s', [v: c.correo, s: idSocio])
             // La cuenta de la app usa primero su propio correo: si lo tiene, cambia también
@@ -135,13 +135,6 @@ class ContactoServicio {
         if (!socio || !Alcance.incluyeAgencia(socio.agencia)) throw ErrorNegocio.noEncontrado('El socio')
         separacion.exigirCedulasAjenas([socio.cedula])
         socio
-    }
-
-    /** El mismo correo que usan los avisos: el de la cuenta de la app y, si no tiene, el de la ficha. */
-    private String correoActual(Long idSocio) {
-        Map f = bd.uno('''SELECT NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO' AND u.activo = 'S'), s.correo) AS correo_actual
-                            FROM tb_socio s WHERE s.id_socio = :s''', [s: idSocio])
-        (f?.correoActual as String)?.trim() ?: null
     }
 
     /** Sin un correo donde comprobarlo, responde el Jefe de Agencia: verifica al socio en persona y deja el motivo. */

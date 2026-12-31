@@ -247,10 +247,15 @@ describe('trámites del socio en el expediente', () => {
         idSocio: 8,
         idEtapa: 1,
         idSubetapa: '1.3',
-        correo: 'luz@ejemplo.test',
+        correoAvisos: 'luz@ejemplo.test',
         celular: '0990000000',
         idConsentimiento: 3,
         autorizacionAbierta: true,
+        autorizacion: {
+          fechaOtorgamiento: '2026-01-15',
+          vigenteHasta: '2028-01-15',
+          canal: 'MOVIL',
+        },
         impugnacion: { disponible: false, pedido: null },
         documentos: [],
         decisiones: [],
@@ -299,13 +304,13 @@ describe('trámites del socio en el expediente', () => {
   });
 
   it('sin correo registrado solo el jefe de agencia lo cambia, con motivo', async () => {
-    const a = await abrir('ASESOR', { correo: null });
+    const a = await abrir('ASESOR', { correoAvisos: null });
     expect(a.texto).toContain('lo registra el Jefe de Agencia');
     expect(a.raiz.querySelector('#correo-nuevo')).toBeNull();
   });
 
   it('el jefe de agencia registra el primer correo con su motivo', async () => {
-    const p = await abrir('JEFE_AGENCIA', { correo: null }, { [PEDIR]: CAMBIO });
+    const p = await abrir('JEFE_AGENCIA', { correoAvisos: null }, { [PEDIR]: CAMBIO });
     await p.llenar('correo-nuevo', 'nuevo@ejemplo.test');
     await p.pulsar('Enviar código al socio');
     expect(p.texto).toContain('Escribe el motivo');
@@ -329,13 +334,14 @@ describe('trámites del socio en el expediente', () => {
     p.respuestas['GET /solicitudes/9'] = {
       ...(p.respuestas['GET /solicitudes/9'] as object),
       estado: 'SUSPENDIDA',
-      autorizacionAbierta: false, // la solicitud conserva su idConsentimiento
+      autorizacionAbierta: false,
+      autorizacion: null, // la solicitud conserva su idConsentimiento
     };
     await p.pulsar('Sí, revocar');
     expect(p.enviada(POST).cuerpo).toEqual({ respaldo: 'Acta 20' });
     expect(p.texto).toContain('Solicitud en pausa');
     expect(p.raiz.querySelector('#respaldo-revocacion')).toBeNull();
-    expect(p.texto).toContain('Sin autorización firmada');
+    expect(p.texto).toContain('Sin autorización vigente');
   });
 
   it('el respaldo tiene al menos 5 caracteres', async () => {

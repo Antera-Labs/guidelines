@@ -859,10 +859,10 @@
                   datos y el motor aplica filtros, capacidad de pago, score y matriz de decisión.
                 }
               </p>
-              @if (!e['autorizacionAbierta']) {
+              @if (!e['autorizacion']) {
                 <p class="falta">
-                  <pjl-icono nombre="candado" [tam]="16" /> El socio aún no firma la autorización
-                  LOPDP: sin ella no se consulta el buró.
+                  <pjl-icono nombre="candado" [tam]="16" /> El socio no tiene una autorización LOPDP
+                  vigente: sin ella no se consulta el buró.
                 </p>
               }
               @if (sub() === '1.3') {
@@ -1344,7 +1344,7 @@
                 </div>
                 <div>
                   <dt>Correo</dt>
-                  <dd>{{ e['correo'] ?? '—' }}</dd>
+                  <dd>{{ e['correoAvisos'] ?? '—' }}</dd>
                 </div>
               </dl>
             </section>
@@ -1612,24 +1612,24 @@
           <div class="form-papel">
             <section>
               <h3>Autorización LOPDP</h3>
-              @if (e['idConsentimiento'] && e['autorizacionAbierta']) {
+              @if (e['autorizacion']; as a) {
                 <dl class="datos">
                   <div>
                     <dt>Firmada</dt>
-                    <dd>{{ e['consentimientoFecha'] | fecha: true }}</dd>
+                    <dd>{{ a['fechaOtorgamiento'] | fecha: true }}</dd>
                   </div>
                   <div>
                     <dt>Vigente hasta</dt>
-                    <dd>{{ e['consentimientoVigencia'] | fecha }}</dd>
+                    <dd>{{ a['vigenteHasta'] | fecha }}</dd>
                   </div>
                   <div>
                     <dt>Canal</dt>
-                    <dd>{{ e['consentimientoCanal'] | etiqueta }}</dd>
+                    <dd>{{ a['canal'] | etiqueta }}</dd>
                   </div>
                 </dl>
               } @else {
                 <p class="falta">
-                  <pjl-icono nombre="candado" [tam]="16" /> Sin autorización firmada. No se puede
+                  <pjl-icono nombre="candado" [tam]="16" /> Sin autorización vigente. No se puede
                   consultar el buró ni la central de riesgos.
                 </p>
               }

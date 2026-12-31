@@ -132,6 +132,13 @@ class SolicitudServicio {
         s
     }
 
+    /** El socio se bloquea antes que la solicitud, igual que al revocar o firmar su autorización. */
+    private void bloquearSocio(Long id) {
+        if (!socios) return
+        Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
+        if (idSocio != null) socios.bloquear(idSocio)
+    }
+
     /** Para las acciones que se deciden fuera de este servicio. */
     void exigirSinInteres(Long id) {
         repo.cabecera(id)
@@ -578,6 +585,7 @@ class SolicitudServicio {
      */
     @Transactional
     Map resolverCumplimiento(Long id, Map d) {
+        bloquearSocio(id)
         Map s = tomar(id)
         exigirEstado(s, 'BLOQUEADA')
         String resultado = d?.resultado
@@ -594,14 +602,14 @@ class SolicitudServicio {
         if (resultado == 'DESCARTADA') {
             bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_PROCESO' WHERE id_solicitud = :id", [id: id])
             bd.avanzarEtapa(id, '1.2', 'Revisión completada', 'Para continuar, repite la verificación de identidad.', 'Sistema')
-            if (socios.autorizacionRevocada(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, id, '1.2')
+            if (!socios.autorizacionVigente(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, id, '1.2')
         } else {
             cerrar(id, 'RECHAZADO')
             bd.avanzarEtapa(id, '1.2', 'Solicitud no aprobada', 'La solicitud no puede continuar.', 'Sistema')
         }
-        // El motivo queda en la revisión y en la bitácora, no en el historial que lee todo el personal
+        // El motivo queda solo en la revisión: puede nombrar a otras personas, y la bitácora no se corrige después
         bd.avanzarEtapa(id, '1.2', "Coincidencia ${resultado.toLowerCase()} por Cumplimiento".toString(), null, UsuarioActual.nombre(), false)
-        bd.auditar(UsuarioActual.usuario(), 'REVISION_LISTAS', 'SOLICITUD', id, "${resultado}: ${AuditoriaIntegracion.enmascarar(motivo)}".toString(), UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'REVISION_LISTAS', 'SOLICITUD', id, resultado, UsuarioActual.ip())
         repo.cabecera(id)
     }
 
@@ -1108,6 +1116,7 @@ class SolicitudServicio {
     /** PUT /decisiones/{id}/comite/fallo: fallo del comité con acta, votos, responsable, monto y plazo (dictamen final). */
     @Transactional
     Map resolverComite(Long id, Map r) {
+        bloquearSocio(id)
         Map s = repo.bloquear(id)
         exigirEstado(s, 'EN_COMITE')
         separacion.exigirOtraPersona(id, [SeparacionFunciones.CREACION], 'emitir el fallo')
@@ -1123,7 +1132,10 @@ class SolicitudServicio {
         BigDecimal monto = r.montoAprobado != null ? Montos.leer(r.montoAprobado, 'monto aprobado') : s.montoSolicitado as BigDecimal
         Integer plazo = r.plazo != null ? Montos.entero(r.plazo, 'plazo') : s.plazoMeses as Integer
         Integer favor = Montos.entero(r.votosFavor, 'votos a favor', 99), contra = Montos.entero(r.votosContra, 'votos en contra', 99)   // NUMBER(2)
-        if (dictamen == 'APROBADO') evaluaciones.validarAprobacion(id, s, monto, plazo)
+        if (dictamen == 'APROBADO') {
+            exigirAutorizacion(s)
+            evaluaciones.validarAprobacion(id, s, monto, plazo)
+        }
         bd.insertar('tb_decision', [
             id_evaluacion: idEvaluacion, id_solicitud: id, instancia: 'COMITE', veredicto_maestro: dictamen,
             monto_aprobado: dictamen == 'APROBADO' ? monto : null, plazo: dictamen == 'APROBADO' ? plazo : null,
@@ -1155,9 +1167,10 @@ class SolicitudServicio {
     }
 
     private Map guardarOferta(Long id, Map a) {
+        bloquearSocio(id)
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
-        separacion.exigirOtraPersona(id, [SeparacionFunciones.FALLO], 'definir las condiciones')
+        separacion.exigirOtraPersona(id, [SeparacionFunciones.CREACION, SeparacionFunciones.FALLO], 'definir las condiciones')
         separacion.exigirSinInteres(id, true)
         separacion.exigirCedulasAjenas([a?.detalleGarantia])      // el garante que se nombra ahora todavía no está guardado
         exigirAutorizacion(s)
@@ -1270,6 +1283,7 @@ class SolicitudServicio {
     @Transactional(noRollbackFor = ErrorDevolucionExpediente)
     Map validarExpediente(Long id) {
         Map s = tomar(id)
+        separacion.exigirOtraPersona(id, PASOS_PREVIOS, 'validar el expediente')
         exigirEstado(s, 'APROBADA')
         if (!repo.condicion(id)) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
         if (!expedienteValidado(id) || documentosPendientes(id)) comprobarExpediente(id, s)
@@ -1295,11 +1309,10 @@ class SolicitudServicio {
         int versionEnviada = entero(f.version, 'versión')
         Long origen = Montos.identificador(f.idCreditoOrigen, 'operación de origen')
         BigDecimal esperado = Montos.leer(f.montoEsperado, 'Monto Esperado')
-        if (socios) {
-            Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
-            if (idSocio != null) socios.bloquear(idSocio)
-        }
+        bloquearSocio(id)
         Map s = tomar(id)
+        separacion.exigirOtraPersona(id, PASOS_PREVIOS, 'formalizar')
+        separacion.exigirCedulasAjenas([f.pendientesGarantia])
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')

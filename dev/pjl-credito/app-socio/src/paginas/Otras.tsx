@@ -307,8 +307,9 @@ export function Perfil() {
   const botonConfirmar = useFocoAlTerminar(confirmarLopdpBio.status);
   // Vigente es la que dice el inicio: una vencida o de una versión anterior ya no sirve y se firma otra
   const vigente = (c: Consentimiento) =>
-    enUso(c) &&
-    (!inicio.data || inicio.data.consentimiento?.idConsentimiento === c.idConsentimiento);
+    enUso(c) && inicio.data?.consentimiento?.idConsentimiento === c.idConsentimiento;
+  // Sin respuesta del inicio no se sabe si la que está en uso sigue vigente: no se afirma ni se pide otra firma
+  const sinVigente = permisos.data && !permisos.data.some(inicio.data ? vigente : enUso);
 
   return (
     <div className="pagina">
@@ -435,7 +436,7 @@ export function Perfil() {
                         ? 'Reemplazada por una más reciente'
                         : vigente(c)
                           ? `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`
-                          : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · ya no está vigente`}
+                          : `Firmada el ${fechaLarga(c.fechaOtorgamiento)}${inicio.data ? ' · ya no está vigente' : ''}`}
                   </span>
                   <span className="muted">
                     Versión {c.versionTexto} · {verificacion(c)}
@@ -476,7 +477,7 @@ export function Perfil() {
         ) : (
           <p className="tarjeta vacia-texto">No has firmado autorizaciones.</p>
         )}
-        {permisos.data && !permisos.data.some(vigente) && (
+        {sinVigente && (
           <div className="tarjeta">
             <FirmarAutorizacion boton="Firmar autorización" />
           </div>

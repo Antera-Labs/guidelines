@@ -61,6 +61,8 @@ class DecisionVigenteTest {
                      fechaNacimiento: LocalDate.of(1985, 5, 10), estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']
         Map condicion = [montoAprobado: 5000.0G, plazoMeses: 24, tasaNominal: 15.2G, cuotaMensual: 243.0G, aceptadaSocio: false,
                          contratoFirmado: false, pagareFirmado: false, version: 1]
+        /** Dictamen de la matriz cuando además falló el comité; null si es el mismo de «decision». */
+        Map automatica
         Map decision = [instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'APROBADO', montoAprobado: 5000.0G, plazo: 24,
                         fecha: LocalDateTime.now().minusDays(40)]
         List<Map> consultas = [consulta('BURO_CREDITO') + [scoreBuro: 850], consulta('CENTRAL_RIESGOS_SEPS')]
@@ -102,6 +104,7 @@ class DecisionVigenteTest {
             if (sql.contains('garantia AS codigo')) return []
             if (sql.contains('FROM tb_documento')) return documentos
             if (sql.contains('FROM tb_condicion_credito')) return condicion ? [condicion] : []
+            if (sql.contains("instancia = 'MATRIZ_AUTOMATICA'") && automatica) return [automatica]
             if (sql.contains('FROM tb_decision')) return decision ? [decision] : []
             if (sql.contains('FROM tb_evaluacion')) return evaluacion ? [evaluacion] : []
             if (sql.contains('FROM tb_situacion_financiera')) {
@@ -549,15 +552,21 @@ class DecisionVigenteTest {
 
     @Test
     void elComiteApruebaUnRechazoPorRiesgoImpugnadoPeroNoUnFiltroObjetivo() {
-        bd.evaluacion = [pdInterna: 0.9G, modelo: 'xgb+glm-v15']
+        bd.evaluacion = [pdInterna: 0.9G, modelo: 'xgb+glm-v15', detalle: [veredicto: MotorScoring.RECHAZO_RIESGO]]
         bd.consultas = bd.consultas.collect { it.fuente == 'BURO_CREDITO' ? it + [scoreBuro: 300] : it }
         def exige = { evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, bd.decision) }
         bd.decision += [instancia: 'COMITE']
         assertEquals(409, estado(exige))                            // el dictamen que vio el comité no era un rechazo
         bd.decision += [instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'RECHAZADO']
         assertEquals(409, estado(exige))                            // no lo decidió el comité
+        bd.automatica = bd.decision
         bd.decision += [instancia: 'COMITE']
+        assertEquals(409, estado(exige))                            // el comité también lo rechazó
+        bd.decision += [veredictoMaestro: 'APROBADO']
         exige()
+        bd.evaluacion += [detalle: [veredicto: 'RECHAZO POR CAPACIDAD']]
+        assertEquals(409, estado(exige))                            // el comité revisó otra causa, no el riesgo
+        bd.evaluacion += [detalle: [veredicto: MotorScoring.RECHAZO_RIESGO]]
         bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
         assertEquals(409, estado(exige))
     }

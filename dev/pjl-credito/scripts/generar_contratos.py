@@ -23,7 +23,7 @@ E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
 EXTRA = {
     ("post", "/auth/login"): {"401": "Credenciales incorrectas o cuenta bloqueada (misma respuesta)", "403": "INGRESO_LOCAL_CERRADO: el personal entra por el proveedor de identidad", "429": "Demasiados fallos desde la misma IP (con Retry-After)"},
     ("put", "/movil/alias"): {"409": "ALIAS_EN_USO", "422": "Alias con otra forma o clave actual equivocada (cuenta para el bloqueo del ingreso)", "429": "Demasiados fallos desde la misma IP (con Retry-After)"},
-    ("post", "/auth/biometria/transaccion/opciones"): {"422": "Datos no válidos o socio sin una credencial activa"},
+    ("post", "/auth/biometria/transaccion/opciones"): {"403": "SEGUNDO_FACTOR_REQUERIDO: el socio no tiene una credencial activa", "422": "Datos no válidos"},
     ("post", "/movil/solicitudes/{id}/aceptacion"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a esta oferta", "409": "La oferta cambió, ya se aceptó o no está lista"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},

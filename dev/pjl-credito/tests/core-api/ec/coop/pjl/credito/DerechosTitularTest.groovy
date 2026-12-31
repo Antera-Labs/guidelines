@@ -16,6 +16,7 @@ import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.frontera.MovilController
+import ec.coop.pjl.credito.integracion.ErrorNoEnviado
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
 import ec.coop.pjl.credito.integracion.PoliticaIntegracion
 import org.junit.jupiter.api.AfterEach
@@ -65,11 +66,11 @@ class DerechosTitularTest {
             if (sql.contains("'CREACION' AS paso")) return participo ? [[paso: 'FALLO', idUsuario: 3L]] : []
             if (sql.contains('cedula_conyuge')) return [[cedulaSocio: '1100000007', detalleGarantia: interes ? 'Garante 110000009-9' : null]]
             if (sql.contains('FROM lop_archivo_borrar')) return porBorrar().collect { [uri: it.uri, idSolicitud: it.id_solicitud] }
-            if (sql.contains('uri_expediente')) return [[uriExpediente: "nube-privada://expediente/1100000007/${p.id}/a.pdf".toString()]]
+            if (sql.contains('uri_expediente')) return [[uriExpediente: "nube-privada://expediente/1100000007/${p.id}/a.pdf".toString()]] * 2     // dos filas con el mismo archivo
             sql.contains('AND NOT EXISTS (SELECT 1 FROM lop_supresion') ? solicitudes : []
         }
         @Override int ejecutar(String sql, Map p = [:]) {
-            if (sql.contains('lop_archivo_borrar')) insertadas.removeAll { it.uri == p.uri } else sentencias << sql
+            if (sql.contains('DELETE FROM lop_archivo_borrar')) insertadas.removeAll { it.uri == p.uri } else sentencias << sql
             1
         }
         @Override Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
@@ -112,6 +113,7 @@ class DerechosTitularTest {
         def socios = new SocioRepositorio(bd) {
             @Override Map porId(Long id) { [idSocio: id, agencia: 'Loja Centro', cedula: prueba.cedula] }
             @Override boolean autorizacionRevocada(Long id) { prueba.revocada }
+            @Override boolean autorizacionVigente(Long id) { !prueba.revocada }
             @Override String agenciaDelUsuario(Long idUsuario) { prueba.agencia }
         }
         def parametros = new ParametroServicio(null, null) {
@@ -384,6 +386,16 @@ class DerechosTitularTest {
         assertEquals(1, servicio { String uri -> if (uri.contains('/1/')) throw new ErrorIntegracion('nube', 'caída') }.borrarArchivos())
         assertEquals([1L], bd.porBorrar()*.id_solicitud)
         assertEquals([1, 0], [servicio().borrarArchivos(), bd.porBorrar().size()])
+    }
+
+    @Test
+    void siLaNubeNoEstaDisponibleElBorradoEsperaALaProximaVuelta() {
+        meses = 12G
+        bd.solicitudes = [[idSolicitud: 1L], [idSolicitud: 2L]]
+        servicio().aplicarConservacion()
+        int intentos = 0
+        assertEquals(0, servicio { String uri -> intentos++; throw new ErrorNoEnviado('nube', 'interruptor abierto') }.borrarArchivos())
+        assertEquals([1, 2], [intentos, bd.porBorrar().size()])
     }
 
     @Test

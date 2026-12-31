@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.control
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.entidad.Bd
 import groovy.transform.CompileStatic
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
@@ -21,6 +22,8 @@ class AuditoriaSeguridad {
 
     final Bd bd
     final BloqueoAcceso bloqueo
+
+    @Autowired(required = false) RecuperacionClaveServicio avisos
 
     AuditoriaSeguridad(Bd bd, BloqueoAcceso bloqueo) {
         this.bd = bd
@@ -57,6 +60,13 @@ class AuditoriaSeguridad {
     void exigirIp(String ip) { bloqueo.exigirIp(ip, null) }
 
     void falloDesde(String ip) { bloqueo.falloDesde(ip) }
+
+    /** Registra el bloqueo y avisa al titular, aunque la operación que falló se revierta. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    void avisarBloqueo(Map u, String correo, String ip) {
+        bd.auditar(u.usuario as String, 'LOGIN_BLOQUEADO', 'USUARIO', u.idUsuario, "${bloqueo.minutos} minutos".toString(), ip)
+        avisos?.avisarBloqueo(u, correo, bloqueo.minutos, ip)
+    }
 
     /** Fallos desde el último desbloqueo autorizado (o desde el inicio): la bitácora es de solo inserción. */
     int contarFallosDactilar(Long idSolicitud) {

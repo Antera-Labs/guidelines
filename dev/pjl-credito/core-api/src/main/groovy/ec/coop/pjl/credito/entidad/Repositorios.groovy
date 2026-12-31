@@ -355,6 +355,13 @@ class SocioRepositorio {
                    ORDER BY id_consentimiento DESC FETCH FIRST 1 ROWS ONLY''', [id: idSocio])?.revocado in [true, 'S']
     }
 
+    /** Correo al que llegan los avisos y los códigos: el de la cuenta de la app y, si no tiene, el de la ficha. */
+    String correoAvisos(Long idSocio) {
+        Map f = bd.uno('''SELECT NVL((SELECT MAX(u.correo) FROM tb_usuario u WHERE u.id_socio = s.id_socio AND u.rol = 'SOCIO' AND u.activo = 'S'), s.correo) AS correo_actual
+                            FROM tb_socio s WHERE s.id_socio = :s''', [s: idSocio])
+        (f?.correoActual as String)?.trim() ?: null
+    }
+
     /** ¿Tiene una autorización sin revocar y dentro de su plazo, con cualquier versión del texto? */
     boolean autorizacionVigente(Long idSocio) {
         bd.uno('''SELECT 1 AS si FROM tb_consentimiento_lopdp WHERE id_socio = :id AND revocado = 'N' AND reemplazado = 'N'

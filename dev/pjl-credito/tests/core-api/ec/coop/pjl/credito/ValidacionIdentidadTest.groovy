@@ -331,7 +331,7 @@ class ValidacionIdentidadTest {
         def (int estado, Map r) = kyc(CODIGO)
         assertEquals([200, 'OBSERVADO', '1.2'], [estado, r.resultado, bd.subetapa])
         ['ASESOR', 'SOCIO'].each { String rol ->
-            def archivo = new MockMultipartFile('archivo', 'cedula.pdf', 'application/pdf', 'x'.bytes)
+            def archivo = new MockMultipartFile('archivo', 'cedula.pdf', 'application/pdf', '%PDF-1.4 prueba'.bytes)
             def resp = mvc.perform(multipart("/api/v1${rol == 'SOCIO' ? '/movil' : ''}/solicitudes/${ID}/documentos").file(archivo).param('tipo', 'CEDULA')
                     .header('X-Rol-Prueba', rol)).andReturn().response
             assertEquals(409, resp.status)

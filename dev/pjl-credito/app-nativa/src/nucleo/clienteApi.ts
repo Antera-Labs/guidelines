@@ -90,11 +90,12 @@ export function crearCliente(o: OpcionesCliente) {
     if (!r.ok) {
       const p = (await r.json().catch(() => null)) as { detail?: string; codigo?: string } | null;
       // Una respuesta que llega tarde, de una sesión anterior, no toca la actual
-      const deEstaSesion = async () => token === (await o.almacen.leerToken());
+      const deEstaSesion = async () => token !== null && token === (await o.almacen.leerToken());
       // NO_AUTORIZADO: el servidor no aceptó la clave o la huella que se acaba de dar; la sesión no ha vencido
       if (r.status === 401 && ruta !== '/auth/login' && ruta !== '/auth/salir' && p?.codigo !== 'NO_AUTORIZADO') {
         if (await deEstaSesion()) {
-          await o.almacen.borrarToken();
+          // Si el llavero falla, la sesión se cierra igual
+          await o.almacen.borrarToken().catch(() => undefined);
           o.alVencerSesion?.();
         }
       }

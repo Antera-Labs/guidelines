@@ -1422,6 +1422,17 @@ END;
     id_eli = (eli or {}).get("idPedido")
     si = {"resultado": "ACEPTADO", "respuesta": "Eliminamos tus solicitudes sin crédito."}
     st_x, _ = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["COMITE"], si)
+    # Datos de otras personas y de las listas en el mismo expediente: la copia del socio, antes de eliminar, no los trae
+    bd.ejecutar(f"""MERGE INTO tb_conyuge c USING (SELECT {sid_in} AS id FROM dual) x ON (c.id_solicitud = x.id)
+                    WHEN MATCHED THEN UPDATE SET apellidos = 'TERCERO-CONYUGE'
+                    WHEN NOT MATCHED THEN INSERT (id_solicitud, apellidos, nombres) VALUES (x.id, 'TERCERO-CONYUGE', 'E2E');
+INSERT INTO tb_referencia (id_solicitud, tipo, nombre) VALUES ({sid_in}, 'PERSONAL', 'TERCERO-REFERENCIA');""")
+    st_co, copia_n = api.llamar("GET", "/movil/datos", t_n)
+    texto_n = json.dumps(copia_n or {}, ensure_ascii=False).lower()
+    con_kyc = bd.valor(f"SELECT COUNT(*) FROM tb_validacion_kyc WHERE id_solicitud = {sid_in}")
+    comprobar("Copia de datos: trae el expediente del socio, sin su cónyuge, sus referencias ni las listas PLA/FT",
+              st_co == 200 and con_kyc == "1" and sid_in in [x["idSolicitud"] for x in (copia_n or {}).get("documentos", [])]
+              and not [x for x in ("tercero-", "listauafe", "listaofac", "listaonu", "revisionlistas") if x in texto_n], f"{st_co} kyc={con_kyc} {sorted(copia_n or {})}")
     filas_n = eliminables(sid_in)
     st_p, det = api.llamar("PUT", f"/pedidos-titular/{id_eli}/respuesta", t["CUMPLIMIENTO"], si)
     estado_n = bd.valor(f"SELECT estado FROM lop_pedido WHERE id_pedido = {id_eli}")

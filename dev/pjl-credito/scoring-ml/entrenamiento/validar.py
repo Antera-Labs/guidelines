@@ -37,7 +37,7 @@ from sklearn.model_selection import GroupKFold
 from pjl_scoring import variables as V
 from pjl_scoring.modelo import ARCHIVO_METADATOS, ARCHIVO_MODELO, huella
 
-from .entrenar import COLUMNA_GRUPO, COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO, rechazar_datos_personales
+from .entrenar import COLUMNA_GRUPO, COLUMNAS, CON_HISTORIAL, DIAS_IMPAGO, ESTADOS_IMPAGO, SEGMENTO_PRODUCTO, codigo_grupo, rechazar_datos_personales
 
 SEMILLA = 20261202
 
@@ -89,9 +89,7 @@ def leer(ruta: str) -> tuple[list[dict], np.ndarray, np.ndarray, np.ndarray, dic
     for f in filas:
         if not f[i_num]:
             continue
-        grupo = str(f[i_grupo] or "").strip() if i_grupo is not None else ""
-        if "@" in grupo or re.fullmatch(r"\d{7,13}", grupo):
-            raise SystemExit(f"«{COLUMNA_GRUPO}» debe traer un código sin significado, no una identificación ni un contacto.")
+        grupo = codigo_grupo(f, i_grupo)
         estado = str(f[ix["estado"]] or "").strip().upper()
         if estado not in CON_HISTORIAL:
             fuera["sin_historial_de_pago"] += 1
@@ -232,7 +230,7 @@ def evaluar_criterios(m: dict, ic: dict, sesgo: dict, por_socio: bool) -> dict:
     }
 
 
-def _trae_grupo(ruta: str) -> bool:
+def trae_grupo(ruta: str) -> bool:
     import openpyxl
 
     cabecera = next(openpyxl.load_workbook(ruta, read_only=True, data_only=True).worksheets[0].iter_rows(values_only=True))
@@ -246,7 +244,7 @@ def main() -> None:
     a = ap.parse_args()
 
     X, y, series, grupos, fuera = leer(a.excel)
-    por_socio = _trae_grupo(a.excel)
+    por_socio = trae_grupo(a.excel)
     ent, pru = separar(series, grupos)
     base = [c for c in V.NOMBRES if c not in ("cuota", "cuota_sobre_monto")]
     variantes = {

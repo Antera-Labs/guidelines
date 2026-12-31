@@ -122,8 +122,8 @@ describe('cambio de clave', () => {
     await app.pulsar('Ingresar');
     await app.ver('Tu clave venció');
     await app.pulsar('Perfil');
+    await vi.waitFor(() => expect(location.pathname).toBe('/clave'));
     await app.ver('Tu clave venció');
-    expect(location.pathname).toBe('/clave');
   });
 
   it('una clave que venció con la sesión abierta también lleva a cambiarla', async () => {

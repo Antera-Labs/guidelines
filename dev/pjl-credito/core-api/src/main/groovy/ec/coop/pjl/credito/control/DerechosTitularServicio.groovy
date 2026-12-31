@@ -5,6 +5,7 @@ import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
+import ec.coop.pjl.credito.integracion.ErrorNoEnviado
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
@@ -105,9 +106,17 @@ class DerechosTitularServicio {
          pedido    : bd.uno("SELECT ${COLUMNAS} FROM lop_pedido p WHERE p.id_solicitud = :id".toString(), [id: idSolicitud])]
     }
 
+    /** Solicitudes del socio que hoy admiten una revisión. */
+    List<Long> impugnables(Long idSocio) {
+        bd.lista("SELECT s.id_solicitud FROM tb_solicitud_credito s WHERE s.id_socio = :s AND ${IMPUGNABLE}".toString(), [s: idSocio])
+                .collect { it.idSolicitud as Long }
+    }
+
     /** Lo que el personal necesita en el expediente para ofrecer los trámites del titular. */
     Map paraExpediente(Long idSolicitud, Long idSocio) {
-        [autorizacionAbierta: consentimientos.abiertas(idSocio) as boolean, impugnacion: impugnacion(idSolicitud)]
+        [autorizacionAbierta: consentimientos.abiertas(idSocio) as boolean, impugnacion: impugnacion(idSolicitud),
+         autorizacion       : socios.consentimientoVigente(idSocio, ConsentimientoServicio.VERSION_TEXTO)?.subMap(['fechaOtorgamiento', 'vigenteHasta', 'canal']),
+         correoAvisos       : socios.correoAvisos(idSocio)]
     }
 
     @Transactional
@@ -258,21 +267,22 @@ class DerechosTitularServicio {
                 [r: resultado, t: respuesta, i: UsuarioActual.idUsuario(), u: UsuarioActual.usuario().take(40), id: idPedido])
         if (resultado == 'ACEPTADO') {
             if (p.tipo == 'ELIMINACION') eliminarDelSocio(p.idSocio as Long, idPedido)
-            else if (p.tipo == 'IMPUGNACION') llevarAlComite(p.idSolicitud as Long)
+            else if (p.tipo == 'IMPUGNACION') llevarAlComite(p.idSolicitud as Long, p.idSocio as Long)
         }
         avisos?.registrar(p.idSocio as Long, AvisoServicio.PEDIDO, AvisoServicio.REALIZADO, "Pedido ${idPedido} respondido".toString())
         bd.uno("${BANDEJA} WHERE p.id_pedido = :id".toString(), [id: idPedido])
     }
 
-    private void llevarAlComite(Long idSolicitud) {
+    private void llevarAlComite(Long idSolicitud, Long idSocio) {
+        socios.bloquear(idSocio)            // antes que la solicitud, igual que al revocar o firmar la autorización
         Map s = repo.bloquear(idSolicitud)
         if (s.estado != 'RECHAZADA') throw ErrorNegocio.conflicto('La solicitud ya no está rechazada.')
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'EN_COMITE', dictamen = 'SUJETO_VERIFICACION', fecha_cierre = NULL WHERE id_solicitud = :id",
                 [id: idSolicitud])
         bd.avanzarEtapa(idSolicitud, '4.2', 'Revisión pedida por el socio', 'El comité revisará de nuevo la decisión.', UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'REABRIR_POR_IMPUGNACION', 'SOLICITUD', idSolicitud, 'RECHAZADA → EN_COMITE', UsuarioActual.ip())
-        // Si después del rechazo revocó su autorización, el comité espera a que la firme de nuevo
-        if (socios.autorizacionRevocada(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, idSolicitud, '4.2')
+        // Si después del rechazo revocó su autorización o venció, el comité espera a que la firme de nuevo
+        if (!socios.autorizacionVigente(s.idSocio as Long)) ConsentimientoServicio.suspender(bd, idSolicitud, '4.2')
     }
 
     private void eliminarDelSocio(Long idSocio, Long idPedido) {
@@ -323,7 +333,7 @@ class DerechosTitularServicio {
     private boolean suprimir(Long id, String causa, Long idPedido, String politica) {
         repo.bloquear(id)
         if (!bd.uno("SELECT 1 AS si FROM tb_solicitud_credito s WHERE s.id_solicitud = :id AND ${ELIMINABLE}".toString(), [id: id])) return false
-        List<String> archivos = bd.lista('SELECT uri_expediente FROM tb_documento WHERE id_solicitud = :id', [id: id])*.uriExpediente as List<String>
+        List<String> archivos = bd.lista('SELECT uri_expediente FROM tb_documento WHERE id_solicitud = :id', [id: id])*.uriExpediente.unique() as List<String>
         int filas = TABLAS_EXPEDIENTE.sum { String t -> bd.ejecutar("DELETE FROM ${t} WHERE id_solicitud = :id".toString(), [id: id]) } as int
         bd.ejecutar('''UPDATE tb_solicitud_credito SET destino = 'Eliminado', observaciones = NULL, croquis_casa_lat = NULL, croquis_casa_lng = NULL,
                               croquis_negocio_lat = NULL, croquis_negocio_lng = NULL WHERE id_solicitud = :id''', [id: id])
@@ -340,15 +350,20 @@ class DerechosTitularServicio {
      * vuelta; borrar uno que ya no está no es un error, así que varias réplicas no se estorban.
      */
     int borrarArchivos() {
-        bd.lista('SELECT uri, id_solicitud FROM lop_archivo_borrar ORDER BY creado FETCH FIRST 200 ROWS ONLY').count { Map f ->
+        int borrados = 0
+        for (Map f : bd.lista('SELECT uri, id_solicitud FROM lop_archivo_borrar ORDER BY NVL(ultimo_intento, creado) FETCH FIRST 200 ROWS ONLY')) {
             try {
                 nube.borrarDocumento(f.uri as String)
                 bd.ejecutar('DELETE FROM lop_archivo_borrar WHERE uri = :uri', [uri: f.uri])
-                true
+                borrados++
+            } catch (ErrorNoEnviado ignored) {      // la nube no está disponible: los demás tampoco saldrían
+                log.warn('La nube no está disponible; el borrado de archivos sigue en la próxima vuelta.')
+                break
             } catch (Exception e) {     // sin el detalle: la dirección lleva la cédula
+                bd.ejecutar('UPDATE lop_archivo_borrar SET ultimo_intento = LOCALTIMESTAMP WHERE uri = :uri', [uri: f.uri])   // pasa al final de la fila
                 log.error('Un archivo de la solicitud {} sigue en la nube ({}); se reintenta.', f.idSolicitud, e.class.simpleName)
-                false
             }
-        } as int
+        }
+        borrados
     }
 }

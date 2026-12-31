@@ -64,7 +64,10 @@ function usePedir(alPedir: () => void) {
     mutationFn: (cuerpo: NuevoPedido) => api<PedidoTitular>('/movil/pedidos', { cuerpo }),
     onSuccess: (_, { idSolicitud }) => {
       void cliente.invalidateQueries({ queryKey: ['pedidos'] });
-      if (idSolicitud) void cliente.invalidateQueries({ queryKey: ['solicitud', idSolicitud] });
+      if (idSolicitud) {
+        void cliente.invalidateQueries({ queryKey: ['solicitud', idSolicitud] });
+        void cliente.invalidateQueries({ queryKey: ['solicitudes'] });
+      }
       alPedir();
       aviso('Recibimos tu pedido.');
     },
@@ -125,12 +128,7 @@ export function Derechos() {
     queryKey: ['solicitudes'],
     queryFn: () => api<SolicitudResumen[]>('/movil/solicitudes'),
   });
-  const rechazadas =
-    solicitudes.data?.filter(
-      (s) =>
-        s.estado === 'RECHAZADA' &&
-        !pedidos.data?.some((p) => p.tipo === 'IMPUGNACION' && p.idSolicitud === s.idSolicitud),
-    ) ?? [];
+  const rechazadas = solicitudes.data?.filter((s) => s.impugnable) ?? [];
   const [tipo, setTipo] = useState<TipoPedido | ''>('');
   const [idSolicitud, setIdSolicitud] = useState('');
   const [motivo, setMotivo] = useState('');

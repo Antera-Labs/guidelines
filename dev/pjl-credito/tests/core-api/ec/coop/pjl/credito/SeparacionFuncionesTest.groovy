@@ -130,6 +130,20 @@ class SeparacionFuncionesTest {
     }
 
     @Test
+    void quienIntervinoAntesNoDefineCondicionesNiFormaliza() {
+        bd.estado = 'APROBADA'
+        [11L, 12L].each { id ->
+            entrar('ANALISTA', id)
+            assertEquals([409, 'MISMA_PERSONA'], rechazo { servicio.definirCondiciones(ID, [:]) }, "condiciones ${id}")
+        }
+        [11L, 12L, 13L].each { id ->
+            entrar('OPERACIONES', id)
+            assertEquals([409, 'MISMA_PERSONA'], rechazo { servicio.validarExpediente(ID) }, "validar ${id}")
+            assertEquals([409, 'MISMA_PERSONA'], rechazo { servicio.formalizar(ID, [version: 1]) }, "formalizar ${id}")
+        }
+    }
+
+    @Test
     void quienDesembolsoNoLegaliza() {
         bd.estado = 'DESEMBOLSADA'
         entrar('JEFE_AGENCIA', 14L)

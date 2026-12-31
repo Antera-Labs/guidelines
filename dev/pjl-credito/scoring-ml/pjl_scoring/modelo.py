@@ -80,7 +80,7 @@ class ModeloPD:
         dm = xgb.DMatrix(np.array([V.vector(o) for o in opciones], dtype=float)[:, ix], feature_names=self.variables)
         riesgo = self.booster.predict(dm, output_margin=True) * self.pendiente
         # Aportes en log-odds ya calibrados, solo de los dos extremos: es el cálculo caro. La última columna es el sesgo; su suma es el logit
-        extremos = [int(riesgo.argmin()), int(riesgo.argmax())]
+        extremos = sorted({int(riesgo.argmin()), int(riesgo.argmax())})
         contrib = (self.booster.predict(dm.slice(extremos), pred_contribs=True) * self.pendiente).mean(axis=0)
         n = opciones[0] | {f: V.SIN_DATO for f in faltan}
         contrib[-1] += self.intercepto

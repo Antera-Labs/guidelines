@@ -237,6 +237,8 @@ export interface SolicitudResumen {
   fechaSolicitud: string;
   montoAprobado: number | null;
   cuotaMensual: number | null;
+  /** Fue rechazada por la evaluación automática y aún no se ha revisado. */
+  impugnable?: boolean;
 }
 /** Datos de la sesión según el servidor (GET /auth/yo). */
 export interface SesionYo {

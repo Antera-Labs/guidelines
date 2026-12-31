@@ -242,7 +242,9 @@ describe('ingreso', () => {
     await vi.waitFor(() => expect(location.pathname).toBe('/'));
     await app.reposo();
     expect(app.texto).not.toContain('Luz');
-    expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa');
+    await vi.waitFor(() =>
+      expect(app.enviada('GET /movil/inicio').autorizacion).toBe('Bearer de-rosa'),
+    );
   });
 
   it('una sesión vencida o ilegible no cuenta como sesión', async () => {

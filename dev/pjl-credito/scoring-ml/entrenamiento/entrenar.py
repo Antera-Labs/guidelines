@@ -62,6 +62,14 @@ def rechazar_datos_personales(cabecera: list[str]) -> None:
                          f"para separar por socio usa un código sin significado en «{COLUMNA_GRUPO}».")
 
 
+def codigo_grupo(fila: tuple, columna: int | None) -> str:
+    """Código del socio en la fila; se detiene si parece una identificación o un contacto."""
+    grupo = str(fila[columna] or "").strip() if columna is not None else ""
+    if "@" in grupo or re.fullmatch(r"\d{7,13}", grupo):
+        raise SystemExit(f"«{COLUMNA_GRUPO}» debe traer un código sin significado, no una identificación ni un contacto.")
+    return grupo
+
+
 def leer_consolidado(ruta: str) -> tuple[list[dict], list[int], dict]:
     import openpyxl
 
@@ -76,6 +84,7 @@ def leer_consolidado(ruta: str) -> tuple[list[dict], list[int], dict]:
     X, y = [], []
     descartes = {"sin_historial": 0, "edad_fuera_de_rango": 0, "datos_invalidos": 0}
     for f in filas:
+        codigo_grupo(f, cab.get(COLUMNA_GRUPO))
         estado = str(f[ix["estado"]] or "").strip().upper()
         if estado not in CON_HISTORIAL:
             descartes["sin_historial"] += 1

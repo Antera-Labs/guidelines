@@ -41,6 +41,7 @@ class PagosPersonalTest {
         String cedulaPropia
         /** Otro pago con el mismo comprobante se confirma justo antes que este. */
         boolean carrera
+        String restriccion = 'UK_PAGO_COMPROBANTE'
 
         BdPagos() { super(null) }
 
@@ -72,11 +73,11 @@ class PagosPersonalTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             if (sql.contains('UPDATE tb_pago')) {
-                if (carrera) throw new DuplicateKeyException('ORA-00001: UK_PAGO_COMPROBANTE')
+                if (carrera) throw new DuplicateKeyException("ORA-00001: ${restriccion}")
                 pagos = pagos.collect { it.idPago == p.id ? it + [comprobante: p.comprobante, claveIdempotencia: p.clave] : it }
             }
             if (sql.contains('UPDATE cob_recaudo')) {
-                assert p.u != recaudos.find { it.idRecaudo == p.id }.propuestoPor || p.e == 'RECHAZADO': 'ck_cob_recaudo_resuelto'
+                assert p.u != recaudos.find { it.idRecaudo == p.id }.propuestoPor: 'ck_cob_recaudo_resuelto'
                 recaudos = recaudos.collect { it.idRecaudo == p.id ? it + [estado: p.e, resueltoPor: p.u, motivo: p.m, idPago: p.p] : it }
             }
             1
@@ -159,6 +160,8 @@ class PagosPersonalTest {
         assertEquals([409, 'COMPROBANTE_REPETIDO'], corto(pagar([clave: OTRA, comprobante: ' a-100 '], 6L)), 'en otro crédito y en minúsculas')
         bd.carrera = true
         assertEquals([409, 'COMPROBANTE_REPETIDO'], corto(pagar([clave: OTRA, comprobante: 'A-200'])))
+        bd.restriccion = 'UK_PAGO_CLAVE'
+        assertEquals([409, 'ESTADO_INVALIDO'], corto(pagar([clave: OTRA, comprobante: 'A-200'])), 'la misma clave entró a la vez en otro crédito')
         assertEquals(1, bd.pagos.size(), 'el que pierde la carrera se deshace')
     }
 
@@ -232,7 +235,8 @@ class PagosPersonalTest {
         enviar('/cartera/5/recaudos', [monto: 40, comprobante: 'R-1'])
         operaciones()
         enviar('/recaudos/1/confirmacion')
-        assertEquals(['PROPONER_RECAUDO', 'PAGO', 'CONFIRMAR_RECAUDO'], bd.auditorias*.accion)
+        assertEquals(['CONFLICTO_NO_VERIFICABLE', 'PROPONER_RECAUDO', 'CONFLICTO_NO_VERIFICABLE', 'PAGO', 'CONFIRMAR_RECAUDO'], bd.auditorias*.accion,
+                'sin la cédula del personal queda constancia de que no se comprobó')
         assertTrue(bd.auditorias.every { it.entidad == 'CREDITO' && it.id_entidad == '5' })
         def roles = AccesoLecturasTest.rolesDelCodigo()
         assertFalse(roles['post /cartera/{id}/pagos'].contains('COBRANZA'))
