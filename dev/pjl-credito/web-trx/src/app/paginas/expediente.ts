@@ -8,6 +8,7 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
@@ -28,9 +29,12 @@ const DOCS = [
   { tipo: 'RUC_RISE', texto: 'RUC o RISE' },
   { tipo: 'DECLARACION_SRI', texto: 'Declaración de impuestos' },
   { tipo: 'RESPALDO_GARANTIA', texto: 'Respaldo de garantía' },
+  { tipo: 'CONTRATO', texto: 'Contrato de crédito' },
   { tipo: 'PAGARE', texto: 'Pagaré' },
   { tipo: 'OTRO', texto: 'Otro documento' },
 ];
+/** Se firman con la oferta aprobada; sin ellos no se desembolsa ni se legaliza (CU-5.2 y CU-5.3). */
+const FIRMADOS = ['CONTRATO', 'PAGARE'];
 const GARANTIAS = [
   { codigo: 'A11', texto: 'Garante personal' },
   { codigo: 'A12', texto: 'Prenda' },
@@ -75,7 +79,16 @@ const CORTES = [
 @Component({
   selector: 'pjl-expediente',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, Riesgo, Icono, Vistas, Metodologia, ...FORMATOS],
+  imports: [
+    NgTemplateOutlet,
+    FormsModule,
+    RouterLink,
+    Riesgo,
+    Icono,
+    Vistas,
+    Metodologia,
+    ...FORMATOS,
+  ],
   templateUrl: './expediente.html',
   styleUrl: './expediente.css',
 })
@@ -104,10 +117,14 @@ export class Expediente {
     { id: 'linea', texto: 'Línea de tiempo' },
   ]);
   protected readonly etapas = ETAPAS;
-  /** El pagaré se firma con la oferta aprobada (CU-5.2): antes no se ofrece como tipo de documento. */
-  protected readonly docs = computed(() =>
-    DOCS.filter((d) => d.tipo !== 'PAGARE' || this.exp()?.['estado'] === 'APROBADA'),
-  );
+  /** Contrato y pagaré se firman con la oferta aprobada (CU-5.2): antes no se ofrecen como tipo. */
+  protected readonly docs = computed(() => {
+    const estado = this.exp()?.['estado'];
+    return DOCS.filter((d) => {
+      if (estado === 'DESEMBOLSADA') return FIRMADOS.includes(d.tipo);
+      return estado === 'APROBADA' || !FIRMADOS.includes(d.tipo);
+    });
+  });
   protected readonly garantias = GARANTIAS;
   protected readonly filtros = FILTROS;
   protected readonly cortes = CORTES;
@@ -128,6 +145,10 @@ export class Expediente {
   protected motivoDesistimiento = '';
   protected codigoDactilarKyc = '';
   protected motivoDesbloqueo = '';
+  protected motivoFecha = '';
+  protected motivoCumplimiento = '';
+  /** Resolución de Cumplimiento que espera confirmación. */
+  protected readonly porConfirmar = signal<'DESCARTADA' | 'CONFIRMADA' | null>(null);
   /** Documento cuyo rechazo se está escribiendo. */
   protected readonly rechazando = signal<number | null>(null);
   protected observacionRevision = '';
@@ -225,6 +246,10 @@ export class Expediente {
     );
   });
 
+  protected readonly faltanFirmados = computed(() =>
+    FIRMADOS.filter((t) => !this.docsCargados().includes(t)),
+  );
+
   private activo = true;
 
   constructor() {
@@ -276,17 +301,35 @@ export class Expediente {
     this.errorAccion.set(null);
     try {
       const r = await fn();
-      await this.cargar();
+      // Cargar o revisar documentos no es enviar un formulario: lo escrito se queda
+      if (['subir', 'revision', 'validar'].includes(nombre)) await this.recargarSinPerder();
+      else await this.cargar();
       this.avisos.mostrar(typeof exito === 'function' ? exito(r) : exito);
       return true;
     } catch (err) {
       this.errorAccion.set(mensajeError(err));
       // Algunas respuestas de error dejan cambios confirmados (p. ej. KYC 422: solicitud BLOQUEADA)
-      await this.cargar().catch(() => undefined);
+      await this.recargarSinPerder();
       return false;
     } finally {
       this.trabajando.set(null);
     }
+  }
+
+  /** Recarga el expediente y repone lo escrito en el comité, las condiciones y la formalización. */
+  private async recargarSinPerder(): Promise<void> {
+    const comite = { ...this.comite };
+    const ajuste = { ...this.ajuste };
+    const formal = { ...this.formal };
+    await this.cargar();
+    const e = this.exp();
+    this.comite = comite;
+    this.ajuste = ajuste;
+    this.formal = {
+      ...formal,
+      contratoFirmado: formal.contratoFirmado || !!e?.['contratoFirmado'],
+      pagareFirmado: formal.pagareFirmado || !!e?.['pagareFirmado'],
+    };
   }
 
   protected codigoDactilarValido() {
@@ -319,6 +362,47 @@ export class Expediente {
       'Nuevos intentos autorizados: el asesor puede volver a validar la identidad.',
     );
     if (listo) this.motivoDesbloqueo = '';
+  }
+
+  /** CU-1.2: la fecha la toma el servidor del Registro Civil; aquí solo va el motivo. */
+  protected async corregirFechaNacimiento() {
+    const motivo = this.motivoFecha.trim();
+    if (motivo.length < 10) {
+      this.errorAccion.set('Escribe el motivo de la corrección (mínimo 10 caracteres).');
+      return;
+    }
+    const lista = await this.accion(
+      'fecha',
+      () => this.api.put(`/solicitudes/${this.id()}/fecha-nacimiento`, { motivo }),
+      'Fecha de nacimiento corregida con la del Registro Civil. Vuelve a validar la identidad.',
+    );
+    if (lista) this.motivoFecha = '';
+  }
+
+  protected pedirConfirmacion(resultado: 'DESCARTADA' | 'CONFIRMADA') {
+    if (this.motivoCumplimiento.trim().length < 10) {
+      this.errorAccion.set('Escribe el motivo de la resolución (mínimo 10 caracteres).');
+      return;
+    }
+    this.errorAccion.set(null);
+    this.porConfirmar.set(resultado);
+  }
+
+  /** PLA/FT: Cumplimiento descarta (homónimo) o confirma la coincidencia. */
+  protected async resolverCoincidencia() {
+    const resultado = this.porConfirmar();
+    if (!resultado) return;
+    const lista = await this.accion(
+      'cumplimiento',
+      () =>
+        this.api.put(`/solicitudes/${this.id()}/cumplimiento`, {
+          resultado,
+          motivo: this.motivoCumplimiento.trim(),
+        }),
+      resultado === 'DESCARTADA' ? 'Coincidencia descartada.' : 'Coincidencia confirmada.',
+    );
+    this.porConfirmar.set(null);
+    if (lista) this.motivoCumplimiento = '';
   }
 
   /** SD-02 · CU-2.1: datos internos del core. */
@@ -446,7 +530,7 @@ export class Expediente {
     }
     return this.accion(
       'comite',
-      () => this.api.put(`/decisiones/${this.id()}/comite/fallo`, this.comite),
+      () => this.api.put(`/decisiones/${this.id()}/comite/fallo`, { ...this.comite }),
       this.comite.dictamen === 'APROBADO'
         ? 'Fallo registrado: aprobado. El analista define las condiciones.'
         : 'Fallo registrado: rechazado.',
@@ -520,7 +604,6 @@ export class Expediente {
       },
       'Condiciones definidas y enviadas al socio.',
     );
-    if (this.errorAccion()) this.ajuste = a; // tras un error se recarga el expediente: se conserva lo escrito
   }
 
   /** SD-05 · CU-5.1: aprobación, ficha del socio en el core y declaraciones PEPS. */
@@ -547,8 +630,8 @@ export class Expediente {
         this.api.post('/formalizaciones', {
           idSolicitud: this.id(),
           version: this.exp()?.['versionOferta'],
-          contratoFirmado: f.contratoFirmado,
-          pagareFirmado: f.pagareFirmado,
+          contratoFirmado: !!f.contratoFirmado,
+          pagareFirmado: !!f.pagareFirmado,
           firmasValidadas: f.firmasValidadas,
           garantiasConstituidas: f.garantiasConstituidas,
           tipoOperacion: f.tipoOperacion,
@@ -559,7 +642,6 @@ export class Expediente {
       'Formalización guardada.',
     );
     if (guardada) this.actualizando.set(false);
-    else this.formal = f; // tras un error se recarga el expediente: se conserva lo escrito
   }
 
   /** SD-05 · CU-5.3: el Jefe de Agencia legaliza el pagaré al cierre del día; la API no recibe el archivo. */
@@ -632,6 +714,12 @@ export class Expediente {
     }
   }
 
+  /** Abre el componente de documentos en el primer documento firmado que falta. */
+  protected cargarFirmados() {
+    this.tipoDoc = this.faltanFirmados()[0] ?? 'CONTRATO';
+    this.verVista('documentos');
+  }
+
   /** Abre una pestaña (o «Siguiente paso»); en pantallas pequeñas también cambia la sección visible. */
   protected verVista(v: string): void {
     if (v === 'paso') {
@@ -650,6 +738,11 @@ export class Expediente {
   }
   protected nombreDoc(tipo: string) {
     return DOCS.find((d) => d.tipo === tipo)?.texto ?? tipo;
+  }
+  protected nombresFaltantes(): string {
+    return this.faltanFirmados()
+      .map((t) => this.nombreDoc(t))
+      .join(' y ');
   }
   protected kb(b: number) {
     return b > 1048576

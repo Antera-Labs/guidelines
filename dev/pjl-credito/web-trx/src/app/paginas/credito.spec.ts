@@ -48,6 +48,21 @@ describe('crédito en cartera', () => {
     expect(p.raiz.querySelector('#acc')).toBeNull(); // Operaciones no gestiona cobranza
   });
 
+  it('sugiere todas las cuotas vencidas, con la mora que muestra aparte', async () => {
+    const p = await Pantalla.abrir('/cartera/7', 'OPERACIONES', {
+      'GET /cartera/7': credito({
+        tabla: [
+          { idCuota: 1, numero: 1, estado: 'VENCIDA', pendiente: 101.22, moraPendiente: 1.22 },
+          { idCuota: 2, numero: 2, estado: 'PARCIAL', diasAtraso: 3, pendiente: 50.11 },
+          { idCuota: 3, numero: 3, estado: 'PENDIENTE', pendiente: 100 },
+        ],
+      }),
+    });
+    expect(p.uno<HTMLInputElement>('#monto-pago').value).toBe('151.33');
+    expect(p.texto).toContain('Mora');
+    expect(p.texto).toContain('$1.22');
+  });
+
   it('el analista de cartera asigna el caso con la alerta sin atender', async () => {
     const p = await Pantalla.abrir('/cartera/7', 'CARTERA', {
       'GET /cartera/7': credito(),

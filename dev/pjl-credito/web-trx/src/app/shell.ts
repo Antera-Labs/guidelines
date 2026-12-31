@@ -1,7 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
-import { Api, LEE_CARTERA, LEE_EXPEDIENTE, ROL_NOMBRE, Rol, Sesion } from './nucleo/api';
+import {
+  Api,
+  LEE_CARTERA,
+  LEE_CONCILIACION,
+  LEE_EXPEDIENTE,
+  ROL_NOMBRE,
+  Rol,
+  Sesion,
+} from './nucleo/api';
 import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
 import { Icono } from './ui/icono';
@@ -11,6 +19,8 @@ interface ItemNav {
   texto: string;
   icono: string;
   roles?: Rol[];
+  /** Sin la excepción de ADMIN. */
+  sinAdmin?: boolean;
   query?: Record<string, string>;
   exacto?: boolean;
 }
@@ -48,6 +58,13 @@ const NAV: ItemNav[] = [
     texto: 'Provisiones',
     icono: 'balanza',
     roles: ['CARTERA', 'RIESGO', 'COMITE'],
+  },
+  {
+    ruta: '/conciliacion',
+    texto: 'Conciliación',
+    icono: 'refrescar',
+    roles: LEE_CONCILIACION,
+    sinAdmin: true,
   },
   { ruta: '/tarifario', texto: 'Tarifario', icono: 'porcentaje' },
 ];
@@ -116,6 +133,14 @@ function leerPlegado(): boolean {
           <strong>{{ sesion.usuario()?.nombre }}</strong>
           <span>{{ rolNombre() }} · {{ sesion.usuario()?.agencia }}</span>
         </div>
+        <a
+          class="salir"
+          routerLink="/cambiar-clave"
+          aria-label="Cambiar clave"
+          title="Cambiar clave"
+        >
+          <pjl-icono nombre="llave" [tam]="18" />
+        </a>
         <button
           type="button"
           class="salir"
@@ -518,7 +543,11 @@ export class Shell {
   protected readonly colapsado = signal(leerPlegado());
 
   protected readonly items = computed(() =>
-    NAV.filter((i) => !i.roles || this.sesion.puede(...i.roles)),
+    NAV.filter(
+      (i) =>
+        !i.roles ||
+        (i.sinAdmin ? i.roles.some((r) => this.sesion.es(r)) : this.sesion.puede(...i.roles)),
+    ),
   );
   protected readonly rolNombre = computed(() => {
     const r = this.sesion.usuario()?.rol;

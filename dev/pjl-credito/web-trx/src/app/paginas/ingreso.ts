@@ -24,6 +24,9 @@ interface Demo {
           Cerramos tu sesión porque no la usaste durante {{ minutos }} minutos. Ingresa de nuevo.
         </p>
       }
+      @if (cambiada()) {
+        <p class="aviso-sesion" role="status">Tu clave se cambió. Ingresa de nuevo.</p>
+      }
       @if (vencida()) {
         <p class="aviso-sesion" role="status">Tu sesión terminó. Ingresa de nuevo.</p>
       }
@@ -218,6 +221,7 @@ export class Ingreso implements OnInit {
   private readonly sesion = inject(Sesion);
   private readonly router = inject(Router);
   readonly vencida = input<string>();
+  readonly cambiada = input<string>();
   readonly inactiva = input<string>();
   protected readonly minutos = INACTIVIDAD_MIN;
   readonly cuenta = input<string>();
@@ -263,8 +267,9 @@ export class Ingreso implements OnInit {
         expiraEn: number;
         usuario: Usuario;
         ingresoAnterior?: string | null;
+        debeCambiarClave?: boolean;
       }>('/auth/login', { usuario: this.usuario, clave: this.clave, app: 'web' });
-      this.sesion.iniciar(r.token, r.usuario, r.expiraEn, r.ingresoAnterior);
+      this.sesion.iniciar(r.token, r.usuario, r.expiraEn, r.ingresoAnterior, r.debeCambiarClave);
       // Pantalla de carga de LorenteScore: verifica la sesión, precarga el panel y ofrece entrar o cambiar de usuario.
       await this.router.navigateByUrl('/cargando');
     } catch (e) {
