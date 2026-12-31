@@ -104,7 +104,25 @@ export interface Desembolso {
   idSolicitud: number;
 }
 export interface Pago {
-  monto?: number;
+  monto: number;
+  comprobante: string;
+  clave: string;
+}
+export interface Recaudo {
+  monto: number;
+  comprobante: string;
+}
+export interface RechazoRecaudo {
+  motivo: string;
+}
+export interface CambioContacto {
+  correo?: string;
+  celular?: string;
+  motivo?: string;
+}
+export interface ConfirmacionContacto {
+  idCambio: number;
+  codigo: string;
 }
 export interface PagoMovil {
   monto?: number;
@@ -159,7 +177,7 @@ export const OPERACIONES = {
   "GET /catalogos/productos": "Tarifario vigente",
   "GET /core/socios/{cedula}": "Prellenado: core bancario, ficha y LOPDP",
   "GET /solicitudes": "Bandeja de solicitudes",
-  "POST /solicitudes": "CU-1.1 Recepción de solicitud",
+  "POST /solicitudes": "CU-1.1 Recepción de solicitud. El correo y el celular de un socio que ya existe no cambian aquí",
   "GET /solicitudes/{id}": "Expediente completo",
   "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
   "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)",
@@ -169,6 +187,8 @@ export const OPERACIONES = {
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
   "PUT /solicitudes/{id}/documentos/{idDocumento}/revision": "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó",
+  "POST /socios/{id}/contacto": "Pide cambiar el correo o el celular del socio: envía un código a su correo actual; sin correo registrado, solo el Jefe de Agencia, con motivo",
+  "POST /socios/{id}/contacto/confirmacion": "Aplica el cambio de contacto con el código que recibió el socio",
   "POST /solicitudes/{id}/datos-internos": "CU-2.1 Validar datos internos (core)",
   "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)",
   "POST /decisiones/{id}/comite": "CU-4.2 Deriva el caso al comité",
@@ -180,7 +200,11 @@ export const OPERACIONES = {
   "PUT /desembolsos/{id}/legalizacion": "CU-5.3 El Jefe de Agencia legaliza y carga el pagaré (complementario a la Tabla 7.3)",
   "GET /cartera": "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)",
   "GET /cartera/{id}": "Detalle del crédito",
-  "POST /cartera/{id}/pagos": "Pago en ventanilla",
+  "POST /cartera/{id}/pagos": "Pago en ventanilla con su comprobante; repetir la clave devuelve el mismo pago",
+  "POST /cartera/{id}/recaudos": "CU-6.2 El gestor propone lo que recaudó en un caso asignado; no cambia el crédito hasta que se confirme",
+  "GET /recaudos": "Recaudos por estado (PROPUESTO, CONFIRMADO o RECHAZADO); COBRANZA solo ve los suyos",
+  "POST /recaudos/{id}/confirmacion": "Confirma el recaudo y registra el pago; no lo hace quien lo propuso",
+  "POST /recaudos/{id}/rechazo": "Rechaza el recaudo, con motivo; no lo hace quien lo propuso",
   "POST /cobranzas": "CU-6.2 Asigna el caso a un gestor",
   "PUT /cobranzas/{id}": "CU-6.2 El gestor ejecuta la gestión",
   "GET /cobranzas/gestores": "Gestores de cobranza activos",
@@ -209,8 +233,10 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
   "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
-  "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio",
+  "GET /movil/avisos": "Avisos de ingresos, pagos, desembolsos y cambios de clave o de contacto del socio",
   "PUT /movil/avisos/leidos": "Marca como leídos los avisos del socio",
+  "POST /movil/contacto": "Pide cambiar el correo o el celular propios: envía un código al correo actual",
+  "POST /movil/contacto/confirmacion": "Aplica el cambio de contacto con el código recibido",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",
   "POST /movil/consentimientos": "Firma la autorización LOPDP",
   "POST /movil/consentimientos/{id}/revocacion": "Revoca la autorización LOPDP",

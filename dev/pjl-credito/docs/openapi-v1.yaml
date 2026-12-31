@@ -755,7 +755,7 @@ paths:
       tags:
         - "Web Trx"
       summary: "Prellenado: core bancario, ficha y LOPDP"
-      description: "Roles: ASESOR, ANALISTA, ADMIN."
+      description: "Roles: ASESOR, ANALISTA."
       parameters:
         - name: "cedula"
           in: "path"
@@ -833,8 +833,8 @@ paths:
     post:
       tags:
         - "CU-01 Solicitud y captación"
-      summary: "CU-1.1 Recepción de solicitud"
-      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      summary: "CU-1.1 Recepción de solicitud. El correo y el celular de un socio que ya existe no cambian aquí"
+      description: "Roles: ASESOR, ANALISTA. Diagrama: SD-01."
       requestBody:
         required: true
         content:
@@ -919,7 +919,7 @@ paths:
       tags:
         - "CU-05 Formalización y desembolso"
       summary: "[cliente rechaza] Marca la solicitud como DESISTIDA"
-      description: "Roles: ASESOR, ANALISTA, OPERACIONES, ADMIN. Diagrama: SD-05."
+      description: "Roles: ASESOR, ANALISTA, OPERACIONES. Diagrama: SD-05."
       parameters:
         - name: "id"
           in: "path"
@@ -968,7 +968,7 @@ paths:
       tags:
         - "CU-01 Solicitud y captación"
       summary: "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)"
-      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      description: "Roles: ASESOR, ANALISTA. Diagrama: SD-01."
       parameters:
         - name: "id"
           in: "path"
@@ -1170,7 +1170,7 @@ paths:
       tags:
         - "CU-01 Solicitud y captación"
       summary: "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)"
-      description: "Roles: ASESOR, ANALISTA, ADMIN. Diagrama: SD-01."
+      description: "Roles: ASESOR, ANALISTA. Diagrama: SD-01."
       parameters:
         - name: "id"
           in: "path"
@@ -1316,12 +1316,116 @@ paths:
             "application/problem+json":
               schema:
                 "$ref": "#/components/schemas/Error"
+  "/socios/{id}/contacto":
+    post:
+      tags:
+        - "Web Trx"
+      summary: "Pide cambiar el correo o el celular del socio: envía un código a su correo actual; sin correo registrado, solo el Jefe de Agencia, con motivo"
+      description: "Roles: ASESOR, JEFE_AGENCIA."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CambioContacto"
+      responses:
+        "202":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados pedidos en 24 horas"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/socios/{id}/contacto/confirmacion":
+    post:
+      tags:
+        - "Web Trx"
+      summary: "Aplica el cambio de contacto con el código que recibió el socio"
+      description: "Roles: ASESOR, JEFE_AGENCIA."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ConfirmacionContacto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
   "/solicitudes/{id}/datos-internos":
     post:
       tags:
         - "CU-02 Recolección y consolidación"
       summary: "CU-2.1 Validar datos internos (core)"
-      description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
+      description: "Roles: ANALISTA. Diagrama: SD-02."
       parameters:
         - name: "id"
           in: "path"
@@ -1364,7 +1468,7 @@ paths:
       tags:
         - "CU-02 Recolección y consolidación"
       summary: "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)"
-      description: "Roles: ANALISTA, ADMIN. Diagrama: SD-02."
+      description: "Roles: ANALISTA. Diagrama: SD-02."
       parameters:
         - name: "id"
           in: "path"
@@ -1413,7 +1517,7 @@ paths:
       tags:
         - "CU-04 Decisión crediticia"
       summary: "CU-4.2 Deriva el caso al comité"
-      description: "Roles: ANALISTA, RIESGO, ADMIN. Diagrama: SD-04."
+      description: "Roles: ANALISTA, RIESGO. Diagrama: SD-04."
       parameters:
         - name: "id"
           in: "path"
@@ -1462,7 +1566,7 @@ paths:
       tags:
         - "CU-04 Decisión crediticia"
       summary: "CU-4.2 Fallo del comité"
-      description: "Roles: COMITE, ADMIN. Diagrama: SD-04."
+      description: "Roles: COMITE. Diagrama: SD-04."
       parameters:
         - name: "id"
           in: "path"
@@ -1495,7 +1599,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Estado no admite la acción"
+          description: "Estado no admite la acción, MISMA_PERSONA (creó la solicitud) o CONFLICTO_INTERES"
           content:
             "application/problem+json":
               schema:
@@ -1560,7 +1664,7 @@ paths:
       tags:
         - "CU-05 Formalización y desembolso"
       summary: "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS"
-      description: "Roles: OPERACIONES, ADMIN. Diagrama: SD-05."
+      description: "Roles: OPERACIONES. Diagrama: SD-05."
       requestBody:
         required: true
         content:
@@ -1603,7 +1707,7 @@ paths:
       tags:
         - "CU-05 Formalización y desembolso"
       summary: "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación"
-      description: "Roles: OPERACIONES, ADMIN. Diagrama: SD-05."
+      description: "Roles: OPERACIONES. Diagrama: SD-05."
       requestBody:
         required: true
         content:
@@ -1646,7 +1750,7 @@ paths:
       tags:
         - "CU-05 Formalización y desembolso"
       summary: "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización"
-      description: "Roles: OPERACIONES, ADMIN. Diagrama: SD-05."
+      description: "Roles: OPERACIONES. Diagrama: SD-05."
       requestBody:
         required: true
         content:
@@ -1673,7 +1777,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"
+          description: "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"
           content:
             "application/problem+json":
               schema:
@@ -1689,7 +1793,7 @@ paths:
       tags:
         - "CU-05 Formalización y desembolso"
       summary: "CU-5.3 El Jefe de Agencia legaliza y carga el pagaré (complementario a la Tabla 7.3)"
-      description: "Roles: JEFE_AGENCIA, ADMIN. Diagrama: SD-05."
+      description: "Roles: JEFE_AGENCIA. Diagrama: SD-05."
       parameters:
         - name: "id"
           in: "path"
@@ -1716,7 +1820,7 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
-          description: "Estado no admite la acción"
+          description: "MISMA_PERSONA (hizo el desembolso) o CONFLICTO_INTERES"
           content:
             "application/problem+json":
               schema:
@@ -1811,8 +1915,8 @@ paths:
     post:
       tags:
         - "CU-06 Seguimiento y cobranza"
-      summary: "Pago en ventanilla"
-      description: "Roles: OPERACIONES, CARTERA, COBRANZA, ADMIN."
+      summary: "Pago en ventanilla con su comprobante; repetir la clave devuelve el mismo pago"
+      description: "Roles: OPERACIONES."
       parameters:
         - name: "id"
           in: "path"
@@ -1845,7 +1949,185 @@ paths:
               schema:
                 "$ref": "#/components/schemas/Error"
         "409":
+          description: "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/cartera/{id}/recaudos":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "CU-6.2 El gestor propone lo que recaudó en un caso asignado; no cambia el crédito hasta que se confirme"
+      description: "Roles: COBRANZA. Diagrama: SD-06."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/Recaudo"
+      responses:
+        "201":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "COMPROBANTE_REPETIDO o CONFLICTO_INTERES"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/recaudos":
+    get:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Recaudos por estado (PROPUESTO, CONFIRMADO o RECHAZADO); COBRANZA solo ve los suyos"
+      description: "Roles: OPERACIONES, CARTERA, COBRANZA."
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
           description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/recaudos/{id}/confirmacion":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Confirma el recaudo y registra el pago; no lo hace quien lo propuso"
+      description: "Roles: OPERACIONES."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Ya resuelto, MISMA_PERSONA, COMPROBANTE_REPETIDO o CONFLICTO_INTERES"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/recaudos/{id}/rechazo":
+    post:
+      tags:
+        - "CU-06 Seguimiento y cobranza"
+      summary: "Rechaza el recaudo, con motivo; no lo hace quien lo propuso"
+      description: "Roles: OPERACIONES."
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/RechazoRecaudo"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Ya resuelto, MISMA_PERSONA o CONFLICTO_INTERES"
           content:
             "application/problem+json":
               schema:
@@ -1861,7 +2143,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "CU-6.2 Asigna el caso a un gestor"
-      description: "Roles: CARTERA, ADMIN. Diagrama: SD-06."
+      description: "Roles: CARTERA. Diagrama: SD-06."
       requestBody:
         required: true
         content:
@@ -1904,7 +2186,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "CU-6.2 El gestor ejecuta la gestión"
-      description: "Roles: COBRANZA, CARTERA, ADMIN. Diagrama: SD-06."
+      description: "Roles: COBRANZA, CARTERA. Diagrama: SD-06."
       parameters:
         - name: "id"
           in: "path"
@@ -1953,7 +2235,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "Gestores de cobranza activos"
-      description: "Roles: CARTERA, ADMIN."
+      description: "Roles: CARTERA."
       responses:
         "200":
           description: "Correcto"
@@ -2064,7 +2346,7 @@ paths:
       tags:
         - "CU-06 Seguimiento y cobranza"
       summary: "Marca una alerta como atendida"
-      description: "Roles: COBRANZA, CARTERA, RIESGO, ADMIN."
+      description: "Roles: COBRANZA, CARTERA, RIESGO."
       parameters:
         - name: "id"
           in: "path"
@@ -3067,7 +3349,7 @@ paths:
     get:
       tags:
         - "Canal móvil (socio)"
-      summary: "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio"
+      summary: "Avisos de ingresos, pagos, desembolsos y cambios de clave o de contacto del socio"
       description: "Roles: SOCIO."
       responses:
         "200":
@@ -3129,6 +3411,98 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/contacto":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Pide cambiar el correo o el celular propios: envía un código al correo actual"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/CambioContacto"
+      responses:
+        "202":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados pedidos en 24 horas"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+  "/movil/contacto/confirmacion":
+    post:
+      tags:
+        - "Canal móvil (socio)"
+      summary: "Aplica el cambio de contacto con el código recibido"
+      description: "Roles: SOCIO."
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ConfirmacionContacto"
+      responses:
+        "200":
+          description: "Correcto"
+          content:
+            "application/json":
+              schema:
+                "$ref": "#/components/schemas/Objeto"
+        "401":
+          description: "Sin sesión"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Rol sin permiso"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Estado no admite la acción"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"
           content:
             "application/problem+json":
               schema:
@@ -3566,9 +3940,65 @@ components:
           type: "integer"
     Pago:
       type: "object"
+      required:
+        - "monto"
+        - "comprobante"
+        - "clave"
       properties:
         monto:
           type: "number"
+        comprobante:
+          type: "string"
+          minLength: 3
+          maxLength: 40
+        clave:
+          type: "string"
+          pattern: "^[A-Za-z0-9-]{16,64}$"
+    Recaudo:
+      type: "object"
+      required:
+        - "monto"
+        - "comprobante"
+      properties:
+        monto:
+          type: "number"
+        comprobante:
+          type: "string"
+          minLength: 3
+          maxLength: 40
+    RechazoRecaudo:
+      type: "object"
+      required:
+        - "motivo"
+      properties:
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 300
+    CambioContacto:
+      type: "object"
+      properties:
+        correo:
+          type: "string"
+          maxLength: 120
+        celular:
+          type: "string"
+          pattern: "^09\\d{8}$"
+        motivo:
+          type: "string"
+          minLength: 10
+          maxLength: 300
+    ConfirmacionContacto:
+      type: "object"
+      required:
+        - "idCambio"
+        - "codigo"
+      properties:
+        idCambio:
+          type: "integer"
+        codigo:
+          type: "string"
+          pattern: "^\\d{6}$"
     PagoMovil:
       type: "object"
       properties:

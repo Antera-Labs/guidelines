@@ -170,7 +170,7 @@ class PagoUnicoTest {
     void cadaPagoRegistradoLlevaSuAvisoDesdeLaAppYEnVentanilla() {
         Map app = pagar(CLAVE)[1]
         pagar(CLAVE)                            // repetirlo no vuelve a avisar
-        Map ventanilla = servicio.pagar(5L, 10.00G, 'VENTANILLA')
+        Map ventanilla = servicio.pagarVentanilla(5L, 10.00G, 'REC-0001', OTRA)
         assertEquals([[2L, 'PAGO', 'REALIZADO', app.referencia, 112.00G],
                       [2L, 'PAGO', 'REALIZADO', ventanilla.referencia, 10.00G]], avisos.escritos)
     }

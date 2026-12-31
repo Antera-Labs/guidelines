@@ -246,7 +246,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -266,7 +266,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -286,7 +286,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-OPERACIONES, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-OPERACIONES]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -296,7 +296,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -336,7 +336,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ASESOR, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -360,13 +360,33 @@ services:
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-socios-id-contacto
+        methods: [POST]
+        paths: ["~/api/v1/socios/[^/]+/contacto$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-JEFE_AGENCIA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-socios-id-contacto-confirmacion
+        methods: [POST]
+        paths: ["~/api/v1/socios/[^/]+/contacto/confirmacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-ASESOR, rol-JEFE_AGENCIA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
       - name: post-solicitudes-id-datos-internos
         methods: [POST]
         paths: ["~/api/v1/solicitudes/[^/]+/datos-internos$"]
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -376,7 +396,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ANALISTA, rol-ADMIN]
+        tags: [acceso-personal, rol-ANALISTA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -386,7 +406,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-ANALISTA, rol-RIESGO, rol-ADMIN]
+        tags: [acceso-personal, rol-ANALISTA, rol-RIESGO]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -396,7 +416,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-COMITE, rol-ADMIN]
+        tags: [acceso-personal, rol-COMITE]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -416,7 +436,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        tags: [acceso-personal, rol-OPERACIONES]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -426,7 +446,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        tags: [acceso-personal, rol-OPERACIONES]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -436,7 +456,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-OPERACIONES, rol-ADMIN]
+        tags: [acceso-personal, rol-OPERACIONES]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -446,7 +466,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-JEFE_AGENCIA, rol-ADMIN]
+        tags: [acceso-personal, rol-JEFE_AGENCIA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -476,7 +496,47 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-OPERACIONES, rol-CARTERA, rol-COBRANZA, rol-ADMIN]
+        tags: [acceso-personal, rol-OPERACIONES]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-cartera-id-recaudos
+        methods: [POST]
+        paths: ["~/api/v1/cartera/[^/]+/recaudos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-COBRANZA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: get-recaudos
+        methods: [GET]
+        paths: ["~/api/v1/recaudos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES, rol-CARTERA, rol-COBRANZA]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-recaudos-id-confirmacion
+        methods: [POST]
+        paths: ["~/api/v1/recaudos/[^/]+/confirmacion$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-recaudos-id-rechazo
+        methods: [POST]
+        paths: ["~/api/v1/recaudos/[^/]+/rechazo$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-personal, rol-OPERACIONES]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -486,7 +546,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-CARTERA, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -496,7 +556,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-ADMIN]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -506,7 +566,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-CARTERA, rol-ADMIN]
+        tags: [acceso-personal, rol-CARTERA]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -536,7 +596,7 @@ services:
         strip_path: false
         preserve_host: true
         protocols: [https]
-        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-RIESGO, rol-ADMIN]
+        tags: [acceso-personal, rol-COBRANZA, rol-CARTERA, rol-RIESGO]
         plugins:
           - name: rate-limiting
             config: { minute: 600, policy: local, limit_by: ip, fault_tolerant: true }
@@ -773,6 +833,26 @@ services:
       - name: put-movil-avisos-leidos
         methods: [PUT]
         paths: ["~/api/v1/movil/avisos/leidos$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-contacto
+        methods: [POST]
+        paths: ["~/api/v1/movil/contacto$"]
+        strip_path: false
+        preserve_host: true
+        protocols: [https]
+        tags: [acceso-socio, rol-SOCIO]
+        plugins:
+          - name: rate-limiting
+            config: { minute: 120, policy: local, limit_by: ip, fault_tolerant: true }
+      - name: post-movil-contacto-confirmacion
+        methods: [POST]
+        paths: ["~/api/v1/movil/contacto/confirmacion$"]
         strip_path: false
         preserve_host: true
         protocols: [https]

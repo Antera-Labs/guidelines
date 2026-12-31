@@ -33,6 +33,9 @@ final class UsuarioActual {
 
     static Long idUsuario() { (jwt()?.getClaim('idUsuario') as Number)?.longValue() }
 
+    /** Agencia de la cuenta; null si la sesión no la trae. */
+    static String agencia() { jwt()?.getClaimAsString('agencia')?.trim() ?: null }
+
     static Long idSocio() {
         def v = jwt()?.getClaim('idSocio')
         v == null ? null : ((Number) v).longValue()

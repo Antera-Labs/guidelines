@@ -14,13 +14,13 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * Avisos al socio de cada ingreso, pago, desembolso y cambio de clave (INT_AVISO). La fila se escribe con el resultado de la
+ * Avisos al socio de cada ingreso, pago, desembolso y cambio de clave o de contacto (INT_AVISO). La fila se escribe con el resultado de la
  * operación; el mismo tipo, referencia y resultado se avisa una sola vez.
  */
 @Service
 class AvisoServicio {
 
-    static final String INGRESO = 'INGRESO', PAGO = 'PAGO', DESEMBOLSO = 'DESEMBOLSO', CLAVE = 'CLAVE'
+    static final String INGRESO = 'INGRESO', PAGO = 'PAGO', DESEMBOLSO = 'DESEMBOLSO', CLAVE = 'CLAVE', CONTACTO = 'CONTACTO'
     static final String REALIZADO = 'REALIZADO', RECHAZADO = 'RECHAZADO', POR_CONFIRMAR = 'POR_CONFIRMAR'
 
     static final int MAXIMO_BANDEJA = 100
@@ -63,7 +63,8 @@ class RelevoAvisos {
     static final long RESERVA_SEGUNDOS = 600
 
     private static final Map<String, String> TIPOS = [(AvisoServicio.INGRESO): 'Ingreso a tu cuenta', (AvisoServicio.PAGO): 'Pago',
-                                                      (AvisoServicio.DESEMBOLSO): 'Desembolso', (AvisoServicio.CLAVE): 'Cambio de clave']
+                                                      (AvisoServicio.DESEMBOLSO): 'Desembolso', (AvisoServicio.CLAVE): 'Cambio de clave',
+                                                      (AvisoServicio.CONTACTO): 'Cambio de contacto']
     private static final Map<String, String> RESULTADOS = [(AvisoServicio.REALIZADO): 'Realizado', (AvisoServicio.RECHAZADO): 'Rechazado',
                                                            (AvisoServicio.POR_CONFIRMAR): 'Por confirmar']
 

@@ -7,6 +7,7 @@ import ec.coop.pjl.credito.comun.ErrorDevolucionExpediente
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.entidad.Alcance
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
@@ -60,6 +61,8 @@ class SolicitudServicio {
     static final int MAX_CONSULTAS_EXTERNAS = 3
     /** Obligatorios del contrato (esquema Solicitud): campo → nombre con el que se le informa a quien la registra. */
     static final Map<String, String> OBLIGATORIOS = [cedula: 'cédula', idProducto: 'producto', monto: 'monto', plazoMeses: 'plazo', destino: 'destino del crédito']
+    /** Quien hizo alguno de estos pasos no desembolsa el crédito. */
+    static final List<String> PASOS_PREVIOS = [SeparacionFunciones.CREACION, SeparacionFunciones.FALLO, SeparacionFunciones.CONDICIONES]
     static final List<String> TIPOS_OPERACION = ['NUEVA', 'NOVACION', 'REFINANCIAMIENTO', 'REESTRUCTURACION']
     static final String ACTOR_AUTO = 'Motor de decisión'
     /** Espera máxima de las consultas paralelas al buró y a SB/SEPS (CU-2.2). */
@@ -100,6 +103,7 @@ class SolicitudServicio {
     static final int MAX_INTENTOS_DACTILAR = 5
     static final String EVENTO_EXPEDIENTE_VALIDADO = 'Expediente validado'
     static final String EVENTO_EXPEDIENTE_DEVUELTO = 'Expediente devuelto al asesor'
+    private final SeparacionFunciones separacion
     static final String DACTILAR_AGOTADO = 'Se agotaron los intentos de código dactilar de esta solicitud. En la agencia, el Jefe de Agencia puede autorizar otros.'
 
     SolicitudServicio(Bd bd, SolicitudRepositorio repo, SocioRepositorio socios, CatalogoRepositorio catalogo,
@@ -109,6 +113,20 @@ class SolicitudServicio {
         this.bd = bd; this.repo = repo; this.socios = socios; this.catalogo = catalogo; this.evaluaciones = evaluaciones
         this.core = core; this.externos = externos; this.nube = nube; this.consentimientos = consentimientos
         this.eventos = eventos; this.ejecutor = ejecutor
+        this.separacion = new SeparacionFunciones(bd)
+    }
+
+    /** Bloquea la solicitud para una acción del personal, que no puede ser parte interesada en ella. */
+    private Map tomar(Long id) {
+        Map s = repo.bloquear(id)
+        separacion.exigirSinInteres(id)
+        s
+    }
+
+    /** Para las acciones que se deciden fuera de este servicio. */
+    void exigirSinInteres(Long id) {
+        repo.cabecera(id)
+        separacion.exigirSinInteres(id)
     }
 
     static int idx(String sub) { ORDEN.indexOf(sub) }
@@ -155,6 +173,7 @@ class SolicitudServicio {
         exigirDatos(f)
         String cedula = (f.cedula as String).trim()
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
+        separacion.exigirCedulasAjenas([cedula, (f.conyuge as Map)?.cedula])
         BigDecimal monto = numero(f.monto, 'monto')
         int plazo = entero(f.plazoMeses, 'plazo')
         Map producto = catalogo.producto(entero(f.idProducto, 'producto') as Long)
@@ -169,6 +188,7 @@ class SolicitudServicio {
 
         String actividadPrincipal = actividadPrincipal(f)
         Map ficha = socios.porCedula(cedula)
+        if (ficha && !Alcance.incluyeAgencia(ficha.agencia)) throw ErrorNegocio.noEncontrado('El socio')
         if (!vacio(f.idSocio) && f.idSocio.toString().trim() != ficha?.idSocio?.toString()) {
             throw ErrorNegocio.regla('El socio seleccionado no corresponde a la cédula. Vuelve a buscarlo por su cédula.')
         }
@@ -385,6 +405,7 @@ class SolicitudServicio {
     private Map registrarSocio(String cedula, Map datos, String actividadEconomica) {
         Map c = core.socio(cedula)
         if (!c) throw ErrorNegocio.regla('La cédula no corresponde a un socio activo en el core de la cooperativa. Primero registra al socio en el core.')
+        if (!Alcance.incluyeAgencia(c.agencia)) throw ErrorNegocio.noEncontrado('El socio')
         if (!datos?.fechaNacimiento) throw ErrorNegocio.regla('Completa la fecha de nacimiento del socio.')
         if (!actividadEconomica) throw ErrorNegocio.regla('Indica la actividad económica del socio.')
         def ap = (c.apellidos as String).split(' ', 2)
@@ -393,7 +414,7 @@ class SolicitudServicio {
                 numero_socio    : c.numeroSocio, identificacion: cedula, apellido_paterno: ap[0], apellido_materno: ap.length > 1 ? ap[1] : null,
                 nombres         : c.nombres, fecha_nacimiento: LocalDate.parse(datos.fechaNacimiento as String),
                 actividad_economica: actividadEconomica, agencia: c.agencia, fecha_ingreso: LocalDate.now().minusMonths((c.antiguedadMeses ?: 0) as Long),
-            ], 'ID_SOCIO')
+            ] + columnas(datos, CONTACTO), 'ID_SOCIO')
             socios.porId(id)
         } catch (DuplicateKeyException ex) {      // otro envío simultáneo registró al mismo socio
             Map existente = socios.porCedula(cedula)
@@ -437,7 +458,7 @@ class SolicitudServicio {
 
     /** Solo un KYC aprobado llega a 1.3: repetirlo volvería a consultar y podría degradar el resultado. */
     private Map bloquearSinKyc(Long id) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         exigirEstado(s, 'EN_PROCESO')
         if (idx(s.idSubetapa as String) >= idx('1.3')) throw ErrorNegocio.conflicto('La identidad ya fue validada para esta solicitud.')
         s
@@ -535,7 +556,7 @@ class SolicitudServicio {
      */
     @Transactional
     Map resolverCumplimiento(Long id, Map d) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         exigirEstado(s, 'BLOQUEADA')
         String resultado = d?.resultado
         if (!(resultado in REVISIONES_LISTAS)) throw ErrorNegocio.regla('El resultado debe ser DESCARTADA o CONFIRMADA.')
@@ -727,6 +748,7 @@ class SolicitudServicio {
 
     /** Archivo de un documento del expediente digital; cada descarga queda en la bitácora (LOPDP). */
     Map descargarDocumento(Long id, Long idDocumento) {
+        repo.cabecera(id)            // fuera del alcance de la sesión: 404, como el resto del expediente
         Map d = bd.uno('SELECT nombre_archivo, tipo_mime, uri_expediente FROM tb_documento WHERE id_documento = :d AND id_solicitud = :id',
                 [d: idDocumento, id: id])
         if (!d) throw ErrorNegocio.noEncontrado('El documento')
@@ -740,7 +762,7 @@ class SolicitudServicio {
     /** SD-02 · CU-2.1: comprueba que estén los documentos exigidos y consulta los datos internos en el core (POST …/datos-internos). */
     @Transactional
     Map validarDatosInternos(Long id) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         exigirEstado(s, 'EN_PROCESO')
         if (idx(s.idSubetapa as String) > idx('2.2')) throw ErrorNegocio.conflicto('Los datos internos ya fueron consultados.')
         recolectarInternos(id, s)
@@ -790,7 +812,7 @@ class SolicitudServicio {
     /** @param recuperarTras null si la pide una persona; si no, minutos sin avance (otra réplica pudo tomarla: devuelve null) */
     private Map consultarYConsolidar(Long id, Integer recuperarTras) {
         Map prep = enTransaccion {
-            Map s = repo.bloquear(id)
+            Map s = tomar(id)
             if (recuperarTras != null && !consultasInterrumpidas(recuperarTras, id)) return [omitir: true]
             exigirEstado(s, 'EN_PROCESO')
             if (idx(s.idSubetapa as String) < idx('2.2')) {
@@ -942,6 +964,7 @@ class SolicitudServicio {
 
     /** Antes de formalizar, si la llamada va a aceptar la oferta o a cambiar su operación. */
     void actualizarConsultasAlFormalizar(Long id, Map f) {
+        separacion.exigirSinInteres(id)
         Map c = repo.condicion(id)
         if (c && (!c.aceptadaSocio || f.tipoOperacion != null || f.idCreditoOrigen != null || FIRMAS.any { f[it] == true && !c[it] })) actualizarConsultas(id)
     }
@@ -972,7 +995,7 @@ class SolicitudServicio {
      */
     @Transactional
     Map derivarComite(Long id, Map d) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
         boolean montoAlto = s.estado == 'APROBADA' && (!c || (c.contratoFirmado || c.pagareFirmado ? impideDesembolsar(id, s, c) : pideComite(id, s, c)))
@@ -1031,6 +1054,8 @@ class SolicitudServicio {
     Map resolverComite(Long id, Map r) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'EN_COMITE')
+        separacion.exigirOtraPersona(id, [SeparacionFunciones.CREACION], 'emitir el fallo')
+        separacion.exigirSinInteres(id, true)
         String dictamen = r.dictamen
         if (!(dictamen in ['APROBADO', 'RECHAZADO'])) throw ErrorNegocio.regla('El dictamen del comité debe ser APROBADO o RECHAZADO.')
         String motivo = (r.motivo as String)?.trim()
@@ -1068,6 +1093,7 @@ class SolicitudServicio {
      * llega aquí sin el fallo aprobatorio del comité. Mientras el socio no firme, se pueden volver a ajustar.
      */
     Map definirCondiciones(Long id, Map a) {
+        separacion.exigirSinInteres(id)          // antes de consultar a las fuentes externas
         actualizarConsultas(id)
         enTransaccion { guardarOferta(id, a) }
     }
@@ -1075,6 +1101,7 @@ class SolicitudServicio {
     private Map guardarOferta(Long id, Map a) {
         Map s = repo.bloquear(id)
         exigirEstado(s, 'APROBADA')
+        separacion.exigirSinInteres(id, true)
         Map decision = decisionFinal(id)
         if (decision?.veredictoMaestro != 'APROBADO') {
             throw ErrorNegocio.conflicto('El caso está en zona gris: las condiciones se definen solo después del fallo aprobatorio del comité.')
@@ -1170,7 +1197,7 @@ class SolicitudServicio {
      */
     @Transactional(noRollbackFor = ErrorDevolucionExpediente)
     Map validarExpediente(Long id) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         exigirEstado(s, 'APROBADA')
         if (!repo.condicion(id)) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
         if (!expedienteValidado(id) || documentosPendientes(id)) comprobarExpediente(id, s)
@@ -1200,7 +1227,7 @@ class SolicitudServicio {
             Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
             if (idSocio != null) socios.bloquear(idSocio)
         }
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         exigirEstado(s, 'APROBADA')
         Map c = repo.condicion(id)
         if (!c) throw ErrorNegocio.conflicto('La solicitud aún no tiene condiciones definidas.')
@@ -1316,7 +1343,7 @@ class SolicitudServicio {
      */
     @Transactional
     Map desistir(Long id, Map d, Long idSocioPropietario = null) {
-        Map s = repo.bloquear(id)
+        Map s = tomar(id)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (idSocioPropietario != null && (s.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.noEncontrado('La solicitud')
         if (d?.estado != 'DESISTIDA') throw ErrorNegocio.regla('Solo se admite el cambio de estado a DESISTIDA.')
@@ -1340,11 +1367,17 @@ class SolicitudServicio {
      * pedida al core (ACREDITANDO) se termina sin volver a aplicarlos.
      */
     Map desembolsar(Long id) {
+        // También al retomar una acreditación pedida, que ya no pasa por las comprobaciones de abajo
+        separacion.exigirOtraPersona(id, PASOS_PREVIOS, 'desembolsar', false)
+        separacion.exigirSinInteres(id)
         if (bd.uno('SELECT estado FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.estado == 'APROBADA') {
             exigirDocumentosFirmados(id)        // antes de volver a consultar las fuentes externas
             actualizarConsultas(id)
         }
         desembolsos.desembolsar(id) { Map s ->
+            // Con la solicitud bloqueada: nadie más puede fijar condiciones entre la comprobación y la acreditación
+            separacion.exigirOtraPersona(id, PASOS_PREVIOS, 'desembolsar')
+            separacion.exigirSinInteres(id, true)
             exigirDocumentosFirmados(id)
             Map c = repo.condicion(id)
             if (c) comprobarOferta(id, s, c, s.idCreditoOrigen as Long)
@@ -1362,7 +1395,10 @@ class SolicitudServicio {
     /** PUT /desembolsos/{id}/legalizacion (Jefe de Agencia): legalización y carga de pagarés al cierre del día. */
     @Transactional
     Map legalizar(Long id) {
-        if (repo.bloquear(id).estado == 'DESEMBOLSADA') exigirDocumentosFirmados(id)
+        Map s = repo.bloquear(id)
+        separacion.exigirOtroQueDesembolso(id)
+        separacion.exigirSinInteres(id, true)
+        if (s.estado == 'DESEMBOLSADA') exigirDocumentosFirmados(id)
         bd.llamar('pkg_credito.legalizar_pagare', [id, UsuarioActual.idUsuario(), UsuarioActual.nombre()], [])
         bd.auditar(UsuarioActual.usuario(), 'LEGALIZAR_PAGARE', 'SOLICITUD', id, null, UsuarioActual.ip())
         expedienteCompleto(id)
@@ -1389,9 +1425,11 @@ class SolicitudServicio {
         estadoCivil: 'estado_civil', cargasFamiliares: 'cargas_familiares', separacionBienes: 'separacion_bienes', instruccion: 'instruccion',
         profesion: 'profesion', tipoVivienda: 'tipo_vivienda', tiempoResidenciaMeses: 'tiempo_residencia_meses', callePrincipal: 'calle_principal',
         calleTransversal: 'calle_transversal', numeroCasa: 'numero_casa', referenciaUbicacion: 'referencia_ubicacion', provincia: 'provincia',
-        canton: 'canton', parroquia: 'parroquia', barrio: 'barrio', telefono: 'telefono', celular: 'celular', correo: 'correo', sexo: 'sexo',
+        canton: 'canton', parroquia: 'parroquia', barrio: 'barrio', telefono: 'telefono', sexo: 'sexo',
         pasaporte: 'pasaporte',
     ]
+    /** Solo al registrar a un socio nuevo: después se cambian con la confirmación de {@link ContactoServicio}. */
+    static final Map<String, String> CONTACTO = [celular: 'celular', correo: 'correo']
     static final Map<String, String> ACTIVIDAD = [
         condicion: 'condicion', empresa: 'empresa', actividadEmpresa: 'actividad_empresa', sector: 'sector', cargo: 'cargo',
         tipoContratacion: 'tipo_contratacion', tipoIngresos: 'tipo_ingresos', afiliacion: 'afiliacion', tiempoTrabajoMeses: 'tiempo_trabajo_meses',
@@ -1459,7 +1497,7 @@ class SolicitudServicio {
     ]
     /** Por sección con texto libre: [cómo se nombra en el mensaje, campos que se guardan]. */
     static final Map<String, List> TEXTOS = [
-        socio     : [' del socio', SOCIO_EDITABLE.keySet()], actividad: [' de la actividad económica', ACTIVIDAD.keySet()],
+        socio     : [' del socio', SOCIO_EDITABLE.keySet() + CONTACTO.keySet()], actividad: [' de la actividad económica', ACTIVIDAD.keySet()],
         conyuge   : [' del cónyuge', CONYUGE.keySet()], referencia: [' de la referencia', REFERENCIA.keySet()], bien: [' del bien', BIEN.keySet()],
         autorizacion: [' de la autorización', ['celular', 'correo'] as Set],
     ]

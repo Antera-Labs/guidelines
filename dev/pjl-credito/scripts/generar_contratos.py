@@ -15,7 +15,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 VERIFICAR = "--verificar" in sys.argv
 PERSONAL = "ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CARTERA, COBRANZA, CUMPLIMIENTO, ADMIN"
 # Lecturas con datos personales: mismos roles que frontera/Acceso.groovy (mínimo privilegio)
-CORE = "ASESOR, ANALISTA, ADMIN"
+CORE = "ASESOR, ANALISTA"
 EXPEDIENTE = "ASESOR, ANALISTA, RIESGO, COMITE, OPERACIONES, JEFE_AGENCIA, CUMPLIMIENTO, ADMIN"
 CARTERA = "CARTERA, COBRANZA, OPERACIONES, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 E = []  # (método, ruta, etiqueta, resumen, roles, cuerpo, código, cu/sd)
@@ -35,7 +35,17 @@ EXTRA = {
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
-    ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
+    ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
+    ("put", "/decisiones/{id}/comite/fallo"): {"409": "Estado no admite la acción, MISMA_PERSONA (creó la solicitud) o CONFLICTO_INTERES"},
+    ("put", "/desembolsos/{id}/legalizacion"): {"409": "MISMA_PERSONA (hizo el desembolso) o CONFLICTO_INTERES"},
+    ("post", "/cartera/{id}/pagos"): {"409": "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES"},
+    ("post", "/cartera/{id}/recaudos"): {"409": "COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
+    ("post", "/recaudos/{id}/confirmacion"): {"409": "Ya resuelto, MISMA_PERSONA, COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
+    ("post", "/recaudos/{id}/rechazo"): {"409": "Ya resuelto, MISMA_PERSONA o CONFLICTO_INTERES"},
+    ("post", "/socios/{id}/contacto"): {"429": "Demasiados pedidos en 24 horas"},
+    ("post", "/movil/contacto"): {"429": "Demasiados pedidos en 24 horas"},
+    ("post", "/socios/{id}/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
+    ("post", "/movil/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
     ("post", "/movil/creditos/{id}/pagos"): {"409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
@@ -78,38 +88,44 @@ e("get", "/catalogos/productos", "Web Trx", "Tarifario vigente", PERSONAL)
 e("get", "/core/socios/{cedula}", "Web Trx", "Prellenado: core bancario, ficha y LOPDP", CORE)
 # SD-01
 e("get", "/solicitudes", "CU-01 Solicitud y captación", "Bandeja de solicitudes", EXPEDIENTE)
-e("post", "/solicitudes", "CU-01 Solicitud y captación", "CU-1.1 Recepción de solicitud", "ASESOR, ANALISTA, ADMIN", "Solicitud", "201", "SD-01")
+e("post", "/solicitudes", "CU-01 Solicitud y captación", "CU-1.1 Recepción de solicitud. El correo y el celular de un socio que ya existe no cambian aquí", "ASESOR, ANALISTA", "Solicitud", "201", "SD-01")
 e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente completo", EXPEDIENTE)
-e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
-e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA, ADMIN", "Objeto", "200", "SD-01")
+e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES", "Desistimiento", "200", "SD-05")
+e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA", "Objeto", "200", "SD-01")
 e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
 e("put", "/solicitudes/{id}/cumplimiento", "CU-01 Solicitud y captación", "CU-1.2 Cumplimiento descarta o confirma una coincidencia en listas, con motivo; no la resuelve quien hizo el KYC", "CUMPLIMIENTO", "RevisionCumplimiento", "200", "SD-01")
 e("put", "/solicitudes/{id}/fecha-nacimiento", "CU-01 Solicitud y captación", "CU-1.2 Corrige la fecha de nacimiento con la del Registro Civil mientras no haya identidad aprobada", "JEFE_AGENCIA", "CorreccionFechaNacimiento", "200", "SD-01")
-e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
+e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 e("put", "/solicitudes/{id}/documentos/{idDocumento}/revision", "CU-01 Solicitud y captación", "CU-1.3 Valida o rechaza un documento; lo hace una persona distinta de quien lo cargó", "ANALISTA, OPERACIONES", "RevisionDocumento", "200", "SD-01")
+e("post", "/socios/{id}/contacto", "Web Trx", "Pide cambiar el correo o el celular del socio: envía un código a su correo actual; sin correo registrado, solo el Jefe de Agencia, con motivo", "ASESOR, JEFE_AGENCIA", "CambioContacto", "202")
+e("post", "/socios/{id}/contacto/confirmacion", "Web Trx", "Aplica el cambio de contacto con el código que recibió el socio", "ASESOR, JEFE_AGENCIA", "ConfirmacionContacto")
 # SD-02
-e("post", "/solicitudes/{id}/datos-internos", "CU-02 Recolección y consolidación", "CU-2.1 Validar datos internos (core)", "ANALISTA, ADMIN", None, "200", "SD-02")
-e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)", "ANALISTA, ADMIN", None, "200", "SD-02")
+e("post", "/solicitudes/{id}/datos-internos", "CU-02 Recolección y consolidación", "CU-2.1 Validar datos internos (core)", "ANALISTA", None, "200", "SD-02")
+e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidación", "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit, en segundo plano: el dictamen se lee en el expediente)", "ANALISTA", None, "200", "SD-02")
 # SD-04
-e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO, ADMIN", "Derivacion", "200", "SD-04")
-e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE, ADMIN", "Fallo", "200", "SD-04")
+e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO", "Derivacion", "200", "SD-04")
+e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE", "Fallo", "200", "SD-04")
 e("put", "/decisiones/{id}/condiciones", "CU-04 Decisión crediticia", "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen", "ANALISTA", "Condiciones", "200", "SD-04")
 # SD-05
-e("post", "/formalizaciones/validar", "CU-05 Formalización y desembolso", "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS", "OPERACIONES, ADMIN", "Desembolso", "200", "SD-05")
-e("post", "/formalizaciones", "CU-05 Formalización y desembolso", "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación", "OPERACIONES, ADMIN", "Formalizacion", "200", "SD-05")
-e("post", "/desembolsos", "CU-05 Formalización y desembolso", "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización", "OPERACIONES, ADMIN", "Desembolso", "201", "SD-05")
-e("put", "/desembolsos/{id}/legalizacion", "CU-05 Formalización y desembolso", "CU-5.3 El Jefe de Agencia legaliza y carga el pagaré (complementario a la Tabla 7.3)", "JEFE_AGENCIA, ADMIN", None, "200", "SD-05")
+e("post", "/formalizaciones/validar", "CU-05 Formalización y desembolso", "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS", "OPERACIONES", "Desembolso", "200", "SD-05")
+e("post", "/formalizaciones", "CU-05 Formalización y desembolso", "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación", "OPERACIONES", "Formalizacion", "200", "SD-05")
+e("post", "/desembolsos", "CU-05 Formalización y desembolso", "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización", "OPERACIONES", "Desembolso", "201", "SD-05")
+e("put", "/desembolsos/{id}/legalizacion", "CU-05 Formalización y desembolso", "CU-5.3 El Jefe de Agencia legaliza y carga el pagaré (complementario a la Tabla 7.3)", "JEFE_AGENCIA", None, "200", "SD-05")
 # SD-06
 e("get", "/cartera", "CU-06 Seguimiento y cobranza", "CU-6.1 Cartera activa (LST_CARTERA_ACTIVA)", CARTERA)
 e("get", "/cartera/{id}", "CU-06 Seguimiento y cobranza", "Detalle del crédito", CARTERA)
-e("post", "/cartera/{id}/pagos", "CU-06 Seguimiento y cobranza", "Pago en ventanilla", "OPERACIONES, CARTERA, COBRANZA, ADMIN", "Pago")
-e("post", "/cobranzas", "CU-06 Seguimiento y cobranza", "CU-6.2 Asigna el caso a un gestor", "CARTERA, ADMIN", "Asignacion", "201", "SD-06")
-e("put", "/cobranzas/{id}", "CU-06 Seguimiento y cobranza", "CU-6.2 El gestor ejecuta la gestión", "COBRANZA, CARTERA, ADMIN", "Gestion", "200", "SD-06")
-e("get", "/cobranzas/gestores", "CU-06 Seguimiento y cobranza", "Gestores de cobranza activos", "CARTERA, ADMIN")
+e("post", "/cartera/{id}/pagos", "CU-06 Seguimiento y cobranza", "Pago en ventanilla con su comprobante; repetir la clave devuelve el mismo pago", "OPERACIONES", "Pago")
+e("post", "/cartera/{id}/recaudos", "CU-06 Seguimiento y cobranza", "CU-6.2 El gestor propone lo que recaudó en un caso asignado; no cambia el crédito hasta que se confirme", "COBRANZA", "Recaudo", "201", "SD-06")
+e("get", "/recaudos", "CU-06 Seguimiento y cobranza", "Recaudos por estado (PROPUESTO, CONFIRMADO o RECHAZADO); COBRANZA solo ve los suyos", "OPERACIONES, CARTERA, COBRANZA")
+e("post", "/recaudos/{id}/confirmacion", "CU-06 Seguimiento y cobranza", "Confirma el recaudo y registra el pago; no lo hace quien lo propuso", "OPERACIONES")
+e("post", "/recaudos/{id}/rechazo", "CU-06 Seguimiento y cobranza", "Rechaza el recaudo, con motivo; no lo hace quien lo propuso", "OPERACIONES", "RechazoRecaudo")
+e("post", "/cobranzas", "CU-06 Seguimiento y cobranza", "CU-6.2 Asigna el caso a un gestor", "CARTERA", "Asignacion", "201", "SD-06")
+e("put", "/cobranzas/{id}", "CU-06 Seguimiento y cobranza", "CU-6.2 El gestor ejecuta la gestión", "COBRANZA, CARTERA", "Gestion", "200", "SD-06")
+e("get", "/cobranzas/gestores", "CU-06 Seguimiento y cobranza", "Gestores de cobranza activos", "CARTERA")
 e("get", "/cobranzas/visitas", "CU-06 Seguimiento y cobranza", "CU-6.2 Deudores con más de 90 días (LST_MORA_4M)", "COBRANZA, CARTERA, ADMIN")
 e("get", "/alertas", "CU-06 Seguimiento y cobranza", "Alertas tempranas abiertas", "COBRANZA, CARTERA, RIESGO, ADMIN")
-e("post", "/alertas/{id}/atencion", "CU-06 Seguimiento y cobranza", "Marca una alerta como atendida", "COBRANZA, CARTERA, RIESGO, ADMIN", None, "204")
+e("post", "/alertas/{id}/atencion", "CU-06 Seguimiento y cobranza", "Marca una alerta como atendida", "COBRANZA, CARTERA, RIESGO", None, "204")
 e("get", "/provisiones", "CU-06 Seguimiento y cobranza", "CU-6.3 Provisiones del período", "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN")
 LECTORES = "CARTERA, RIESGO, ANALISTA, COMITE, JEFE_AGENCIA, ADMIN"
 e("get", "/reportes/diarios", "CU-06 Seguimiento y cobranza", "CU-6.3 Reportes diarios de gestión y pérdida esperada (los genera el programador)", LECTORES)
@@ -136,8 +152,10 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "PagoMovil", "200"),
-    ("get", "/movil/avisos", "Avisos de ingresos, pagos, desembolsos y cambios de clave del socio", None, "200"),
+    ("get", "/movil/avisos", "Avisos de ingresos, pagos, desembolsos y cambios de clave o de contacto del socio", None, "200"),
     ("put", "/movil/avisos/leidos", "Marca como leídos los avisos del socio", None, "204"),
+    ("post", "/movil/contacto", "Pide cambiar el correo o el celular propios: envía un código al correo actual", "CambioContacto", "202"),
+    ("post", "/movil/contacto/confirmacion", "Aplica el cambio de contacto con el código recibido", "ConfirmacionContacto", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
     ("post", "/movil/consentimientos", "Firma la autorización LOPDP", "Objeto", "200"),
     ("post", "/movil/consentimientos/{id}/revocacion", "Revoca la autorización LOPDP", None, "200"),
@@ -195,7 +213,17 @@ ESQUEMAS = {
         "idCreditoOrigen": {"type": "integer"}, "pendientesGarantia": {"type": "string", "maxLength": 400},
         "montoEsperado": {"type": "number"}}},
     "Desembolso": {"type": "object", "required": ["idSolicitud"], "properties": {"idSolicitud": {"type": "integer"}}},
-    "Pago": {"type": "object", "properties": {"monto": {"type": "number"}}},
+    "Pago": {"type": "object", "required": ["monto", "comprobante", "clave"], "properties": {
+        "monto": {"type": "number"}, "comprobante": {"type": "string", "minLength": 3, "maxLength": 40},
+        "clave": {"type": "string", "pattern": "^[A-Za-z0-9-]{16,64}$"}}},
+    "Recaudo": {"type": "object", "required": ["monto", "comprobante"], "properties": {
+        "monto": {"type": "number"}, "comprobante": {"type": "string", "minLength": 3, "maxLength": 40}}},
+    "RechazoRecaudo": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
+    "CambioContacto": {"type": "object", "properties": {
+        "correo": {"type": "string", "maxLength": 120}, "celular": {"type": "string", "pattern": "^09\\d{8}$"},
+        "motivo": {"type": "string", "minLength": 10, "maxLength": 300}}},
+    "ConfirmacionContacto": {"type": "object", "required": ["idCambio", "codigo"], "properties": {
+        "idCambio": {"type": "integer"}, "codigo": {"type": "string", "pattern": "^\\d{6}$"}}},
     "PagoMovil": {"type": "object", "properties": {"monto": {"type": "number"}, "soloConfirmar": {
         "type": "boolean", "description": "Termina el cobro por confirmar de ese monto; nunca pide uno nuevo"}}},
     "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},

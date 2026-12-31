@@ -292,9 +292,32 @@ def probar_visitas(api: Api, bd: Oracle, t: dict, credito: int, gestor: int) -> 
     comprobar("CU-6.2 visitas: el reporte diario suma la VISITA y la NOTIFICACION del día", suma == {"ejecutadas": 2, "visitas": 2}, str(suma))
 
 
+def probar_recaudos(api: Api, bd: Oracle, t: dict, t_ajeno: str, credito: int) -> None:
+    """CU-6.2: el gestor propone lo recaudado en su caso y el crédito solo cambia cuando Operaciones lo confirma; pagos con comprobante único."""
+    recibo, clave = f"E2E-{uuid.uuid4().hex[:12]}".upper(), str(uuid.uuid4())
+
+    def pagos() -> int:
+        return int(bd.valor(f"SELECT COUNT(*) FROM tb_pago WHERE id_credito = {credito}"))
+
+    antes = pagos()
+    st_ajeno, _ = api.llamar("POST", f"/cartera/{credito}/recaudos", t_ajeno, {"monto": 1, "comprobante": recibo})
+    st, r = api.llamar("POST", f"/cartera/{credito}/recaudos", t["COBRANZA"], {"monto": 1, "comprobante": recibo})
+    comprobar("CU-6.2 recaudo: propone solo el gestor del caso y no registra el pago → 404, 201",
+              (st_ajeno, st, (r or {}).get("estado"), pagos()) == (404, 201, "PROPUESTO", antes), f"{st_ajeno} {st}")
+    st, c = api.llamar("POST", f"/recaudos/{(r or {}).get('idRecaudo')}/confirmacion", t["OPERACIONES"])
+    otra, _ = api.llamar("POST", f"/recaudos/{(r or {}).get('idRecaudo')}/confirmacion", t["OPERACIONES"])
+    comprobar("CU-6.2 recaudo: Operaciones lo confirma una sola vez y se registra el pago → 200, 409",
+              (st, otra, (c or {}).get("estado"), pagos()) == (200, 409, "CONFIRMADO", antes + 1), f"{st} {otra} pagos={pagos() - antes}")
+    ruta, cuerpo = f"/cartera/{credito}/pagos", {"monto": 1, "comprobante": recibo + "-V", "clave": clave}
+    r = [api.llamar("POST", ruta, t["OPERACIONES"], x) for x in ({"monto": 1}, cuerpo, cuerpo, cuerpo | {"clave": str(uuid.uuid4())})]
+    comprobar("Ventanilla: sin comprobante 422; repetir la clave devuelve el mismo pago; comprobante repetido 409",
+              [x[0] for x in r] == [422, 200, 200, 409] and r[1][1].get("idPago") == r[2][1].get("idPago")
+              and (r[3][1] or {}).get("codigo") == "COMPROBANTE_REPETIDO" and pagos() == antes + 2, str([x[0] for x in r]))
+
+
 def probar_kyc(api: Api, bd: Oracle, t: dict, producto: int) -> None:
     """US-02 · CU-1.2 contra Oracle: los fallos sobreviven a la reversión, el Jefe de Agencia desbloquea y PLA/FT no depende del código."""
-    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                  ORDER BY s.identificacion DESC FETCH FIRST 2 ROWS ONLY""")]
     cedula, listada = libres
@@ -487,6 +510,13 @@ def main() -> int:
         ("COBRANZA asigna casos", t["COBRANZA"], "POST", "/cobranzas", {"idCredito": 1}, 403),
         ("ASESOR ejecuta cobranza", t["ASESOR"], "PUT", "/cobranzas/1", {"accion": "LLAMADA", "resultado": "CONTACTADO"}, 403),
         ("ASESOR registra pagos", t["ASESOR"], "POST", "/cartera/1/pagos", {"monto": 1}, 403),
+        ("COBRANZA registra pagos", t["COBRANZA"], "POST", "/cartera/1/pagos", {"monto": 1}, 403),
+        ("COBRANZA confirma recaudos", t["COBRANZA"], "POST", "/recaudos/1/confirmacion", None, 403),
+        ("ADMIN registra solicitudes", t["ADMIN"], "POST", "/solicitudes", {}, 403),
+        ("ADMIN emite fallos del comité", t["ADMIN"], "PUT", "/decisiones/1/comite/fallo", {"dictamen": "APROBADO"}, 403),
+        ("ADMIN desembolsa", t["ADMIN"], "POST", "/desembolsos", {"idSolicitud": 1}, 403),
+        ("ADMIN registra pagos", t["ADMIN"], "POST", "/cartera/1/pagos", {"monto": 1}, 403),
+        ("ADMIN sí lee los parámetros", t["ADMIN"], "GET", "/parametros", None, 200),
         ("COMITE desembolsa", t["COMITE"], "POST", "/desembolsos", {"idSolicitud": 1}, 403),
         ("ANALISTA atiende alertas de cartera", t["ANALISTA"], "POST", "/alertas/1/atencion", None, 403),
         # Lecturas con datos de socios: mínimo privilegio (frontera/Acceso.groovy)
@@ -505,6 +535,21 @@ def main() -> int:
         st, _ = api.llamar(metodo, ruta, tok, cuerpo)
         comprobar(f"Autorización vertical: {nombre} → {esperado}", st == esperado, str(st))
 
+    # Alcance: lo de otra agencia o sin gestión asignada responde igual que lo que no existe
+    otra_sol = bd.valor("SELECT MIN(id_solicitud) FROM tb_solicitud_credito WHERE agencia <> 'Loja Centro'")
+    otra_ced = bd.valor("SELECT MIN(identificacion) FROM tb_socio WHERE agencia <> 'Loja Centro' AND estado = 'ACTIVO'")
+    sin_gestion = bd.valor(f"""SELECT MIN(c.id_credito) FROM tb_credito c WHERE NOT EXISTS (SELECT 1 FROM tb_gestion_cobranza g JOIN tb_usuario u
+                                ON u.id_usuario = g.id_usuario WHERE g.id_credito = c.id_credito AND g.estado = 'ASIGNADA' AND u.usuario = '{usuarios['COBRANZA']}')""")
+    for rol, ruta, inexistente in (("ASESOR", f"/solicitudes/{otra_sol}", "/solicitudes/999999999"),
+                                   ("JEFE_AGENCIA", f"/solicitudes/{otra_sol}", "/solicitudes/999999999"),
+                                   ("ASESOR", f"/core/socios/{otra_ced}", "/core/socios/0000000000"),
+                                   ("COBRANZA", f"/cartera/{sin_gestion}", "/cartera/999999999")):
+        ajeno, nada = (api.llamar("GET", x, t[rol]) for x in (ruta, inexistente))
+        comprobar(f"Alcance de {rol}: GET {ruta.rsplit('/', 1)[0]} fuera de su alcance → 404, igual que lo inexistente",
+                  ajeno[0] == nada[0] == 404 and (ajeno[1] or {}).get("detail") == (nada[1] or {}).get("detail"), f"{ajeno[0]} {nada[0]}")
+    agencias = {s.get("agencia") for s in api.llamar("GET", "/solicitudes", t["ASESOR"])[1] or []}
+    comprobar("Alcance de ASESOR: la bandeja trae solo su agencia", agencias == {"Loja Centro"}, str(agencias))
+
     cab, carga, firma = t["ANALISTA"].split(".")
     reclamos = json.loads(base64.urlsafe_b64decode(carga + "=" * (-len(carga) % 4)))
     reclamos["rol"] = "ADMIN"
@@ -516,7 +561,9 @@ def main() -> int:
     comprobar("El personal no inicia sesión en la app del socio", st in (401, 403), str(st))
 
     # El panel es de todo el personal, pero las filas con nombres de socios van solo a quien abre ese detalle
-    for rol, ve_rec, ve_ale in (("COBRANZA", False, True), ("ASESOR", True, False), ("CUMPLIMIENTO", True, False), ("RIESGO", True, True)):
+    con_alerta = int(bd.valor(f"""SELECT COUNT(*) FROM tb_alerta_cartera a WHERE a.atendida = 'N' AND a.id_credito IN (SELECT g.id_credito FROM tb_gestion_cobranza g
+                                   JOIN tb_usuario u ON u.id_usuario = g.id_usuario WHERE g.estado = 'ASIGNADA' AND u.usuario = '{usuarios['COBRANZA']}')""")) > 0
+    for rol, ve_rec, ve_ale in (("COBRANZA", False, con_alerta), ("ASESOR", True, False), ("CUMPLIMIENTO", True, False), ("RIESGO", True, True)):
         st, p = api.llamar("GET", "/panel", t[rol])
         n = (len(p["recientes"]), len(p["alertas"])) if st == 200 else None
         comprobar(f"Panel de {rol}: recientes={'sí' if ve_rec else 'no'} alertas={'sí' if ve_ale else 'no'}",
@@ -590,7 +637,7 @@ def main() -> int:
                               AND s.estado IN ('EN_PROCESO','EN_COMITE','APROBADA') AND NVL(c.contrato_firmado, 'N') = 'N'""")
     sol_creada = None
     if not ajena_sol:
-        cedula_ajena = bd.valor(f"""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.id_socio <> {id_socia} AND s.estado = 'ACTIVO'
+        cedula_ajena = bd.valor(f"""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND s.id_socio <> {id_socia} AND s.estado = 'ACTIVO'
                                      AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
                                                      AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                                      AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
@@ -675,7 +722,8 @@ def main() -> int:
     comprobar("Sesión: una cuenta desactivada pierde el acceso en la siguiente petición → 401", st == 401, str(st))
     t_gestor2 = api.login("e2e_gestor2", clave)
     st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t_gestor2, {"accion": "LLAMADA", "resultado": "CONTACTADO"})
-    comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 403", st == 403, str(st))
+    comprobar("CU-6.2 un gestor no ejecuta el caso asignado a otro → 404", st == 404, str(st))
+    probar_recaudos(api, bd, t, t_gestor2, int(temprana))
     st, _ = api.llamar("PUT", f"/cobranzas/{id_g}", t["COBRANZA"], {"accion": "LLAMADA", "resultado": "PROMESA_PAGO"})
     comprobar("CU-6.2 promesa de pago sin fecha → 422", st == 422, str(st))
     compromiso = (hoy_ecuador() + timedelta(days=7)).isoformat()
@@ -717,7 +765,7 @@ def main() -> int:
     probar_kyc(api, bd, t, consumo)
 
     # =========================================================== G. concurrencia e idempotencia de SD-02/SD-03
-    cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+    cedula_conc = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                               WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                               AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
     st, s = api.llamar("POST", "/solicitudes", t["ASESOR"], formulario(cedula_conc, consumo, 2500, 18, firma=True))
@@ -752,7 +800,7 @@ def main() -> int:
         return d
 
     libres = bd.filas("""SELECT s.identificacion FROM tb_socio s
-                          WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                          WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
                                             AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                             AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO')
                           ORDER BY s.identificacion FETCH FIRST 8 ROWS ONLY""")
@@ -885,7 +933,7 @@ def main() -> int:
     # Efecto en el flujo: evaluación con RAROC completo y desembolso con la tasa sintética de desgravamen
     sid_p: int | None = None
     for (cedula_p,) in bd.filas("""SELECT s.identificacion FROM tb_socio s
-                                    WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
+                                    WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
                                                       AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                                       AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO')
                                     ORDER BY s.identificacion DESC FETCH FIRST 6 ROWS ONLY"""):
@@ -998,7 +1046,7 @@ def main() -> int:
                   fallido and int(aud_f or 0) >= 1, f"fallido={fallido} auditoría={aud_f}")
 
     # =========================================================== L. controles financieros de la evaluación
-    cedula_mora = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.estado = 'ACTIVO'
+    cedula_mora = bd.valor("""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND s.estado = 'ACTIVO'
                                 AND EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO' AND c.dias_mora > 0)
                                 AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
                                                 AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))""")
@@ -1009,7 +1057,7 @@ def main() -> int:
         f_m = bd.filas(f"SELECT filtro_mora_vigente, supera_filtros FROM tb_evaluacion WHERE id_solicitud = {sid_m}")
         comprobar("CU-3.1 mora propia vigente: filtro duro y dictamen RECHAZADO en un producto general",
                   st == 200 and ((r or {}).get("resultado") or {}).get("dictamen") == "RECHAZADO" and f_m == [["N", "N"]], f"{st} {f_m}")
-    cedula_g = bd.valor("""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.estado = 'ACTIVO'
+    cedula_g = bd.valor("""SELECT MAX(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND s.estado = 'ACTIVO'
                              AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x WHERE x.id_socio = s.id_socio
                                              AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                              AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0)""")
@@ -1123,7 +1171,7 @@ END;
 
     # =========================================================== E. respaldo KISS GLM v15
     def socio_libre(sin_creditos: bool = False) -> str:
-        return bd.valor(f"""SELECT MIN(s.identificacion) FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+        return bd.valor(f"""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                            WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                            AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio
                                              AND {"c.estado <> 'CANCELADO'" if sin_creditos else "c.dias_mora > 0"})""")
@@ -1224,7 +1272,7 @@ END;
     con_ahorro = int(bd.valor("SELECT MIN(id_producto) KEEP (DENSE_RANK FIRST ORDER BY monto_minimo) FROM tb_producto_credito "
                               "WHERE LOWER(rango_ventas || ' ' || descripcion) LIKE '%plazo fijo%' AND activo = 'S'") or 0)
     minimo = float(bd.valor(f"SELECT monto_minimo FROM tb_producto_credito WHERE id_producto = {con_ahorro}") or 0)
-    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+    libres = [f[0] for f in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                   WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                   AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.dias_mora > 0) ORDER BY 1""")]
 
@@ -1247,7 +1295,7 @@ END;
     # =========================================================== M. contraoferta del Nanocrédito y fallos permanentes de SD-03
     # Datos sintéticos: ingreso $300 y otras cuotas declaradas. Con buró bajo 735 el puntaje cae en Bronce (máximo 3 meses).
     def socio_bronce() -> str:
-        for (c,) in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.estado = 'ACTIVO' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
+        for (c,) in bd.filas("""SELECT s.identificacion FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND s.estado = 'ACTIVO' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                                  WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
                                  AND NOT EXISTS (SELECT 1 FROM tb_credito c WHERE c.id_socio = s.id_socio AND c.estado <> 'CANCELADO') ORDER BY 1"""):
             b = api.llamar("GET", f"{a.api}/sim/externos/{c}/buro")[1] or {}

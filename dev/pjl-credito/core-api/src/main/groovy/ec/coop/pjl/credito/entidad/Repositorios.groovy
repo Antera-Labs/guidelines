@@ -1,6 +1,7 @@
 package ec.coop.pjl.credito.entidad
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.UsuarioActual
 import groovy.transform.CompileStatic
 import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.stereotype.Repository
@@ -17,6 +18,7 @@ class SolicitudRepositorio {
     List<Map> bandeja(Map f) {
         def where = ['1 = 1']
         def p = [:]
+        if (Alcance.limitado()) { where << Alcance.SOLICITUDES; p.putAll(Alcance.valores()) }
         if (f.etapa) { where << 'id_etapa = :etapa'; p.etapa = f.etapa as Integer }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
@@ -34,13 +36,13 @@ class SolicitudRepositorio {
 
     Map expediente(Long id) {
         def e = bd.uno('SELECT * FROM v_expediente_solicitud WHERE id_solicitud = :id', [id: id])
-        if (!e) throw ErrorNegocio.noEncontrado('La solicitud')
+        if (!e || !Alcance.incluyeAgencia(e.agencia)) throw ErrorNegocio.noEncontrado('La solicitud')
         e
     }
 
     Map cabecera(Long id) {
         def e = bd.uno('SELECT * FROM v_bandeja_solicitudes WHERE id_solicitud = :id', [id: id])
-        if (!e) throw ErrorNegocio.noEncontrado('La solicitud')
+        if (!e || !Alcance.incluyeAgencia(e.agencia)) throw ErrorNegocio.noEncontrado('La solicitud')
         e
     }
 
@@ -95,8 +97,8 @@ class SolicitudRepositorio {
 
     /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
     Map bloquear(Long id) {
-        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses, tipo_operacion, id_credito_origen FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
-        if (!s) throw ErrorNegocio.noEncontrado('La solicitud')
+        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses, tipo_operacion, id_credito_origen, agencia FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
+        if (!s || !Alcance.incluyeAgencia(s.agencia)) throw ErrorNegocio.noEncontrado('La solicitud')
         s
     }
 }
@@ -112,6 +114,7 @@ class CarteraRepositorio {
     List<Map> cartera(Map f) {
         def where = ['1 = 1']
         def p = [:]
+        if (Alcance.limitado()) { where << Alcance.CREDITOS; p.putAll(Alcance.valores()) }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         // Cartera vigente: Lista SQL controlada LST_CARTERA_ACTIVA (SAD §9); con cancelados, V_CARTERA
@@ -130,7 +133,7 @@ class CarteraRepositorio {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
-        bd.lista("SELECT * FROM ${fuente} WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
+        bd.lista("SELECT * FROM ${fuente} c WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
     }
 
     /** LST_MORA_4M: deudores con más de 90 días de mora y su domicilio, para la visita del gestor (CU-6.2). */
@@ -147,8 +150,16 @@ class CarteraRepositorio {
 
     Map credito(Long id) {
         def c = bd.uno('SELECT * FROM v_cartera WHERE id_credito = :id', [id: id])
-        if (!c) throw ErrorNegocio.noEncontrado('El crédito')
+        if (!c || !Alcance.incluyeAgencia(c.agencia) || (Alcance.porGestion() && !asignado(id))) throw ErrorNegocio.noEncontrado('El crédito')
         c
+    }
+
+    /** ¿El crédito tiene una gestión de cobranza por ejecutar a nombre de quien consulta? */
+    boolean asignado(Long idCredito) {
+        Long gestor = UsuarioActual.idUsuario()
+        gestor != null && bd.uno('''SELECT 1 AS ok FROM tb_gestion_cobranza
+                                     WHERE id_credito = :c AND id_usuario = :u AND estado = 'ASIGNADA' FETCH FIRST 1 ROWS ONLY''',
+                [c: idCredito, u: gestor]) != null
     }
 
     List<Map> tabla(Long id) { bd.lista('SELECT * FROM v_tabla_amortizacion WHERE id_credito = :id ORDER BY numero', [id: id]) }
@@ -184,11 +195,13 @@ class CarteraRepositorio {
     }
 
     List<Map> alertas(Map f = [:]) {
-        def where = f.idCredito ? 'a.id_credito = :id' : "a.atendida = 'N'"
+        def where = [f.idCredito ? 'a.id_credito = :id' : "a.atendida = 'N'"]
+        Map<String, Object> p = f.idCredito ? [id: f.idCredito] as Map<String, Object> : [:]
+        if (Alcance.limitado()) { where << Alcance.CREDITOS; p.putAll(Alcance.valores()) }
         bd.lista("""SELECT a.*, c.numero_operacion, c.socio, c.dias_mora, c.saldo_capital FROM tb_alerta_cartera a
                      JOIN v_cartera c ON c.id_credito = a.id_credito
-                    WHERE ${where} ORDER BY CASE a.severidad WHEN 'ALTA' THEN 0 WHEN 'MEDIA' THEN 1 ELSE 2 END, a.fecha DESC
-                    FETCH FIRST 100 ROWS ONLY""", f.idCredito ? [id: f.idCredito] : [:])
+                    WHERE ${where.join(' AND ')} ORDER BY CASE a.severidad WHEN 'ALTA' THEN 0 WHEN 'MEDIA' THEN 1 ELSE 2 END, a.fecha DESC
+                    FETCH FIRST 100 ROWS ONLY""", p)
     }
 
     Number totalAdeudado(Long id) {
@@ -220,11 +233,71 @@ class CatalogoRepositorio {
         p
     }
 
-    Map indicadores() { bd.uno('SELECT * FROM v_indicadores') }
+    /** V_INDICADORES, o las mismas cifras contando solo lo que alcanza la sesión (ver {@link Alcance}). */
+    Map indicadores() {
+        if (!Alcance.limitado()) return bd.uno('SELECT * FROM v_indicadores')
+        bd.uno('''WITH sol AS (
+                    SELECT s.* FROM tb_solicitud_credito s
+                     WHERE s.agencia = :alcanceAgencia OR s.id_solicitud IN (
+                           SELECT k.id_solicitud FROM tb_credito k JOIN tb_gestion_cobranza g ON g.id_credito = k.id_credito
+                            WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA')),
+                  cre AS (
+                    SELECT c.* FROM tb_credito c JOIN tb_socio so ON so.id_socio = c.id_socio
+                     WHERE so.agencia = :alcanceAgencia OR c.id_credito IN (
+                           SELECT g.id_credito FROM tb_gestion_cobranza g WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA'))
+                  SELECT
+                    (SELECT COUNT(*) FROM sol WHERE estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')) AS solicitudes_activas,
+                    (SELECT COUNT(*) FROM sol WHERE fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -1)) AS solicitudes_30d,
+                    (SELECT COUNT(*) FROM sol WHERE estado = 'EN_COMITE') AS en_comite,
+                    (SELECT ROUND(100 * SUM(CASE WHEN dictamen = 'APROBADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)
+                       FROM sol WHERE dictamen IS NOT NULL AND fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS tasa_aprobacion_pct,
+                    (SELECT ROUND(AVG(CAST(fecha_cierre AS DATE) - CAST(fecha_solicitud AS DATE)), 2)
+                       FROM sol WHERE estado = 'DESEMBOLSADA' AND fecha_cierre >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS dias_colocacion_promedio,
+                    (SELECT ROUND(100 * SUM(CASE WHEN d.instancia = 'MATRIZ_AUTOMATICA' AND d.veredicto_maestro <> 'SUJETO_VERIFICACION' THEN 1 ELSE 0 END)
+                                  / NULLIF(COUNT(DISTINCT d.id_solicitud), 0), 1)
+                       FROM tb_decision d JOIN sol ON sol.id_solicitud = d.id_solicitud) AS dictamen_automatico_pct,
+                    (SELECT NVL(SUM(saldo_capital), 0) FROM cre WHERE estado <> 'CANCELADO') AS cartera_total,
+                    (SELECT COUNT(*) FROM cre WHERE estado <> 'CANCELADO') AS creditos_activos,
+                    (SELECT ROUND(100 * NVL(SUM(CASE WHEN dias_mora > 30 THEN saldo_capital END), 0) / NULLIF(SUM(saldo_capital), 0), 2)
+                       FROM cre WHERE estado <> 'CANCELADO') AS cartera_riesgo_pct,
+                    (SELECT NVL(SUM(pr.perdida_esperada), 0) FROM tb_provision pr JOIN cre ON cre.id_credito = pr.id_credito
+                      WHERE pr.periodo = (SELECT MAX(periodo) FROM tb_provision)) AS provision_mes,
+                    (SELECT COUNT(*) FROM tb_alerta_cartera a JOIN cre ON cre.id_credito = a.id_credito WHERE a.atendida = 'N') AS alertas_abiertas
+                  FROM dual''', Alcance.valores())
+    }
 
-    List<Map> kpiEtapas() { bd.lista('SELECT * FROM v_kpi_etapas ORDER BY id_etapa') }
+    /** V_KPI_ETAPAS, o las mismas cifras contando solo lo que alcanza la sesión. */
+    List<Map> kpiEtapas() {
+        if (!Alcance.limitado()) return bd.lista('SELECT * FROM v_kpi_etapas ORDER BY id_etapa')
+        bd.lista('''WITH sol AS (
+                      SELECT s.* FROM tb_solicitud_credito s
+                       WHERE s.estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')
+                         AND (s.agencia = :alcanceAgencia OR s.id_solicitud IN (
+                             SELECT k.id_solicitud FROM tb_credito k JOIN tb_gestion_cobranza g ON g.id_credito = k.id_credito
+                              WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA'))),
+                    cre AS (
+                      SELECT c.saldo_capital, c.dias_mora FROM tb_credito c JOIN tb_socio so ON so.id_socio = c.id_socio
+                       WHERE c.estado <> 'CANCELADO' AND (so.agencia = :alcanceAgencia OR c.id_credito IN (
+                             SELECT g.id_credito FROM tb_gestion_cobranza g WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA')))
+                    SELECT e.id_etapa, e.nombre, e.caso_uso,
+                           CASE WHEN e.id_etapa = 6 THEN (SELECT COUNT(*) FROM cre) ELSE COUNT(s.id_solicitud) END AS en_curso,
+                           CASE WHEN e.id_etapa = 6 THEN (SELECT NVL(SUM(saldo_capital), 0) FROM cre) ELSE NVL(SUM(s.monto_solicitado), 0) END AS monto,
+                           CASE WHEN e.id_etapa = 6 THEN (SELECT COUNT(*) FROM cre WHERE dias_mora > 0)
+                                ELSE SUM(CASE WHEN s.estado = 'EN_COMITE' THEN 1 ELSE 0 END) END AS atencion,
+                           ROUND(AVG((CAST(LOCALTIMESTAMP AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24), 1) AS horas_promedio
+                      FROM tb_etapa e LEFT JOIN sol s ON s.id_etapa = e.id_etapa
+                     GROUP BY e.id_etapa, e.nombre, e.caso_uso ORDER BY e.id_etapa''', Alcance.valores())
+    }
 
     List<Map> provisiones(String periodo) {
+        if (Alcance.limitado()) {
+            return bd.lista('''SELECT pr.periodo, pr.categoria, COUNT(*) AS creditos, SUM(pr.ead) AS ead, ROUND(AVG(pr.pd), 4) AS pd_promedio,
+                                      ROUND(AVG(pr.lgd), 4) AS lgd_promedio, SUM(pr.perdida_esperada) AS perdida_esperada
+                                 FROM tb_provision pr JOIN tb_credito c ON c.id_credito = pr.id_credito JOIN tb_socio so ON so.id_socio = c.id_socio
+                                WHERE pr.periodo = :p AND (so.agencia = :alcanceAgencia OR c.id_credito IN (
+                                      SELECT g.id_credito FROM tb_gestion_cobranza g WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA'))
+                                GROUP BY pr.periodo, pr.categoria ORDER BY pr.categoria''', ([p: periodo] as Map<String, Object>) + Alcance.valores())
+        }
         bd.lista('SELECT * FROM v_provisiones_resumen WHERE periodo = :p ORDER BY categoria', [p: periodo])
     }
 

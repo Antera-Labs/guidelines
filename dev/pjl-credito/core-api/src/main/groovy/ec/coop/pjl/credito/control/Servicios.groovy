@@ -4,6 +4,7 @@ import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.entidad.Alcance
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
@@ -13,6 +14,7 @@ import ec.coop.pjl.credito.integracion.NubePrivadaCliente
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jwt.Jwt
@@ -88,8 +90,10 @@ class CarteraServicio {
     /** Aviso al socio de cada pago: su falla nunca cambia el resultado del dinero. */
     @Autowired(required = false) AvisoServicio avisos
     @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
+    private final SeparacionFunciones separacion
 
     CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
+        this.separacion = new SeparacionFunciones(bd)
         this.bd = bd; this.repo = repo; this.catalogo = catalogo; this.socios = socios; this.core = core
     }
 
@@ -99,8 +103,9 @@ class CarteraServicio {
     }
 
     /**
-     * Pago de cuota. Canal MOVIL: se valida en Oracle y se deja pedida la operación, se debita la cuenta de ahorros en el core
-     * sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}).
+     * Pago de cuota desde la app (canal MOVIL): se valida en Oracle y se deja pedida la operación, se debita la cuenta de ahorros
+     * en el core sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}). El de ventanilla es
+     * {@link #pagarVentanilla}.
      *
      * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya registrado
      * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
@@ -111,11 +116,8 @@ class CarteraServicio {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
-        if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
-        monto = monto.setScale(2, RoundingMode.HALF_UP)
-        if (canal != 'MOVIL') {
-            return operaciones.enTransaccion { registrarPago(idCredito, monto, canal, "VEN-${System.currentTimeMillis().toString().takeRight(9)}") }
-        }
+        monto = montoPositivo(monto)
+        if (canal != 'MOVIL') throw ErrorNegocio.regla('El pago en ventanilla se registra con su comprobante.')
 
         String referencia = referenciaApp(idCredito, monto, clave)
         Map previo = pagoRegistrado(idCredito, referencia, monto)
@@ -124,6 +126,70 @@ class CarteraServicio {
         String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
         Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
+    }
+
+    /**
+     * Pago recibido en ventanilla. Lleva el número del comprobante entregado al socio, que no se repite, y una clave por pago:
+     * reenviarla devuelve el pago ya registrado.
+     */
+    Map pagarVentanilla(Long idCredito, BigDecimal monto, String comprobante, String clave) {
+        BigDecimal valor = montoPositivo(monto)
+        String recibo = comprobanteValido(comprobante)
+        if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('Falta la clave del pago (clave). Actualiza la página e intenta de nuevo.')
+        repo.credito(idCredito)
+        separacion.exigirSinInteresEnCredito(idCredito)
+        operaciones.enTransaccion { registrarConComprobante(idCredito, valor, recibo, clave) }
+    }
+
+    /**
+     * Registra un pago del personal, en la transacción de quien llama. El crédito queda bloqueado, así que dos envíos de la
+     * misma clave no corren a la vez.
+     * @param idRecaudo el recaudo que se confirma, dueño del comprobante; null si el pago es de ventanilla
+     */
+    Map registrarConComprobante(Long idCredito, BigDecimal monto, String comprobante, String clave, Long idRecaudo = null) {
+        repo.bloquear(idCredito)
+        Map previo = bd.uno('SELECT id_pago, id_credito, monto, referencia, comprobante FROM tb_pago WHERE clave_idempotencia = :clave', [clave: clave])
+        if (previo) {
+            boolean mismo = (previo.idCredito as Long) == idCredito && (previo.monto as BigDecimal).compareTo(monto) == 0 && previo.comprobante == comprobante
+            if (!mismo) throw ErrorNegocio.conflicto('Esa clave ya se usó en otro pago. Actualiza la página antes de registrar uno nuevo.')
+            return [idPago: previo.idPago, referencia: previo.referencia, monto: monto, comprobante: comprobante, credito: repo.credito(idCredito)]
+        }
+        exigirComprobanteLibre(comprobante, idRecaudo)
+        byte[] huella = MessageDigest.getInstance('SHA-256').digest(clave.getBytes('UTF-8'))
+        Map pago = registrarPago(idCredito, monto, 'VENTANILLA', "VEN-${huella.encodeHex().toString().take(16).toUpperCase()}")
+        try {
+            bd.ejecutar('UPDATE tb_pago SET comprobante = :comprobante, clave_idempotencia = :clave WHERE id_pago = :id',
+                    [comprobante: comprobante, clave: clave, id: pago.idPago])
+        } catch (DuplicateKeyException ignored) {      // el mismo número entró a la vez en otro crédito: se deshace este pago
+            throw comprobanteRepetido()
+        }
+        pago + [comprobante: comprobante]
+    }
+
+    /** Un comprobante respalda un solo pago, sea de ventanilla o de un recaudo que no se rechazó. */
+    void exigirComprobanteLibre(String comprobante, Long idRecaudo = null) {
+        Map usado = bd.uno('''SELECT 1 AS ok FROM tb_pago WHERE comprobante = :comprobante
+                              UNION ALL
+                              SELECT 1 FROM cob_recaudo WHERE comprobante = :comprobante AND estado <> 'RECHAZADO' AND id_recaudo <> :propio''',
+                [comprobante: comprobante, propio: idRecaudo ?: 0L])
+        if (usado) throw comprobanteRepetido()
+    }
+
+    static ErrorNegocio comprobanteRepetido() {
+        new ErrorNegocio(HttpStatus.CONFLICT, 'COMPROBANTE_REPETIDO', 'Ese comprobante ya respalda otro pago.')
+    }
+
+    static BigDecimal montoPositivo(BigDecimal monto) {
+        if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
+        monto.setScale(2, RoundingMode.HALF_UP)
+    }
+
+    /** Sin distinguir mayúsculas: «a-1» y «A-1» son el mismo recibo. */
+    static String comprobanteValido(String comprobante) {
+        String recibo = comprobante?.trim()?.toUpperCase(Locale.ROOT)
+        if (!recibo) throw ErrorNegocio.regla('Indica el número del comprobante (comprobante).')
+        if (!(recibo ==~ '[A-Z0-9][A-Z0-9./-]{2,39}')) throw ErrorNegocio.regla('El comprobante debe tener entre 3 y 40 letras, números, puntos, guiones o barras.')
+        recibo
     }
 
     /** Débito pedido al core que falta registrar, para que la app muestre y repita ese monto; null si no hay. */
@@ -240,6 +306,7 @@ class CarteraServicio {
         if (!idCredito) throw ErrorNegocio.regla('Indica el crédito (idCredito).')
         Map cr = repo.credito(idCredito)
         if (!cr) throw ErrorNegocio.noEncontrado('El crédito')
+        separacion.exigirSinInteresEnCredito(idCredito)
         if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado.')
         Long gestor = Montos.identificador(a.idGestor, 'gestor') ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
         if (!gestor || !bd.uno("SELECT 1 AS ok FROM tb_usuario WHERE id_usuario = :u AND rol = 'COBRANZA' AND activo = 'S'", [u: gestor])) {
@@ -264,12 +331,13 @@ class CarteraServicio {
     @Transactional
     Map ejecutarCobranza(Long idGestion, Map g) {
         Map gestion = repo.gestion(idGestion)
-        if (!gestion) throw ErrorNegocio.noEncontrado('La gestión de cobranza')
-        if (gestion.estado != 'ASIGNADA') throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
-        if (UsuarioActual.rol() == 'COBRANZA' && (gestion.idUsuario as Long) != UsuarioActual.idUsuario()) {
-            throw ErrorNegocio.prohibido('Este caso está asignado a otro gestor.')
+        // Un caso de otro gestor responde igual que uno que no existe
+        if (!gestion || (Alcance.porGestion() && (gestion.idUsuario as Long) != UsuarioActual.idUsuario())) {
+            throw ErrorNegocio.noEncontrado('La gestión de cobranza')
         }
+        if (gestion.estado != 'ASIGNADA') throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
         Long idCredito = gestion.idCredito as Long
+        separacion.exigirSinInteresEnCredito(idCredito)
         if (!(g.accion in ['LLAMADA', 'MENSAJE', 'VISITA', 'NOTIFICACION', 'ACUERDO_PAGO', 'DEMANDA'])) throw ErrorNegocio.regla('Acción de cobranza no válida.')
         if (!(g.resultado in ['CONTACTADO', 'NO_CONTACTADO', 'PROMESA_PAGO', 'PAGO_REALIZADO', 'RENUENTE'])) throw ErrorNegocio.regla('Resultado no válido.')
         boolean exigeFecha = g.resultado == 'PROMESA_PAGO' || g.accion == 'ACUERDO_PAGO'
@@ -317,15 +385,9 @@ class CarteraServicio {
     @Transactional
     void atenderAlerta(Long idAlerta) {
         Map alerta = bd.uno('SELECT id_alerta, id_credito, atendida FROM tb_alerta_cartera WHERE id_alerta = :id', [id: idAlerta])
-        if (!alerta) throw ErrorNegocio.noEncontrado('La alerta')
+        if (!alerta || (Alcance.porGestion() && !repo.asignado(alerta.idCredito as Long))) throw ErrorNegocio.noEncontrado('La alerta')
         if (alerta.atendida in ['S', true]) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
-        if (UsuarioActual.rol() == 'COBRANZA') {
-            Map asignada = bd.uno('''SELECT 1 AS ok FROM tb_gestion_cobranza
-                                      WHERE id_credito = :c AND id_usuario = :u
-                                      FETCH FIRST 1 ROWS ONLY''',
-                    [c: alerta.idCredito, u: UsuarioActual.idUsuario()])
-            if (!asignada) throw ErrorNegocio.prohibido('Solo puedes atender alertas de créditos asignados a tu gestión.')
-        }
+        separacion.exigirSinInteresEnCredito(alerta.idCredito as Long)
         int n = bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S', atendida_por = :u, fecha_atencion = LOCALTIMESTAMP WHERE id_alerta = :id AND atendida = 'N'",
                 [id: idAlerta, u: UsuarioActual.idUsuario()])
         if (n == 0) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
@@ -334,7 +396,8 @@ class CarteraServicio {
 
     /** CU-6.2: listado de visitas en mora mayor a 90 días acotado al gestor cuando el rol es COBRANZA. */
     List<Map> visitasCobranza() {
-        Long idGestor = UsuarioActual.rol() == 'COBRANZA' ? UsuarioActual.idUsuario() : null
+        // Una sesión de cobranza sin cuenta enlazada no tiene casos: -1 no es ninguna
+        Long idGestor = Alcance.porGestion() ? (UsuarioActual.idUsuario() ?: -1L) : null
         List<Map> filas = repo.moraCuatroMeses(idGestor).collect { Map f ->
             Map copia = new LinkedHashMap(f)
             if (copia.cedula) copia.cedula = Cedula.enmascarar(copia.cedula as String)
