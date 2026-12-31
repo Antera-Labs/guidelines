@@ -26,13 +26,16 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.mock.env.MockEnvironment
 import org.springframework.transaction.annotation.Transactional
 
+import java.sql.SQLException
 import java.time.LocalDateTime
 import java.util.concurrent.Callable
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -52,6 +55,7 @@ class DesembolsoUnicoTest {
         List<Map> creditos = []
         List<String> auditoria = []
         BigDecimal neto = 2000.00G
+        BigDecimal tasa = 0.005G
 
         BdFalsa() { super(null) }
 
@@ -80,9 +84,11 @@ class DesembolsoUnicoTest {
 
         @Override
         Map<Integer, Object> llamarNombrado(String procedimiento, Map<String, Object> entrada, Map<String, Integer> salidas = [:]) {
-            if (procedimiento == 'pkg_credito.calcular_neto') return [(0): neto]
+            if (procedimiento == 'pkg_credito.calcular_neto') return [(0): neto, (1): tasa]
             assert procedimiento == 'pkg_credito.desembolsar'
-            assert entrada.p_neto_operacion == neto: 'El neto calculado no coincide con el monto acreditado por el core.'
+            if (entrada.p_neto_operacion != neto) {
+                throw new DataIntegrityViolationException('desembolso', new SQLException('ORA-20010: El neto no coincide.', '72000', 20010))
+            }
             creditos << [id: creditos.size() + 1L, monto: neto, cuenta: entrada.p_cuenta]
             estado = 'DESEMBOLSADA'
             [(0): creditos.size() as Long]
@@ -232,8 +238,10 @@ class DesembolsoUnicoTest {
                 [bd.estado, bd.operaciones.unica().estado, bd.operaciones.unica().ultimoError, bd.creditos])
         modo = 'NORMAL'
         bd.neto = 1990.00G                      // otro día: el neto se vuelve a calcular porque no se movió dinero
+        bd.tasa = 0.01G
         assertEquals(1990.00G, servicio.desembolsar(ID).montoAcreditado)
-        assertEquals([['ACR-SOL-191'] * 2, 1990.00G, 2], [claves, saldo, bd.operaciones.unica().intentos])
+        assertEquals([['ACR-SOL-191'] * 2, 1990.00G, 2, 0.01G],
+                [claves, saldo, bd.operaciones.unica().intentos, bd.operaciones.unica().tasaDesgravamen], 'la tasa es la del neto pedido')
         assertEquals(['OPERACION_CORE_PEDIDA', 'OPERACION_CORE_RECHAZADA', 'OPERACION_CORE_PEDIDA', 'OPERACION_CORE_CONFIRMADA'],
                 bd.auditoria.findAll { it.startsWith('OPERACION_CORE') }, 'el rechazo queda en la auditoría aunque se reabra')
     }
@@ -257,10 +265,11 @@ class DesembolsoUnicoTest {
         assertTrue(llego.await(5, TimeUnit.SECONDS))
         bd.neto = 1.00G                         // el registro no cuadra con lo acreditado: PKG_CREDITO lo rechaza
         retener.countDown()
-        assertThrows(Exception) { primero.get(5, TimeUnit.SECONDS) }
-        assertEquals([[], 'ACREDITANDO', 'CB-1'], [bd.creditos, bd.estado, bd.operaciones.unica().comprobante])
+        def e = assertThrows(ExecutionException) { primero.get(5, TimeUnit.SECONDS) }.cause as ErrorNegocio
+        assertEquals([409, 'PENDIENTE_REGISTRO'], [e.estado.value(), e.codigo], 'el dinero ya se movió: no es un rechazo')
+        assertEquals([[], 'ACREDITANDO', 'POR_CONFIRMAR', 'CB-1'],
+                [bd.creditos, bd.estado, bd.operaciones.unica().estado, bd.operaciones.unica().comprobante])
         bd.neto = original
-        bd.operaciones.filas = bd.operaciones.filas.collect { it + [actualizada: LocalDateTime.now().minusHours(1)] }
         assertEquals('CB-1', servicio.desembolsar(ID).comprobante)
         assertEquals([1, 2000.00G, 1], [claves.size(), saldo, bd.creditos.size()])
     }
@@ -289,6 +298,24 @@ class DesembolsoUnicoTest {
         bd.operaciones.filas = [fila(LocalDateTime.now().minusMinutes(5))]
         assertEquals('CB-1', servicio.desembolsar(ID).comprobante)
         assertEquals(['ACR-SOL-191'], claves)
+    }
+
+    @Test
+    void sinLaOperacionRegistradaNoSePideOtraAcreditacion() {
+        bd.estado = 'ACREDITANDO'
+        assertEquals(409, assertThrows(ErrorNegocio) { servicio.desembolsar(ID) }.estado.value())
+        assertEquals([[], 'ACREDITANDO'], [claves, bd.estado])
+    }
+
+    /** El dinero ya se movió: un comprobante que no cabe en la operación no se rechaza y queda entero en la auditoría. */
+    @Test
+    void unComprobanteLargoQuedaEnteroEnLaAuditoria() {
+        String largo = 'CB-' + '7' * 80
+        def c = new OperacionesCoreFalsas.BdConAuditoria(bd)
+        def op = OperacionesCoreFalsas.servicio(c, tm)
+        Map intento = op.enTransaccion { op.abrir('ACR-SOL-9', 'ACREDITACION', [id_solicitud: 9L], CUENTA, 1.00G, LocalDateTime.now()) }
+        assertEquals(largo.take(60), op.pedir(intento, { [comprobante: largo] }))
+        assertTrue(c.detalles.any { it.contains(largo) }, c.detalles.toString())
     }
 
     @Test

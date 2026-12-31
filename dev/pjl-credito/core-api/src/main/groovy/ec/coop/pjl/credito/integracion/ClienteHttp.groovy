@@ -306,8 +306,15 @@ abstract class ClienteHttp {
             return r
         } catch (HttpClientErrorException e) {
             anotada = true
+            boolean es422 = e.statusCode.value() == 422
+            String rechazo = es422 ? motivoRechazo(e) : null
+            if (es422 && !rechazo) {
+                // 422 ilegible: lo respondió un intermediario, no el sistema
+                fallo(ruta, vars, 'HTTP 422 ilegible')
+                medir(inicio, 'respuesta_invalida')
+                throw new ErrorIntegracion(sistema, 'HTTP 422 ilegible', e)
+            }
             interruptor.exito()                          // 4xx: el sistema está disponible
-            String rechazo = e.statusCode.value() == 422 ? motivoRechazo(e) : null
             medir(inicio, rechazo ? 'rechazo_negocio' : 'error_4xx')
             if (rechazo) {
                 throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), rechazo)
@@ -331,11 +338,12 @@ abstract class ClienteHttp {
         }
     }
 
-    /** Motivo del rechazo de negocio (422); null si el cuerpo no es el JSON esperado: entonces no lo respondió el sistema. */
+    /** Motivo del rechazo de negocio (422), apto para el cliente; null si el cuerpo no es el JSON esperado. */
     private static String motivoRechazo(HttpClientErrorException e) {
         try {
             Map cuerpo = e.getResponseBodyAs(Map)
-            cuerpo == null ? null : (cuerpo.detail ?: e.message) as String
+            if (cuerpo == null) return null
+            AuditoriaIntegracion.enmascarar(cuerpo.detail?.toString()?.trim()) ?: 'El sistema no aceptó la operación.'
         } catch (RestClientException ignored) {
             null
         }

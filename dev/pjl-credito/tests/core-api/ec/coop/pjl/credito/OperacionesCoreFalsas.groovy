@@ -13,6 +13,26 @@ import java.time.LocalDateTime
 /** INT_OPERACION_CORE en memoria: aplica las mismas condiciones que las sentencias de OperacionCoreServicio. */
 class OperacionesCoreFalsas {
 
+    /** Delega en otra base y guarda el detalle de lo auditado. */
+    static class BdConAuditoria extends Bd {
+        final Bd bd
+        final List<String> detalles = []
+
+        BdConAuditoria(Bd bd) { super(null); this.bd = bd }
+
+        @Override
+        List<Map<String, Object>> lista(String sql, Map p = [:]) { bd.lista(sql, p) }
+
+        @Override
+        int ejecutar(String sql, Map p = [:]) { bd.ejecutar(sql, p) }
+
+        @Override
+        Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
+            if (tabla == 'tb_auditoria') detalles << (fila.detalle as String)
+            bd.insertar(tabla, fila, columnaId)
+        }
+    }
+
     static final List<String> ABIERTAS = ['ABIERTA', 'POR_CONFIRMAR']
     List<Map> filas = []
 
@@ -35,7 +55,7 @@ class OperacionesCoreFalsas {
         assert (f.monto as BigDecimal) > 0.0G: 'ck_int_operacion_monto'
         filas << [idOperacion: filas.size() + 1L, claveIdempotencia: f.clave_idempotencia, tipo: f.tipo, idSolicitud: f.id_solicitud,
                   idCredito: f.id_credito, cuenta: f.cuenta, monto: f.monto, intentos: f.intentos, estado: 'ABIERTA', comprobante: null,
-                  ultimoError: null, creada: f.creada, actualizada: LocalDateTime.now()]
+                  ultimoError: null, tasaDesgravamen: f.tasa_desgravamen, creada: f.creada, actualizada: LocalDateTime.now()]
     }
 
     synchronized int ejecutar(String sql, Map p) {
@@ -44,7 +64,7 @@ class OperacionesCoreFalsas {
         Map cambio
         if (sql.contains('cuenta = :cuenta')) {
             if (f.estado != 'RECHAZADA' || f.intentos != p.anterior) return 0
-            cambio = [estado: 'ABIERTA', intentos: p.n, cuenta: p.cuenta, monto: p.monto, comprobante: null, ultimoError: null, creada: p.ahora]
+            cambio = [estado: 'ABIERTA', intentos: p.n, cuenta: p.cuenta, monto: p.monto, comprobante: null, ultimoError: null, tasaDesgravamen: p.tasa, creada: p.ahora]
         } else if (sql.contains('estado = :leido')) {
             if (f.estado != p.leido || f.intentos != p.anterior) return 0
             cambio = [estado: 'ABIERTA', intentos: p.n]

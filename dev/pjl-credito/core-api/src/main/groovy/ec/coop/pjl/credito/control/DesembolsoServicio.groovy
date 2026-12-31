@@ -72,14 +72,15 @@ class DesembolsoServicio {
                 evaluaciones.parametros.faltantesOficiales(s.idProducto as Long, false, true).contains(ParametroServicio.DESGRAVAMEN)) {
             throw ErrorNegocio.regla('Desembolso bloqueado: no hay una tasa de desgravamen OFICIAL vigente para el producto (parámetro institucional pendiente).')
         }
-        LocalDateTime ahora = bd.valor('SELECT LOCALTIMESTAMP AS ahora FROM dual') as LocalDateTime
+        LocalDateTime ahora = operaciones.ahora()
         def r = bd.llamarNombrado('pkg_credito.calcular_neto',
                 [p_id_solicitud: id, p_fecha: ahora.toLocalDate(), p_admite_sintetico: evaluaciones.entorno.admiteSintetico()] as Map<String, Object>,
-                [o_neto: Bd.NUMERO])
+                [o_neto: Bd.NUMERO, o_tasa_desgravamen: Bd.NUMERO])
         BigDecimal neto = r[0] as BigDecimal
         // 0 es válido: novación que solo cancela la operación de origen; no hay nada que pedirle al core
         if (neto == 0.0G) return [registrado: registrar(id, cuenta, 0.0G, ahora.toLocalDate(), null)]
-        Map intento = operaciones.abrir(clave, OperacionCoreServicio.ACREDITACION, [id_solicitud: id], cuenta, neto, ahora)
+        // La tasa queda con la operación: si cambia antes de registrar, el neto acreditado sigue siendo el correcto
+        Map intento = operaciones.abrir(clave, OperacionCoreServicio.ACREDITACION, [id_solicitud: id, tasa_desgravamen: r[1]], cuenta, neto, ahora)
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'ACREDITANDO' WHERE id_solicitud = :id", [id: id])
         intento
     }
@@ -99,8 +100,8 @@ class DesembolsoServicio {
                 r
             }
         } catch (Exception e) {
-            operaciones.porConfirmar(intento, "Acreditada en el core; falta registrar el crédito: ${e.message}")
-            throw e
+            throw operaciones.pendienteDeRegistro(intento,
+                    'El core ya acreditó el dinero, pero falta registrar el crédito. Reintenta el desembolso: no se acredita otra vez.', e)
         }
     }
 

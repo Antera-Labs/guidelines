@@ -11,14 +11,19 @@ DECLARE
 BEGIN
   SELECT COUNT(*) INTO n FROM user_tab_columns
    WHERE (table_name = 'TB_USUARIO' AND column_name = 'VERSION_SESION' AND nullable = 'N')
-      OR (table_name = 'TB_DOCUMENTO' AND column_name IN ('REVISADO_POR','FECHA_REVISION','OBSERVACION_REVISION'));
-  exige(4, 'Columnas nuevas');
+      OR (table_name = 'TB_DOCUMENTO' AND column_name IN ('REVISADO_POR','FECHA_REVISION','OBSERVACION_REVISION'))
+      OR (table_name = 'INT_OPERACION_CORE' AND column_name = 'TASA_DESGRAVAMEN');
+  exige(5, 'Columnas nuevas');
   SELECT COUNT(*) INTO n FROM user_constraints
-   WHERE constraint_name IN ('CK_DOC_REVISION','UK_INT_OPERACION_CLAVE','CK_INT_OPERACION_ESTADO','CK_INT_OPERACION_REF')
+   WHERE constraint_name IN ('CK_DOC_REVISION','PK_INT_OPERACION','UK_INT_OPERACION_CLAVE','FK_INT_OPERACION_SOL','FK_INT_OPERACION_CRED',
+                             'CK_INT_OPERACION_TIPO','CK_INT_OPERACION_MONTO','CK_INT_OPERACION_ESTADO','CK_INT_OPERACION_INTENTOS')
      AND status = 'ENABLED' AND validated = 'VALIDATED';
-  exige(4, 'Restricciones nuevas');
+  exige(9, 'Restricciones nuevas');
   SELECT COUNT(*) INTO n FROM user_constraints
-   WHERE constraint_name = 'CK_SOL_ESTADO' AND status = 'ENABLED' AND search_condition_vc LIKE '%ACREDITANDO%';
+   WHERE constraint_name = 'CK_INT_OPERACION_REF' AND status = 'ENABLED' AND validated = 'VALIDATED' AND search_condition_vc LIKE '%ACREDITACION%';
+  exige(1, 'Referencia según el tipo de operación');
+  SELECT COUNT(*) INTO n FROM user_constraints
+   WHERE constraint_name = 'CK_SOL_ESTADO' AND status = 'ENABLED' AND validated = 'VALIDATED' AND search_condition_vc LIKE '%ACREDITANDO%';
   exige(1, 'Estado ACREDITANDO');
   SELECT COUNT(*) INTO n FROM user_indexes WHERE index_name IN ('IX_INT_OPERACION_ESTADO','IX_INT_OPERACION_SOL','IX_INT_OPERACION_CRED');
   exige(3, 'Índices de INT_OPERACION_CORE');

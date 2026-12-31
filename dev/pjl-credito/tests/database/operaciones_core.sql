@@ -9,6 +9,8 @@ DECLARE
   v_sol     NUMBER;
   v_sol2    NUMBER;
   v_neto    NUMBER;
+  v_tasa    NUMBER;
+  v_monto   NUMBER;
   v_ayer    NUMBER;
   v_credito NUMBER;
   v_pago    NUMBER;
@@ -26,14 +28,14 @@ DECLARE
   -- Código del error que levanta un bloque; 0 si no falla
   FUNCTION codigo (p_bloque VARCHAR2) RETURN NUMBER IS
   BEGIN
-    EXECUTE IMMEDIATE 'DECLARE x NUMBER; BEGIN ' || p_bloque || ' END;';
+    EXECUTE IMMEDIATE 'DECLARE x NUMBER; t NUMBER; BEGIN ' || p_bloque || ' END;';
     RETURN 0;
   EXCEPTION WHEN OTHERS THEN RETURN SQLCODE;
   END;
 
   FUNCTION neto (p_sol NUMBER, p_fecha DATE) RETURN VARCHAR2 IS
   BEGIN
-    RETURN 'pkg_credito.calcular_neto(' || p_sol || ', DATE ''' || TO_CHAR(p_fecha, 'YYYY-MM-DD') || ''', ''S'', x);';
+    RETURN 'pkg_credito.calcular_neto(' || p_sol || ', DATE ''' || TO_CHAR(p_fecha, 'YYYY-MM-DD') || ''', ''S'', x, t);';
   END;
 
   PROCEDURE novacion (p_sol NUMBER, p_origen NUMBER) IS
@@ -68,14 +70,22 @@ BEGIN
   exige(codigo(neto(v_sol, v_hoy)) = -20021, 'con un pago por confirmar en el origen no se inicia la novación');
   UPDATE int_operacion_core SET estado = 'RECHAZADA' WHERE clave_idempotencia = 'DEB-APP-PRUEBA';
 
-  pkg_credito.calcular_neto(v_sol, v_hoy - 1, 'S', v_ayer);
-  pkg_credito.calcular_neto(v_sol, v_hoy, 'S', v_neto);
+  pkg_credito.calcular_neto(v_sol, v_hoy - 1, 'S', v_ayer, v_tasa);
+  pkg_credito.calcular_neto(v_sol, v_hoy, 'S', v_neto, v_tasa);
   exige(v_ayer > v_neto, 'el neto depende del día en que se calcula');
   SELECT estado INTO v_estado FROM tb_solicitud_credito WHERE id_solicitud = v_sol;
   exige(v_estado = 'APROBADA', 'calcular el neto no cambia la solicitud');
 
   -- El dinero se pidió ayer
   UPDATE tb_solicitud_credito SET estado = 'ACREDITANDO' WHERE id_solicitud = v_sol;
+  exige(codigo('pkg_credito.desembolsar(' || v_sol || ', ''123456789'', ''prueba'', x, NULL, ''S'', ' || numero(v_ayer) || ');') = -20021,
+        'sin la acreditación pedida al core no se registra');
+  -- Se pidió con una tasa que ya no es la vigente
+  v_tasa := NVL(v_tasa, 0) + 0.0125;
+  SELECT v_ayer + ROUND(monto_aprobado * (v_tasa - 0.0125), 2) - ROUND(monto_aprobado * v_tasa, 2) INTO v_ayer
+    FROM tb_condicion_credito WHERE id_solicitud = v_sol;
+  INSERT INTO int_operacion_core (clave_idempotencia, tipo, id_solicitud, cuenta, monto, tasa_desgravamen, actor)
+  VALUES ('ACR-SOL-PRUEBA', 'ACREDITACION', v_sol, '123456789', v_ayer, v_tasa, 'prueba');
   exige(codigo(neto(v_sol2, v_hoy)) = -20021, 'otra solicitud no puede cancelar el mismo origen a la vez');
   exige(codigo('pkg_credito.registrar_pago(' || v_origen || ', 1, ''VENTANILLA'', ''X'', ''prueba'', x);') = -20021,
         'el origen no admite pagos mientras se acredita');
@@ -88,6 +98,9 @@ BEGIN
   exige(v_estado = 'DESEMBOLSADA' AND v_credito IS NOT NULL, 'al día siguiente se registra con el neto que se acreditó');
   SELECT monto_esperado INTO n FROM tb_condicion_credito WHERE id_solicitud = v_sol;
   exige(n = v_ayer, 'queda registrado el monto acreditado');
+  SELECT k.valor_desgravamen, c.monto_aprobado INTO n, v_monto FROM tb_credito k JOIN tb_condicion_credito c ON c.id_solicitud = k.id_solicitud
+   WHERE k.id_credito = v_credito;
+  exige(n = ROUND(v_monto * v_tasa, 2), 'el desgravamen usa la tasa con que se pidió la acreditación, aunque haya cambiado');
   exige(codigo(neto(v_sol2, v_hoy)) = -20021, 'un origen ya cancelado no se vuelve a novar');
 
   -- Lo debitado en el core queda reservado: otro pago no puede impedir que se registre

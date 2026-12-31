@@ -39,10 +39,11 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
     p_id_solicitud     IN  NUMBER,
     p_fecha            IN  DATE,
     p_admite_sintetico IN  VARCHAR2,
-    o_neto             OUT NUMBER);
+    o_neto             OUT NUMBER,
+    o_tasa_desgravamen OUT NUMBER);
 
   -- Registra el crédito. Si el dinero ya se pidió al core (ACREDITANDO), p_neto_operacion es lo acreditado y p_fecha_neto el
-  -- día en que se calculó: el neto debe ser el mismo o no se registra nada.
+  -- día en que se calculó: el neto debe ser el mismo o no se registra nada. El desgravamen usa la tasa guardada con la operación.
   PROCEDURE desembolsar (
     p_id_solicitud  IN  NUMBER,
     p_cuenta        IN  VARCHAR2,
@@ -187,6 +188,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_saldo_origen  NUMBER := 0;
     v_estado_origen tb_credito.estado%TYPE;
     v_n             NUMBER;
+    v_tasa_pedida   NUMBER;
   BEGIN
     BEGIN
       SELECT * INTO o_cond FROM tb_condicion_credito WHERE id_solicitud = p_sol.id_solicitud;
@@ -213,6 +215,19 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF o_tasa_desg IS NULL THEN
       SELECT tasa_desgravamen INTO o_tasa_desg FROM tb_producto_credito WHERE id_producto = p_sol.id_producto;
       o_origen_desg := 'tasa del producto';
+    END IF;
+    -- Dinero ya pedido al core: vale la tasa con que se calculó (NULL = sin parametrizar), aunque el parámetro haya cambiado
+    IF p_sol.estado = 'ACREDITANDO' THEN
+      BEGIN
+        SELECT tasa_desgravamen INTO v_tasa_pedida FROM int_operacion_core
+         WHERE id_solicitud = p_sol.id_solicitud AND tipo = 'ACREDITACION' AND estado IN ('ABIERTA','POR_CONFIRMAR');
+      EXCEPTION WHEN NO_DATA_FOUND THEN
+        RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no tiene una acreditación pedida al core.');
+      END;
+      IF NVL(v_tasa_pedida, -1) <> NVL(o_tasa_desg, -1) THEN
+        o_tasa_desg := v_tasa_pedida;
+        o_origen_desg := 'tasa de la acreditación';
+      END IF;
     END IF;
     IF o_tasa_desg IS NOT NULL THEN
       o_desgravamen := ROUND(o_cond.monto_aprobado * o_tasa_desg, 2);
@@ -260,11 +275,11 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     p_id_solicitud     IN  NUMBER,
     p_fecha            IN  DATE,
     p_admite_sintetico IN  VARCHAR2,
-    o_neto             OUT NUMBER)
+    o_neto             OUT NUMBER,
+    o_tasa_desgravamen OUT NUMBER)
   IS
     v_sol    tb_solicitud_credito%ROWTYPE;
     v_cond   tb_condicion_credito%ROWTYPE;
-    v_tasa   NUMBER;
     v_origen VARCHAR2(60);
     v_desg   NUMBER;
   BEGIN
@@ -272,7 +287,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF v_sol.estado <> 'APROBADA' THEN
       RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
     END IF;
-    neto_a_acreditar(v_sol, TRUNC(p_fecha), p_admite_sintetico, v_cond, v_tasa, v_origen, v_desg, o_neto);
+    neto_a_acreditar(v_sol, TRUNC(p_fecha), p_admite_sintetico, v_cond, o_tasa_desgravamen, v_origen, v_desg, o_neto);
   END calcular_neto;
 
   -- -------------------------------------------------------------------
@@ -354,7 +369,8 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF v_tasa_desg IS NOT NULL THEN
       avanzar_etapa(p_id_solicitud, '5.3', 'Débito de desgravamen',
                     'Débito automático de $' || TO_CHAR(v_desgravamen, 'FM999G990D00', 'NLS_NUMERIC_CHARACTERS=''.,''') ||
-                    CASE WHEN v_origen_desg LIKE 'SINTETICO%' THEN ' (tasa sintética de UAT, no institucional).' ELSE '.' END,
+                    CASE WHEN v_origen_desg LIKE 'SINTETICO%' THEN ' (tasa sintética de UAT, no institucional).'
+                         WHEN v_origen_desg = 'tasa de la acreditación' THEN ' (tasa vigente al pedir la acreditación).' ELSE '.' END,
                     p_actor, 'S', v_momento);
     ELSE
       avanzar_etapa(p_id_solicitud, '5.3', 'Desgravamen sin parametrizar',

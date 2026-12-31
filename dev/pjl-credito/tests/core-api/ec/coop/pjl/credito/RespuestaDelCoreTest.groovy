@@ -98,6 +98,17 @@ class RespuestaDelCoreTest {
         assertEquals('Cuenta inactiva.', assertThrows(ErrorNegocio) { core().acreditar(CUENTA, 1.00G, 'SOL-7') }.message)
     }
 
+    /** El motivo llega al cliente: sin números de cuenta ni cédula, y sin el texto técnico de la excepción. */
+    @Test
+    void elMotivoDelRechazoNoExponeDatosNiTextoTecnico() {
+        respuesta = { HttpExchange ex -> responder(ex, 422, '{"detail":"La cuenta 4072944452 está inactiva."}') }
+        assertEquals('La cuenta 40******52 está inactiva.', assertThrows(ErrorNegocio) { core().debitar(CUENTA, 1.00G, 'SOL-7') }.message)
+        ['{"codigo":"X-4072944452"}', '{"detail":" "}'].each { String cuerpo ->
+            respuesta = { HttpExchange ex -> responder(ex, 422, cuerpo) }
+            assertEquals('El sistema no aceptó la operación.', assertThrows(ErrorNegocio) { core().debitar(CUENTA, 1.00G, 'SOL-7') }.message)
+        }
+    }
+
     /** La llamada de prueba puede recibir cualquier cosa: si falla, se vuelve a probar pasada la espera, sin reiniciar. */
     @Test
     void elInterruptorSeRecuperaAunqueLaPruebaRecibaUnaRespuestaInesperada() {
@@ -114,6 +125,7 @@ class RespuestaDelCoreTest {
             Thread.sleep(250)
             respuesta = prueba
             assertThrows(ErrorIntegracion, { core.socio('1104680132') }, nombre)
+            assertEquals(Interruptor.Estado.ABIERTO, core.interruptor.estado, "${nombre}: la prueba fallida lo mantiene abierto")
             Thread.sleep(250)
             respuesta = { HttpExchange ex -> responder(ex, 200, '{"cedula":"1104680132","estado":"ACTIVO","antiguedadMeses":3,"cuentas":[],"historial":{"creditosAnteriores":0,"creditosCancelados":0,"maxDiasMoraHistorico":0}}') }
             assertEquals('ACTIVO', core.socio('1104680132').estado, nombre)

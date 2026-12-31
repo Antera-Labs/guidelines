@@ -92,6 +92,10 @@ export interface Desembolso {
 export interface Pago {
   monto?: number;
 }
+export interface PagoMovil {
+  monto?: number;
+  soloConfirmar?: boolean;
+}
 export interface AceptacionOferta {
   version: number;
 }
@@ -183,7 +187,7 @@ export const OPERACIONES = {
   "POST /movil/solicitudes/{id}/documentos": "CU-1.3 Documentos desde la app",
   "POST /movil/solicitudes/{id}/envio": "Envía la solicitud: SD-02; SD-03 y CU-4.1 siguen en segundo plano y el dictamen se lee en el detalle",
   "POST /movil/solicitudes/{id}/aceptacion": "El socio acepta la oferta",
-  "GET /movil/creditos/{id}": "Crédito del socio",
+  "GET /movil/creditos/{id}": "Crédito del socio; pagoPorConfirmar trae el monto y el estado del cobro sin confirmar, o null",
   "POST /movil/creditos/{id}/pagos": "Pago desde la app (débito en el core)",
   "GET /movil/consentimientos": "Autorizaciones LOPDP",
   "POST /movil/consentimientos": "Firma la autorización LOPDP",

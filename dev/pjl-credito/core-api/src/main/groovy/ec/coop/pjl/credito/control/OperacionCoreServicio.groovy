@@ -10,6 +10,7 @@ import groovy.util.logging.Slf4j
 import io.micrometer.core.instrument.Gauge
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -63,6 +64,9 @@ class OperacionCoreServicio {
 
     public <T> T enTransaccion(Closure<T> tarea) { (T) tx.execute { tarea.call() } }
 
+    /** Hora de Oracle: con ella se comparan «creada» y «actualizada». */
+    LocalDateTime ahora() { bd.valor('SELECT LOCALTIMESTAMP AS ahora FROM dual') as LocalDateTime }
+
     // ================================================================ paso 1: dentro de la transacción de quien llama
     Map porClave(String clave) { leer('clave_idempotencia = :v', clave) }
 
@@ -84,9 +88,9 @@ class OperacionCoreServicio {
         int intento = previa ? (previa.intentos as int) + 1 : 1
         if (previa) {
             int n = bd.ejecutar('''UPDATE int_operacion_core SET estado = 'ABIERTA', intentos = :n, cuenta = :cuenta, monto = :monto, comprobante = NULL,
-                                  ultimo_error = NULL, actor = :actor, creada = :ahora, actualizada = LOCALTIMESTAMP
+                                  tasa_desgravamen = :tasa, ultimo_error = NULL, actor = :actor, creada = :ahora, actualizada = LOCALTIMESTAMP
                             WHERE clave_idempotencia = :clave AND intentos = :anterior AND estado = 'RECHAZADA' ''',
-                    [n: intento, anterior: previa.intentos, cuenta: cuenta, monto: monto, actor: UsuarioActual.usuario().take(40), ahora: ahora, clave: clave])
+                    [n: intento, anterior: previa.intentos, cuenta: cuenta, monto: monto, tasa: referencia.tasa_desgravamen, actor: UsuarioActual.usuario().take(40), ahora: ahora, clave: clave])
             if (!n) throw enCurso()
         } else {
             bd.insertar('int_operacion_core', [clave_idempotencia: clave, tipo: tipo, cuenta: cuenta, monto: monto, intentos: intento,
@@ -98,6 +102,7 @@ class OperacionCoreServicio {
 
     /** Retoma una operación sin resultado con la misma clave, cuenta y monto. Si otra petición la está llevando, 409. */
     Map retomar(Map op) {
+        if (!op) throw ErrorNegocio.conflicto('No encontramos la operación pedida al core. Comunícate con soporte: no se pedirá otra sin verificarla.')
         if (op.estado == 'ABIERTA' && !(op.vencida as int)) throw enCurso()
         if (!(op.estado in ['ABIERTA', 'POR_CONFIRMAR'])) throw ErrorNegocio.conflicto('La operación ya no está pendiente. Actualiza la página.')
         String clave = op.claveIdempotencia
@@ -113,6 +118,17 @@ class OperacionCoreServicio {
 
     private static ErrorNegocio enCurso() {
         ErrorNegocio.conflicto('Esta operación ya está en curso con el core. Espera un minuto y revisa su estado antes de repetirla.')
+    }
+
+    /**
+     * El dinero ya se movió y el paso 3 falló. Siempre 409: un 422 o un 404 le diría a quien llama que no se movió. Si otra
+     * petición se adelantó, se conserva su 409.
+     */
+    ErrorNegocio pendienteDeRegistro(Map intento, String mensaje, Exception causa) {
+        porConfirmar(intento, "El core operó; falta registrarlo: ${causa.message}")
+        if (causa instanceof ErrorNegocio && ((ErrorNegocio) causa).estado == HttpStatus.CONFLICT) return (ErrorNegocio) causa
+        log.error('El core operó, pero no se registró la operación {}', intento.clave, causa)
+        new ErrorNegocio(HttpStatus.CONFLICT, 'PENDIENTE_REGISTRO', mensaje)
     }
 
     // ================================================================ paso 2: sin transacción
@@ -139,11 +155,17 @@ class OperacionCoreServicio {
             porConfirmar(intento, e.message)
             throw e
         }
-        String comprobante = (r.comprobante as String).take(60)
+        String recibido = r.comprobante
+        String comprobante = recibido.take(60)
         // Se guarda antes de registrar: si el registro falla, el reintento lo termina sin volver al core
         sinInterrumpir(intento) {
             bd.ejecutar('''UPDATE int_operacion_core SET comprobante = :c, actualizada = LOCALTIMESTAMP
                             WHERE clave_idempotencia = :clave AND intentos = :n''', [c: comprobante, clave: intento.clave, n: intento.intento])
+            // No se rechaza: el dinero ya se movió. Va sin enmascarar porque es la referencia para buscarlo en el core
+            if (recibido.length() > 60) {
+                bd.auditar(UsuarioActual.usuario(), 'OPERACION_CORE_COMPROBANTE', 'OPERACION_CORE', (intento.clave as String).take(40),
+                        "Comprobante completo (${recibido.length()} caracteres): ${recibido}", UsuarioActual.ip())
+            }
         }
         comprobante
     }
