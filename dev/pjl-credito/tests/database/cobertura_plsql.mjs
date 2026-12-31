@@ -10,6 +10,7 @@ const project = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const migrationDir = 'database/migraciones';
 const bio = '2026-12-26_biometria_webauthn_dactilar';
 const val = '2026-12-29_validaciones_datos_y_cobranza';
+const ope = '2026-12-30_operaciones_core_y_sesion';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -24,6 +25,9 @@ const specs = [
   ['PJL_COV_VAL_MIG', val],
   ['PJL_COV_VAL_REV', val + '_rollback'],
   ['PJL_COV_VAL_VAL', val + '_validacion'],
+  ['PJL_COV_OPE_MIG', ope],
+  ['PJL_COV_OPE_REV', ope + '_rollback'],
+  ['PJL_COV_OPE_VAL', ope + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -276,6 +280,10 @@ COMMIT;`));
     console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_1'))));
     console.log(sql(profiled(byName.get('PJL_COV_VAL_MIG_2'))));
     console.log(sql(profiled(byName.get('PJL_COV_VAL_VAL'))));
+    // Migración 2026-12-30: ida, vuelta y validación sobre el esquema ya migrado.
+    for (const name of ['PJL_COV_OPE_REV', 'PJL_COV_OPE_MIG', 'PJL_COV_OPE_VAL']) {
+      console.log(sql(profiled(byName.get(name))));
+    }
     const names = units.map(u => "'" + u.name + "'").join(',');
     const raw = sql(`SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767
 SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0))

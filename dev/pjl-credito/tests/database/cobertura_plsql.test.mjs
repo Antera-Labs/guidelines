@@ -39,7 +39,7 @@ test('USER_SOURCE con SET TAB OFF conserva la sangría, y rechaza cambios de for
   assert.throws(() => verifySourceOutput(unit, salida.replace('  n := 1;', '\tn := 1;')), /No coincide/);
   assert.throws(() => verifySourceOutput(unit, salida.replace('n := 1;', 'n := 2;')), /No coincide/);
 });
-test('los nueve archivos reales son bloques únicos que se pueden mapear sin cambiar su cuerpo', () => {
+test('los doce archivos reales son bloques únicos que se pueden mapear sin cambiar su cuerpo', () => {
   const nombres = [
     '2026-12-26_biometria_webauthn_dactilar',
     '2026-12-26_biometria_webauthn_dactilar_rollback',
@@ -50,6 +50,9 @@ test('los nueve archivos reales son bloques únicos que se pueden mapear sin cam
     '2026-12-28_sin_hash_dactilar_rollback',
     '2026-12-28_sin_hash_dactilar',
     '2026-12-28_sin_hash_dactilar_validacion',
+    '2026-12-30_operaciones_core_y_sesion',
+    '2026-12-30_operaciones_core_y_sesion_rollback',
+    '2026-12-30_operaciones_core_y_sesion_validacion',
   ];
   for (const [i, nombre] of nombres.entries()) {
     const path = `../../database/migraciones/${nombre}.sql`;
