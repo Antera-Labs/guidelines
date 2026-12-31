@@ -45,7 +45,7 @@ class MotorScoring <<control>> {
   + {static} cuotaFrancesa(monto: BigDecimal, tasaAnual: BigDecimal, plazo: int): BigDecimal
   + {static} pdDesdeScoreBuro(score: int): double
   + {static} scoreDesdePd(pd: double): int
-  + garantiaPropuesta(monto, producto, depositos, ahorro, bienes, respaldada): Map
+  + garantiaPropuesta(monto, producto, depositos, ahorroVista, respaldada): Map
   + {static} margenRaroc(e: Entrada, proxy: double): Map
   + {static} raroc(e: Entrada, margenNeto: double): Map
 }

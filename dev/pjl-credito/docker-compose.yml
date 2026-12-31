@@ -83,6 +83,8 @@ services:
       # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
+      PJL_JWT_MINUTOS: ${PJL_JWT_MINUTOS:-15}
+      PJL_JWT_MAXIMO_HORAS: ${PJL_JWT_MAXIMO_HORAS:-8}
       # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
       PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
       PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}

@@ -50,4 +50,7 @@ data:
   PJL_CACHE_REDIS_HABILITADO: "false"
   # El programador corre en todas las réplicas; el candado en Oracle (FOR UPDATE SKIP LOCKED) evita duplicados.
   PJL_PROGRAMADOR_ACTIVO: "true"
+  # Vida del token de sesión y duración máxima desde el ingreso
+  PJL_JWT_MINUTOS: "15"
+  PJL_JWT_MAXIMO_HORAS: "8"
   JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError

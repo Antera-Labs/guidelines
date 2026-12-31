@@ -25,6 +25,8 @@ services:
       PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:?Falta PJL_DB_PASSWORD}
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:?Falta PJL_JWT_CLAVE_PRIVADA (RSA PKCS#8, 2048 bits o más)}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:?Falta PJL_JWT_CLAVE_PUBLICA (RSA X.509)}
+      PJL_JWT_MINUTOS: ${PJL_JWT_MINUTOS:-15}
+      PJL_JWT_MAXIMO_HORAS: ${PJL_JWT_MAXIMO_HORAS:-8}
       # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
       PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
       PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}

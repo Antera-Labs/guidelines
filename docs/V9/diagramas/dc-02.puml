@@ -43,7 +43,7 @@ class SolicitudServicio <<control>> {
   - consultarExternosEnParalelo(cedula: String): Map<String, Map>
 }
 class EvaluacionServicio <<control>> {
-  + armarEntrada(id: Long, s: Map, socio: Map): Map
+  + armarEntrada(id: Long, s: Map, socio: Map, excluirCredito: Long): Map
   + guardarVector(id: Long, e: Entrada, extra: Map)
 }
 class DatosConsolidados <<control>>
