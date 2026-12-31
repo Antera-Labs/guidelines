@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Pantalla, fallo } from '../../pruebas/soporte';
+import { TEXTO } from '../../pruebas/textos';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -41,6 +42,7 @@ const SOCIO = {
 const abrir = (mas: Record<string, unknown> = {}, ruta = '/solicitudes/nueva') =>
   Pantalla.abrir(ruta, 'ASESOR', {
     'GET /catalogos/productos': PRODUCTOS,
+    'GET /textos/AUTORIZACION': TEXTO,
     [`GET /core/socios/${CEDULA}`]: SOCIO,
     'GET /solicitudes/77': fallo(404),
     ...mas,
@@ -89,12 +91,16 @@ describe('nueva solicitud', () => {
   });
 
   it('recorre los ocho pasos, con cónyuge, y registra la solicitud', async () => {
-    const p = await abrir({ 'POST /solicitudes': fallo(422, 'Falta un dato.') });
+    const p = await abrir({
+      [`GET /core/socios/${CEDULA}`]: { core: SOCIO.core, ficha: null }, // socio nuevo: sin ficha local
+      'POST /solicitudes': fallo(422, 'Falta un dato.'),
+    });
     await llenarPaso1(p);
     expect(p.uno('.estimado strong').textContent).toBe('$108.31'); // 1200 a 12 meses al 15 %
     await p.pulsar('Siguiente');
 
-    expect(p.uno<HTMLInputElement>('[name=fn]').value).toBe('1990-01-01'); // ficha del core
+    await p.llenar('fn', '1990-01-01');
+    await p.llenar('ec', 'CASADO');
     await p.llenar('cel', '123');
     await p.pulsar('Siguiente');
     expect(error(p)).toContain('Celular de 10 dígitos');
@@ -134,6 +140,9 @@ describe('nueva solicitud', () => {
     await p.pulsar('Usar mi ubicación');
     expect(p.uno<HTMLInputElement>('[name=lat]').value).toBe('-3.993131');
     await p.llenar('lic', true);
+    expect(p.uno('.texto-legal').textContent).toContain('Segundo párrafo de prueba.');
+    expect(p.texto).toContain('Versión 2026.2');
+    await p.llenar('aut', true);
     await p.pulsar('Registrar solicitud');
     // En la barra fija: debajo de ella el aviso queda tapado
     expect(p.uno('.pie .aviso-error').textContent).toContain('Falta un dato.');
@@ -145,6 +154,12 @@ describe('nueva solicitud', () => {
     expect(m.conyuge.nombres).toBe('Juan');
     expect(m.bienes).toHaveLength(1);
     expect(m.declaraciones.declaraLicitud).toBe(true);
+    expect(m.autorizacion).toEqual({
+      acepta: true,
+      actividadEconomica: '',
+      versionTexto: '2026.2',
+      huellaTexto: 'a'.repeat(64),
+    });
     await p.reposo(50);
     expect(p.url).toBe('/solicitudes/77');
     expect(JSON.parse(sessionStorage.getItem(CLAVE) ?? '[]')).toEqual([]); // el borrador ya no hace falta
@@ -203,6 +218,75 @@ describe('nueva solicitud', () => {
     expect(texto).toContain('Socio sin buscar');
     expect(texto).toContain('hace 5 min');
     expect(texto).toContain('hace 3 h');
+  });
+
+  describe('autorización y contacto', () => {
+    /** Abre el borrador en el último paso, con el socio ya buscado. */
+    async function enPaso(paso: number, mas: Record<string, unknown> = {}) {
+      const p = await abrir(mas);
+      await llenarPaso1(p);
+      await p.reposo(900);
+      const [b] = JSON.parse(sessionStorage.getItem(CLAVE) ?? '[]');
+      await p.ir('/panel');
+      b.paso = b.visitado = paso;
+      sessionStorage.setItem(CLAVE, JSON.stringify([b]));
+      await p.ir(`/solicitudes/nueva?borrador=${b.id}`);
+      return p;
+    }
+    const casilla = (p: Pantalla) => p.uno<HTMLInputElement>('[name=aut]');
+
+    it('sin el texto no se puede registrar la autorización', async () => {
+      const p = await enPaso(8, { 'GET /textos/AUTORIZACION': fallo(503) });
+      expect(casilla(p).disabled).toBe(true);
+      p.respuestas['GET /textos/AUTORIZACION'] = TEXTO;
+      await p.pulsar('Volver a cargar el texto');
+      expect(casilla(p).disabled).toBe(false);
+      expect(p.texto).toContain('Autorizo la consulta de prueba.');
+    });
+
+    it('sin firma no envía versión ni huella', async () => {
+      const p = await enPaso(8, { 'POST /solicitudes': fallo(422, 'Falta un dato.') });
+      await p.llenar('lic', true);
+      await p.pulsar('Registrar solicitud');
+      expect(p.enviada('POST /solicitudes').cuerpo.autorizacion.acepta).toBe(false);
+      expect(p.enviada('POST /solicitudes').cuerpo.autorizacion.huellaTexto).toBeUndefined();
+    });
+
+    it('si el texto cambió, lo vuelve a mostrar y pide la firma otra vez', async () => {
+      const p = await enPaso(8, {
+        'POST /solicitudes': fallo(409, 'El texto cambió.', 'TEXTO_DESACTUALIZADO'),
+      });
+      await p.llenar('lic', true);
+      await p.llenar('aut', true);
+      p.respuestas['GET /textos/AUTORIZACION'] = { ...TEXTO, version: '2026.3' };
+      await p.pulsar('Registrar solicitud');
+      expect(p.texto).toContain('El texto cambió.');
+      expect(p.texto).toContain('Versión 2026.3');
+      expect(casilla(p).checked).toBe(false);
+    });
+
+    it('si el socio la revocó, explica que solo él puede firmarla', async () => {
+      const p = await enPaso(8, {
+        'POST /solicitudes': fallo(
+          403,
+          'El socio revocó su autorización.',
+          'REVOCADA_POR_EL_SOCIO',
+        ),
+      });
+      await p.llenar('lic', true);
+      await p.llenar('aut', true);
+      await p.pulsar('Registrar solicitud');
+      expect(p.texto).toContain('El socio revocó su autorización.');
+      expect(p.texto).toContain('Desmarca la autorización para registrar la solicitud');
+    });
+
+    it('el contacto de un socio registrado no se cambia aquí', async () => {
+      const p = await enPaso(2);
+      expect(p.uno<HTMLInputElement>('[name=fn]').value).toBe('1990-01-01'); // ficha del core
+      for (const campo of ['cel', 'mail'])
+        expect(p.uno<HTMLInputElement>(`[name=${campo}]`).readOnly).toBe(true);
+      expect(p.texto).toContain('se cambian con un código desde el expediente');
+    });
   });
 
   describe('un socio a la vez', () => {

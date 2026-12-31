@@ -463,6 +463,8 @@
                 class="entrada num"
                 inputmode="tel"
                 name="cel"
+                [readonly]="registrado()"
+                [attr.aria-describedby]="registrado() ? 'ayuda-contacto' : null"
                 [(ngModel)]="m['socio']['celular']"
                 [attr.aria-invalid]="!!errores()['celular']"
               />
@@ -477,9 +479,16 @@
                 class="entrada"
                 type="email"
                 name="mail"
+                [readonly]="registrado()"
+                [attr.aria-describedby]="registrado() ? 'ayuda-contacto' : null"
                 [(ngModel)]="m['socio']['correo']"
               />
             </div>
+            @if (registrado()) {
+              <p id="ayuda-contacto" class="ayuda c12">
+                El celular y el correo del socio se cambian con un código desde el expediente.
+              </p>
+            }
           </div>
         }
 
@@ -1048,22 +1057,40 @@
                 <pjl-icono nombre="escudo" [tam]="18" /> Autorización de consulta a la central de
                 riesgos y uso de datos personales
               </h3>
-              <p>
-                Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián
-                Lorente Ltda.» para que realice las consultas que creyere convenientes y necesarias
-                en la central de riesgo en cualquier tiempo. En cumplimiento de la Ley Orgánica de
-                Protección de Datos Personales, autorizo el tratamiento de mis datos personales,
-                inclusive datos sensibles como biométricos, crediticios y transaccionales.
-              </p>
+              @if (texto(); as t) {
+                <div class="texto-legal" tabindex="0" role="region" aria-labelledby="lopdp-t">
+                  {{ t.contenido }}
+                </div>
+                <p class="ayuda">Versión {{ t.version }}</p>
+              } @else if (errorTexto()) {
+                <p class="aviso-error" role="alert">
+                  No se pudo cargar el texto de la autorización: {{ errorTexto() }}
+                </p>
+                <button class="btn" type="button" (click)="cargarTexto()">
+                  Volver a cargar el texto
+                </button>
+              } @else {
+                <div
+                  class="esqueleto"
+                  style="height: 96px"
+                  role="status"
+                  aria-label="Cargando el texto"
+                ></div>
+              }
               @if (socioCore()?.['consentimiento']) {
                 <p class="lopdp-ok">
-                  Ya existe una autorización vigente. Firmar de nuevo renueva su vigencia por 24
-                  meses.
+                  Ya existe una autorización vigente. Firmar de nuevo renueva su vigencia.
                 </p>
               }
               <label class="casilla"
-                ><input type="checkbox" name="aut" [(ngModel)]="m['autorizacion']['acepta']" />
-                <span>El socio firmó la autorización en la agencia.</span></label
+                ><input
+                  type="checkbox"
+                  name="aut"
+                  [disabled]="!texto()"
+                  [ngModel]="m['autorizacion']['acepta']"
+                  (ngModelChange)="firmar($event)"
+                />
+                <span>El socio leyó este texto y firmó la autorización en la agencia.</span></label
               >
               @if (m['autorizacion']['acepta']) {
                 <div class="campo">

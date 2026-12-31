@@ -94,6 +94,10 @@ export function mensajeError(e: unknown): string {
 const detalleDe = (e: HttpErrorResponse): string | null =>
   e.error && typeof e.error === 'object' && 'detail' in e.error ? String(e.error.detail) : null;
 
+/** Código de negocio del error, para reaccionar a un caso concreto. */
+export const codigoError = (e: unknown): string | null =>
+  e instanceof HttpErrorResponse ? (e.error?.codigo ?? null) : null;
+
 /** Error al abrir un expediente o un crédito: el servidor no distingue lo ajeno de lo inexistente. */
 export function errorAlAbrir(e: unknown, que: string): string {
   if (!(e instanceof HttpErrorResponse) || e.status !== 404) return mensajeError(e);
