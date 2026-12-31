@@ -896,7 +896,10 @@ class SolicitudServicio {
         if (f.version == null) {
             throw ErrorNegocio.regla('Indica la versión de la oferta que deseas formalizar.')
         }
+        // El formato de lo enviado se comprueba antes de consultar la base o el core
         int versionEnviada = entero(f.version, 'versión')
+        Long origen = Montos.identificador(f.idCreditoOrigen, 'operación de origen')
+        BigDecimal esperado = Montos.leer(f.montoEsperado, 'Monto Esperado')
         if (socios) {
             Long idSocio = bd.uno('SELECT id_socio FROM tb_solicitud_credito WHERE id_solicitud = :id', [id: id])?.idSocio as Long
             if (idSocio != null) socios.bloquear(idSocio)
@@ -919,7 +922,6 @@ class SolicitudServicio {
         Long origenAnterior = s.idCreditoOrigen != null ? (s.idCreditoOrigen as Number).longValue() : null
         String tipo = (f.tipoOperacion ?: tipoAnterior) as String
         if (!(tipo in TIPOS_OPERACION)) throw ErrorNegocio.regla('Tipo de operación no válido.')
-        Long origen = Montos.identificador(f.idCreditoOrigen, 'operación de origen')
         if (tipo != 'NUEVA') {
             if (!origen) throw ErrorNegocio.regla("La ${tipo.toLowerCase()} requiere la operación de origen (idCreditoOrigen).")
             Map cr = bd.uno('SELECT id_socio, estado FROM tb_credito WHERE id_credito = :c', [c: origen])
@@ -933,7 +935,6 @@ class SolicitudServicio {
             comprobarOferta(id, s, c, origen)
         }
         // El neto exacto (desgravamen y saldo de origen del día) lo controla PKG_CREDITO al desembolsar
-        BigDecimal esperado = Montos.leer(f.montoEsperado, 'Monto Esperado')
         if (esperado != null && (esperado < 0.0G || esperado > (c.montoAprobado as BigDecimal))) {
             throw ErrorNegocio.regla('El Monto Esperado no puede ser negativo ni superar el monto aprobado.')
         }
