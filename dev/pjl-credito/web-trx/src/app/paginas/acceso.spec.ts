@@ -233,3 +233,64 @@ describe('marco de la aplicación', () => {
     expect(sessionStorage.getItem('pjl.web.borradores.asesor')).toBeNull();
   });
 });
+
+describe('cambio de clave', () => {
+  const POST = 'POST /auth/clave';
+
+  it('si el ingreso lo exige, todas las rutas llevan a cambiarla y luego se ingresa de nuevo', async () => {
+    const p = await Pantalla.abrir('/ingreso', null, {
+      'GET /auth/demo': fallo(404),
+      'POST /auth/login': { ...LOGIN, debeCambiarClave: true },
+      'POST /auth/salir': {},
+      [POST]: fallo(422, 'La clave actual no es correcta.'),
+    });
+    await p.llenar('usuario', 'asesor');
+    await p.llenar('clave', 'secreta');
+    await p.pulsar('Ingresar');
+    await p.reposo(50);
+    expect(p.url).toBe('/cambiar-clave');
+    for (const ruta of ['/panel', '/tarifario', '/cargando', '/solicitudes/9', '/']) {
+      await p.ir(ruta);
+      expect(p.url).toBe('/cambiar-clave');
+    }
+
+    await p.llenar('claveActual', 'secreta');
+    await p.llenar('claveNueva', 'corta1');
+    await p.llenar('repetir', 'corta1');
+    await p.pulsar('Guardar nueva clave');
+    expect(p.uno('[role=alert]').textContent).toContain('al menos 10 caracteres');
+    expect(p.veces(POST)).toBe(0);
+
+    await p.llenar('claveNueva', 'Lorente-Segura-2026');
+    await p.llenar('repetir', 'Lorente-Segura-2026');
+    await p.pulsar('Guardar nueva clave');
+    expect(p.texto).toContain('La clave actual no es correcta.');
+
+    p.respuestas[POST] = {};
+    await p.pulsar('Guardar nueva clave');
+    expect(p.enviada(POST).cuerpo).toEqual({
+      claveActual: 'secreta',
+      claveNueva: 'Lorente-Segura-2026',
+    });
+    expect(p.url).toBe('/ingreso?cambiada=1&cuenta=asesor');
+    expect(p.texto).toContain('Tu clave se cambió');
+    expect(sessionStorage.getItem('pjl.web.sesion')).toBeNull();
+    expect(p.veces('POST /auth/salir')).toBe(1);
+  });
+
+  it('se puede cambiar por voluntad propia desde el menú', async () => {
+    const p = await Pantalla.abrir('/panel', 'ASESOR', { 'GET /panel': PANEL });
+    await p.clic('a[href="/cambiar-clave"]');
+    expect(p.url).toBe('/cambiar-clave');
+    expect(p.texto).toContain('Volver al panel');
+  });
+
+  it('tras entrar muestra cuándo fue el ingreso anterior', async () => {
+    const p = await Pantalla.abrir('/cargando', 'ASESOR', {
+      'GET /auth/yo': { ingresoAnterior: '2026-12-30T10:15:00' },
+      'GET /panel': PANEL,
+    });
+    await p.reposo(1500);
+    expect(p.texto).toContain('Tu ingreso anterior fue el 30');
+  });
+});

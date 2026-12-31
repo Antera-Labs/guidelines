@@ -45,6 +45,8 @@ const MINIMO_MS = 1400;
             Esta cuenta tuvo otro ingreso el {{ fecha(anterior, true) }}. Si no fuiste tú, cambia tu
             clave desde «¿Olvidaste tu clave?» y avisa a Sistemas.
           </p>
+        } @else if (ultimoIngreso(); as anterior) {
+          <p class="puesto">Tu ingreso anterior fue el {{ fecha(anterior, true) }}.</p>
         }
 
         <div class="zona">
@@ -247,6 +249,7 @@ export class Carga implements OnInit {
   protected readonly avance = signal(0);
   protected readonly paso = signal('Preparando…');
   protected readonly listo = signal(false);
+  protected readonly ultimoIngreso = signal<string | null>(null);
   protected readonly aviso = signal<string | null>(null);
   protected readonly rol = computed(() => {
     const r = this.sesion.usuario()?.rol;
@@ -260,7 +263,13 @@ export class Carga implements OnInit {
   private async cargar(): Promise<void> {
     const inicio = performance.now();
     const pasos: [string, () => Promise<unknown>][] = [
-      ['Verificando tu sesión…', () => this.api.get('/auth/yo')],
+      [
+        'Verificando tu sesión…',
+        async () => {
+          const yo = await this.api.get<{ ingresoAnterior?: string | null }>('/auth/yo');
+          this.ultimoIngreso.set(yo.ingresoAnterior ?? null);
+        },
+      ],
       ['Cargando el Value Stream…', () => Promise.all([import('./panel'), this.api.get('/panel')])],
       ['Preparando tu espacio de trabajo…', () => import('./bandeja')],
     ];

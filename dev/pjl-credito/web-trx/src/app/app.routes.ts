@@ -1,6 +1,14 @@
 import { inject } from '@angular/core';
 import { Router, Routes } from '@angular/router';
-import { LEE_CARTERA, LEE_EXPEDIENTE, Sesion, requiereRol, requiereSesion } from './nucleo/api';
+import {
+  LEE_CARTERA,
+  LEE_CONCILIACION,
+  LEE_EXPEDIENTE,
+  Sesion,
+  requiereRol,
+  requiereSesion,
+  soloRol,
+} from './nucleo/api';
 import { Shell } from './shell';
 
 export const routes: Routes = [
@@ -32,6 +40,15 @@ export const routes: Routes = [
     path: 'restablecer',
     title: 'Nueva clave · LorenteScore',
     loadComponent: () => import('./paginas/restablecer').then((m) => m.Restablecer),
+  },
+  // Fuera del marco: con la clave vencida es la única pantalla con sesión
+  {
+    path: 'cambiar-clave',
+    title: 'Cambiar clave · LorenteScore',
+    canActivate: [
+      () => (inject(Sesion).token() ? true : inject(Router).createUrlTree(['/ingreso'])),
+    ],
+    loadComponent: () => import('./paginas/cambiar-clave').then((m) => m.CambiarClave),
   },
   {
     path: '',
@@ -91,6 +108,12 @@ export const routes: Routes = [
         title: 'Provisiones · LorenteScore',
         canActivate: [requiereRol('CARTERA', 'RIESGO', 'COMITE')],
         loadComponent: () => import('./paginas/provisiones').then((m) => m.Provisiones),
+      },
+      {
+        path: 'conciliacion',
+        title: 'Conciliación · LorenteScore',
+        canActivate: [soloRol(...LEE_CONCILIACION)],
+        loadComponent: () => import('./paginas/conciliacion').then((m) => m.Conciliacion),
       },
       {
         path: 'tarifario',

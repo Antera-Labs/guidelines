@@ -88,6 +88,56 @@
               cumplimiento revisa el caso; el detalle no se comparte con el socio.
             </p>
           </div>
+          @if (sesion.es('CUMPLIMIENTO')) {
+            @if (e['revisionListas'] === 'CONFIRMADA') {
+              <p class="suave">Coincidencia confirmada: la solicitud permanece bloqueada.</p>
+            } @else {
+              <div class="sig-form formulario">
+                <div class="campo c12">
+                  <label for="motivoCumplimiento">Motivo de la resolución</label>
+                  <textarea
+                    id="motivoCumplimiento"
+                    class="entrada"
+                    name="motivoCumplimiento"
+                    rows="2"
+                    maxlength="400"
+                    [(ngModel)]="motivoCumplimiento"
+                  ></textarea>
+                </div>
+                <div class="c12 acciones">
+                  @if (porConfirmar(); as r) {
+                    <p role="alert">
+                      {{
+                        r === 'DESCARTADA'
+                          ? 'Vas a descartar la coincidencia: la solicitud podrá continuar.'
+                          : 'Vas a confirmar la coincidencia: la solicitud no podrá continuar.'
+                      }}
+                    </p>
+                    <button
+                      class="btn"
+                      [class.btn-primario]="r === 'DESCARTADA'"
+                      [class.btn-peligro]="r === 'CONFIRMADA'"
+                      type="button"
+                      (click)="resolverCoincidencia()"
+                      [disabled]="!!trabajando()"
+                    >
+                      {{ r === 'DESCARTADA' ? 'Sí, descartar' : 'Sí, confirmar' }}
+                    </button>
+                    <button class="btn btn-fantasma" type="button" (click)="porConfirmar.set(null)">
+                      Cancelar
+                    </button>
+                  } @else {
+                    <button class="btn" type="button" (click)="pedirConfirmacion('DESCARTADA')">
+                      Descartar coincidencia
+                    </button>
+                    <button class="btn" type="button" (click)="pedirConfirmacion('CONFIRMADA')">
+                      Confirmar coincidencia
+                    </button>
+                  }
+                </div>
+              </div>
+            }
+          }
         }
         @case ('RECHAZADA') {
           <div class="sig-texto">
@@ -126,11 +176,8 @@
             <p>
               Operación {{ e['numeroOperacion'] }}: el seguimiento continúa en cartera (etapa 6).
             </p>
-            @if (!e['legalizadoPor'] && sesion.puede('JEFE_AGENCIA') && !tieneDoc('PAGARE')) {
-              <p>
-                Falta el archivo del pagaré en el expediente. Puedes legalizarlo, pero no quedará
-                ninguna copia cargada.
-              </p>
+            @if (!e['legalizadoPor'] && faltanFirmados().length) {
+              <ng-container [ngTemplateOutlet]="faltantes" />
             }
           </div>
           @if (veCartera) {
@@ -141,7 +188,12 @@
           @if (e['legalizadoPor']) {
             <p class="suave">Pagaré legalizado el {{ e['fechaLegalizacion'] | fecha: true }}.</p>
           } @else if (sesion.puede('JEFE_AGENCIA')) {
-            <button class="btn" type="button" (click)="legalizar()" [disabled]="!!trabajando()">
+            <button
+              class="btn"
+              type="button"
+              (click)="legalizar()"
+              [disabled]="!!trabajando() || !!faltanFirmados().length"
+            >
               @if (trabajando() === 'legalizar') {
                 <span class="giro"></span>
               }
@@ -397,6 +449,9 @@
                 rehace la capacidad de pago. Si hay inconsistencias, devuelve el expediente al
                 asesor.
               </p>
+              @if (faltanFirmados().length) {
+                <ng-container [ngTemplateOutlet]="faltantes" />
+              }
             </div>
             @if (sesion.puede('OPERACIONES')) {
               <div class="sig-form acciones">
@@ -455,12 +510,22 @@
                   </div>
                 </div>
                 <label class="casilla"
-                  ><input type="checkbox" name="c" [(ngModel)]="formal.contratoFirmado" /> Contrato
-                  de crédito firmado</label
+                  ><input
+                    type="checkbox"
+                    name="c"
+                    [(ngModel)]="formal.contratoFirmado"
+                    [disabled]="!!e['contratoFirmado']"
+                  />
+                  Contrato de crédito firmado</label
                 >
                 <label class="casilla"
-                  ><input type="checkbox" name="p" [(ngModel)]="formal.pagareFirmado" /> Pagaré
-                  firmado</label
+                  ><input
+                    type="checkbox"
+                    name="p"
+                    [(ngModel)]="formal.pagareFirmado"
+                    [disabled]="!!e['pagareFirmado']"
+                  />
+                  Pagaré firmado</label
                 >
                 <label class="casilla"
                   ><input type="checkbox" name="fc" [(ngModel)]="formal.firmasValidadas" /> Comparé
@@ -509,9 +574,7 @@
                   Ajustar condiciones
                 </button>
               }
-              @if (
-                !e['aceptadaSocio'] && !e['contratoFirmado'] && sesion.puede('ANALISTA', 'RIESGO')
-              ) {
+              @if (!e['contratoFirmado'] && sesion.puede('ANALISTA', 'RIESGO')) {
                 <button
                   class="btn"
                   type="button"
@@ -577,6 +640,9 @@
               @if (!e['garantiasConstituidas']) {
                 <p class="suave">Garantía pendiente: {{ e['pendientesGarantia'] }}</p>
               }
+              @if (faltanFirmados().length) {
+                <ng-container [ngTemplateOutlet]="faltantes" />
+              }
             </div>
             @if (sesion.puede('OPERACIONES')) {
               @if (!e['garantiasConstituidas']) {
@@ -593,7 +659,7 @@
                 class="btn btn-primario btn-grande"
                 type="button"
                 (click)="desembolsar()"
-                [disabled]="!!trabajando()"
+                [disabled]="!!trabajando() || !!faltanFirmados().length"
               >
                 @if (trabajando() === 'desembolso') {
                   <span class="giro"></span>
@@ -622,6 +688,39 @@
                 consulta las listas restrictivas UAFE, OFAC y ONU.
               </p>
             </div>
+            @if (
+              sesion.es('JEFE_AGENCIA') &&
+              e['kycResultado'] === 'OBSERVADO' &&
+              e['datosValidados'] === false
+            ) {
+              <div class="sig-form formulario">
+                <div class="campo c12">
+                  <label for="motivoFecha">Motivo para corregir la fecha de nacimiento</label>
+                  <textarea
+                    id="motivoFecha"
+                    class="entrada"
+                    name="motivoFecha"
+                    rows="2"
+                    maxlength="400"
+                    aria-describedby="ayudaFecha"
+                    [(ngModel)]="motivoFecha"
+                  ></textarea>
+                  <p id="ayudaFecha" class="suave">
+                    Se usa la fecha que entrega el Registro Civil. Queda en la bitácora.
+                  </p>
+                </div>
+                <div class="c12 acciones">
+                  <button
+                    class="btn"
+                    type="button"
+                    (click)="corregirFechaNacimiento()"
+                    [disabled]="!!trabajando()"
+                  >
+                    Corregir con la fecha del Registro Civil
+                  </button>
+                </div>
+              </div>
+            }
             @if (e['kycIntentosAgotados']) {
               @if (sesion.es('JEFE_AGENCIA')) {
                 <div class="campo">
@@ -1599,14 +1698,18 @@
                               : 'Central de riesgos'
                           }}
                         </td>
-                        <td class="num">{{ x['scoreBuro'] ?? '—' }}</td>
-                        <td class="num">{{ x['operacionesActivas'] }}</td>
-                        <td class="num">{{ x['deudaTotal'] | dinero }}</td>
-                        <td class="num" [class.negativo]="x['deudaVencida'] > 0">
-                          {{ x['deudaVencida'] | dinero }}
-                        </td>
-                        <td class="num">{{ x['cuotaMensualSfn'] | dinero }}</td>
-                        <td>{{ x['peorCalificacion'] ?? '—' }}</td>
+                        @if (x['informado'] === false || x['informado'] === 'N') {
+                          <td colspan="6">La central no entregó datos</td>
+                        } @else {
+                          <td class="num">{{ x['scoreBuro'] ?? '—' }}</td>
+                          <td class="num">{{ x['operacionesActivas'] }}</td>
+                          <td class="num">{{ x['deudaTotal'] | dinero }}</td>
+                          <td class="num" [class.negativo]="x['deudaVencida'] > 0">
+                            {{ x['deudaVencida'] | dinero }}
+                          </td>
+                          <td class="num">{{ x['cuotaMensualSfn'] | dinero }}</td>
+                          <td>{{ x['peorCalificacion'] ?? '—' }}</td>
+                        }
                       </tr>
                     } @empty {
                       <tr>
@@ -1624,6 +1727,9 @@
           <div class="form-papel">
             @if (
               (e['estado'] === 'APROBADA' ||
+                (e['estado'] === 'DESEMBOLSADA' &&
+                  !e['legalizadoPor'] &&
+                  faltanFirmados().length) ||
                 (e['estado'] === 'EN_PROCESO' && sub() !== '1.1' && sub() !== '1.2')) &&
               sesion.puede('ASESOR', 'ANALISTA')
             ) {
@@ -1851,3 +1957,14 @@
     <div class="esqueleto" style="height: 360px; border-radius: 16px"></div>
   }
 </div>
+
+<ng-template #faltantes>
+  <p class="falta">Faltan en el expediente: {{ nombresFaltantes() }}.</p>
+  @if (sesion.puede('ASESOR', 'ANALISTA')) {
+    <button class="btn" type="button" (click)="cargarFirmados()">
+      <pjl-icono nombre="subir" /> Cargar documentos
+    </button>
+  } @else {
+    <p class="suave">El asesor o el analista los carga en Documentos.</p>
+  }
+</ng-template>
