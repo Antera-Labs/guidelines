@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Eye, EyeOff, Calculator, Fingerprint } from 'lucide-react';
@@ -15,6 +15,8 @@ export function Ingreso() {
   const [ver, setVer] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);
+  const [falloHuella, setFalloHuella] = useState(false);
+  const campoClave = useRef<HTMLInputElement>(null);
   const [conBiometria, setConBiometria] = useState(false);
   const [demo, setDemo] = useState<{
     clave: string;
@@ -34,6 +36,11 @@ export function Ingreso() {
       .catch(() => setDemo(null));
   }, []);
 
+  // Si la huella falla, la alternativa es la clave: el foco va a su campo, que se lee junto con el aviso
+  useEffect(() => {
+    if (falloHuella) campoClave.current?.focus();
+  }, [falloHuella]);
+
   function entrar(r: { token: string; expiraEn: number; usuario: Usuario }) {
     cliente.clear();
     guardarSesion(r.token, r.usuario, r.expiraEn);
@@ -47,10 +54,12 @@ export function Ingreso() {
     }
     setCargando(true);
     setError(null);
+    setFalloHuella(false);
     try {
       entrar(await ingresarConBiometria(cedula));
     } catch (err) {
       setError(mensaje(err));
+      setFalloHuella(true);
     } finally {
       setCargando(false);
     }
@@ -58,6 +67,7 @@ export function Ingreso() {
 
   async function ingresar(e: FormEvent) {
     e.preventDefault();
+    setFalloHuella(false);
     if (!/^\d{10}$/.test(cedula)) {
       setError('Tu usuario es tu cédula de 10 dígitos.');
       return;
@@ -102,19 +112,21 @@ export function Ingreso() {
               maxLength={10}
               value={cedula}
               onChange={(e) => setCedula(e.target.value.replace(/\D/g, ''))}
-              aria-invalid={!!error}
+              aria-invalid={!!error && !falloHuella}
             />
           </label>
           <label className="campo">
             <span>Clave</span>
             <span className="con-icono">
               <input
+                ref={campoClave}
                 className="entrada"
                 type={ver ? 'text' : 'password'}
                 autoComplete="current-password"
                 value={clave}
                 onChange={(e) => setClave(e.target.value)}
-                aria-invalid={!!error}
+                aria-invalid={!!error && !falloHuella}
+                aria-describedby={error ? 'error-ingreso' : undefined}
               />
               <button
                 type="button"
@@ -127,7 +139,7 @@ export function Ingreso() {
             </span>
           </label>
           {error && (
-            <p className="error" role="alert">
+            <p id="error-ingreso" className="error" role="alert">
               {error}
             </p>
           )}

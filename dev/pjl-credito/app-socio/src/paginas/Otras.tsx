@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
@@ -204,6 +204,20 @@ interface Agencia {
   horario: string;
 }
 
+/**
+ * El botón se deshabilita mientras espera al sensor y puede perder el foco: al terminar lo recupera. Si lo conservó,
+ * enfocarlo no desplaza la página, y el aviso que aparece encima lo dejaría debajo del menú inferior.
+ */
+function useFocoAlTerminar(estado: string) {
+  const boton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (estado !== 'error' && estado !== 'success') return;
+    boton.current?.focus();
+    boton.current?.scrollIntoView({ block: 'nearest' });
+  }, [estado]);
+  return boton;
+}
+
 export function Perfil() {
   const navegar = useNavigate();
   const aviso = useAviso();
@@ -255,8 +269,8 @@ export function Perfil() {
       void cliente.invalidateQueries({ queryKey: ['biometria-credenciales'] });
       aviso('Huella / rostro activado en este dispositivo (WebAuthn/FIDO2).');
     },
-    onError: (err) => aviso(mensaje(err), 'error'),
   });
+  const botonActivar = useFocoAlTerminar(activarBio.status);
   const darBajaBio = useMutation({
     mutationFn: (idCredencial: number) => revocarBiometria(idCredencial),
     onSuccess: () => {
@@ -272,8 +286,8 @@ export function Perfil() {
       void cliente.invalidateQueries({ queryKey: ['inicio'] });
       aviso('Consentimiento LOPDP confirmado con biometría local.');
     },
-    onError: (err) => aviso(mensaje(err), 'error'),
   });
+  const botonConfirmar = useFocoAlTerminar(confirmarLopdpBio.status);
 
   return (
     <div className="pagina">
@@ -346,7 +360,9 @@ export function Perfil() {
                   onChange={(e) => setClaveBio(e.target.value)}
                 />
               </label>
+              {activarBio.isError && <ErrorCaja texto={mensaje(activarBio.error)} />}
               <button
+                ref={botonActivar}
                 type="button"
                 className="btn btn-primario btn-bloque"
                 disabled={activarBio.isPending}
@@ -372,6 +388,7 @@ export function Perfil() {
         <h2 id="t-aut" className="titulo-seccion">
           Autorizaciones de datos (LOPDP)
         </h2>
+        {confirmarLopdpBio.isError && <ErrorCaja texto={mensaje(confirmarLopdpBio.error)} />}
         {permisos.isPending ? (
           <Esqueleto alto={64} n={1} />
         ) : permisos.data?.length ? (
@@ -400,6 +417,11 @@ export function Perfil() {
                   <div className="pila">
                     {conBiometria && !c.verificadoBiometria && !!credencialesBio.data?.length && (
                       <button
+                        ref={
+                          c.idConsentimiento === confirmarLopdpBio.variables
+                            ? botonConfirmar
+                            : undefined
+                        }
                         type="button"
                         className="btn btn-chico"
                         disabled={confirmarLopdpBio.isPending}
