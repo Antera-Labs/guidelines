@@ -698,16 +698,18 @@ CREATE TABLE int_operacion_core (
   id_credito          NUMBER         CONSTRAINT fk_int_operacion_cred REFERENCES tb_credito,
   cuenta              VARCHAR2(20)   NOT NULL,
   monto               NUMBER(12,2)   NOT NULL CONSTRAINT ck_int_operacion_monto CHECK (monto > 0),
+  -- Tasa con que se calculó el neto de una ACREDITACION; NULL = sin parametrizar
+  tasa_desgravamen    NUMBER(14,6),
   -- ABIERTA: pedida, sin respuesta registrada · POR_CONFIRMAR: el core no dio una respuesta válida
   estado              VARCHAR2(14)   DEFAULT 'ABIERTA' NOT NULL
                                      CONSTRAINT ck_int_operacion_estado CHECK (estado IN ('ABIERTA','POR_CONFIRMAR','CONFIRMADA','RECHAZADA')),
-  intentos            NUMBER(4)      DEFAULT 0 NOT NULL,
+  intentos            NUMBER(4)      DEFAULT 0 NOT NULL CONSTRAINT ck_int_operacion_intentos CHECK (intentos >= 0),
   comprobante         VARCHAR2(60),
   ultimo_error        VARCHAR2(400),
   actor               VARCHAR2(40)   NOT NULL,
   creada              TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
   actualizada         TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
-  CONSTRAINT ck_int_operacion_ref CHECK (id_solicitud IS NOT NULL OR id_credito IS NOT NULL)
+  CONSTRAINT ck_int_operacion_ref CHECK ((tipo = 'ACREDITACION' AND id_solicitud IS NOT NULL) OR (tipo = 'DEBITO' AND id_credito IS NOT NULL))
 );
 CREATE INDEX ix_int_operacion_estado ON int_operacion_core (estado, actualizada);
 CREATE INDEX ix_int_operacion_sol ON int_operacion_core (id_solicitud);

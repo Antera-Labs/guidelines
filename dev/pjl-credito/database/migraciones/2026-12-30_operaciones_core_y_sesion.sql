@@ -44,16 +44,27 @@ BEGIN
   id_credito          NUMBER         CONSTRAINT fk_int_operacion_cred REFERENCES tb_credito,
   cuenta              VARCHAR2(20)   NOT NULL,
   monto               NUMBER(12,2)   NOT NULL CONSTRAINT ck_int_operacion_monto CHECK (monto > 0),
+  tasa_desgravamen    NUMBER(14,6),
   estado              VARCHAR2(14)   DEFAULT 'ABIERTA' NOT NULL
                                      CONSTRAINT ck_int_operacion_estado CHECK (estado IN ('ABIERTA','POR_CONFIRMAR','CONFIRMADA','RECHAZADA')),
-  intentos            NUMBER(4)      DEFAULT 0 NOT NULL,
+  intentos            NUMBER(4)      DEFAULT 0 NOT NULL CONSTRAINT ck_int_operacion_intentos CHECK (intentos >= 0),
   comprobante         VARCHAR2(60),
   ultimo_error        VARCHAR2(400),
   actor               VARCHAR2(40)   NOT NULL,
   creada              TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
   actualizada         TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
-  CONSTRAINT ck_int_operacion_ref CHECK (id_solicitud IS NOT NULL OR id_credito IS NOT NULL)
+  CONSTRAINT ck_int_operacion_ref CHECK ((tipo = 'ACREDITACION' AND id_solicitud IS NOT NULL) OR (tipo = 'DEBITO' AND id_credito IS NOT NULL))
 )]';
+  END IF;
+  -- Tabla creada por una versión de prueba anterior de esta migración
+  columna('INT_OPERACION_CORE', 'TASA_DESGRAVAMEN', 'tasa_desgravamen NUMBER(14,6)');
+  SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_INT_OPERACION_INTENTOS';
+  IF n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE int_operacion_core ADD CONSTRAINT ck_int_operacion_intentos CHECK (intentos >= 0)'; END IF;
+  SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_INT_OPERACION_REF' AND search_condition_vc LIKE '%ACREDITACION%';
+  IF n = 0 THEN
+    SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_INT_OPERACION_REF';
+    IF n = 1 THEN EXECUTE IMMEDIATE 'ALTER TABLE int_operacion_core DROP CONSTRAINT ck_int_operacion_ref'; END IF;
+    EXECUTE IMMEDIATE q'[ALTER TABLE int_operacion_core ADD CONSTRAINT ck_int_operacion_ref CHECK ((tipo = 'ACREDITACION' AND id_solicitud IS NOT NULL) OR (tipo = 'DEBITO' AND id_credito IS NOT NULL))]';
   END IF;
   indice('IX_INT_OPERACION_ESTADO', 'CREATE INDEX ix_int_operacion_estado ON int_operacion_core (estado, actualizada)');
   indice('IX_INT_OPERACION_SOL', 'CREATE INDEX ix_int_operacion_sol ON int_operacion_core (id_solicitud)');
