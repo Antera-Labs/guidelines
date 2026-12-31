@@ -39,6 +39,17 @@ class ErrorNegocio extends RuntimeException {
     }
 }
 
+/**
+ * CU-5.1: inconsistencia en la validación del expediente. Extiende ErrorNegocio (409) para que la transacción
+ * pueda conservar el historial de devolución al asesor y su auditoría sin revertirlos (noRollbackFor).
+ */
+@CompileStatic
+class ErrorDevolucionExpediente extends ErrorNegocio {
+    ErrorDevolucionExpediente(String mensaje) {
+        super(HttpStatus.CONFLICT, 'EXPEDIENTE_DEVUELTO', mensaje)
+    }
+}
+
 /** Falla al comunicarse con un sistema externo (core, buró, nube privada). */
 @CompileStatic
 class ErrorIntegracion extends RuntimeException {

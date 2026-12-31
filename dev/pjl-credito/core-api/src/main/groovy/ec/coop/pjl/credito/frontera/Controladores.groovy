@@ -162,7 +162,7 @@ class PanelController {
         Map c = core.socio(cedula)
         Map local = socios.porCedula(cedula)
         if (!c && !local) throw ErrorNegocio.noEncontrado('El socio')
-        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long) : null]
+        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long, SocioRepositorio.VERSION_CONSENTIMIENTO) : null]
     }
 }
 
