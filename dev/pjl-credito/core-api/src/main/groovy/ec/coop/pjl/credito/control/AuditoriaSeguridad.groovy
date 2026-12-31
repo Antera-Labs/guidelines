@@ -34,14 +34,12 @@ class AuditoriaSeguridad {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     boolean consumirReto(String challenge, Long idSocio, String proposito, String operacion = null) {
-        Map<String, Object> datos = [ch: challenge, s: idSocio, p: proposito] as Map<String, Object>
-        if (operacion) datos.o = operacion
-        String ligado = operacion ? 'operacion = :o' : 'operacion IS NULL'
-        bd.ejecutar("""UPDATE int_reto_webauthn
+        // Un reto de operación solo vale para esa operación, y uno de ingreso no vale para ninguna
+        bd.ejecutar('''UPDATE int_reto_webauthn
                           SET usado = LOCALTIMESTAMP
                         WHERE challenge = :ch AND id_socio = :s AND proposito = :p
-                          AND usado IS NULL AND expira > LOCALTIMESTAMP AND ${ligado}""".toString(),
-                datos) == 1
+                          AND usado IS NULL AND expira > LOCALTIMESTAMP AND NVL(operacion, '-') = NVL(:o, '-')''',
+                [ch: challenge, s: idSocio, p: proposito, o: operacion] as Map<String, Object>) == 1
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
