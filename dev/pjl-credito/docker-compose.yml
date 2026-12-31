@@ -21,8 +21,14 @@
 # =====================================================================
 name: pjl-credito
 
+# Rotación de los logs de cada contenedor: sin ella crecen hasta llenar el disco
+x-registros: &registros
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   oracle:
+    logging: *registros
     image: gvenzl/oracle-free:23-slim-faststart
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:-PjlSys2026}
@@ -43,11 +49,13 @@ services:
       start_period: 30s
 
   correo:
+    logging: *registros
     image: axllent/mailpit:v1.21
     ports: ["8025:8025", "1025:1025"]
     restart: unless-stopped
 
   scoring-ml:
+    logging: *registros
     build: ./scoring-ml
     expose: ["8000"]
     environment:
@@ -58,6 +66,7 @@ services:
     restart: unless-stopped
 
   core-api:
+    logging: *registros
     build:
       context: ./core-api
       # shared-core-security.jar (SAD §8.2): biblioteca compartida que core-api compila con includeBuild
@@ -122,12 +131,14 @@ services:
     restart: unless-stopped
 
   web-trx:
+    logging: *registros
     build: ./web-trx
     ports: ["8081:8080"]
     networks: { default: { ipv4_address: 172.29.10.12 } }
     depends_on: [core-api]
 
   app-socio:
+    logging: *registros
     build: ./app-socio
     ports: ["8082:8080"]
     networks: { default: { ipv4_address: 172.29.10.13 } }
@@ -135,6 +146,7 @@ services:
 
   # Reverse Proxy (equivalente local del Ingress pjl-ingress): enrutamiento por host, sin colisiones.
   gateway:
+    logging: *registros
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8088:8080"]
     networks: { default: { ipv4_address: 172.29.10.10 } }
@@ -144,6 +156,7 @@ services:
     depends_on: [web-trx, app-socio, core-api]
 
   gateway-tls:
+    logging: *registros
     profiles: ["tls"]
     image: nginxinc/nginx-unprivileged:1.31-alpine
     ports: ["8443:8443"]
@@ -156,6 +169,7 @@ services:
 
   # [Objetivo] WAF (perfil «waf»): ModSecurity v3 + OWASP CRS 4 delante del gateway. Imagen fijada por digest.
   waf:
+    logging: *registros
     profiles: ["waf"]
     image: owasp/modsecurity-crs:nginx-alpine@sha256:5cfb43738c9e45278cf83062e0e757b8aa4d10982472485d3ea618cbec7d6220
     environment:
@@ -178,6 +192,7 @@ services:
 
   # [Opcional] Cache Server Redis (SAD §8.4, borde punteado): deshabilitado por defecto.
   redis:
+    logging: *registros
     profiles: ["cache"]
     image: redis:7.4-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "yes"]
@@ -186,6 +201,7 @@ services:
   # [Objetivo] APM local (perfil «observabilidad»): make up-observabilidad o
   #   PJL_TRAZAS_HABILITADAS=true PJL_LOG_ARCHIVO=/var/pjl/registros/core-api.json docker compose --profile observabilidad up -d
   otel-collector:
+    logging: *registros
     profiles: ["observabilidad"]
     image: otel/opentelemetry-collector-contrib:0.139.0
     command: ["--config=/etc/otelcol/config.yaml"]
@@ -197,6 +213,7 @@ services:
 
   # Almacén central de logs: retención de 30 días, sin exposición fuera de la red de Compose (se consulta con Grafana)
   loki:
+    logging: *registros
     profiles: ["observabilidad"]
     image: grafana/loki:3.5.8
     command: ["-config.file=/etc/loki/loki.yaml"]
@@ -206,6 +223,7 @@ services:
     expose: ["3100"]
 
   prometheus:
+    logging: *registros
     profiles: ["observabilidad"]
     image: prom/prometheus:v3.7.3
     volumes:
@@ -215,6 +233,7 @@ services:
     depends_on: [core-api, otel-collector]
 
   grafana:
+    logging: *registros
     profiles: ["observabilidad"]
     image: grafana/grafana:12.2.1
     environment:

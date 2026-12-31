@@ -1,8 +1,14 @@
 # PJL Crédito · servicio "dev" del Dev Container.
 # Se usa junto con docker-compose.yml (Oracle y correo), que va primero en devcontainer.json:
 # por eso las rutas de aquí son relativas a dev/pjl-credito (el directorio del primer archivo).
+# Rotación de los logs de cada contenedor: sin ella crecen hasta llenar el disco
+x-registros: &registros
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   dev:
+    logging: *registros
     build:
       context: .devcontainer
       dockerfile: Dockerfile
