@@ -288,7 +288,10 @@ COMMIT;`));
     for (const name of ['PJL_COV_OPE_REV', 'PJL_COV_OPE_MIG', 'PJL_COV_OPE_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }
-    // Migración 2026-12-31: ida, vuelta y validación sobre el esquema ya migrado.
+    // Migración 2026-12-31: ida, vuelta y validación sobre el esquema ya migrado. Los pagos atrasados de los datos de prueba
+    // dejan mora por tramos, que la reversión no descarta por sí sola.
+    console.log(sql(`UPDATE tb_cuota SET mora_generada = 0, mora_hasta = NULL;
+COMMIT;`));
     for (const name of ['PJL_COV_CAR_REV', 'PJL_COV_CAR_MIG', 'PJL_COV_CAR_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }

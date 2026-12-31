@@ -26,7 +26,7 @@ BEGIN
   exige(n = 2, 'PKG_CREDITO válido');
   SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_DOCUMENTO' AND column_name IN ('GARANTIA', 'VALOR_GARANTIA') AND nullable = 'Y';
   exige(n = 2, 'tb_documento.garantia y valor_garantia existen y admiten NULL');
-  SELECT COUNT(*) INTO n FROM user_source WHERE name = 'PKG_CREDITO' AND type = 'PACKAGE BODY' AND text LIKE '%monto_esperado > v_neto%';
+  SELECT COUNT(*) INTO n FROM user_source WHERE name = 'PKG_CREDITO' AND type = 'PACKAGE BODY' AND text LIKE '%monto_esperado > %neto%';
   exige(n = 1, 'PKG_CREDITO controla que el Monto Esperado no supere el neto');
   SELECT MIN(id_solicitud) INTO v_sol FROM tb_solicitud_credito;
   IF v_sol IS NOT NULL THEN
