@@ -151,7 +151,7 @@ El flujo de trabajo DevOps (`feat/*` → `rol/<rol>` → `staging` → `main`) g
 - Verificación reproducible en local mediante `dev/pjl-credito/scripts/run-tests.sh` y `dev/pjl-credito/tests/ci/reproducir_ci_local.sh`.
 
 ### C. Entrenamiento del modelo candidato (sin PII en el repositorio)
-- Se ejecutó un entrenamiento experimental en Google Colab sobre el consolidado histórico anonimizado de cartera (**0 PII**; ningún archivo Excel, cifra interna de cartera ni artefacto entrenado se versiona en Git) usando el pipeline oficial de `scoring-ml`:
+- Se ejecutó un entrenamiento experimental en Google Colab sobre el consolidado histórico sin identificadores directos de cartera (**0 PII**; ningún archivo Excel, cifra interna de cartera ni artefacto entrenado se versiona en Git) usando el pipeline oficial de `scoring-ml`:
   - Modelo candidato: `xgb-pjl-real-20261227` (25 variables `vars-ml-v1`, 591 árboles) y análisis SHAP como insumo para la revisión de variables sensibles (`D-10`).
   - **Estado de gobierno (ISO/IEC 42001 · `AL-98`):** **NO apto para producción (`apto: false`)**. La evaluación temporal y por socios distintos (`validar.py`, registrada en `AL-98` y documentada en `docs/roles/seguridad/us-72-modelo-aprobado.md`) no cumplió el criterio de error máximo de calibración (`0.0472 > 0.02`). El paso a producción permanece bloqueado en `core-api` / `scoring-ml` hasta completar la recalibración y contar con el **acta firmada por Riesgos**.
   - Carga técnica comprobada en local dentro del contenedor `scoring-ml` en modo experimental (`GET /salud` → `modelo: xgb-pjl-real-20261227`, `pasajes: 19`), manteniendo el respaldo GLM v15 como red de seguridad.
