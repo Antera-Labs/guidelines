@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App, fallo } from './soporte';
+import { App, cerrarApps, fallo } from './soporte';
 
 const SESION = 'pjl.movil.sesion';
 const CEDULA = '1100000007'; // sintética: solo cumple el dígito verificador
@@ -82,7 +82,10 @@ const AUTORIZACION = {
 const SIMULACION = { cuota: 52.4, tasaNominal: 22, tasaEfectiva: 24.36, totalPagar: 314.4 };
 
 beforeEach(() => sessionStorage.clear());
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  await cerrarApps();
+  vi.unstubAllGlobals();
+});
 
 describe('ingreso', () => {
   it('sin sesión lleva al ingreso, valida los datos y entra', async () => {

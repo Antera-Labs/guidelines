@@ -1,3 +1,4 @@
+import type { Root } from 'react-dom/client';
 import { vi } from 'vitest';
 
 interface Peticion {
@@ -16,6 +17,25 @@ class Fallo {
 /** Respuesta de error del servidor; con estado 0, la red no responde. */
 export const fallo = (estado: number, detalle?: string, codigo?: string) =>
   new Fallo(estado, detalle, codigo);
+
+const raices: Root[] = [];
+vi.mock('react-dom/client', async (original) => {
+  const cliente = await original<typeof import('react-dom/client')>();
+  const createRoot: typeof cliente.createRoot = (...args) => {
+    const raiz = cliente.createRoot(...args);
+    raices.push(raiz);
+    return raiz;
+  };
+  return { ...cliente, createRoot };
+});
+/**
+ * Desmonta las apps abiertas. Sus avisos (4,5 s) y reintentos (1 s) siguen contando al terminar la prueba: si vencen
+ * cuando jsdom ya se cerró, React falla y vitest da la corrida por mala aunque todas las pruebas pasen.
+ */
+export async function cerrarApps(): Promise<void> {
+  raices.splice(0).forEach((raiz) => raiz.unmount());
+  await new Promise((r) => setTimeout(r)); // React termina de limpiar en la siguiente vuelta
+}
 
 /** Arranca la app real (main.tsx: rutas, caché y avisos) en una dirección y sustituye solo la red. */
 export class App {
