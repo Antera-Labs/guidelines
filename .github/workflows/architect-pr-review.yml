@@ -150,13 +150,13 @@ jobs:
             }
 
             if (!isSameRepo) {
-              warnings.push('PR proveniente de un fork externo: se omite análisis con APIs externas y se requiere revisión humana.');
+              warnings.push('PR proveniente de un fork externo: se omite análisis con APIs externas y requiere revisión del Arquitecto.');
             }
             if (touchedContracts.length > 0) {
-              warnings.push(`Contratos críticos modificados (${touchedContracts.map((c) => `\`${c}\``).join(', ')}): requiere revisión humana obligatoria para prevenir ruptura entre roles.`);
+              warnings.push(`Contratos críticos modificados (${touchedContracts.map((c) => `\`${c}\``).join(', ')}): requiere revisión obligatoria del Arquitecto para prevenir ruptura entre roles.`);
             }
             if (touchedSensitiveInfra.length > 0) {
-              warnings.push(`Archivos CI/CD o DevSecOps modificados (${touchedSensitiveInfra.map((c) => `\`${c}\``).join(', ')}): requiere revisión humana obligatoria (no auto-aprobable).`);
+              warnings.push(`Archivos CI/CD o DevSecOps modificados (${touchedSensitiveInfra.map((c) => `\`${c}\``).join(', ')}): requiere revisión obligatoria del Arquitecto.`);
             }
 
             const sensitiveFileRe = /(^|\/)(\.env(\..+)?|.*\.(pem|key|p12|pfx|jks|keystore|xlsx|xls|csv|dmp|bak|sqlite|ipynb))$/i;
@@ -384,17 +384,17 @@ jobs:
               findings.length > 0 || aiBlocking
                 ? '❌ HALLAZGOS BLOQUEANTES (corregir antes de aprobar)'
                 : readyForHumanApproval
-                  ? '✅ SIN HALLAZGOS BLOQUEANTES (listo para aprobación humana del Arquitecto cuando CI/Sonar estén en verde)'
-                  : '⚠️ REVISIÓN HUMANA OBLIGATORIA (contratos, CI/CD o fork externo)';
+                  ? '✅ SIN HALLAZGOS BLOQUEANTES (pendiente aprobación de Arquitectura con CI/Sonar en verde)'
+                  : '⚠️ REVISIÓN MANUAL OBLIGATORIA (contratos, CI/CD o fork externo)';
 
             const bodyLines = [
               marker,
-              `## Revisión de Arquitectura (Asesor) — PR #${prNumber}`,
+              `## Revisión de Arquitectura — PR #${prNumber}`,
               '',
               `- **Commit revisado:** \`${headSha.slice(0, 7)}\` (\`${headRef}\` → \`${baseRef}\`)`,
               `- **Tickets Jira:** ${jiraKeys.length ? jiraKeys.join(', ') : 'No referenciados'}`,
-              `- **Checks CI/CD al momento del disparo:** ${otherChecks.length} detectados (${failedChecks.length} fallidos, ${pendingChecks.length} en curso)`,
-              `- **Diagnóstico:** ${verdictLabel}`,
+              `- **Checks CI/CD:** ${otherChecks.length} detectados (${failedChecks.length} fallidos, ${pendingChecks.length} en curso)`,
+              `- **Estado:** ${verdictLabel}`,
               '',
             ];
 
@@ -405,13 +405,15 @@ jobs:
               if (aiReview.seguridadCumplimiento) detalles.push(`- **Seguridad y cumplimiento (OWASP / LOPDP / SEPS):** ${aiReview.seguridadCumplimiento}`);
               if (aiReview.trazabilidadJira) detalles.push(`- **Trazabilidad Jira:** ${aiReview.trazabilidadJira}`);
               if (detalles.length > 0) bodyLines.push('### Evaluación Técnica', ...detalles, '');
-              bodyLines.push('> *Nota: esta evaluación fue generada automáticamente por IA (Gemini) como apoyo y puede contener errores; la decisión final corresponde a la revisión humana del Arquitecto.*', '');
             }
             if (findings.length > 0) {
               bodyLines.push('### Hallazgos bloqueantes', ...findings.map((f) => `- ❌ ${f}`), '');
             }
             if (warnings.length > 0) {
               bodyLines.push('### Observaciones / Notas menores', ...warnings.map((w) => `- ⚠️ ${w}`), '');
+            }
+            if (aiReview) {
+              bodyLines.push('<sub>Revisión automatizada con Gemini (puede contener errores); la aprobación corresponde al Arquitecto.</sub>');
             }
 
             await github.rest.pulls.createReview({
