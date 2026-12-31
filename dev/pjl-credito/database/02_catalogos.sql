@@ -106,4 +106,8 @@ INSERT INTO par_definicion VALUES ('RAROC_CAPITAL_ECONOMICO', 'Capital económic
   'fracción de la exposición', 0, 1, 'GLOBAL', 'S', 'Se usa el margen RAROC del módulo v15 como proxy; en producción no hay aprobación automática.', 'Riesgos');
 INSERT INTO par_definicion VALUES ('RAROC_COSTO_CAPITAL', 'Costo del capital (hurdle rate) anual para el RAROC completo',
   'fracción anual', 0, 1, 'GLOBAL', 'S', 'Se usa el margen RAROC del módulo v15 como proxy; en producción no hay aprobación automática.', 'Riesgos');
+INSERT INTO par_definicion VALUES ('VIGENCIA_CONSULTAS_DIAS', 'Días que valen las consultas del buró y la central para definir, aceptar y desembolsar',
+  'días', 1, 365, 'GLOBAL', 'N', 'Se usa el valor técnico pjl.decision.vigencia-consultas-dias; al vencer se consulta de nuevo.', 'Riesgos');
+INSERT INTO par_definicion VALUES ('INGRESO_MAXIMO_MENSUAL', 'Ingreso mensual máximo que admite el producto en la solicitud',
+  'USD', 1, 1000000, 'PRODUCTO', 'N', 'Rige solo el tope técnico pjl.decision.ingreso-maximo-tecnico.', 'Riesgos');
 COMMIT;
