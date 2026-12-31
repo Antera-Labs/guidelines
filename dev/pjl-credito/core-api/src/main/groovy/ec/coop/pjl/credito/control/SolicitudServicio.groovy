@@ -185,7 +185,7 @@ class SolicitudServicio {
         }
 
         // SD-01: sin consentimiento LOPDP vigente de la versión actual (o firmado en este acto) no se registra la solicitud → 403
-        Long idConsentimiento = (f.autorizacion as Map)?.acepta
+        Long idConsentimiento = (f.autorizacion as Map)?.acepta == true
                 ? consentimientos.firmar(idSocio, canal, f.autorizacion as Map)
                 : socios.consentimientoVigente(idSocio, ConsentimientoServicio.VERSION_TEXTO)?.idConsentimiento as Long
         if (!idConsentimiento) throw ErrorNegocio.sinConsentimiento()
@@ -229,7 +229,7 @@ class SolicitudServicio {
         boolean nano = MotorNanocredito.esNanocredito(producto)
         Number activas = bd.valor("""SELECT COUNT(*) FROM tb_solicitud_credito
                                       WHERE id_socio = :s AND id_producto = :p
-                                        AND estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')
+                                        AND estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO','SUSPENDIDA')
                                         ${nano ? '' : 'AND monto_solicitado = :m AND plazo_meses = :z'}""".toString(),
                 [s: idSocio, p: producto.idProducto] + (nano ? [:] : [m: monto, z: plazo])) as Number
         if (activas && activas.intValue() > 0) {
@@ -639,6 +639,7 @@ class SolicitudServicio {
         String mime = archivo.contentType ?: 'application/octet-stream'
         if (!(mime in MIME_PERMITIDOS)) throw ErrorNegocio.regla('Formato no permitido. Usa PDF, JPG, PNG o WEBP.')
         Map s = repo.bloquear(id)
+        exigirSinSuspender(s)
         // Un crédito ya desembolsado sin contrato o pagaré cargados los recibe antes de legalizarlo
         boolean porLegalizar = s.estado == 'DESEMBOLSADA' && tipo in DOCUMENTOS_FIRMADOS && UsuarioActual.rol() != 'SOCIO' &&
                 !repo.condicion(id)?.fechaLegalizacion
@@ -679,6 +680,7 @@ class SolicitudServicio {
     @Transactional
     List<Map> revisarDocumento(Long id, Long idDocumento, Map d) {
         Map s = repo.bloquear(id)
+        exigirSinSuspender(s)
         Map c = repo.condicion(id)
         boolean abierta = s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'] && idx(s.idSubetapa as String) >= idx('1.3')
         if (!abierta || c?.contratoFirmado || c?.pagareFirmado) throw ErrorNegocio.conflicto('La solicitud ya no admite revisiones de documentos.')
@@ -776,7 +778,7 @@ class SolicitudServicio {
     private List<Long> consultasInterrumpidas(int minutos, Long id = null) {
         bd.lista('''SELECT s.id_solicitud FROM tb_solicitud_credito s
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '2.2' AND (:id IS NULL OR s.id_solicitud = :id)
-                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N'
+                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N' AND c.reemplazado = 'N'
                                       AND c.vigente_hasta >= TRUNC(SYSDATE) AND c.version_texto = :v)
                        AND (SELECT COUNT(*) FROM tb_auditoria a WHERE a.entidad = 'SOLICITUD' AND a.id_entidad = TO_CHAR(s.id_solicitud)
                                AND a.accion = 'CONSULTAR_DATOS_EXTERNOS') BETWEEN 1 AND :max - 1
@@ -973,6 +975,7 @@ class SolicitudServicio {
     @Transactional
     Map derivarComite(Long id, Map d) {
         Map s = repo.bloquear(id)
+        exigirSinSuspender(s)
         boolean zonaGris = s.estado == 'EN_PROCESO' && s.dictamen == 'SUJETO_VERIFICACION'
         Map c = s.estado == 'APROBADA' ? repo.condicion(id) : null
         boolean montoAlto = s.estado == 'APROBADA' && (!c || (c.contratoFirmado || c.pagareFirmado ? impideDesembolsar(id, s, c) : pideComite(id, s, c)))
@@ -1320,13 +1323,13 @@ class SolicitudServicio {
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (idSocioPropietario != null && (s.idSocio as Long) != idSocioPropietario) throw ErrorNegocio.noEncontrado('La solicitud')
         if (d?.estado != 'DESISTIDA') throw ErrorNegocio.regla('Solo se admite el cambio de estado a DESISTIDA.')
-        if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA'])) {
+        if (!(s.estado in ['EN_PROCESO', 'EN_COMITE', 'APROBADA', 'SUSPENDIDA'])) {
             throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y ya no admite desistimiento.")
         }
         Map c = repo.condicion(id)
         if (c?.contratoFirmado || c?.pagareFirmado) throw ErrorNegocio.conflicto('El contrato o el pagaré ya está firmado: la solicitud no puede desistirse.')
         String motivo = (d.motivo as String)?.trim() ?: 'El socio rechazó las condiciones.'
-        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'DESISTIDA', estado_previo = NULL, fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
         bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud desistida', motivo.take(500),
                 idSocioPropietario != null ? 'Socio (app móvil)' : UsuarioActual.nombre())
         bd.auditar(UsuarioActual.usuario(), 'DESISTIR', 'SOLICITUD', id, null, UsuarioActual.ip())
@@ -1379,9 +1382,14 @@ class SolicitudServicio {
     }
 
     private static void exigirEstado(Map s, String estado) {
+        exigirSinSuspender(s)
         if (s.estado != estado) {
             throw ErrorNegocio.conflicto("La solicitud está en estado ${(s.estado as String).replace('_', ' ').toLowerCase()} y no admite esta acción.")
         }
+    }
+
+    private static void exigirSinSuspender(Map s) {
+        if (s.estado == 'SUSPENDIDA') throw ErrorNegocio.suspendida()
     }
 
     // Mapeo camelCase (formulario) → columnas, solo para campos permitidos

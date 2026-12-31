@@ -130,7 +130,6 @@ class MotorNanocredito {
             listas            : e.listasOk,
             identidad         : e.identidadValidada,
             socioActivo       : e.socioActivo,
-            consentimiento    : e.consentimientoVigente,
         ] as Map<String, Boolean>
         Boolean antiguedadOk = antiguedadMinima == null ? null : e.antiguedadMeses >= antiguedadMinima
 
@@ -146,7 +145,7 @@ class MotorNanocredito {
         int ptsInclusion = (e.identidadValidada ? 5 : 0) + (cabezaHogar ? 5 : 0)
         int puntaje = ptsBuro + ptsCapacidad + ptsEstabilidad + ptsInclusion
         // Como la hoja (E29), un knock-out no tiene nivel: su PD interna es la de «sin nivel»
-        boolean elegible = rango && filtros.values().every()
+        boolean elegible = rango && e.consentimientoVigente && filtros.values().every()
         Map nivel = elegible && !sinBuro && puntaje >= (p.puntaje_corte as int) ? niveles.find { puntaje >= (it.puntaje_min as int) } : null
 
         // Cupo: el menor entre el del nivel, el que soporta el flujo y el pedido
@@ -167,7 +166,11 @@ class MotorNanocredito {
 
         String dictamen, motivo, veredicto
         List<String> fallidos = filtros.findAll { !it.value }.keySet().toList()
-        if (!rango) {
+        if (!e.consentimientoVigente) {
+            // Revocar o dejar vencer la autorización no es un motivo de rechazo: el caso espera
+            dictamen = 'SUJETO_VERIFICACION'; veredicto = 'SIN AUTORIZACIÓN VIGENTE'
+            motivo = 'El socio no tiene una autorización de datos vigente: el caso no se decide hasta que la firme.'
+        } else if (!rango) {
             dictamen = 'RECHAZADO'; veredicto = 'FUERA DEL ALCANCE DEL NANOCRÉDITO'
             motivo = String.format('El Nanocrédito Digital es de $%,.2f a $%,.2f y de 1 a %d meses.', montoMin, montoMax, plazoMax)
         } else if (fallidos) {
@@ -248,7 +251,7 @@ class MotorNanocredito {
             detalle      : [
                 metodologia: 'Nanocrédito Digital v2 · Producto 25 · niveles Oro/Plata/Bronce (parámetros en Oracle)',
                 veredicto  : veredicto,
-                elegibilidad: filtros + [antiguedadMinima: antiguedadOk == null ? 'NO_PARAMETRIZADA' : antiguedadOk],
+                elegibilidad: filtros + [consentimiento: e.consentimientoVigente, antiguedadMinima: antiguedadOk == null ? 'NO_PARAMETRIZADA' : antiguedadOk],
                 puntaje    : [buro: ptsBuro, consultasBuro30d: e.consultasBuro30d == null ? 'NO_INFORMADO' : e.consultasBuro30d, capacidad: ptsCapacidad, estabilidad: ptsEstabilidad, inclusion: ptsInclusion,
                               total: puntaje, nivel: nivel?.nivel ?: (dictamen == 'RECHAZADO' ? 'RECHAZO' : 'SIN_NIVEL'), mujerCabezaHogar: cabezaHogar] + (sinBuro ? [maximo: dimensiones.sum { it[3] as int }] : [:]),
                 cupo       : [nivel: nivel?.monto_max, plazoNivel: nivel?.plazo_max, final: sinBuro ? null : cupo, plazo: plazoOferta] +

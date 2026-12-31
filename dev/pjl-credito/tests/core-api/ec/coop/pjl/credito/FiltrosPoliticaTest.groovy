@@ -234,7 +234,6 @@ class FiltrosPoliticaTest {
         Map<String, Map> fallos = [
             socioActivo       : [socioActivo: false],
             identidad         : [identidadValidada: false],
-            consentimiento    : [consentimientoVigente: false],
             listas            : [listasOk: false],
             moraInterna       : [moraVigenteInterna: true],
             moraBuroDeuda     : [deudaVencida: 10.0G],
@@ -252,6 +251,11 @@ class FiltrosPoliticaTest {
             assertFalse(r.superaFiltros as boolean, "superaFiltros debe ser false en ${caso}")
             assertNull(r.oferta, "No debe emitir oferta en ${caso}")
         }
+
+        // Sin autorización vigente no se decide: ni se aprueba ni se rechaza
+        Map sinAutorizacion = nano.evaluar(nanoBase(consentimientoVigente: false), prod)
+        assertEquals('SUJETO_VERIFICACION', sinAutorizacion.dictamen)
+        assertNull(sinAutorizacion.oferta)
 
         // Antigüedad oficial incumplida rechaza; sin parametrizar (null) va a zona gris
         Map antBaja = nano.evaluar(nanoBase(antiguedadMeses: 1), prod)

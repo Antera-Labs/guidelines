@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.control
 
+import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
@@ -143,12 +144,17 @@ class EvaluacionServicio {
         false
     }
 
+    /** El socio revocó o dejó vencer su autorización: no es un fallo del motor y no gasta intentos. */
+    static boolean faltaAutorizacion(Throwable ex) {
+        ex instanceof ErrorNegocio && ((ErrorNegocio) ex).codigo in ['SOLICITUD_SUSPENDIDA', CodigoError.SIN_CONSENTIMIENTO_LOPDP]
+    }
+
     /**
      * Deja constancia de un fallo que repetir no arregla (la evaluación ya se revirtió). Al llegar a {@link #MAX_FALLOS} el
      * programador deja de intentarlo: el analista corrige la causa y vuelve a validar los datos externos.
      */
     private void registrarFallo(Long id, Exception ex) {
-        if (esTransitorio(ex)) return
+        if (esTransitorio(ex) || faltaAutorizacion(ex)) return
         try {
             nuevaTransaccion.execute {
                 Map s = repo.bloquear(id)
@@ -180,8 +186,10 @@ class EvaluacionServicio {
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '3.1'
                        AND s.fecha_etapa < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
                        AND NOT EXISTS (SELECT 1 FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud AND d.instancia = 'MATRIZ_AUTOMATICA')
+                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N' AND c.reemplazado = 'N'
+                                      AND c.vigente_hasta >= TRUNC(SYSDATE) AND c.version_texto = :v)
                        AND ${SQL_FALLOS} < :max
-                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS]).collect { (it.idSolicitud as Number).longValue() }
+                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS, v: ConsentimientoServicio.VERSION_TEXTO]).collect { (it.idSolicitud as Number).longValue() }
     }
 
     /**
@@ -213,10 +221,13 @@ class EvaluacionServicio {
         }
         Map s = repo.bloquear(id)
         Map previa = bd.uno("SELECT id_decision FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'", [id: id])
+        if (s.estado == 'SUSPENDIDA') throw ErrorNegocio.suspendida()
         if (previa) return [resultado: resultado(id) ?: [:] + previa]    // ya evaluada: no se duplica
         if (s.estado != 'EN_PROCESO' || s.idSubetapa != '3.1') {
             throw ErrorNegocio.conflicto('La solicitud no tiene los datos consolidados (CU-2.3) para evaluarse.')
         }
+        // Sin autorización vigente no hay dictamen, ni a favor ni en contra: la solicitud espera en 3.1
+        if (!socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)) throw ErrorNegocio.sinConsentimiento()
         [solicitud: s, datos: armarEntrada(id, s, socios.porId(s.idSocio as Long))]
     }
 

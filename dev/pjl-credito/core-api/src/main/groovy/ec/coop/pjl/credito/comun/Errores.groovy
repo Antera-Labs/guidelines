@@ -34,6 +34,12 @@ class ErrorNegocio extends RuntimeException {
                 'El socio no tiene una autorización LOPDP vigente para el tratamiento y la consulta de sus datos.')
     }
 
+    /** El socio revocó su autorización: la solicitud espera, sin evaluarse ni rechazarse, hasta que la firme de nuevo. */
+    static ErrorNegocio suspendida() {
+        new ErrorNegocio(HttpStatus.CONFLICT, 'SOLICITUD_SUSPENDIDA',
+                'La solicitud está suspendida: el socio revocó su autorización de datos y debe firmarla de nuevo desde la app.')
+    }
+
     static ErrorNegocio prohibido(String mensaje) {
         new ErrorNegocio(HttpStatus.FORBIDDEN, CodigoError.PROHIBIDO, mensaje)
     }

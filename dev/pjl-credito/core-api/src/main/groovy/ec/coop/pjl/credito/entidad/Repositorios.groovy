@@ -20,7 +20,7 @@ class SolicitudRepositorio {
         if (f.etapa) { where << 'id_etapa = :etapa'; p.etapa = f.etapa as Integer }
         if (f.estado) { where << 'estado = :estado'; p.estado = f.estado }
         if (f.idSocio) { where << 'id_socio = :idSocio'; p.idSocio = f.idSocio }
-        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')"
+        if (f.activas) where << "estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO','SUSPENDIDA')"
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
@@ -259,12 +259,31 @@ class SocioRepositorio {
         bd.lista("SELECT usuario, nombre_completo, rol, agencia FROM tb_usuario WHERE rol <> 'SOCIO' AND activo = 'S' ORDER BY id_usuario")
     }
 
-    static final String VERSION_CONSENTIMIENTO = '2026.1'
+    static final String VERSION_CONSENTIMIENTO = '2026.2'
 
-    /** Consentimiento LOPDP vigente (no revocado, dentro de su vigencia y con la versión de texto exigida). */
+    /** Texto legal publicado: la autorización, en la versión que se exige firmar; el aviso, el último. */
+    Map texto(String tipo) {
+        tipo == 'AUTORIZACION'
+                ? bd.uno('SELECT tipo, version, contenido, huella, publicado FROM lop_texto WHERE tipo = :t AND version = :v', [t: tipo, v: VERSION_CONSENTIMIENTO])
+                : bd.uno('''SELECT tipo, version, contenido, huella, publicado FROM lop_texto WHERE tipo = :t
+                             ORDER BY publicado DESC, version DESC FETCH FIRST 1 ROWS ONLY''', [t: tipo])
+    }
+
+    /** ¿La última autorización del socio terminó revocada? Entonces solo él puede volver a firmar. */
+    boolean autorizacionRevocada(Long idSocio) {
+        bd.uno('''SELECT revocado FROM tb_consentimiento_lopdp WHERE id_socio = :id
+                   ORDER BY id_consentimiento DESC FETCH FIRST 1 ROWS ONLY''', [id: idSocio])?.revocado in [true, 'S']
+    }
+
+    /** Agencia del usuario del personal, leída de su cuenta. */
+    String agenciaDelUsuario(Long idUsuario) {
+        bd.uno('SELECT agencia FROM tb_usuario WHERE id_usuario = :u', [u: idUsuario])?.agencia as String
+    }
+
+    /** Consentimiento LOPDP vigente (no revocado ni reemplazado, dentro de su vigencia y con la versión de texto exigida). */
     Map consentimientoVigente(Long idSocio, String versionTexto = VERSION_CONSENTIMIENTO) {
         bd.uno('''SELECT * FROM tb_consentimiento_lopdp
-                   WHERE id_socio = :id AND revocado = 'N'
+                   WHERE id_socio = :id AND revocado = 'N' AND reemplazado = 'N'
                      AND vigente_hasta >= TRUNC(SYSDATE) AND version_texto = :v
                    ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''',
                 [id: idSocio, v: versionTexto ?: VERSION_CONSENTIMIENTO])
@@ -272,7 +291,8 @@ class SocioRepositorio {
 
     List<Map> consentimientos(Long idSocio) {
         bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta,
-                           verificado_biometria, metodo_verificacion, revocado, fecha_revocacion
-                      FROM tb_consentimiento_lopdp WHERE id_socio = :id ORDER BY fecha_otorgamiento DESC''', [id: idSocio])
+                           verificado_biometria, metodo_verificacion, revocado, fecha_revocacion, reemplazado
+                      FROM tb_consentimiento_lopdp WHERE id_socio = :id
+                     ORDER BY fecha_otorgamiento DESC, id_consentimiento DESC''', [id: idSocio])
     }
 }

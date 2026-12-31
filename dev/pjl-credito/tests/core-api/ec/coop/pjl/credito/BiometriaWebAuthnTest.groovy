@@ -376,7 +376,12 @@ class BiometriaWebAuthnTest {
         Map<String, Object> insertado = [:]
         Bd bdFake = new Bd(null) {
             @Override
-            List<Map<String, Object>> lista(String sql, Map p = [:]) { [] }
+            List<Map<String, Object>> lista(String sql, Map p = [:]) {
+                sql.contains('lop_texto') ? [[tipo: 'AUTORIZACION', version: '2026.2', huella: 'c' * 64] as Map<String, Object>] : []
+            }
+
+            @Override
+            int ejecutar(String sql, Map p = [:]) { 0 }
 
             @Override
             Long insertar(String tabla, Map vals, String pk) {
@@ -392,7 +397,8 @@ class BiometriaWebAuthnTest {
             Map porId(Long id) { [idSocio: id, cedula: '1145525752', nombres: 'María', apellidoPaterno: 'Fernanda', celular: '099', correo: 'm@t.ec'] }
         }
         ConsentimientoServicio cs = new ConsentimientoServicio(bdFake, sociosFake)
-        cs.firmar(1L, 'MOVIL', [acepta: true, verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
+        cs.firmar(1L, 'MOVIL', [acepta: true, versionTexto: '2026.2', huellaTexto: 'c' * 64,
+                                verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
 
         // Punto 3 (LOPDP Art. 8): el servidor ignora la declaración del cliente y guarda 'N' / 'CREDENCIALES'
         assertEquals('N', insertado.verificado_biometria)

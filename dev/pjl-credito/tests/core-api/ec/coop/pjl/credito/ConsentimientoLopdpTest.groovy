@@ -56,6 +56,8 @@ import java.util.concurrent.Executor
  */
 class ConsentimientoLopdpTest {
 
+    static final Map FIRMA = [acepta: true, versionTexto: '2026.2', huellaTexto: BdConsentimientos.HUELLA].asImmutable()
+
     @AfterEach
     void limpiarContexto() { SecurityContextHolder.clearContext() }
 
@@ -78,7 +80,11 @@ class ConsentimientoLopdpTest {
         final List<Map<String, Object>> auditorias = []
         final List<Map<String, Object>> documentos = []
         final List<Map<String, Object>> consultasExternas = []
+        static final String HUELLA = 'c' * 64
         String subetapaSolicitud = '1.3'
+        /** Solicitudes del socio para la suspensión: id → [estado, estadoPrevio]. */
+        final Map<Long, Map> solicitudes = [:]
+        final List<Map> etapas = []
         int bloqueosSocio = 0
         long secuencia = 100L
 
@@ -96,11 +102,19 @@ class ConsentimientoLopdpTest {
                          estado: 'ACTIVO', agencia: 'Loja Centro', fechaNacimiento: LocalDate.of(1990, 5, 10),
                          estadoCivil: 'CASADO', sexo: 'F', cargasFamiliares: 1, provincia: 'LOJA']]
             }
+            if (sql.contains('FROM lop_texto')) {
+                return [[tipo: p.t, version: '2026.2', contenido: 'Texto de prueba', huella: HUELLA, publicado: LocalDate.now()]]
+            }
+            if (sql.contains('FROM tb_solicitud_credito') && sql.contains('id_socio = :s')) {
+                List<String> estados = sql.contains("estado = 'SUSPENDIDA'") ? ['SUSPENDIDA'] : p.estados as List<String>
+                return solicitudes.findAll { it.value.estado in estados }
+                        .collect { id, s -> [idSolicitud: id, idSubetapa: '3.1', estado: s.estado] as Map<String, Object> }
+            }
+            if (sql.contains('FROM tb_usuario')) return [[agencia: 'Loja Centro'] as Map<String, Object>]
             if (sql.contains('FROM tb_consentimiento_lopdp')) {
-                List<Map<String, Object>> res = filas.findAll { (it.idSocio as Long) == (p.id as Long) }
-                if (sql.contains("revocado = 'N'")) {
-                    res = res.findAll { it.revocado == 'N' && !(it.vigenteHasta as LocalDate).isBefore(LocalDate.now()) }
-                }
+                List<Map<String, Object>> res = filas.findAll { (it.idSocio as Long) == ((p.id ?: p.s) as Long) }
+                if (sql.contains("revocado = 'N'")) res = res.findAll { it.revocado == 'N' && it.reemplazado != 'S' }
+                if (sql.contains('vigente_hasta >=')) res = res.findAll { !(it.vigenteHasta as LocalDate).isBefore(LocalDate.now()) }
                 if (sql.contains('version_texto = :v')) {
                     res = res.findAll { it.versionTexto == p.v }
                 }
@@ -167,7 +181,12 @@ class ConsentimientoLopdpTest {
                     metodoVerificacion : vals.metodo_verificacion,
                     revocado           : 'N',
                     fechaRevocacion    : null,
+                    reemplazado        : 'N',
+                    cedula             : vals.cedula,
+                    huellaTexto        : vals.huella_texto,
+                    firmadoEn          : vals.firmado_en,
                 ]
+                assert filas.count { it.idSocio == vals.id_socio && it.revocado == 'N' && it.reemplazado != 'S' } == 1 : 'uk_consent_vigente'
                 return id
             }
             if (tabla == 'tb_documento') {
@@ -193,18 +212,29 @@ class ConsentimientoLopdpTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             if (sql.contains('UPDATE tb_consentimiento_lopdp SET revocado')) {
-                Map f = filas.find { it.idConsentimiento == p.c && it.idSocio == p.s && it.revocado == 'N' }
-                if (!f) return 0
-                f.revocado = 'S'
-                f.fechaRevocacion = LocalDate.now()
-                return 1
+                List<Map> abiertas = filas.findAll { it.idSocio == p.s && it.revocado == 'N' && it.reemplazado != 'S' && (p.c == null || it.idConsentimiento == p.c) }
+                abiertas.each { it.revocado = 'S'; it.fechaRevocacion = LocalDate.now() }
+                return abiertas.size()
+            }
+            if (sql.contains("SET reemplazado = 'S'")) {
+                List<Map> abiertas = filas.findAll { it.idSocio == p.s && it.revocado == 'N' && it.reemplazado != 'S' }
+                abiertas.each { it.reemplazado = 'S' }
+                return abiertas.size()
+            }
+            if (sql.contains("estado = 'SUSPENDIDA' WHERE")) {
+                Map s = solicitudes[p.id as Long]
+                s.estadoPrevio = s.estado; s.estado = 'SUSPENDIDA'
+            } else if (sql.contains('SET estado = estado_previo')) {
+                Map s = solicitudes[p.id as Long]
+                s.estado = s.estadoPrevio; s.estadoPrevio = null
             }
             1
         }
 
         @Override
         void avanzarEtapa(Long idSolicitud, String sub, String titulo, String detalle = null, String actor = 'Sistema', boolean visibleSocio = true) {
-            subetapaSolicitud = sub
+            if (!solicitudes) subetapaSolicitud = sub
+            etapas << [id: idSolicitud, sub: sub, titulo: titulo, detalle: detalle]
         }
 
         @Override
@@ -214,21 +244,22 @@ class ConsentimientoLopdpTest {
     }
 
     @Test
-    void dobleEnvioGuardaUnaSolaVezYRegistraMetodoDeVerificacion() {
+    void firmarDeNuevoReemplazaLaAnteriorYRegistraElMetodoDeVerificacion() {
         autenticarSocio(7L)
         BdConsentimientos bd = new BdConsentimientos()
         SocioRepositorio socios = new SocioRepositorio(bd)
         ConsentimientoServicio servicio = new ConsentimientoServicio(bd, socios)
 
-        Long primero = servicio.firmar(7L, 'MOVIL', [acepta: true, verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
-        Long segundo = servicio.firmar(7L, 'MOVIL', [acepta: true])
+        Long primero = servicio.firmar(7L, 'MOVIL', FIRMA + [verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
+        Long segundo = servicio.firmar(7L, 'MOVIL', FIRMA)
 
-        assertEquals(primero, segundo)
-        assertEquals(1, bd.filas.size())
+        assertNotEquals(primero, segundo)
+        assertEquals(['S', 'N'], bd.filas*.reemplazado)
+        assertEquals(segundo, socios.consentimientoVigente(7L).idConsentimiento)
         assertEquals(2, bd.bloqueosSocio)
         assertEquals('N', bd.filas[0].verificadoBiometria)
         assertEquals('CREDENCIALES', bd.filas[0].metodoVerificacion)
-        assertEquals(1, bd.auditorias.count { it.accion == 'CONSENTIMIENTO_LOPDP' })
+        assertEquals(2, bd.auditorias.count { it.accion == 'CONSENTIMIENTO_LOPDP' })
         assertTrue((bd.auditorias[0].detalle as String).contains('CREDENCIALES'))
     }
 
@@ -239,27 +270,32 @@ class ConsentimientoLopdpTest {
         SocioRepositorio socios = new SocioRepositorio(bd)
         ConsentimientoServicio servicio = new ConsentimientoServicio(bd, socios)
 
-        // Una autorización vigente de una versión anterior no bloquea firmar la versión vigente (2026.1)
+        // Una autorización vigente de una versión anterior no bloquea firmar la versión vigente (2026.2)
         bd.filas << [
             idConsentimiento: 50L, idSocio: 7L, tipo: 'CENTRAL_RIESGOS_Y_DATOS', canal: 'MOVIL',
             versionTexto: '2025.1', fechaOtorgamiento: LocalDate.now().minusMonths(6),
             vigenteHasta: LocalDate.now().plusMonths(12), verificadoBiometria: 'N',
             metodoVerificacion: 'CREDENCIALES', revocado: 'N', fechaRevocacion: null,
         ]
-        Long idActual = servicio.firmar(7L, 'MOVIL', [acepta: true])
+        Long idActual = servicio.firmar(7L, 'MOVIL', FIRMA)
         assertNotEquals(50L, idActual)
         assertEquals(2, bd.filas.size())
 
-        // Tras revocar, permite emitir una nueva autorización (por ejemplo, presencial en agencia)
-        servicio.revocar(7L, idActual)
-        Long idNuevo = servicio.firmar(7L, 'AGENCIA', [acepta: true])
-        assertNotEquals(idActual, idNuevo)
+        // En agencia se puede renovar mientras el socio no haya revocado
+        Long idAgencia = servicio.firmar(7L, 'AGENCIA', FIRMA)
         assertEquals('PRESENCIAL', bd.filas.last().metodoVerificacion)
+
+        // Tras revocar, solo el socio firma de nuevo y desde la app
+        servicio.revocar(7L, idAgencia)
+        def e = assertThrows(ErrorNegocio) { servicio.firmar(7L, 'AGENCIA', FIRMA) }
+        assertEquals([403, 'REVOCADA_POR_EL_SOCIO'], [e.estado.value(), e.codigo])
+        Long idNuevo = servicio.firmar(7L, 'MOVIL', FIRMA)
+        assertNotEquals(idAgencia, idNuevo)
         assertEquals('N', bd.filas.last().verificadoBiometria)
     }
 
     @Test
-    void endpointsMovilSonIdempotentesYExponenMetodoDeVerificacion() {
+    void endpointsMovilDejanUnaVigenteYExponenMetodoDeVerificacion() {
         autenticarSocio(7L)
         BdConsentimientos bd = new BdConsentimientos()
         SocioRepositorio socios = new SocioRepositorio(bd)
@@ -268,9 +304,9 @@ class ConsentimientoLopdpTest {
                 .setControllerAdvice(new ManejoErrores()).build()
 
         def r1 = mvc.perform(post('/api/v1/movil/consentimientos')
-                .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson([acepta: true]))).andReturn().response
+                .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(FIRMA))).andReturn().response
         def r2 = mvc.perform(post('/api/v1/movil/consentimientos')
-                .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson([acepta: true]))).andReturn().response
+                .contentType(MediaType.APPLICATION_JSON).content(JsonOutput.toJson(FIRMA))).andReturn().response
         def rGet = mvc.perform(get('/api/v1/movil/consentimientos')).andReturn().response
 
         assertEquals(201, r1.status)
@@ -278,8 +314,8 @@ class ConsentimientoLopdpTest {
         assertEquals(200, rGet.status)
 
         List<Map> lista = new JsonSlurper().parseText(rGet.getContentAsString(StandardCharsets.UTF_8)) as List<Map>
-        assertEquals(1, lista.size())
-        assertEquals('2026.1', lista[0].versionTexto)
+        assertEquals(1, lista.count { it.reemplazado == 'N' })
+        assertEquals('2026.2', lista[0].versionTexto)
         assertEquals('N', lista[0].verificadoBiometria)
         assertEquals('CREDENCIALES', lista[0].metodoVerificacion)
     }
@@ -336,8 +372,8 @@ class ConsentimientoLopdpTest {
         assertFalse((eval.armarEntrada(91L, sol, socioMap).entrada as MotorScoring.Entrada).consentimientoVigente)
         assertNull(panelCtrl.socio('1145525752').consentimiento)
 
-        // 2. Al firmar la versión vigente (2026.1) se registra método del servidor y huella SHA-256 (64 hex), y todo el recorrido pasa
-        Long idVigente = consServ.firmar(7L, 'MOVIL', [acepta: true])
+        // 2. Al firmar la versión vigente (2026.2) se registra método del servidor y huella SHA-256 (64 hex), y todo el recorrido pasa
+        Long idVigente = consServ.firmar(7L, 'MOVIL', FIRMA)
         assertEquals(2, bd.filas.size())
         assertEquals('CREDENCIALES', bd.filas.last().metodoVerificacion)
         assertTrue((bd.filas.last().firmaHash as String).matches(/^[0-9a-f]{64}$/))
@@ -356,7 +392,7 @@ class ConsentimientoLopdpTest {
         assertEquals(1, docs.size())
         assertEquals(['RESPALDO_GARANTIA', 'A13', 25000.0G], [docs[0].tipo, docs[0].garantia, docs[0].valorGarantia])
 
-        // Revalidación externa con versión vigente 2026.1 consulta buró y enlaza idConsentimiento vigente
+        // Revalidación externa con versión vigente 2026.2 consulta buró y enlaza idConsentimiento vigente
         bd.subetapaSolicitud = '2.2'
         solServ.validarDatosExternos(91L)
         assertEquals(1, llamadasBuro)
@@ -373,5 +409,73 @@ class ConsentimientoLopdpTest {
         consServ.revocar(7L, idVigente)
         assertEquals(403, assertThrows(ErrorNegocio) { solServ.crear(formSinFirma, 'MOVIL') }.estado.value())
         assertNull(panelCtrl.socio('1145525752').consentimiento)
+    }
+
+    private static List fallo(Closure accion) {
+        def e = assertThrows(ErrorNegocio) { accion.call() }
+        [e.estado.value(), e.codigo]
+    }
+
+    @Test
+    void soloSeFirmaElTextoVigenteYLaHuellaSeRecalculaConLaFila() {
+        autenticarSocio(7L)
+        BdConsentimientos bd = new BdConsentimientos()
+        ConsentimientoServicio servicio = new ConsentimientoServicio(bd, new SocioRepositorio(bd))
+        assertEquals(422, fallo { servicio.firmar(7L, 'MOVIL', FIRMA + [acepta: 'false']) }[0])
+        [[acepta: true], FIRMA + [versionTexto: '2026.1'], FIRMA + [huellaTexto: 'd' * 64]].each { Map d ->
+            assertEquals([409, 'TEXTO_DESACTUALIZADO'], fallo { servicio.firmar(7L, 'MOVIL', d) })
+        }
+        assertEquals([], bd.filas)
+
+        servicio.firmar(7L, 'MOVIL', FIRMA)
+        Map f = bd.filas.last()
+        String origen = [f.cedula, f.versionTexto, f.huellaTexto, f.firmadoEn, f.canal].join('|')
+        assertEquals(java.security.MessageDigest.getInstance('SHA-256').digest(origen.getBytes('UTF-8')).encodeHex().toString(), f.firmaHash)
+        assertTrue((f.firmadoEn as String).length() <= 40)
+    }
+
+    @Test
+    void revocarCierraTodasLasVigentesYSuspendeLoQueEstaEnTramite() {
+        autenticarSocio(7L)
+        BdConsentimientos bd = new BdConsentimientos()
+        SocioRepositorio socios = new SocioRepositorio(bd)
+        ConsentimientoServicio servicio = new ConsentimientoServicio(bd, socios)
+        [60L, 61L].each { Long id ->
+            bd.filas << [idConsentimiento: id, idSocio: 7L, versionTexto: '2026.2', vigenteHasta: LocalDate.now().plusMonths(12), revocado: 'N', reemplazado: 'N']
+        }
+        List<String> estados = ['EN_PROCESO', 'BLOQUEADA', 'EN_COMITE', 'APROBADA', 'ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA']
+        estados.eachWithIndex { String e, int i -> bd.solicitudes[i + 1L] = [estado: e] }
+
+        assertEquals([404, 'NO_ENCONTRADO'], fallo { servicio.revocar(7L, 999L) })
+        List<Map> lista = servicio.revocar(7L, 60L)
+
+        assertEquals(0, bd.filas.count { it.revocado == 'N' })
+        assertEquals(['SUSPENDIDA'] * 4 + ['ACREDITANDO', 'DESEMBOLSADA', 'RECHAZADA'], bd.solicitudes.values()*.estado)
+        assertEquals(estados.take(4), bd.solicitudes.values().take(4)*.estadoPrevio)
+        Map cerrada = lista.find { it.idConsentimiento == 60L }
+        assertEquals([1L, 2L, 3L, 4L], cerrada.solicitudesSuspendidas)
+        assertEquals([5L], cerrada.solicitudesEnDesembolso)
+        assertTrue((cerrada.mensaje as String).contains('desembolso'), cerrada.mensaje as String)
+
+        // Al firmar de nuevo, cada una vuelve a donde estaba
+        servicio.firmar(7L, 'MOVIL', FIRMA)
+        assertEquals(estados, bd.solicitudes.values()*.estado)
+        assertTrue(bd.solicitudes.values().every { it.estadoPrevio == null })
+    }
+
+    @Test
+    void laAgenciaRevocaConRespaldoSoloASusSocios() {
+        autenticarSocio(7L)
+        BdConsentimientos bd = new BdConsentimientos()
+        SocioRepositorio socios = new SocioRepositorio(bd)
+        ConsentimientoServicio servicio = new ConsentimientoServicio(bd, socios)
+        servicio.firmar(7L, 'AGENCIA', FIRMA)
+        assertEquals(422, fallo { servicio.revocarEnAgencia(7L, [respaldo: ' ']) }[0])
+        Map r = servicio.revocarEnAgencia(7L, [respaldo: 'Carta 2026-118 firmada'])
+        assertEquals(1, r.autorizacionesCerradas)
+        assertEquals([404, 'NO_ENCONTRADO'], fallo { servicio.revocarEnAgencia(7L, [respaldo: 'Carta 2026-118 firmada']) })
+
+        def otra = new SocioRepositorio(bd) { @Override String agenciaDelUsuario(Long idUsuario) { 'Catamayo' } }
+        assertEquals([404, 'NO_ENCONTRADO'], fallo { new ConsentimientoServicio(bd, otra).revocarEnAgencia(7L, [respaldo: 'Carta 2026-118 firmada']) })
     }
 }
