@@ -1,8 +1,10 @@
 package ec.coop.pjl.credito.integracion
 
+import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import groovy.transform.CompileStatic
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Component
@@ -30,8 +32,20 @@ class ClamAv implements Antivirus {
     final int puerto, tiempoMs
     private final InetAddress direccion      // la comprobada al arrancar: no se vuelve a resolver el nombre
 
+    /** En producción los documentos no entran sin revisar, salvo renuncia explícita (pjl.antivirus.opcional). */
+    @Autowired
     ClamAv(@Value('${pjl.antivirus.host:}') String host, @Value('${pjl.antivirus.puerto:3310}') int puerto,
-           @Value('${pjl.antivirus.tiempo-ms:5000}') int tiempoMs) {
+           @Value('${pjl.antivirus.tiempo-ms:5000}') int tiempoMs, Entorno entorno,
+           @Value('${pjl.antivirus.opcional:false}') boolean opcional) {
+        this(host, puerto, tiempoMs)
+        if (this.host || !entorno.produccion) return
+        if (!opcional) {
+            throw new IllegalStateException('Falta PJL_ANTIVIRUS_HOST: en producción core-api no arranca sin antivirus. Para aceptar ese riesgo, PJL_ANTIVIRUS_OPCIONAL=true.')
+        }
+        log.warn('Antivirus opcional en producción: los documentos se guardan sin revisar.')
+    }
+
+    ClamAv(String host, int puerto, int tiempoMs) {
         this.host = host?.trim(); this.puerto = puerto; this.tiempoMs = tiempoMs
         this.direccion = this.host ? InetAddress.getByName(this.host) : null
         if (direccion != null && !direccion.loopbackAddress) {

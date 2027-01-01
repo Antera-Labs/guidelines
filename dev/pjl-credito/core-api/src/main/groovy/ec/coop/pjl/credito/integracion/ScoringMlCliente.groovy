@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.integracion
 
+import ec.coop.pjl.credito.config.ManejoErrores
 import groovy.util.logging.Slf4j
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
@@ -19,11 +20,18 @@ import org.springframework.web.client.RestClient
 @Component
 class ScoringMlCliente {
 
+    /** scoring-ml solo atiende a quien presenta el secreto compartido (PJL_SCORING_ML_SECRETO). */
+    static final String CABECERA_SECRETO = 'X-PJL-Secreto'
+
     private final RestClient http
     /** ASR-01 (inferencia < 300 ms): tiempo de cada llamada vista desde core-api, red incluida. Opcional. */
     @Autowired(required = false) MeterRegistry registro
 
-    ScoringMlCliente(@Value('${pjl.integraciones.scoring-ml-url:}') String url) {
+    ScoringMlCliente(String url) { this(url, '') }
+
+    @Autowired
+    ScoringMlCliente(@Value('${pjl.integraciones.scoring-ml-url:}') String url,
+                     @Value('${pjl.integraciones.scoring-ml-secreto:}') String secreto) {
         if (!url) {
             http = null
             return
@@ -31,8 +39,10 @@ class ScoringMlCliente {
         def fabrica = new SimpleClientHttpRequestFactory()
         fabrica.connectTimeout = 1500
         fabrica.readTimeout = 3000
-        http = RestClient.builder().baseUrl(url).requestFactory(fabrica)
-                .defaultHeader('Accept', MediaType.APPLICATION_JSON_VALUE).build()
+        def cliente = RestClient.builder().baseUrl(url).requestFactory(fabrica)
+                .defaultHeader('Accept', MediaType.APPLICATION_JSON_VALUE)
+        if (secreto?.trim()) cliente.defaultHeader(CABECERA_SECRETO, secreto.trim())
+        http = cliente.build()
     }
 
     boolean configurado() { http != null }
@@ -54,7 +64,7 @@ class ScoringMlCliente {
             http.post().uri(ruta).contentType(MediaType.APPLICATION_JSON).body(cuerpo).retrieve().body(Map)
         } catch (Exception e) {
             resultado = 'respaldo_glm'
-            log.warn('scoring-ml no disponible ({}): se usa el modelo institucional', e.message)
+            log.warn('scoring-ml no disponible ({}): se usa el modelo institucional', ManejoErrores.recortar(e.message))
             null
         } finally {
             if (registro) {
