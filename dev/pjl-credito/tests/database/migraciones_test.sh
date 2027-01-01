@@ -179,4 +179,30 @@ ALTER TABLE tb_cuota DROP COLUMN mora_hasta;
 @migraciones/2026-12-31_cartera_avisos_y_decision.sql
 @migraciones/2026-12-31_cartera_avisos_y_decision_validacion.sql
 $CONTEO" 0
+paso "39. Accesos y datos personales: reversión repetida y la validación falla" "@migraciones/2027-01-01_accesos_y_datos_personales_rollback.sql
+@migraciones/2027-01-01_accesos_y_datos_personales_rollback.sql
+@migraciones/2027-01-01_accesos_y_datos_personales_validacion.sql" $((20931 % 256))
+paso "40. Accesos y datos personales: migración, repetición y validación; queda una autorización vigente por socio" "@migraciones/2027-01-01_accesos_y_datos_personales.sql
+@migraciones/2027-01-01_accesos_y_datos_personales.sql
+@03_pkg_credito.sql
+@04_vistas.sql
+@migraciones/2027-01-01_accesos_y_datos_personales_validacion.sql
+DECLARE n NUMBER; m NUMBER; BEGIN
+  SELECT COUNT(*), COUNT(DISTINCT id_socio) INTO n, m FROM tb_consentimiento_lopdp WHERE revocado = 'N' AND reemplazado = 'N';
+  IF n = 0 OR n <> m THEN RAISE_APPLICATION_ERROR(-20914, 'Autorizaciones vigentes repetidas'); END IF;
+END;
+/" 0
+paso "41. Accesos y datos personales: con un pedido del titular la reversión se detiene" "INSERT INTO lop_pedido (id_socio, tipo, fecha_limite, registrado_por) SELECT MIN(id_socio), 'ACCESO', TRUNC(SYSDATE) + 15, 'prueba' FROM tb_socio;
+COMMIT;
+@migraciones/2027-01-01_accesos_y_datos_personales_rollback.sql" $((20932 % 256))
+paso "42. Accesos y datos personales: un pedido registrado no se borra ni cambia" "WHENEVER SQLERROR EXIT SQL.SQLCODE
+DELETE FROM lop_pedido;" $((20720 % 256))
+paso "43. Accesos y datos personales: un texto publicado no cambia" "WHENEVER SQLERROR EXIT SQL.SQLCODE
+UPDATE lop_texto SET contenido = 'otro';" $((20724 % 256))
+paso "44. Accesos y datos personales: reanuda una migración cortada" "DROP TABLE lop_supresion PURGE;
+DROP TABLE lop_pedido PURGE;
+ALTER TABLE tb_pago DROP COLUMN comprobante;
+@migraciones/2027-01-01_accesos_y_datos_personales.sql
+@migraciones/2027-01-01_accesos_y_datos_personales_validacion.sql
+$CONTEO" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

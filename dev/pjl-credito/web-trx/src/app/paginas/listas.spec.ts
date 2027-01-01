@@ -90,8 +90,8 @@ describe('bandeja', () => {
     });
     expect(p.texto).toContain('ESTADO_NUEVO'); // un estado desconocido se muestra tal cual
     p.uno('tbody tr').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await vi.waitFor(() => expect(p.url).toBe('/solicitudes/1'));
     await p.reposo(50);
-    expect(p.url).toBe('/solicitudes/1');
     expect(p.texto).toContain('La solicitud no existe.');
   });
 });

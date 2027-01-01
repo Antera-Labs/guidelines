@@ -12,8 +12,9 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, Sesion, mensajeError } from '../nucleo/api';
+import { Api, Sesion, codigoError, mensajeError } from '../nucleo/api';
 import { Borrador, Borradores, haceCuanto, nuevoIdBorrador } from '../nucleo/borradores';
+import type { TextoLegal } from '../nucleo/contratos';
 import { Avisos, FORMATOS, dinero, enmascarar } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -304,6 +305,12 @@ export class NuevaSolicitud implements OnInit {
     return [...grupos.entries()];
   });
 
+  /** Texto vigente de la autorización: lo que el socio firma queda atado a su versión y su huella. */
+  protected readonly texto = signal<TextoLegal | null>(null);
+  protected readonly errorTexto = signal<string | null>(null);
+  /** El contacto de un socio con ficha solo cambia con el código que él confirma. */
+  protected readonly registrado = computed(() => !!this.socioCore()?.['ficha']);
+
   constructor() {
     this.borradores.cargar();
     effect(() => {
@@ -324,6 +331,38 @@ export class NuevaSolicitud implements OnInit {
       .get<Mapa[]>('/catalogos/productos')
       .then((p) => this.productos.set(p))
       .catch((e) => this.errorGeneral.set(mensajeError(e)));
+    void this.cargarTexto();
+  }
+
+  protected async cargarTexto(): Promise<void> {
+    this.texto.set(null);
+    this.errorTexto.set(null);
+    try {
+      this.texto.set(await this.api.get<TextoLegal>('/textos/AUTORIZACION'));
+      this.revisarFirma();
+    } catch (e) {
+      this.errorTexto.set(mensajeError(e));
+      this.revisarFirma();
+    }
+  }
+
+  protected firmar(acepta: boolean): void {
+    const { versionTexto: _v, huellaTexto: _h, ...resto } = this.m['autorizacion'];
+    const t = this.texto();
+    this.m['autorizacion'] = {
+      ...resto,
+      acepta,
+      ...(acepta && t ? { versionTexto: t.version, huellaTexto: t.huella } : {}),
+    };
+    this.marcar();
+  }
+
+  /** La firma de un borrador deja de valer si el texto cambió desde entonces o no se puede cargar. */
+  private revisarFirma(): void {
+    const t = this.texto();
+    const a = this.m['autorizacion'];
+    const distinto = t ? a['huellaTexto'] !== t.huella : !!this.errorTexto();
+    if (a['acepta'] && distinto) this.firmar(false);
   }
 
   protected tocar() {
@@ -388,6 +427,7 @@ export class NuevaSolicitud implements OnInit {
     this.guardadoA.set(b ? b.actualizado : null);
     this.version.update((v) => v + 1);
     this.sucio = false;
+    this.revisarFirma();
   }
 
   protected empezarOtra(): void {
@@ -527,7 +567,7 @@ export class NuevaSolicitud implements OnInit {
     if (paso === 2) {
       if (!m['socio']['fechaNacimiento']) e['fechaNacimiento'] = 'Ingresa la fecha de nacimiento.';
       if (!m['socio']['estadoCivil']) e['estadoCivil'] = 'Elige el estado civil.';
-      if (!/^09\d{8}$/.test(String(m['socio']['celular'] ?? '')))
+      if (!this.registrado() && !/^09\d{8}$/.test(String(m['socio']['celular'] ?? '')))
         e['celular'] = 'Celular de 10 dígitos que empieza con 09.';
     }
     if (paso === 3) {
@@ -622,7 +662,17 @@ export class NuevaSolicitud implements OnInit {
       this.avisos.mostrar(`Solicitud ${r['numero']} registrada. Sigue la validación de identidad.`);
       void this.router.navigate(['/solicitudes', r['idSolicitud']]);
     } catch (err) {
-      this.errorGeneral.set(mensajeError(err));
+      const revocada = codigoError(err) === 'REVOCADA_POR_EL_SOCIO';
+      this.errorGeneral.set(
+        mensajeError(err) +
+          (revocada
+            ? ' El socio debe firmar primero en la app. La solicitud queda en borrador: regístrala después sin marcar la firma en agencia.'
+            : ''),
+      );
+      if (codigoError(err) === 'TEXTO_DESACTUALIZADO') {
+        this.firmar(false);
+        await this.cargarTexto();
+      }
     } finally {
       this.enviando.set(false);
     }

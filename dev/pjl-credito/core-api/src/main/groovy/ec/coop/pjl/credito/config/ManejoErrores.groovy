@@ -1,11 +1,14 @@
 package ec.coop.pjl.credito.config
 
 import ec.coop.pjl.credito.comun.ErrorIntegracion
+import ec.coop.pjl.credito.comun.ErrorLimite
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import groovy.util.logging.Slf4j
 import org.springframework.dao.DataAccessException
+import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.ProblemDetail
+import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -26,6 +29,11 @@ class ManejoErrores {
     @ExceptionHandler(ErrorNegocio)
     ProblemDetail negocio(ErrorNegocio e) {
         problema(e.estado, e.codigo, e.message)
+    }
+
+    @ExceptionHandler(ErrorLimite)
+    ResponseEntity<ProblemDetail> limite(ErrorLimite e) {
+        ResponseEntity.status(e.estado).header(HttpHeaders.RETRY_AFTER, e.segundos.toString()).body(negocio(e))
     }
 
     @ExceptionHandler(ErrorIntegracion)

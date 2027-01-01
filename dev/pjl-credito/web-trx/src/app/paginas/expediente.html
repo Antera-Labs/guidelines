@@ -144,6 +144,15 @@
             }
           </div>
         }
+        @case ('SUSPENDIDA') {
+          <div class="sig-texto">
+            <h2 id="sig-titulo">Solicitud en pausa: el socio retiró su autorización</h2>
+            <p>
+              Sin la autorización de uso de datos no se puede avanzar. Solo el socio puede firmarla
+              de nuevo, desde la app; la solicitud continúa entonces en {{ e['subetapa'] }}.
+            </p>
+          </div>
+        }
         @case ('ACREDITANDO') {
           <div class="sig-texto">
             <h2 id="sig-titulo">Acreditación por confirmar</h2>
@@ -153,7 +162,7 @@
               cuenta y monto.
             </p>
           </div>
-          @if (sesion.puede('OPERACIONES')) {
+          @if (sesion.actua('OPERACIONES')) {
             <button
               class="btn btn-primario btn-grande"
               type="button"
@@ -186,7 +195,7 @@
           }
           @if (e['legalizadoPor']) {
             <p class="suave">Pagaré legalizado el {{ e['fechaLegalizacion'] | fecha: true }}.</p>
-          } @else if (sesion.puede('JEFE_AGENCIA')) {
+          } @else if (sesion.actua('JEFE_AGENCIA')) {
             <button
               class="btn"
               type="button"
@@ -207,7 +216,7 @@
             <h2 id="sig-titulo">Resolución del comité</h2>
             <p>{{ ultimaDecision()?.['motivo'] }}</p>
           </div>
-          @if (sesion.puede('COMITE')) {
+          @if (sesion.actua('COMITE')) {
             <form class="formulario sig-form" (ngSubmit)="resolverComite()">
               <fieldset class="c12 opciones" aria-label="Dictamen">
                 <label class="opcion"
@@ -417,7 +426,7 @@
             } @else {
               <p class="suave">El analista de crédito define las condiciones.</p>
             }
-            @if (!e['montoAprobado'] && sesion.puede('ANALISTA', 'RIESGO')) {
+            @if (!e['montoAprobado'] && sesion.actua('ANALISTA', 'RIESGO')) {
               <div class="sig-form">
                 <button
                   class="btn"
@@ -452,7 +461,7 @@
                 <ng-container [ngTemplateOutlet]="faltantes" />
               }
             </div>
-            @if (sesion.puede('OPERACIONES')) {
+            @if (sesion.actua('OPERACIONES')) {
               <div class="sig-form acciones">
                 <button
                   class="btn"
@@ -573,7 +582,7 @@
                   Ajustar condiciones
                 </button>
               }
-              @if (sesion.puede('ANALISTA', 'RIESGO')) {
+              @if (sesion.actua('ANALISTA', 'RIESGO')) {
                 <button
                   class="btn"
                   type="button"
@@ -588,7 +597,7 @@
               @if (
                 !e['contratoFirmado'] &&
                 !e['pagareFirmado'] &&
-                sesion.puede('ASESOR', 'ANALISTA', 'OPERACIONES')
+                sesion.actua('ASESOR', 'ANALISTA', 'OPERACIONES')
               ) {
                 @if (!desistiendo()) {
                   <button class="btn btn-fantasma" type="button" (click)="desistiendo.set(true)">
@@ -649,7 +658,7 @@
                 <ng-container [ngTemplateOutlet]="faltantes" />
               }
             </div>
-            @if (sesion.puede('OPERACIONES')) {
+            @if (sesion.actua('OPERACIONES')) {
               @if (!e['garantiasConstituidas']) {
                 <button
                   class="btn"
@@ -676,7 +685,7 @@
             } @else {
               <p class="suave">Operaciones ejecuta el desembolso.</p>
             }
-            @if (sesion.puede('ANALISTA', 'RIESGO')) {
+            @if (sesion.actua('ANALISTA', 'RIESGO')) {
               <p class="suave">
                 Si la información actual del socio impide desembolsar, deriva el caso: se anulan las
                 firmas y resuelve el comité.
@@ -771,7 +780,7 @@
                   otros.
                 </p>
               }
-            } @else if (sesion.puede('ASESOR', 'ANALISTA')) {
+            } @else if (sesion.actua('ASESOR', 'ANALISTA')) {
               <div class="campo" style="max-width: 240px; margin-bottom: 8px">
                 <label for="codigoDactilarKyc">Código dactilar (10 caracteres)</label>
                 <input
@@ -803,7 +812,7 @@
               <h2 id="sig-titulo">Sujeto a verificación: derivar al comité</h2>
               <p>{{ ultimaDecision()?.['motivo'] }}</p>
             </div>
-            @if (sesion.puede('ANALISTA', 'RIESGO')) {
+            @if (sesion.actua('ANALISTA', 'RIESGO')) {
               <form class="formulario sig-form" (ngSubmit)="derivarComite()">
                 <div class="campo c8">
                   <label for="mdc">Motivo de la derivación</label
@@ -850,10 +859,10 @@
                   datos y el motor aplica filtros, capacidad de pago, score y matriz de decisión.
                 }
               </p>
-              @if (!e['tieneConsentimiento']) {
+              @if (!e['autorizacion']) {
                 <p class="falta">
-                  <pjl-icono nombre="candado" [tam]="16" /> El socio aún no firma la autorización
-                  LOPDP: sin ella no se consulta el buró.
+                  <pjl-icono nombre="candado" [tam]="16" /> El socio no tiene una autorización LOPDP
+                  vigente: sin ella no se consulta el buró.
                 </p>
               }
               @if (sub() === '1.3') {
@@ -888,12 +897,12 @@
               }
             </div>
             <div class="acciones">
-              @if (sub() === '1.3') {
+              @if (sub() === '1.3' && sesion.actua('ASESOR', 'ANALISTA')) {
                 <button class="btn" type="button" (click)="verVista('documentos')">
                   <pjl-icono nombre="subir" /> Subir documentos
                 </button>
               }
-              @if (sesion.puede('ANALISTA')) {
+              @if (sesion.actua('ANALISTA')) {
                 @if (sub() === '1.3' || sub() === '2.1') {
                   <button
                     class="btn btn-primario"
@@ -1335,7 +1344,7 @@
                 </div>
                 <div>
                   <dt>Correo</dt>
-                  <dd>{{ e['correo'] ?? '—' }}</dd>
+                  <dd>{{ e['correoAvisos'] ?? '—' }}</dd>
                 </div>
               </dl>
             </section>
@@ -1603,28 +1612,36 @@
           <div class="form-papel">
             <section>
               <h3>Autorización LOPDP</h3>
-              @if (e['idConsentimiento']) {
+              @if (e['autorizacion']; as a) {
                 <dl class="datos">
                   <div>
                     <dt>Firmada</dt>
-                    <dd>{{ e['consentimientoFecha'] | fecha: true }}</dd>
+                    <dd>{{ a['fechaOtorgamiento'] | fecha: true }}</dd>
                   </div>
                   <div>
                     <dt>Vigente hasta</dt>
-                    <dd>{{ e['consentimientoVigencia'] | fecha }}</dd>
+                    <dd>{{ a['vigenteHasta'] | fecha }}</dd>
                   </div>
                   <div>
                     <dt>Canal</dt>
-                    <dd>{{ e['consentimientoCanal'] | etiqueta }}</dd>
+                    <dd>{{ a['canal'] | etiqueta }}</dd>
                   </div>
                 </dl>
               } @else {
                 <p class="falta">
-                  <pjl-icono nombre="candado" [tam]="16" /> Sin autorización firmada. No se puede
+                  <pjl-icono nombre="candado" [tam]="16" /> Sin autorización vigente. No se puede
                   consultar el buró ni la central de riesgos.
                 </p>
               }
             </section>
+            @if (sesion.actua('ASESOR', 'JEFE_AGENCIA') && e['idSocio']) {
+              <section>
+                <!-- Otro expediente es otro socio: nada de lo escrito pasa de uno a otro -->
+                @for (x of [e]; track x['idSolicitud']) {
+                  <pjl-tramites-socio [expediente]="x" (cambiado)="cargar()" />
+                }
+              </section>
+            }
             <section>
               <h3>Validación de identidad</h3>
               @if (e['kycResultado']) {
@@ -1750,7 +1767,7 @@
                   !e['legalizadoPor'] &&
                   faltanFirmados().length) ||
                 (e['estado'] === 'EN_PROCESO' && sub() !== '1.1' && sub() !== '1.2')) &&
-              sesion.puede('ASESOR', 'ANALISTA')
+              sesion.actua('ASESOR', 'ANALISTA')
             ) {
               @if (e['estado'] === 'APROBADA' && faltanFirmados().length) {
                 <p class="suave">
@@ -1978,7 +1995,7 @@
 
 <ng-template #faltantes>
   <p class="falta">Faltan en el expediente: {{ nombresFaltantes() }}.</p>
-  @if (sesion.puede('ASESOR', 'ANALISTA')) {
+  @if (sesion.actua('ASESOR', 'ANALISTA')) {
     <button class="btn" type="button" (click)="cargarFirmados()">
       <pjl-icono nombre="subir" /> Cargar documentos
     </button>

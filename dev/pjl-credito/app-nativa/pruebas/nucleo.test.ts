@@ -125,8 +125,8 @@ test('sesión: el login usa app=movil, guarda el JWT y rechaza cuentas del perso
     { status: 200, cuerpo: { token: JWT, expiraEn: 900, usuario: { usuario: 'pespinosa', nombre: 'P', rol: 'ANALISTA', agencia: 'Loja' } } },
   ]);
   const llamar = crearCliente({ base: 'https://socio.pjl-credito.coop/api/v1', fetch: f.fetch, almacen, generarId: () => 'corr-12345678' });
-  const socio = await iniciarSesion(llamar, almacen, 'socio1', 'clave-de-prueba');
-  assert.equal(socio.idSocio, 5);
+  const { socio, expiraEn } = await iniciarSesion(llamar, almacen, 'socio1', 'clave-de-prueba');
+  assert.deepEqual([socio.idSocio, expiraEn], [5, 900]);
   assert.deepEqual(JSON.parse(f.llamadas[0]?.body ?? '{}'), { usuario: 'socio1', clave: 'clave-de-prueba', app: 'movil' });
   assert.equal(f.llamadas[0]?.headers.Authorization, undefined, 'el login no envía token');
   assert.equal(await almacen.leerToken(), JWT);

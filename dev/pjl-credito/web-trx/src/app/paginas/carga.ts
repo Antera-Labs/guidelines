@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
+  DestroyRef,
   Component,
   computed,
   inject,
@@ -243,6 +244,7 @@ export class Carga implements OnInit {
   private readonly router = inject(Router);
   private readonly borradores = inject(Borradores);
   private readonly injector = inject(Injector);
+  private readonly destruccion = inject(DestroyRef);
   protected readonly sesion = inject(Sesion);
   protected readonly fecha = fecha;
 
@@ -288,6 +290,7 @@ export class Carga implements OnInit {
     }
     const resto = MINIMO_MS - (performance.now() - inicio);
     if (resto > 0) await new Promise((r) => setTimeout(r, resto));
+    if (this.destruccion.destroyed) return; // cambió de pantalla mientras cargaba
     this.listo.set(true);
     afterNextRender(() => document.getElementById('ir-panel')?.focus(), {
       injector: this.injector,

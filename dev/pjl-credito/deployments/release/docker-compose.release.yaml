@@ -30,6 +30,7 @@ services:
       # [Objetivo] Identity Server institucional (SSO/OIDC y MFA): desactivado por defecto (URI, emisor y mapa vacíos).
       PJL_IDP_JWK_SET_URI: ${PJL_IDP_JWK_SET_URI:-}
       PJL_IDP_EMISOR: ${PJL_IDP_EMISOR:-}
+      PJL_IDP_AUDIENCIA: ${PJL_IDP_AUDIENCIA:-}
       PJL_IDP_CLAIM_ROL: ${PJL_IDP_CLAIM_ROL:-rol}
       PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
       PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
@@ -53,12 +54,15 @@ services:
       PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
       # Redis [Opcional]: deshabilitado
       PJL_CACHE_REDIS_HABILITADO: "false"
-      # Tope de fallos de ingreso por IP. Apagado: detrás de un proxy TLS externo todos llegan con la misma IP y 30
-      # fallos bloquearían a toda la cooperativa. Actívalo (30) cuando nginx reciba la IP real. El bloqueo por cuenta sigue.
-      PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-0}
+      # Tope de fallos de ingreso por IP. Necesita la IP real del cliente: la recuperan los nginx de abajo desde
+      # PJL_PROXY_BORDE. Si no es posible, 0 lo apaga; el bloqueo por cuenta sigue.
+      PJL_ACCESO_MAX_FALLOS_IP: ${PJL_ACCESO_MAX_FALLOS_IP:-30}
       PJL_ACCESO_BLOQUEO_MINUTOS: ${PJL_ACCESO_BLOQUEO_MINUTOS:-15}
       # Proxies de confianza para X-Forwarded-For: los nginx de web-trx y app-socio (IP fijas abajo)
       PJL_PROXIES_CONFIABLES: '172\.29\.20\.1[23]|127\.0\.0\.1|0:0:0:0:0:0:0:1'
+      # Segundo factor al pagar y al aceptar una oferta: vacío = obligatorio en producción
+      PJL_SEGUNDO_FACTOR_OBLIGATORIO: ${PJL_SEGUNDO_FACTOR_OBLIGATORIO:-}
+      PJL_SOLICITUDES_MAX_ACTIVAS: ${PJL_SOLICITUDES_MAX_ACTIVAS:-3}
     # Sin puerto publicado: solo se llega por los nginx de web-trx y app-socio (/api).
     # Publicarlo dejaría que cualquiera en la red escriba su propio X-Forwarded-For.
     expose: ["8080"]
@@ -80,6 +84,7 @@ services:
   web-trx:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
     # nginx sin root escucha en 8080 dentro del contenedor
     ports: ["8081:8080"]
     networks: { default: { ipv4_address: 172.29.20.12 } }
@@ -89,6 +94,7 @@ services:
   app-socio:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
     ports: ["8082:8080"]
     networks: { default: { ipv4_address: 172.29.20.13 } }
     depends_on: [core-api]
@@ -104,3 +110,38 @@ networks:
 
 volumes:
   expediente:
+
+# Configuración de borde de los dos nginx. Compose escribe «$$» como «$» y reemplaza las variables PJL_*.
+configs:
+  borde:
+    content: |
+      # IP real del cliente: X-Forwarded-For solo se acepta del proxy TLS que va delante
+      set_real_ip_from ${PJL_PROXY_BORDE:?Falta PJL_PROXY_BORDE (IP o CIDR del proxy TLS; 127.0.0.1 si no hay ninguno delante)};
+      real_ip_header X-Forwarded-For;
+      # Ritmo de peticiones por IP: lo mismo que nginx/limites.conf.template
+      map $$uri $$limite_ruta {
+        default "";
+        ~^/api/v1/auth/ acceso;
+        ~^/api/v1/info/simulacion$$ operacion;
+        ~^/api/v1/(movil/)?solicitudes/[^/]+/(kyc|envio|documentos)$$ operacion;
+        ~^/api/v1/textos/ operacion;
+        ~^/api/v1/(movil/)?pedidos operacion;
+        ~^/api/v1/movil/datos$$ operacion;
+        ~^/api/v1/movil/alias$$ operacion;
+        ~^/api/v1/(movil|socios/[^/]+)/contacto operacion;
+      }
+      # Una clave vacía no se cuenta
+      map $$limite_ruta $$limite_acceso { default ""; acceso $$binary_remote_addr; }
+      map $$limite_ruta $$limite_operacion { default ""; operacion $$binary_remote_addr; }
+
+      limit_req_zone $$limite_acceso zone=acceso:10m rate=${PJL_LIMITE_ACCESO:-120r/m};
+      limit_req_zone $$limite_operacion zone=operacion:10m rate=${PJL_LIMITE_OPERACION:-120r/m};
+      limit_req zone=acceso burst=${PJL_LIMITE_ACCESO_RAFAGA:-60} nodelay;
+      limit_req zone=operacion burst=${PJL_LIMITE_OPERACION_RAFAGA:-60} nodelay;
+      limit_req_status 429;
+      limit_req_log_level warn;
+
+      # Solo en el 429 que pone nginx: el de core-api ya trae su propio Retry-After
+      map "$$status:$$upstream_status" $$reintentar_en { default ""; "429:" 60; }
+      add_header Retry-After $$reintentar_en always;
+      add_header_inherit merge;

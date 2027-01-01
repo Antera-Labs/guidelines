@@ -321,6 +321,7 @@ espera_minimo() {
 espera_minimo
 # Toda la batería corre con crons rápidos de SD-06 y recuperación SD-03 corta (se revierten al final con rollout undo)
 k set env deploy/core-api 'PJL_PROGRAMADOR_MONITOREO=*/15 * * * * *' 'PJL_PROGRAMADOR_PROVISIONES=5/15 * * * * *' \
+  'PJL_PROGRAMADOR_CONSERVACION=10/15 * * * * *' \
   PJL_PROGRAMADOR_RECUPERACION_MS=20000 PJL_PROGRAMADOR_RECUPERACION_INICIO_MS=20000 >/dev/null
 k rollout status deploy/core-api --timeout=600s >/dev/null
 comprobar "core-api vuelve a su mínimo de 2 réplicas tras la carga, sin pods apagándose" "" espera_minimo

@@ -22,6 +22,9 @@ patches:
       - { op: replace, path: /data/SPRING_PROFILES_ACTIVE, value: simulador }
       - { op: replace, path: /data/PJL_ENTORNO, value: uat }
       - { op: replace, path: /data/PJL_DB_URL, value: "jdbc:oracle:thin:@//oracle:1521/FREEPDB1" }
+      # CIDR de pods de kind. El tope por IP sigue apagado: en kind el Ingress no ve la IP real del cliente
+      - { op: replace, path: /data/PJL_PROXIES_CONFIABLES, value: '10\.244\.\d{1,3}\.\d{1,3}' }
+      - { op: replace, path: /data/PJL_ACCESO_MAX_FALLOS_IP, value: "0" }
       # Sin estas direcciones, core-api usa los simuladores de su propio pod
       - { op: remove, path: /data/PJL_CORE_URL }
       - { op: remove, path: /data/PJL_EXTERNOS_URL }

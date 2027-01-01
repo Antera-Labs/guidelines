@@ -1,6 +1,6 @@
 """Pruebas del entrenamiento, la validación y la calibración con una cartera artificial en un .xlsx temporal.
 
-No se usa ningún dato de la cooperativa: las filas salen de entrenar.generar_sintetico y los contactos son inventados.
+No se usa ningún dato de la cooperativa: las filas salen de entrenar.generar_sintetico.
 """
 import json
 import random
@@ -16,13 +16,13 @@ from entrenamiento import validar as VAL
 from pjl_scoring import variables as V
 from pjl_scoring.modelo import huella
 
-CABECERA = ["Nro Prestamo", "Saldo", "Teléfono 2", "Correo Electrónico", *E.COLUMNAS.values()]
+CABECERA = ["Nro Prestamo", "Saldo", VAL.COLUMNA_GRUPO, *E.COLUMNAS.values()]
 FILAS = 4000
 
 
 def fila(numero, x, malo, r, **cambios):
     datos = {
-        "Nro Prestamo": f"{numero}-1", "Saldo": 0, "Teléfono 2": f"09{numero % 10**8:08d}", "Correo Electrónico": None,
+        "Nro Prestamo": f"{numero}-1", "Saldo": 0, VAL.COLUMNA_GRUPO: f"g{numero}",
         "Estado Civil": x["estado_civil"], "Edad": x["edad"], "Provincia": x["provincia"], "Producto": "", "Tipo": f"CARTERA {x['segmento']}",
         "Monto Otorgado": x["monto"], "Estado Operación": r.choice(["COBRO LEGAL", "CANCELACION"]) if malo else "CANCELACION",
         "Plazo": round(x["plazo_meses"] * 30.4), "Monto Cuota": x["cuota"], "Dias Vencidos Max": 120 if malo else r.randint(0, 60),
@@ -89,6 +89,38 @@ def test_la_validacion_excluye_lo_que_no_puede_juzgar(consolidado):
     assert set(series[:, 0]) == {1, 2}
 
 
+@pytest.mark.parametrize("columna", ["Teléfono 2", "Celular", "Correo Electrónico", "E-mail", "Cédula", "Nro. Identificación", "RUC",
+                                     "Nombre del Socio", "NOMBRES", "Apellidos", "Dirección domicilio"])
+def test_la_validacion_rechaza_columnas_de_contacto_o_identidad(tmp_path, columna):
+    r, x = random.Random(1), E.generar_sintetico(1, 1)[0][0]
+    ruta = guardar(tmp_path / "t.xlsx", [CABECERA + [columna], fila(1_000_001, x, True, r) + ["VALOR-RESERVADO"]])
+    for leer in (VAL.leer, E.leer_consolidado):
+        with pytest.raises(SystemExit) as e:
+            leer(ruta)
+        assert columna in str(e.value) and "VALOR-RESERVADO" not in str(e.value)
+
+
+def test_el_grupo_de_socio_es_un_codigo_y_no_un_dato_personal(tmp_path):
+    r, x = random.Random(1), E.generar_sintetico(1, 1)[0][0]
+    for valor in ("1712345678", "alguien@ejemplo.test"):
+        ruta = guardar(tmp_path / "t.xlsx", [CABECERA, fila(1_000_001, x, True, r, **{VAL.COLUMNA_GRUPO: valor})])
+        with pytest.raises(SystemExit) as e:
+            VAL.leer(ruta)
+        assert valor not in str(e.value)
+
+
+def test_sin_grupo_de_socio_cada_operacion_va_sola_y_no_hay_candidato_apto(tmp_path):
+    r, x = random.Random(1), E.generar_sintetico(1, 1)[0][0]
+    i = CABECERA.index(VAL.COLUMNA_GRUPO)
+    filas = [CABECERA] + [fila(1_000_000 + n, x | {"edad": 30 + n}, True, r, **{VAL.COLUMNA_GRUPO: "g1"}) for n in range(3)]
+    assert len(set(VAL.leer(guardar(tmp_path / "con.xlsx", filas))[3])) == 1
+    sin = VAL.leer(guardar(tmp_path / "sin.xlsx", [f[:i] + f[i + 1:] for f in filas]))
+    assert len(set(sin[3])) == 3
+    filas[2][i] = None
+    with pytest.raises(SystemExit, match="sin «Grupo Socio»"):
+        VAL.leer(guardar(tmp_path / "vacia.xlsx", filas))
+
+
 def test_meses_transcurridos_de_una_tabla_francesa():
     i, n, monto = 0.15 / 12, 24, 1000.0
     cuota = monto * i / (1 - (1 + i) ** -n)
@@ -127,7 +159,7 @@ def test_validar_publica_solo_agregados_y_un_candidato(consolidado, tmp_path, mo
     meta = json.loads((tmp_path / VAL.ARCHIVO_METADATOS).read_text(encoding="utf-8"))
     assert set(informe["resultados"]) == {"sin_cuota", "con_cuota", "sin_cuota_ni_garantia", "sin_edad_ni_estado_civil",
                                           "glm_v15_original", "glm_v15_recalibrado", "regresion_logistica"}
-    assert informe["apto"] == all(informe["cumple"].values())
+    assert informe["apto"] == all(informe["cumple"].values()) and informe["separacion"]["por_socio"] is True
     assert informe["separacion"]["prueba"] == 800
     assert informe["resultados"]["sin_cuota"]["roc_auc"] > 0.6           # aprendió la relación sembrada
     assert meta["estado"] == "CANDIDATO" and meta["apto_produccion"] is False

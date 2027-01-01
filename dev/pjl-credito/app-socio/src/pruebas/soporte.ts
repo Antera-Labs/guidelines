@@ -12,11 +12,16 @@ class Fallo {
     readonly estado: number,
     readonly detalle?: string,
     readonly codigo?: string,
+    readonly cabeceras?: Record<string, string>,
   ) {}
 }
 /** Respuesta de error del servidor; con estado 0, la red no responde. */
-export const fallo = (estado: number, detalle?: string, codigo?: string) =>
-  new Fallo(estado, detalle, codigo);
+export const fallo = (
+  estado: number,
+  detalle?: string,
+  codigo?: string,
+  cabeceras?: Record<string, string>,
+) => new Fallo(estado, detalle, codigo, cabeceras);
 
 const raices: Root[] = [];
 vi.mock('react-dom/client', async (original) => {
@@ -84,7 +89,7 @@ export class App {
     if (valor.estado === 0) throw new TypeError('Failed to fetch');
     return valor.detalle
       ? Response.json({ detail: valor.detalle, codigo: valor.codigo }, { status: valor.estado })
-      : new Response('', { status: valor.estado });
+      : new Response('', { status: valor.estado, headers: valor.cabeceras });
   };
 
   get texto(): string {
@@ -141,13 +146,15 @@ export class App {
     const campo = await this.esperar(etiqueta, () =>
       [...this.raiz.querySelectorAll<HTMLLabelElement>('label')]
         .find((l) => l.textContent?.includes(etiqueta))
-        ?.querySelector<HTMLInputElement | HTMLSelectElement>('input, select'),
+        ?.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+          'input, select, textarea',
+        ),
     );
     await this.escribir(campo, valor);
   }
 
   async escribir(
-    campo: HTMLInputElement | HTMLSelectElement,
+    campo: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
     valor: string | number,
   ): Promise<void> {
     // React sigue el valor con su propio descriptor: se usa el del prototipo, como hace el navegador

@@ -26,7 +26,7 @@ from sklearn.model_selection import GroupKFold
 
 from pjl_scoring import variables as V
 
-from .validar import CRITERIOS, ajustar, glm_v15, leer, matriz, metricas, por_grupo, sigmoide, umbral_f1
+from .validar import CRITERIOS, ajustar, glm_v15, leer, matriz, metricas, por_grupo, sigmoide, trae_grupo, umbral_f1
 
 VENTANAS = {"previa": (0.50, 0.65, 0.80), "final": (0.60, 0.80, 1.00)}
 
@@ -81,14 +81,15 @@ def tramos(series: np.ndarray, grupos: np.ndarray, cortes: tuple) -> tuple[np.nd
     return ent, cal, pru
 
 
-def cumple(m: dict, sesgo: dict) -> dict:
+def cumple(m: dict, sesgo: dict, por_socio: bool) -> dict:
     lo, hi = CRITERIOS["pendiente_calibracion"]
     return {"auc_minima": m["roc_auc"] >= CRITERIOS["auc_minima"], "error_calibracion_max": m["error_calibracion"] <= CRITERIOS["error_calibracion_max"],
             "pendiente_calibracion": lo <= m["pendiente_calibracion"] <= hi,
-            "auc_minima_por_grupo": min(v["auc"] for g in sesgo.values() for v in g.values()) >= CRITERIOS["auc_minima_por_grupo"]}
+            "auc_minima_por_grupo": min(v["auc"] for g in sesgo.values() for v in g.values()) >= CRITERIOS["auc_minima_por_grupo"],
+            "separado_por_socio": por_socio}
 
 
-def ventana(X: list[dict], y: np.ndarray, series: np.ndarray, grupos: np.ndarray, cortes: tuple, cols: list[str]) -> dict:
+def ventana(X: list[dict], y: np.ndarray, series: np.ndarray, grupos: np.ndarray, cortes: tuple, cols: list[str], por_socio: bool) -> dict:
     partes = tramos(series, grupos, cortes)
     (Xe, ye, ge), (Xc, yc, gc), (Xp, yp, _) = (([X[i] for i in np.flatnonzero(p)], y[p], grupos[p]) for p in partes)
     c, k, b = ajustar(matriz(Xe, cols), ye, ge)
@@ -108,7 +109,7 @@ def ventana(X: list[dict], y: np.ndarray, series: np.ndarray, grupos: np.ndarray
         m = metricas(yp, f(zp), umbral_f1(yc, f(zc)))
         sesgo = por_grupo(Xp, yp, f(zp), m["umbral"])
         r["prueba"][nombre] = {q: m[q] for q in ("roc_auc", "pr_auc", "brier", "brier_constante", "pd_media", "impago_observado", "error_calibracion",
-                                                 "pendiente_calibracion", "precision", "recall", "f1")} | {"cumple": cumple(m, sesgo)}
+                                                 "pendiente_calibracion", "precision", "recall", "f1")} | {"cumple": cumple(m, sesgo, por_socio)}
         if nombre == elegido:
             r["prueba"][nombre]["falsos_positivos_por_provincia"] = {g: v["falsos_positivos"] for g, v in sesgo.get("provincia", {}).items()}
     gc_, gp = np.array([glm_v15(x) for x in Xc]), np.array([glm_v15(x) for x in Xp])
@@ -124,8 +125,9 @@ def main() -> None:
     ap.add_argument("--salida", required=True, help="archivo JSON de agregados")
     a = ap.parse_args()
     X, y, series, grupos, _ = leer(a.excel)
+    por_socio = trae_grupo(a.excel)
     cols = [c for c in V.NOMBRES if c not in ("cuota", "cuota_sobre_monto")]
-    r = {"criterios": CRITERIOS, "ventanas": {n: ventana(X, y, series, grupos, q, cols) for n, q in VENTANAS.items()}}
+    r = {"criterios": CRITERIOS, "ventanas": {n: ventana(X, y, series, grupos, q, cols, por_socio) for n, q in VENTANAS.items()}}
     # Solo se propone un método si el elegido sin mirar la prueba cumple todo en las dos ventanas
     r["cumple_en_todas"] = all(all(v["prueba"][v["metodo_elegido"]]["cumple"].values()) for v in r["ventanas"].values())
     redondo = lambda o: ({q: redondo(v) for q, v in o.items()} if isinstance(o, dict) else [redondo(v) for v in o] if isinstance(o, (list, tuple))

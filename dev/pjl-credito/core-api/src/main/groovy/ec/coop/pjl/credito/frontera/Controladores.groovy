@@ -7,12 +7,15 @@ import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.CarteraServicio
+import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.DerechosTitularServicio
 import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.ParametroServicio
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.control.ReporteServicio
 import ec.coop.pjl.credito.control.SesionServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
+import ec.coop.pjl.credito.entidad.Alcance
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
@@ -177,9 +180,11 @@ class PanelController {
     @PreAuthorize(Acceso.CORE)
     Map socio(@PathVariable String cedula) {
         if (!Cedula.valida(cedula)) throw ErrorNegocio.regla('La cédula no es válida.')
-        Map c = core.socio(cedula)
+        // La agencia sale de la ficha y, si aún no existe, del core
         Map local = socios.porCedula(cedula)
-        if (!c && !local) throw ErrorNegocio.noEncontrado('El socio')
+        if (local && !Alcance.incluyeAgencia(local.agencia)) throw ErrorNegocio.noEncontrado('El socio')
+        Map c = core.socio(cedula)
+        if ((!c && !local) || (!local && !Alcance.incluyeAgencia(c.agencia))) throw ErrorNegocio.noEncontrado('El socio')
         [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long, SocioRepositorio.VERSION_CONSENTIMIENTO) : null]
     }
 }
@@ -204,12 +209,12 @@ class SolicitudController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA')")
     Map crear(@RequestBody Map f) { servicio.crear(f, 'AGENCIA') }
 
     /** SD-05 [cliente rechaza]: PATCH con estado DESISTIDA; la solicitud se cierra. */
     @PatchMapping('/{id}')
-    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','OPERACIONES','ADMIN')")
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','OPERACIONES')")
     Map desistir(@PathVariable Long id, @RequestBody Map d) { servicio.desistir(id, d) }
 
     /**
@@ -218,7 +223,7 @@ class SolicitudController {
      * (422 BLOQUEADA_PLA_FT si hay coincidencia).
      */
     @PostMapping('/{id}/kyc')
-    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA')")
     ResponseEntity<Map> kyc(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         Map r = servicio.validarIdentidad(id, datos ?: [:])
         if (!r.bloqueada) return ResponseEntity.ok(r)
@@ -244,16 +249,21 @@ class SolicitudController {
     /** SD-01 · CU-1.3: carga documental al expediente digital → 201 Created; con RESPALDO_GARANTIA, la garantía y su valor. */
     @PostMapping(path = '/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA','ADMIN')")
+    @PreAuthorize("hasAnyRole('ASESOR','ANALISTA')")
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo,
                         @RequestParam(required = false) String garantia, @RequestParam(required = false) String valorGarantia) {
-        servicio.registrarDocumento(id, tipo, archivo, garantia, Montos.leer(valorGarantia?.trim() ?: null, 'valor de la garantía'))
+        BigDecimal valor = Montos.leer(valorGarantia?.trim() ?: null, 'valor de la garantía')
+        servicio.exigirSinInteres(id)
+        servicio.registrarDocumento(id, tipo, archivo, garantia, valor)
     }
 
     /** SD-01 · CU-1.3: otra persona valida o rechaza el documento (403 si lo cargó ella misma); el rechazo exige observación. */
     @PutMapping('/{id}/documentos/{idDocumento}/revision')
     @PreAuthorize("hasAnyRole('ANALISTA','OPERACIONES')")
-    List<Map> revisar(@PathVariable Long id, @PathVariable Long idDocumento, @RequestBody Map d) { servicio.revisarDocumento(id, idDocumento, d) }
+    List<Map> revisar(@PathVariable Long id, @PathVariable Long idDocumento, @RequestBody Map d) {
+        servicio.exigirSinInteres(id)
+        servicio.revisarDocumento(id, idDocumento, d)
+    }
 
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
     @PreAuthorize(Acceso.EXPEDIENTE)
@@ -269,7 +279,7 @@ class SolicitudController {
 
     /** SD-02 · CU-2.1: datos internos del core. */
     @PostMapping('/{id}/datos-internos')
-    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    @PreAuthorize("hasRole('ANALISTA')")
     Map datosInternos(@PathVariable Long id) { servicio.validarDatosInternos(id) }
 
     /**
@@ -278,7 +288,7 @@ class SolicitudController {
      * existe: el cliente vuelve a consultar el expediente hasta que haya dictamen.
      */
     @PostMapping('/{id}/datos-externos')
-    @PreAuthorize("hasAnyRole('ANALISTA','ADMIN')")
+    @PreAuthorize("hasRole('ANALISTA')")
     Map datosExternos(@PathVariable Long id) {
         servicio.validarDatosExternos(id)
         servicio.conResultado(id)
@@ -298,12 +308,12 @@ class DecisionController {
 
     /** CU-4.2: el analista deriva el caso al comité (zona gris o monto alto). */
     @PostMapping('/{id}/comite')
-    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','ADMIN')")
+    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO')")
     Map derivar(@PathVariable Long id, @RequestBody(required = false) Map d) { servicio.derivarComite(id, d) }
 
     /** CU-4.2: fallo del comité con acta y votos. */
     @PutMapping('/{id}/comite/fallo')
-    @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
+    @PreAuthorize("hasRole('COMITE')")
     Map fallo(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
 
     /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. Solo el analista: quien aprueba no fija también la oferta. */
@@ -325,12 +335,12 @@ class FormalizacionController {
 
     /** CU-5.1 Validar expediente (SD-05): aprobación, ficha del socio en el core y declaraciones PEPS; 409 si hay inconsistencias. */
     @PostMapping('/formalizaciones/validar')
-    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    @PreAuthorize("hasRole('OPERACIONES')")
     Map validar(@RequestBody Map f) { servicio.validarExpediente(idSolicitud(f)) }
 
     /** CU-5.2 [cliente acepta]: operación según su tipo, contrato, pagaré, garantías y firmas. */
     @PostMapping('/formalizaciones')
-    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    @PreAuthorize("hasRole('OPERACIONES')")
     Map formalizar(@RequestBody Map f) {
         Long id = idSolicitud(f)
         servicio.actualizarConsultasAlFormalizar(id, f)     // fuera de la transacción de la formalización
@@ -340,12 +350,12 @@ class FormalizacionController {
     /** CU-5.3: acredita en el core (débito de desgravamen) y genera la tabla de amortización → 201 Created. */
     @PostMapping('/desembolsos')
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('OPERACIONES','ADMIN')")
+    @PreAuthorize("hasRole('OPERACIONES')")
     Map desembolsar(@RequestBody Map d) { servicio.desembolsar(idSolicitud(d)) }
 
     /** CU-5.3: el Jefe de Agencia legaliza y carga el pagaré al cierre del día (complementa SD-05; no figura en la Tabla 7.3). */
     @PutMapping('/desembolsos/{id}/legalizacion')
-    @PreAuthorize("hasAnyRole('JEFE_AGENCIA','ADMIN')")
+    @PreAuthorize("hasRole('JEFE_AGENCIA')")
     Map legalizar(@PathVariable Long id) { servicio.legalizar(id) }
 
     private static Long idSolicitud(Map m) {
@@ -376,20 +386,20 @@ class CarteraController {
     @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
 
     @PostMapping('/cartera/{id}/pagos')
-    @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA','ADMIN')")
+    @PreAuthorize("hasRole('OPERACIONES')")
     Map pagar(@PathVariable Long id, @RequestBody Map p) {
-        servicio.pagar(id, Montos.leer(p.monto, 'monto'), 'VENTANILLA')
+        servicio.pagarVentanilla(id, Montos.leer(p.monto, 'monto'), p.comprobante as String, p.clave as String)
     }
 
     /** SD-06 · CU-6.2: el analista de cartera asigna el caso a un gestor. */
     @PostMapping('/cobranzas')
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('CARTERA','ADMIN')")
+    @PreAuthorize("hasRole('CARTERA')")
     Map asignar(@RequestBody Map a) { servicio.asignarCobranza(a) }
 
     /** SD-06 · CU-6.2: el gestor ejecuta la gestión (preventiva, temprana o judicial). */
     @PutMapping('/cobranzas/{id}')
-    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','ADMIN')")
+    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA')")
     Map ejecutar(@PathVariable Long id, @RequestBody Map g) { servicio.ejecutarCobranza(id, g) }
 
     @PreAuthorize(Acceso.ASIGNACION)
@@ -406,7 +416,7 @@ class CarteraController {
 
     @PostMapping('/alertas/{id}/atencion')
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO','ADMIN')")
+    @PreAuthorize("hasAnyRole('COBRANZA','CARTERA','RIESGO')")
     void atender(@PathVariable Long id) { servicio.atenderAlerta(id) }
 
     @PreAuthorize(Acceso.PROVISIONES)
@@ -460,4 +470,54 @@ class ParametroController {
     @PutMapping('/versiones/{id}/retiro')
     @PreAuthorize("hasRole('ADMIN')")
     Map retirar(@PathVariable Long id, @RequestBody Map d) { parametros.retirar(id, d) }
+}
+
+// =====================================================================
+//  LOPDP: textos publicados, revocación en agencia y pedidos del titular
+// =====================================================================
+@RestController
+@RequestMapping('/api/v1/textos')
+class TextoController {
+
+    final SocioRepositorio socios
+
+    TextoController(SocioRepositorio socios) { this.socios = socios }
+
+    /** Público: el aviso de privacidad y la autorización se leen antes de tener una sesión. */
+    @GetMapping('/{tipo}')
+    Map texto(@PathVariable String tipo) {
+        Map t = tipo in ['AUTORIZACION', 'AVISO'] ? socios.texto(tipo) : null
+        if (!t) throw ErrorNegocio.noEncontrado('El texto')
+        t
+    }
+}
+
+@RestController
+@RequestMapping('/api/v1')
+class PedidoTitularController {
+
+    final DerechosTitularServicio derechos
+    final ConsentimientoServicio consentimientos
+
+    PedidoTitularController(DerechosTitularServicio derechos, ConsentimientoServicio consentimientos) {
+        this.derechos = derechos; this.consentimientos = consentimientos
+    }
+
+    @PostMapping('/socios/{id}/consentimiento/revocacion')
+    @PreAuthorize("hasAnyRole('ASESOR','JEFE_AGENCIA')")
+    Map revocar(@PathVariable Long id, @RequestBody Map d) { consentimientos.revocarEnAgencia(id, d) }
+
+    /** El servicio limita además lo que ve cada rol: el jefe, su agencia; el comité, las impugnaciones. */
+    @GetMapping('/pedidos-titular')
+    @PreAuthorize("hasAnyRole('CUMPLIMIENTO','JEFE_AGENCIA','COMITE')")
+    List<Map> bandeja(@RequestParam(required = false) String estado) { derechos.bandeja(estado) }
+
+    @PostMapping('/pedidos-titular')
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasAnyRole('ASESOR','JEFE_AGENCIA')")
+    Map registrar(@RequestBody Map d) { derechos.registrarEnAgencia(d) }
+
+    @PutMapping('/pedidos-titular/{id}/respuesta')
+    @PreAuthorize("hasAnyRole('CUMPLIMIENTO','COMITE')")
+    Map responder(@PathVariable Long id, @RequestBody Map d) { derechos.responder(id, d) }
 }

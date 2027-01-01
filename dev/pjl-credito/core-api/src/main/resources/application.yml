@@ -6,7 +6,8 @@ server:
   # en remoteAddr la IP real. PJL_PROXIES_CONFIABLES es una regex con las IP exactas de esos proxies
   # (el gateway y los nginx de las SPA en Compose); nunca un rango privado entero: un usuario de la LAN
   # podría falsificar su IP. En Kubernetes, el CIDR de pods: la NetworkPolicy «desde-ingress» ya deja
-  # llegar a core-api solo desde ingress-nginx. Por defecto, solo loopback.
+  # llegar a core-api solo desde ingress-nginx. Por defecto, solo loopback. Vacía: se usa la IP de la conexión y el tope de
+  # fallos por IP no actúa, porque detrás de un proxy sería la misma para todos.
   forward-headers-strategy: native
   tomcat:
     remoteip:
@@ -72,10 +73,15 @@ pjl:
     minutos: ${PJL_JWT_MINUTOS:15}
     maximo-horas: ${PJL_JWT_MAXIMO_HORAS:8}
   seguridad:
+    # Segundo factor del socio sin credencial biométrica al pagar o aceptar una oferta: true, false o vacío (solo en producción).
+    # Con una credencial activa se le exige siempre.
+    segundo-factor-obligatorio: ${PJL_SEGUNDO_FACTOR_OBLIGATORIO:}
     # [Objetivo] Identity Server institucional (SSO/OIDC, MFA). Vacío: solo los tokens del core-api.
     idp:
       jwk-set-uri: ${PJL_IDP_JWK_SET_URI:}
       emisor: ${PJL_IDP_EMISOR:}
+      # «aud» que el IdP pone en los tokens de este sistema. Con el IdP activo es obligatoria: sin ella no arranca.
+      audiencia: ${PJL_IDP_AUDIENCIA:}
       claim-rol: ${PJL_IDP_CLAIM_ROL:rol}
       exigir-mfa: ${PJL_IDP_EXIGIR_MFA:true}
       # Grupos LDAP / AD → rol («grupo=ROL;…»). Lo define la cooperativa; vacío = el IdP entrega el rol directamente.
@@ -104,7 +110,15 @@ pjl:
     max-fallos-ip: ${PJL_ACCESO_MAX_FALLOS_IP:30}
     # La clave se renueva al menos una vez al año: vencida, la sesión solo permite cambiarla
     clave-dias: ${PJL_ACCESO_CLAVE_DIAS:365}
+  solicitudes:
+    # Solicitudes activas a la vez por socio (valor inicial, no institucional)
+    max-activas: ${PJL_SOLICITUDES_MAX_ACTIVAS:3}
   # Correo de los avisos al socio (INT_AVISO): relevo programado, con reintentos de espera creciente hasta 1 hora
+  # Cambio de correo o celular del socio, con código
+  contacto:
+    vigencia-minutos: ${PJL_CONTACTO_VIGENCIA_MINUTOS:15}
+    max-intentos: ${PJL_CONTACTO_MAX_INTENTOS:5}
+    max-pedidos-dia: ${PJL_CONTACTO_MAX_PEDIDOS_DIA:5}
   avisos:
     intervalo-ms: ${PJL_AVISOS_INTERVALO_MS:5000}
     max-intentos: ${PJL_AVISOS_MAX_INTENTOS:10}
@@ -142,6 +156,14 @@ pjl:
     zona: America/Guayaquil
     monitoreo: "0 0 2 * * *"
     provisiones: "0 30 2 * * *"
+    conservacion: "0 0 3 * * *"   # LOPDP: sin plazo aprobado no elimina nada
+
+  # Antivirus de los documentos (ClamAV, INSTREAM). Sin host queda apagado y se anota al arrancar; si está configurado y no
+  # responde, el documento no se guarda (503). Solo 127.0.0.1 (mismo pod o red del contenedor): el protocolo no cifra
+  antivirus:
+    host: ${PJL_ANTIVIRUS_HOST:}
+    puerto: ${PJL_ANTIVIRUS_PUERTO:3310}
+    tiempo-ms: ${PJL_ANTIVIRUS_TIEMPO_MS:5000}
 
   # [Objetivo] Bandeja de salida hacia el ESB / Message Queue (CloudEvents). Desactivada: el prototipo no depende del ESB.
   mensajeria:

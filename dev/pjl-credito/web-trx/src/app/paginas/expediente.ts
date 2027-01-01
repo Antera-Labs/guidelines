@@ -11,13 +11,14 @@ import {
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
+import { Api, ETAPAS, LEE_CARTERA, Sesion, errorAlAbrir, mensajeError } from '../nucleo/api';
 import { Avisos, FORMATOS, dinero, porcentaje } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
 import { ESTADOS } from '../ui/tabla-solicitudes';
 import { Metodologia } from '../ui/metodologia';
+import { TramitesSocio } from '../ui/tramites-socio';
 
 type Exp = Record<string, any>;
 type Pestana = 'evaluacion' | 'solicitud' | 'datos' | 'documentos' | 'linea';
@@ -87,6 +88,7 @@ const CORTES = [
     Icono,
     Vistas,
     Metodologia,
+    TramitesSocio,
     ...FORMATOS,
   ],
   templateUrl: './expediente.html',
@@ -294,7 +296,7 @@ export class Expediente {
       if (e['score'] == null && !this.sinPd() && this.pestana() === 'evaluacion')
         this.pestana.set('solicitud');
     } catch (err) {
-      this.error.set(mensajeError(err));
+      this.error.set(errorAlAbrir(err, 'La solicitud'));
     }
   }
 

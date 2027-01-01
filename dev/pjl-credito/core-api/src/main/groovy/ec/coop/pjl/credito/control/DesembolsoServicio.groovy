@@ -56,6 +56,7 @@ class DesembolsoServicio {
     }
 
     private static void exigirDesembolsable(Map s) {
+        if (s.estado == 'SUSPENDIDA') throw ErrorNegocio.suspendida()
         if (s.estado == 'DESEMBOLSADA') throw ErrorNegocio.conflicto('La solicitud ya fue desembolsada.')
         if (!(s.estado in ['APROBADA', 'ACREDITANDO'])) throw ErrorNegocio.conflicto('Solo se desembolsan solicitudes aprobadas.')
     }

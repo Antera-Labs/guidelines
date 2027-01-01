@@ -10,16 +10,21 @@ import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.springframework.mail.MailSendException
 import org.springframework.mail.javamail.JavaMailSenderImpl
+import org.springframework.mock.web.MockHttpServletRequest
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.web.context.request.RequestContextHolder
+import org.springframework.web.context.request.ServletRequestAttributes
 
 import java.security.KeyPairGenerator
 import java.security.interfaces.RSAPrivateKey
@@ -313,5 +318,66 @@ class BloqueoAccesoTest {
         assertTrue(b.ipPermitida('ip'))
         b.falloDesde('ip')
         assertEquals(1, b.@fallosPorIp['ip'].size(), 'el vencido se descarta')
+    }
+
+    private static void desde(String ip) {
+        RequestContextHolder.requestAttributes = new ServletRequestAttributes(new MockHttpServletRequest(remoteAddr: ip))
+    }
+
+    @AfterEach
+    void sinPeticion() { RequestContextHolder.resetRequestAttributes() }
+
+    @Test
+    void elTopeBloqueaSoloALaIpQueFallaYDejaUnaFilaPorVentana() {
+        def s = servicio()
+        desde('203.0.113.5')
+        1000.times { falla(s, "inexistente${it}", 'x') }
+        assertEquals(30, bd.bitacora.count('LOGIN_FALLIDO'))
+        assertEquals(1, bd.bitacora.count('LOGIN_LIMITE_IP'), 'una sola fila tras el tope')
+        def e = falla(s, 'ana', 'correcta')
+        assertEquals([429, 'DEMASIADOS_INTENTOS'], [e.estado.value(), e.codigo])
+        assertTrue(e.segundos > 0 && e.segundos <= 900, "${e.segundos}")
+        assertEquals("${e.segundos}".toString(), new ManejoErrores().limite(e).headers.getFirst('Retry-After'))
+        desde('203.0.113.6')
+        assertNotNull(s.login('ana', 'correcta', 'web').token)
+    }
+
+    /** Sin proxies de confianza declarados, la IP de la conexión puede ser la del proxy: es la misma para todos. */
+    @Test
+    void sinProxiesDeConfianzaElTopePorIpNoBloqueaATodos() {
+        def s = servicio()
+        s.bloqueo.proxiesConfiables = ''
+        desde('10.0.0.9')
+        40.times { falla(s, "inexistente${it}", 'x') }
+        assertNotNull(s.login('ana', 'correcta', 'web').token)
+        3.times { falla(s, 'ana', 'mala') }
+        assertEquals(1, bd.bitacora.count('LOGIN_BLOQUEADO'), 'el bloqueo por cuenta sigue')
+
+        def r = conCorreo()
+        r.bloqueo = s.bloqueo
+        15.times { r.solicitar("nadie${it}") }
+        assertEquals([0, 15], [bd.bitacora.count('RECUPERAR_CLAVE_LIMITE_IP'), bd.bitacora.count('RECUPERAR_CLAVE_SIN_CUENTA')])
+    }
+
+    @Test
+    void losEnlacesFalsosTambienTienenTopePorIp() {
+        def r = conCorreo()
+        r.bloqueo = new BloqueoAcceso(bd, 15, 30)
+        desde('203.0.113.7')
+        30.times { assertEquals([valido: false], r.verificar('falso')) }
+        [{ r.verificar('falso') }, { r.restablecer('falso', 'x') }, { r.desbloquear('falso') }].each { accion ->
+            assertEquals(429, assertThrows(ErrorNegocio) { accion() }.estado.value())
+        }
+        assertEquals([30, 1], [bd.bitacora.count('RECUPERAR_CLAVE_ENLACE_RECHAZADO'), bd.bitacora.count('RECUPERAR_CLAVE_ENLACE_LIMITE_IP')])
+        assertTrue(r.bloqueo.ipPermitida('203.0.113.7'), 'el ingreso lleva su propia cuenta')
+    }
+
+    @Test
+    void unaAplicacionDesconocidaSeRechazaSinDejarRegistro() {
+        def s = servicio()
+        ['x' * 1000, 'otra', 'WEB'].each { app ->
+            assertEquals(400, assertThrows(ErrorNegocio) { s.login('ana', 'correcta', app) }.estado.value())
+        }
+        assertEquals([], bd.bitacora)
     }
 }

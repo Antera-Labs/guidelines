@@ -34,6 +34,12 @@ class ErrorNegocio extends RuntimeException {
                 'El socio no tiene una autorización LOPDP vigente para el tratamiento y la consulta de sus datos.')
     }
 
+    /** El socio revocó su autorización: la solicitud espera, sin evaluarse ni rechazarse, hasta que la firme de nuevo. */
+    static ErrorNegocio suspendida() {
+        new ErrorNegocio(HttpStatus.CONFLICT, 'SOLICITUD_SUSPENDIDA',
+                'La solicitud está suspendida: el socio revocó su autorización de datos y debe firmarla de nuevo desde la app.')
+    }
+
     static ErrorNegocio prohibido(String mensaje) {
         new ErrorNegocio(HttpStatus.FORBIDDEN, CodigoError.PROHIBIDO, mensaje)
     }
@@ -47,6 +53,18 @@ class ErrorNegocio extends RuntimeException {
 class ErrorDevolucionExpediente extends ErrorNegocio {
     ErrorDevolucionExpediente(String mensaje) {
         super(HttpStatus.CONFLICT, 'EXPEDIENTE_DEVUELTO', mensaje)
+    }
+}
+
+/** Demasiadas peticiones o fallos: 429 con los segundos que faltan (Retry-After). */
+@CompileStatic
+class ErrorLimite extends ErrorNegocio {
+    final long segundos
+
+    ErrorLimite(long segundos) {
+        super(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS',
+                "Demasiados intentos fallidos desde tu conexión. Espera ${Math.max(1L, (segundos + 59L).intdiv(60L) as long)} minutos.".toString())
+        this.segundos = segundos
     }
 }
 

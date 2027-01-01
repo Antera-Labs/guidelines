@@ -8,9 +8,10 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Api, LEE_EXPEDIENTE, Sesion, mensajeError } from '../nucleo/api';
+import { Api, LEE_EXPEDIENTE, Sesion, errorAlAbrir, mensajeError } from '../nucleo/api';
 import { Avisos, FORMATOS } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
@@ -141,8 +142,10 @@ type Mapa = Record<string, any>;
           <div class="lateral">
             @if (puedePagar()) {
               <section class="panel" [class.fuera-de-vista]="vista() !== 'pago'">
-                <div class="panel-cab"><h2>Pago en ventanilla</h2></div>
-                <form class="panel-cuerpo pila" (ngSubmit)="pagar()">
+                <div class="panel-cab">
+                  <h2>{{ propone() ? 'Recaudo de cobranza' : 'Pago en ventanilla' }}</h2>
+                </div>
+                <form class="panel-cuerpo pila" (ngSubmit)="cobrar()">
                   <div class="campo">
                     <label for="monto-pago">Monto recibido</label>
                     <div class="entrada-prefijo">
@@ -154,18 +157,39 @@ type Mapa = Record<string, any>;
                         min="0.01"
                         step="0.01"
                         name="monto"
+                        [readonly]="datosFijos()"
                         [(ngModel)]="montoPago"
                       />
                     </div>
-                    <span class="ayuda"
-                      >Se aplica a mora, interés y capital desde la cuota más antigua.</span
-                    >
+                    <span class="ayuda">{{
+                      propone()
+                        ? 'El crédito no cambia hasta que Operaciones confirme el recaudo.'
+                        : 'Se aplica a mora, interés y capital desde la cuota más antigua.'
+                    }}</span>
                   </div>
+                  <div class="campo">
+                    <label for="comprobante">Número del comprobante</label>
+                    <input
+                      id="comprobante"
+                      class="entrada"
+                      name="comprobante"
+                      maxlength="40"
+                      autocomplete="off"
+                      [readonly]="datosFijos()"
+                      [(ngModel)]="comprobante"
+                    />
+                  </div>
+                  @if (dudoso()) {
+                    <p class="falta" role="status">
+                      No sabemos si el pago quedó registrado. Reintenta con los mismos datos o
+                      recarga la página para comprobarlo.
+                    </p>
+                  }
                   <button class="btn btn-primario" type="submit" [disabled]="!!trabajando()">
                     @if (trabajando() === 'pago') {
                       <span class="giro"></span>
                     }
-                    Registrar pago
+                    {{ propone() ? 'Proponer recaudo' : 'Registrar pago' }}
                   </button>
                 </form>
               </section>
@@ -177,7 +201,7 @@ type Mapa = Record<string, any>;
                   <span class="insignia aviso">{{ c['faseCobranza'] | etiqueta }}</span>
                 </div>
                 @if (!pendiente()) {
-                  @if (sesion.puede('CARTERA')) {
+                  @if (sesion.actua('CARTERA')) {
                     <form class="panel-cuerpo pila" (ngSubmit)="asignar()">
                       <p class="muted">
                         Asigna el caso a un gestor de cobranza (CU-6.2). Lo ejecutará desde su
@@ -455,23 +479,29 @@ export class Credito {
   protected readonly error = signal<string | null>(null);
   protected readonly errorAccion = signal<string | null>(null);
   protected readonly trabajando = signal<string | null>(null);
+  /** El gestor propone lo que recibe de su caso; Operaciones registra pagos y confirma lo propuesto. */
+  protected readonly propone = computed(() => this.sesion.es('COBRANZA') && !!this.pendiente());
   protected readonly puedePagar = computed(
-    () =>
-      this.c()?.['estado'] !== 'CANCELADO' &&
-      this.sesion.puede('OPERACIONES', 'CARTERA', 'COBRANZA'),
+    () => this.c()?.['estado'] !== 'CANCELADO' && (this.sesion.es('OPERACIONES') || this.propone()),
   );
   protected readonly puedeGestionar = computed(
-    () => this.c()?.['estado'] !== 'CANCELADO' && this.sesion.puede('COBRANZA', 'CARTERA'),
+    () => this.c()?.['estado'] !== 'CANCELADO' && this.sesion.actua('COBRANZA', 'CARTERA'),
   );
   /** Pantallas pequeñas: una sección a la vez; Pago y Cobranza solo si el rol puede usarlas. */
   protected readonly vistas = computed<OpcionVista[]>(() => [
     { id: 'tabla', texto: 'Amortización' },
-    ...(this.puedePagar() ? [{ id: 'pago', texto: 'Pago' }] : []),
+    ...(this.puedePagar() ? [{ id: 'pago', texto: this.propone() ? 'Recaudo' : 'Pago' }] : []),
     ...(this.puedeGestionar() ? [{ id: 'cobranza', texto: 'Cobranza' }] : []),
     { id: 'historial', texto: 'Historial' },
   ]);
   protected readonly vista = linkedSignal<string>(() => (this.esVisita() ? 'cobranza' : 'tabla'));
   protected montoPago: number | null = null;
+  protected comprobante = '';
+  /** Identifica el pago: se conserva mientras no haya respuesta, para que un reintento no lo registre dos veces. */
+  private clavePago = '';
+  /** El último envío quedó sin respuesta: la clave solo sirve para repetirlo tal cual. */
+  protected readonly dudoso = signal(false);
+  protected readonly datosFijos = computed(() => this.dudoso() || this.trabajando() === 'pago');
   protected readonly pendiente = computed<Mapa | null>(
     () => (this.c()?.['gestiones'] ?? []).find((g: Mapa) => g['estado'] === 'ASIGNADA') ?? null,
   );
@@ -482,6 +512,7 @@ export class Credito {
   constructor() {
     effect(() => {
       this.gestion = this.gestionVacia(); // otro crédito, otra cuota propuesta
+      this.otroPago();
       void this.cargar(this.id());
     });
   }
@@ -515,13 +546,13 @@ export class Credito {
         : null;
       this.asignacion.fase = c['faseCobranza'] ?? 'PREVENTIVA';
       this.gestion.montoCompromiso ??= c['cuotaMensual'] ?? null; // propone la cuota; el gestor la ajusta
-      if (this.sesion.puede('CARTERA') && !this.gestores().length) {
+      if (this.sesion.actua('CARTERA') && !this.gestores().length) {
         const g = await this.api.get<Mapa[]>('/cobranzas/gestores');
         this.gestores.set(g);
         this.asignacion.idGestor = g[0]?.['idUsuario'] ?? null;
       }
     } catch (e) {
-      this.error.set(mensajeError(e));
+      this.error.set(errorAlAbrir(e, 'El crédito'));
     }
   }
 
@@ -539,13 +570,49 @@ export class Credito {
     }
   }
 
-  protected pagar() {
-    return this.hacer(
+  private otroPago() {
+    this.comprobante = '';
+    this.clavePago = '';
+    this.dudoso.set(false);
+  }
+
+  protected async cobrar(): Promise<void> {
+    if (this.trabajando()) return;
+    const comprobante = this.comprobante.trim();
+    if (!comprobante) {
+      this.errorAccion.set('Escribe el número del comprobante entregado al socio.');
+      return;
+    }
+    const datos = { monto: this.montoPago, comprobante };
+    const propone = this.propone();
+    this.clavePago ||= crypto.randomUUID();
+    await this.hacer(
       'pago',
-      () => this.api.post(`/cartera/${this.id()}/pagos`, { monto: this.montoPago }),
-      'Pago registrado y aplicado a la tabla de amortización.',
+      async () => {
+        if (propone) await this.api.post(`/cartera/${this.id()}/recaudos`, datos);
+        else await this.pagar(datos);
+        this.otroPago();
+      },
+      propone
+        ? 'Recaudo propuesto. Operaciones lo confirma antes de aplicarlo al crédito.'
+        : 'Pago registrado y aplicado a la tabla de amortización.',
     );
   }
+  private async pagar(datos: { monto: number | null; comprobante: string }) {
+    try {
+      await this.api.post(`/cartera/${this.id()}/pagos`, { ...datos, clave: this.clavePago });
+    } catch (e) {
+      const estado = e instanceof HttpErrorResponse ? e.status : 0;
+      if (estado === 0 || estado >= 500) this.dudoso.set(true);
+      else if (estado !== 429) {
+        // Rechazado: no se registró, y lo que se corrija es otro pago
+        this.clavePago = '';
+        this.dudoso.set(false);
+      }
+      throw e;
+    }
+  }
+
   protected gestionar() {
     return this.hacer(
       'gestion',

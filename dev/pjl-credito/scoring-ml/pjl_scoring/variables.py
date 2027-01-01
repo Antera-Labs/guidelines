@@ -39,6 +39,12 @@ ETIQUETAS = {
     "provincia": "Provincia",
 }
 
+# Características personales que pueden faltar en una solicitud. Sin el dato no se supone ninguno: el modelo usa un valor
+# neutro, el punto medio entre el mejor y el peor resultado que esa característica puede dar (ModeloPD.predecir).
+CAMPO_ORIGEN = {"edad": "edad", "estadoCivil": "estado_civil", "provincia": "provincia"}
+SIN_DATO = "Sin dato (valor neutro)"
+OPCIONES = {"edad": tuple(float(e) for e in range(18, 76)), "estado_civil": ESTADOS_CIVILES, "provincia": PROVINCIAS}
+
 _ALIAS = {
     "UNION LIBRE": "UNION_LIBRE",
     "UNIÓN LIBRE": "UNION_LIBRE",
@@ -85,6 +91,12 @@ def normalizar(d: dict) -> dict:
         "dependencia": _cat("dependencia", clave("dependencia")),
         "provincia": _cat("provincia", clave("provincia")),
     }
+
+
+def ausentes(d: dict) -> list[str]:
+    """Características personales que la solicitud no trae (None o texto vacío)."""
+    vacio = lambda k: d.get(k) is None or not str(d[k]).strip()
+    return [campo for origen, campo in CAMPO_ORIGEN.items() if vacio(origen) and vacio(campo)]
 
 
 def vector(n: dict) -> list[float]:

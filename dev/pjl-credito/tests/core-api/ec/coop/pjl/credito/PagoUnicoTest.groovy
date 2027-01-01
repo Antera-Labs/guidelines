@@ -163,6 +163,7 @@ class PagoUnicoTest {
     }
 
     final AvisosFalsos avisos = new AvisosFalsos()
+    final SegundoFactorFalso factor = new SegundoFactorFalso()
 
     private List<String> resultados() { avisos.escritos*.get(2) }
 
@@ -170,7 +171,7 @@ class PagoUnicoTest {
     void cadaPagoRegistradoLlevaSuAvisoDesdeLaAppYEnVentanilla() {
         Map app = pagar(CLAVE)[1]
         pagar(CLAVE)                            // repetirlo no vuelve a avisar
-        Map ventanilla = servicio.pagar(5L, 10.00G, 'VENTANILLA')
+        Map ventanilla = servicio.pagarVentanilla(5L, 10.00G, 'REC-0001', OTRA)
         assertEquals([[2L, 'PAGO', 'REALIZADO', app.referencia, 112.00G],
                       [2L, 'PAGO', 'REALIZADO', ventanilla.referencia, 10.00G]], avisos.escritos)
     }
@@ -213,6 +214,7 @@ class PagoUnicoTest {
     @BeforeEach
     void sesion() {
         servicio.avisos = avisos
+        servicio.segundoFactor = factor
         avisos.enTransaccion = { tm.abierta() }
         servicio.operaciones = OperacionesCoreFalsas.servicio(bd, tm)
         core.enTransaccion = { tm.abierta() }
@@ -232,6 +234,31 @@ class PagoUnicoTest {
     }
 
     private List confirmar(String clave, Object monto = 112) { pagar(clave, monto, 5L, [soloConfirmar: true]) }
+
+    @Test
+    void unDebitoNuevoPideElSegundoFactorYSinElNoSeMueveNada() {
+        factor.rechaza = true
+        def (int estado, Map cuerpo) = pagar(CLAVE)
+        assertEquals([403, 'SEGUNDO_FACTOR_REQUERIDO'], [estado, cuerpo.codigo])
+        assertEquals([[], [:], []], [bd.pagos, core.cobros, bd.operaciones.filas])
+
+        factor.rechaza = false
+        Map confirmacion = [idReto: 'r', asercion: [credentialId: 'c']]
+        assertEquals(200, pagar(CLAVE, 112, 5L, [segundoFactor: confirmacion])[0])
+        assertEquals([2L, 'PAGO', 5L, 112.00G, confirmacion], factor.pedidos.last())
+    }
+
+    @Test
+    void terminarUnPagoYaPedidoNoPideOtraConfirmacion() {
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(CLAVE)[0])
+        factor.rechaza = true
+        core.respuestaPerdida = false
+        assertEquals(200, confirmar(CLAVE)[0])
+        assertEquals(200, pagar(CLAVE)[0], 'ya registrado')
+        assertEquals(409, confirmar(OTRA)[0], 'sin nada por confirmar tampoco se cobra')
+        assertEquals([1, 1], [factor.pedidos.size(), core.cobros.size()])
+    }
 
     @Test
     void repetirElPagoDevuelveElMismoComprobanteSinCobrarOtraVez() {

@@ -55,18 +55,22 @@ class DecisionVigenteTest {
     static final Long ID = 9L
 
     static class BdDecision extends Bd {
-        Map solicitud = [idSolicitud: ID, idSocio: 7L, idProducto: 1L, idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', dictamen: 'APROBADO',
+        Map solicitud = [idSolicitud: ID, idSocio: 7L, agencia: 'Loja Centro', idProducto: 1L, idEtapa: 5, idSubetapa: '5.1', estado: 'APROBADA', dictamen: 'APROBADO',
                          idConsentimiento: 3L, montoSolicitado: 5000.0G, plazoMeses: 24, tipoOperacion: 'NUEVA']
         Map socio = [idSocio: 7L, cedula: CEDULA, estado: 'ACTIVO', agencia: 'Loja Centro', nombres: 'María', apellidoPaterno: 'Jiménez',
                      fechaNacimiento: LocalDate.of(1985, 5, 10), estadoCivil: 'CASADO', sexo: 'M', cargasFamiliares: 1, provincia: 'LOJA']
         Map condicion = [montoAprobado: 5000.0G, plazoMeses: 24, tasaNominal: 15.2G, cuotaMensual: 243.0G, aceptadaSocio: false,
                          contratoFirmado: false, pagareFirmado: false, version: 1]
+        /** Dictamen de la matriz cuando además falló el comité; null si es el mismo de «decision». */
+        Map automatica
         Map decision = [instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'APROBADO', montoAprobado: 5000.0G, plazo: 24,
                         fecha: LocalDateTime.now().minusDays(40)]
         List<Map> consultas = [consulta('BURO_CREDITO') + [scoreBuro: 850], consulta('CENTRAL_RIESGOS_SEPS')]
         List<Map> documentos = ['CEDULA', 'PLANILLA_SERVICIO', 'ROL_PAGOS'].collect { [tipo: it, estado: 'VALIDADO'] }
         Map kyc = [resultado: 'APROBADO', listaUafe: 'SATISFACTORIO', listaOfac: 'SATISFACTORIO', listaOnu: 'SATISFACTORIO', idUsuario: 11L]
         boolean consentimiento = true
+        Map evaluacion
+        Map situacion = [totalIngresos: 1800.0G, sueldo: 1800.0G, totalEgresos: 500.0G, gastosFinancieros: 0.0G, totalActivos: 60000.0G, totalPasivos: 1000.0G]
         int kycAprobados = 0
         BigDecimal enTramite = 0.0G
         BigDecimal parametroVigencia
@@ -100,9 +104,11 @@ class DecisionVigenteTest {
             if (sql.contains('garantia AS codigo')) return []
             if (sql.contains('FROM tb_documento')) return documentos
             if (sql.contains('FROM tb_condicion_credito')) return condicion ? [condicion] : []
+            if (sql.contains("instancia = 'MATRIZ_AUTOMATICA'") && automatica) return [automatica]
             if (sql.contains('FROM tb_decision')) return decision ? [decision] : []
+            if (sql.contains('FROM tb_evaluacion')) return evaluacion ? [evaluacion] : []
             if (sql.contains('FROM tb_situacion_financiera')) {
-                return [[totalIngresos: 1800.0G, sueldo: 1800.0G, totalEgresos: 500.0G, gastosFinancieros: 0.0G, totalActivos: 60000.0G, totalPasivos: 1000.0G]]
+                return [situacion]
             }
             if (sql.contains('FROM tb_datos_internos')) {
                 return [[antiguedadMeses: 60, saldoAhorros: 800.0G, saldoCertificados: 100.0G, saldoPlazoFijo: 0.0G, creditosCancelados: 3, maxDiasMoraHistorico: 0]]
@@ -221,6 +227,7 @@ class DecisionVigenteTest {
         }
         servicio = new SolicitudServicio(bd, repo, socios, catalogo, evaluaciones, core, externos, null, null, { Object evento -> } as org.springframework.context.ApplicationEventPublisher,
                 { it.run() } as java.util.concurrent.Executor)
+        servicio.segundoFactor = new SegundoFactorFalso()
         servicio.desembolsos = new DesembolsoServicio(bd, repo, socios, evaluaciones, core, null) {
             @Override
             Map desembolsar(Long id, Closure comprobar) {
@@ -237,7 +244,7 @@ class DecisionVigenteTest {
 
     private static void autenticar(String usuario, String rol, Long idUsuario) {
         Jwt jwt = Jwt.withTokenValue('tok').header('alg', 'RS256').subject(usuario).issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
-                .claim('rol', rol).claim('nombre', usuario).claim('idUsuario', idUsuario).build()
+                .claim('rol', rol).claim('nombre', usuario).claim('idUsuario', idUsuario).claim('agencia', 'Loja Centro').build()
         SecurityContextHolder.context.authentication = new JwtAuthenticationToken(jwt, [new SimpleGrantedAuthority("ROLE_${rol}")])
     }
 
@@ -544,6 +551,36 @@ class DecisionVigenteTest {
     }
 
     @Test
+    void elComiteApruebaUnRechazoPorRiesgoImpugnadoPeroNoUnFiltroObjetivo() {
+        bd.evaluacion = [pdInterna: 0.9G, modelo: 'xgb+glm-v15', detalle: [veredicto: MotorScoring.RECHAZO_RIESGO]]
+        bd.consultas = bd.consultas.collect { it.fuente == 'BURO_CREDITO' ? it + [scoreBuro: 300] : it }
+        def exige = { evaluaciones.exigirSinImpedimentos(ID, bd.solicitud, bd.condicion, null, bd.decision) }
+        bd.decision += [instancia: 'COMITE']
+        assertEquals(409, estado(exige))                            // el dictamen que vio el comité no era un rechazo
+        bd.decision += [instancia: 'MATRIZ_AUTOMATICA', veredictoMaestro: 'RECHAZADO']
+        assertEquals(409, estado(exige))                            // no lo decidió el comité
+        bd.automatica = bd.decision
+        bd.decision += [instancia: 'COMITE']
+        assertEquals(409, estado(exige))                            // el comité también lo rechazó
+        bd.decision += [veredictoMaestro: 'APROBADO']
+        exige()
+        bd.evaluacion += [detalle: [veredicto: 'RECHAZO POR CAPACIDAD']]
+        assertEquals(409, estado(exige))                            // el comité revisó otra causa, no el riesgo
+        bd.evaluacion += [detalle: [veredicto: MotorScoring.RECHAZO_RIESGO]]
+        bd.consultas = bd.consultas.collect { it.fuente == 'CENTRAL_RIESGOS_SEPS' ? it + [enDemandaJudicial: true] : it }
+        assertEquals(409, estado(exige))
+    }
+
+    @Test
+    void sinAutorizacionVigenteNoSeAceptaNiSeDefinenCondiciones() {
+        bd.consentimiento = false
+        [{ servicio.aceptarOferta(ID, 7L, 1) }, { servicio.definirCondiciones(ID, [:]) }].each { Closure c ->
+            assertEquals(403, estado(c))
+        }
+        assertEquals([], desembolsados)
+    }
+
+    @Test
     void siFaltaUnaDeLasDosFuentesLasConsultasNoEstanVigentes() {
         assertFalse(evaluaciones.consultasVencidas(ID))
         bd.consultas = bd.consultas.findAll { it.fuente == 'BURO_CREDITO' }
@@ -586,13 +623,67 @@ class DecisionVigenteTest {
     void trasElDesembolsoSoloEntranContratoYPagareMientrasNoSeLegalice() {
         autenticar('asesor.uno', 'ASESOR', 11L)
         bd.solicitud += [estado: 'DESEMBOLSADA', idSubetapa: '6.1']
-        def archivo = new org.springframework.mock.web.MockMultipartFile('archivo', 'd.pdf', 'application/pdf', '%PDF'.bytes)
+        def archivo = new org.springframework.mock.web.MockMultipartFile('archivo', 'd.pdf', 'application/pdf', '%PDF-1.7'.bytes)
         servicio = conNube()
         servicio.registrarDocumento(ID, 'PAGARE', archivo)
         assertTrue(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
         assertEquals(409, estado { servicio.registrarDocumento(ID, 'CEDULA', archivo) })
         bd.condicion += [fechaLegalizacion: LocalDateTime.now()]
         assertEquals(409, estado { servicio.registrarDocumento(ID, 'CONTRATO', archivo) })
+    }
+
+    private static final Map<String, byte[]> CABECERAS = [
+        'application/pdf': '%PDF-1.7\n'.bytes, 'image/jpeg': [0xFF, 0xD8, 0xFF, 0xE0, 0, 16] as byte[],
+        'image/png': [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0] as byte[], 'image/webp': 'RIFF\0\0\0\0WEBPVP8 '.bytes]
+
+    private static archivo(String nombre, String mime, byte[] contenido) {
+        new org.springframework.mock.web.MockMultipartFile('archivo', nombre, mime, contenido)
+    }
+
+    private ErrorNegocio rechazoDe(String tipo, Object archivo) { assertThrows(ErrorNegocio) { servicio.registrarDocumento(ID, tipo, archivo) } }
+
+    @Test
+    void elContenidoDelDocumentoDebeCorresponderASuTipo() {
+        autenticar('asesor.uno', 'ASESOR', 11L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        CABECERAS.each { String mime, byte[] real ->
+            [archivo('a.png', mime, 'MZ\u0090\0'.getBytes('ISO-8859-1')), archivo('a.png', mime, 'x'.bytes),
+             archivo('a.png', mime, CABECERAS.find { it.key != mime }.value)].each {
+                def e = rechazoDe('CEDULA', it)
+                assertEquals([422, 'ARCHIVO_NO_VALIDO'], [e.estado.value(), e.codigo], mime)
+            }
+        }
+        assertFalse(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
+        CABECERAS.each { String mime, byte[] real -> servicio.registrarDocumento(ID, 'CEDULA', archivo('foto.v2.exe', mime, real)) }
+        assertEquals(['foto_v2.pdf', 'foto_v2.jpg', 'foto_v2.png', 'foto_v2.webp'],
+                bd.escrituras.findAll { it[0] == 'INSERT tb_documento' }.collect { (it[1] as Map).nombre_archivo })
+    }
+
+    @Test
+    void laAppNoSubeDocumentosInternos() {
+        autenticar('1145525752', 'SOCIO', 40L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        ['CONTRATO', 'PAGARE', 'RESPALDO_GARANTIA'].each {
+            def e = rechazoDe(it, archivo('d.pdf', 'application/pdf', CABECERAS['application/pdf']))
+            assertEquals([422, 'TIPO_NO_PERMITIDO'], [e.estado.value(), e.codigo], it)
+        }
+        servicio.registrarDocumento(ID, 'ROL_PAGOS', archivo('d.pdf', 'application/pdf', CABECERAS['application/pdf']))
+        assertEquals(1, bd.escrituras.count { it[0] == 'INSERT tb_documento' })
+    }
+
+    @Test
+    void unArchivoConAmenazaOSinRevisarNoSeGuarda() {
+        autenticar('asesor.uno', 'ASESOR', 11L)
+        bd.solicitud += [estado: 'EN_PROCESO', idSubetapa: '1.3']
+        servicio = conNube()
+        def pdf = archivo('d.pdf', 'application/pdf', ('%PDF-1.7 ' + new String(AntivirusTest.eicar())).bytes)
+        servicio.antivirus = { byte[] b -> new String(b).contains('EICAR') ? 'Eicar-Test-Signature' : null } as ec.coop.pjl.credito.integracion.Antivirus
+        assertEquals('ARCHIVO_NO_VALIDO', rechazoDe('CEDULA', pdf).codigo)
+        servicio.antivirus = new ec.coop.pjl.credito.integracion.ClamAv('127.0.0.1', new ServerSocket(0).withCloseable { it.localPort }, 500)
+        assertEquals([503, 'ANTIVIRUS_NO_DISPONIBLE'], rechazoDe('CEDULA', pdf).with { [it.estado.value(), it.codigo] })
+        assertFalse(bd.escrituras.any { it[0] == 'INSERT tb_documento' })
     }
 
     private SolicitudServicio conNube() {

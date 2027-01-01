@@ -6,6 +6,8 @@ import {
   LEE_CARTERA,
   LEE_CONCILIACION,
   LEE_EXPEDIENTE,
+  LEE_PEDIDOS,
+  LEE_RECAUDOS,
   ROL_NOMBRE,
   Rol,
   Sesion,
@@ -39,6 +41,7 @@ const NAV: ItemNav[] = [
     texto: 'Nueva solicitud',
     icono: 'nueva',
     roles: ['ASESOR', 'ANALISTA'],
+    sinAdmin: true,
   },
   {
     ruta: '/comite',
@@ -46,7 +49,21 @@ const NAV: ItemNav[] = [
     icono: 'comite',
     roles: ['COMITE', 'ANALISTA', 'RIESGO'],
   },
+  {
+    ruta: '/pedidos-titular',
+    texto: 'Pedidos del titular',
+    icono: 'escudo',
+    roles: ['ASESOR', ...LEE_PEDIDOS],
+    sinAdmin: true,
+  },
   { ruta: '/cartera', texto: 'Cartera y cobranza', icono: 'cartera', roles: LEE_CARTERA },
+  {
+    ruta: '/recaudos',
+    texto: 'Recaudos',
+    icono: 'banknote',
+    roles: LEE_RECAUDOS,
+    sinAdmin: true,
+  },
   {
     ruta: '/visitas',
     texto: 'Visitas de cobranza',
@@ -545,8 +562,7 @@ export class Shell {
   protected readonly items = computed(() =>
     NAV.filter(
       (i) =>
-        !i.roles ||
-        (i.sinAdmin ? i.roles.some((r) => this.sesion.es(r)) : this.sesion.puede(...i.roles)),
+        !i.roles || (i.sinAdmin ? this.sesion.actua(...i.roles) : this.sesion.puede(...i.roles)),
     ),
   );
   protected readonly rolNombre = computed(() => {

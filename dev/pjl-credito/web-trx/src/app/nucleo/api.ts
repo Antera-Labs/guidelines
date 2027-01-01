@@ -79,11 +79,29 @@ export class Api {
 export function mensajeError(e: unknown): string {
   if (e instanceof HttpErrorResponse) {
     if (e.status === 0) return 'No hay conexión con el servidor. Revisa tu red e intenta de nuevo.';
-    const detalle =
-      e.error && typeof e.error === 'object' && 'detail' in e.error ? String(e.error.detail) : null;
-    return detalle ?? `El servidor respondió ${e.status}.`;
+    const detalle = detalleDe(e);
+    if (detalle) return detalle;
+    if (e.status === 429) {
+      const minutos = Math.ceil(Number(e.headers.get('Retry-After')) / 60); // llega en segundos
+      const cuanto = minutos > 1 ? `${minutos} minutos` : 'un minuto';
+      return `Hiciste demasiadas peticiones seguidas. Espera ${cuanto} y vuelve a intentar.`;
+    }
+    return `El servidor respondió ${e.status}.`;
   }
   return 'Ocurrió un error inesperado.';
+}
+
+const detalleDe = (e: HttpErrorResponse): string | null =>
+  e.error && typeof e.error === 'object' && 'detail' in e.error ? String(e.error.detail) : null;
+
+/** Código de negocio del error, para reaccionar a un caso concreto. */
+export const codigoError = (e: unknown): string | null =>
+  e instanceof HttpErrorResponse ? (e.error?.codigo ?? null) : null;
+
+/** Error al abrir un expediente o un crédito: el servidor no distingue lo ajeno de lo inexistente. */
+export function errorAlAbrir(e: unknown, que: string): string {
+  if (!(e instanceof HttpErrorResponse) || e.status !== 404) return mensajeError(e);
+  return `${detalleDe(e) ?? `${que} no existe.`} También puede estar a cargo de otra agencia o persona.`;
 }
 
 /** Roles del personal: vienen del contrato compartido (@pjl/shared-contracts). */
@@ -199,12 +217,17 @@ export class Sesion {
     }
   }
 
+  /** Pantallas de lectura: ADMIN las abre todas. */
   puede(...roles: Rol[]): boolean {
     const r = this.usuario()?.rol;
     return !!r && (r === 'ADMIN' || roles.includes(r));
   }
 
-  /** Acciones que la API no abre a ADMIN: separan a quien aprueba de quien fija la oferta. */
+  /** Acciones de negocio: la API no las abre a ADMIN. */
+  actua(...roles: Rol[]): boolean {
+    return roles.some((r) => this.es(r));
+  }
+
   es(rol: Rol): boolean {
     return this.usuario()?.rol === rol;
   }
@@ -279,7 +302,7 @@ export const requiereSesion: CanActivateFn = () => {
 export function soloRol(...roles: Rol[]): CanActivateFn {
   return () => {
     const sesion = inject(Sesion);
-    return roles.some((r) => sesion.es(r)) ? true : inject(Router).createUrlTree(['/panel']);
+    return sesion.actua(...roles) ? true : inject(Router).createUrlTree(['/panel']);
   };
 }
 
@@ -295,6 +318,10 @@ export const LEE_EXPEDIENTE: Rol[] = [
 ];
 /** Operaciones concilia con el core; Riesgos solo lee. */
 export const LEE_CONCILIACION: Rol[] = ['OPERACIONES', 'RIESGO'];
+/** Pedidos del titular: Cumplimiento y el comité los responden; el Jefe de Agencia sigue los de su agencia. */
+export const LEE_PEDIDOS: Rol[] = ['CUMPLIMIENTO', 'COMITE', 'JEFE_AGENCIA'];
+/** Operaciones confirma los recaudos; Cartera y quien los propuso los consultan. */
+export const LEE_RECAUDOS: Rol[] = ['OPERACIONES', 'CARTERA', 'COBRANZA'];
 export const LEE_CARTERA: Rol[] = [
   'CARTERA',
   'COBRANZA',

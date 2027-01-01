@@ -46,7 +46,7 @@ class MovilController <<boundary>> {
 
 class SolicitudServicio <<control>> {
   + validarExpediente(id: Long): Map
-  + aceptarOferta(id: Long, idSocio: Long, version: Integer): Map
+  + aceptarOferta(id: Long, idSocio: Long, version: Integer, confirmacion: Map): Map
   + formalizar(id: Long, f: Map): Map
   + desistir(id: Long, d: Map, idSocioPropietario: Long): Map
   + desembolsar(id: Long): Map

@@ -372,10 +372,21 @@ class ValidacionesServidorTest {
             serv.definirCondiciones(91L, [montoAprobado: 300, plazoMeses: 6])
         }.estado.value())
 
+        def factor = new SegundoFactorFalso()
+        serv.segundoFactor = factor
+
         // Punto 5: aceptarOferta sin versión → 422; versión anterior (1 vs 2) → 409
         autenticar(CEDULA, 'SOCIO', 50L, 7L)
         assertEquals(422, assertThrows(ErrorNegocio) { serv.aceptarOferta(91L, 7L, null) }.estado.value())
         assertEquals(409, assertThrows(ErrorNegocio) { serv.aceptarOferta(91L, 7L, 1) }.estado.value())
+
+        assertEquals([], factor.pedidos, 'una oferta que no se puede aceptar no gasta la confirmación')
+        // Sin el segundo factor no se acepta; se pide por el monto aprobado de esta versión
+        factor.rechaza = true
+        assertEquals('SEGUNDO_FACTOR_REQUERIDO', assertThrows(ErrorNegocio) { serv.aceptarOferta(91L, 7L, 2, [idReto: 'r']) }.codigo)
+        assertEquals([7L, 'ACEPTACION', 91L, 300.0G, [idReto: 'r']], factor.pedidos.last())
+        assertTrue(!auditorias.any { it.accion == 'ACEPTAR_OFERTA' })
+        factor.rechaza = false
 
         // Punto 3b: si otra oferta ya compromete $300 de cupo Nanocrédito, aceptar $300 adicionales excede el tope ($500) → 409
         capitalOtrasNano = 300.0G
@@ -538,9 +549,9 @@ class ValidacionesServidorTest {
         assertEquals('JUDICIAL', jud.fase)
         assertEquals('JUDICIAL', creditos[3L].estado)
 
-        // Punto 7: alerta ajena para rol COBRANZA → 403; asignada → registra atendidaPor y audita; repetida → 409
+        // Punto 7: alerta ajena para rol COBRANZA → 404; asignada → registra atendidaPor y audita; repetida → 409
         autenticar('gestor.dos', 'COBRANZA', 21L)
-        assertEquals(403, assertThrows(ErrorNegocio) { serv.atenderAlerta(50L) }.estado.value())
+        assertEquals(404, assertThrows(ErrorNegocio) { serv.atenderAlerta(50L) }.estado.value())
         autenticar('gestor.uno', 'COBRANZA', 20L)
         serv.atenderAlerta(50L)
         assertEquals('S', alertas[50L].atendida)

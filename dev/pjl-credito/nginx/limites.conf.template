@@ -1,0 +1,30 @@
+# Ritmo de peticiones por IP en las rutas que cuestan más o que admiten a quien no ha ingresado. Al pasarlo: 429 con Retry-After.
+# Es una plantilla: la imagen de nginx reemplaza las variables PJL_LIMITE_* al arrancar (ver docker-compose.yml) y deja el
+# resultado en /etc/nginx/conf.d. Vale para todos los server, sin repetirlo en cada uno.
+# Los valores son iniciales, no institucionales. Una agencia entera puede salir con la misma IP: la ráfaga debe alcanzarle.
+map $uri $limite_ruta {
+  default "";
+  ~^/api/v1/auth/ acceso;
+  ~^/api/v1/info/simulacion$ operacion;
+  ~^/api/v1/(movil/)?solicitudes/[^/]+/(kyc|envio|documentos)$ operacion;
+  ~^/api/v1/textos/ operacion;
+  ~^/api/v1/(movil/)?pedidos operacion;
+  ~^/api/v1/movil/datos$ operacion;
+  ~^/api/v1/movil/alias$ operacion;
+  ~^/api/v1/(movil|socios/[^/]+)/contacto operacion;
+}
+# Una clave vacía no se cuenta
+map $limite_ruta $limite_acceso { default ""; acceso $binary_remote_addr; }
+map $limite_ruta $limite_operacion { default ""; operacion $binary_remote_addr; }
+
+limit_req_zone $limite_acceso zone=acceso:10m rate=${PJL_LIMITE_ACCESO};
+limit_req_zone $limite_operacion zone=operacion:10m rate=${PJL_LIMITE_OPERACION};
+limit_req zone=acceso burst=${PJL_LIMITE_ACCESO_RAFAGA} nodelay;
+limit_req zone=operacion burst=${PJL_LIMITE_OPERACION_RAFAGA} nodelay;
+limit_req_status 429;
+limit_req_log_level warn;
+
+# Solo en el 429 que pone nginx: el de core-api ya trae su propio Retry-After
+map "$status:$upstream_status" $reintentar_en { default ""; "429:" 60; }
+add_header Retry-After $reintentar_en always;
+add_header_inherit merge;

@@ -39,6 +39,8 @@ class MotorNanocredito {
     /** Evaluación sin PD determinada: distingue en Oracle las filas cuyos indicadores de riesgo no existen. */
     static final String MODELO_SIN_PD = 'nano-digital-v2-sin-pd'
     static final String MOTIVO_SIN_PD = 'El buró no tiene historial del socio: la PD no se puede determinar y el caso requiere verificación manual.'
+    /** Único rechazo del nanocrédito que depende del puntaje: el comité puede aprobarlo si el socio lo impugna. */
+    static final String RECHAZO_PUNTAJE = 'RECHAZO POR PUNTAJE'
     static final double PESO_INTERNA = 0.60d, PESO_BURO = 0.40d
     /** Módulo v2, dimensión «Buró externo»: −5 puntos con más de 3 consultas en los últimos 30 días. */
     static final int MAX_CONSULTAS_30D = 3, PENALIZACION_CONSULTAS = 5
@@ -81,18 +83,20 @@ class MotorNanocredito {
     /** CU-4.2 y CU-4.3 conservan el límite evaluado y comprueban el plazo y la cuota de la oferta. */
     static void validarOferta(Map ev, MotorScoring.Entrada e, Map producto, BigDecimal tasa) {
         Map det = ev.detalle as Map
-        boolean sinPd = ev.modelo == MODELO_SIN_PD
-        BigDecimal limite = (sinPd ? det?.cupo?.flujo : det?.cupo?.final) as BigDecimal
-        if (limite == null || limite <= 0) throw ErrorNegocio.regla('No hay capacidad por flujo acreditada para el Nanocrédito.')
+        // Sin nivel decide el comité y el tope es el flujo: sin historial en el buró, o un rechazo por puntaje que el socio impugnó
+        boolean porPuntaje = det?.veredicto == RECHAZO_PUNTAJE
+        boolean sinNivel = ev.modelo == MODELO_SIN_PD || porPuntaje
+        BigDecimal limite = (sinNivel ? det?.cupo?.flujo : det?.cupo?.final) as BigDecimal
+        if (!porPuntaje && (limite == null || limite <= 0)) throw ErrorNegocio.regla('No hay capacidad por flujo acreditada para el Nanocrédito.')
 
         Map p = parametros(producto)
         List<Map> niveles = p.niveles as List<Map>
-        if (!sinPd) {
+        if (!sinNivel) {
             niveles = niveles.findAll { it.nivel == det.puntaje?.nivel }
             if (!niveles || e.plazo > (det.cupo.plazoNivel as int)) throw ErrorNegocio.regla('El plazo excede el permitido por el nivel evaluado.')
         }
         BigDecimal actual = niveles.collect { porFlujo(e.ingresos, tasa, e.plazo, it) }.max()
-        limite = limite.min(actual)
+        limite = porPuntaje ? actual : limite.min(actual)
         if (e.monto > limite) throw ErrorNegocio.regla("El Nanocrédito admite hasta USD ${limite} por flujo y cupo al plazo indicado.")
 
         if (cuotaFrancesa(e.monto, tasa, e.plazo) > topesDeCuota(e, p.filtros as Map).values().min()) {
@@ -123,14 +127,13 @@ class MotorNanocredito {
 
         // Elegibilidad del SAD §4.4 + filtros duros del módulo v2
         Map<String, Boolean> filtros = [
-            edad              : e.edad >= (fp.edad_min as int) && e.edad <= (fp.edad_max as int),
+            edad              : e.edad == null || e.edad >= (fp.edad_min as int) && e.edad <= (fp.edad_max as int),
             capacidad         : cuota <= topes.capacidad,
             mora              : buroLimpio && !e.moraVigenteInterna,
             sobreendeudamiento: cuota <= topes.sobreendeudamiento,
             listas            : e.listasOk,
             identidad         : e.identidadValidada,
             socioActivo       : e.socioActivo,
-            consentimiento    : e.consentimientoVigente,
         ] as Map<String, Boolean>
         Boolean antiguedadOk = antiguedadMinima == null ? null : e.antiguedadMeses >= antiguedadMinima
 
@@ -142,11 +145,13 @@ class MotorNanocredito {
         double anios = e.tiempoTrabajoMeses / 12d
         String estabilidad = e.perfil in [1, 4] ? 'FORMAL' : e.perfil in [3, 5] ? 'MICROEMPRESARIO' : 'INFORMAL'
         int ptsEstabilidad = estabilidad == 'FORMAL' ? (anios >= 1 ? 20 : 14) : estabilidad == 'MICROEMPRESARIO' ? (anios >= 2 ? 16 : 12) : (anios >= 2 ? 12 : 8)
-        boolean cabezaHogar = e.sexo == 'F' && e.estadoCivil in ['SOLTERO', 'DIVORCIADO', 'VIUDO'] && e.cargasFamiliares > 0
-        int ptsInclusion = (e.identidadValidada ? 5 : 0) + (cabezaHogar ? 5 : 0)
+        // null = falta el sexo o el estado civil y sin él no se sabe: vale el punto medio de 0 a 5 (2,5; el puntaje es entero, así que 3)
+        boolean descartada = e.cargasFamiliares <= 0 || (e.sexo && e.sexo != 'F') || (e.estadoCivil && !(e.estadoCivil in ['SOLTERO', 'DIVORCIADO', 'VIUDO']))
+        Boolean cabezaHogar = descartada ? false : e.sexo && e.estadoCivil ? true : null
+        int ptsInclusion = (e.identidadValidada ? 5 : 0) + (cabezaHogar == null ? 3 : cabezaHogar ? 5 : 0)
         int puntaje = ptsBuro + ptsCapacidad + ptsEstabilidad + ptsInclusion
         // Como la hoja (E29), un knock-out no tiene nivel: su PD interna es la de «sin nivel»
-        boolean elegible = rango && filtros.values().every()
+        boolean elegible = rango && e.consentimientoVigente && filtros.values().every()
         Map nivel = elegible && !sinBuro && puntaje >= (p.puntaje_corte as int) ? niveles.find { puntaje >= (it.puntaje_min as int) } : null
 
         // Cupo: el menor entre el del nivel, el que soporta el flujo y el pedido
@@ -167,14 +172,18 @@ class MotorNanocredito {
 
         String dictamen, motivo, veredicto
         List<String> fallidos = filtros.findAll { !it.value }.keySet().toList()
-        if (!rango) {
+        if (!e.consentimientoVigente) {
+            // Revocar o dejar vencer la autorización no es un motivo de rechazo: el caso espera
+            dictamen = 'SUJETO_VERIFICACION'; veredicto = 'SIN AUTORIZACIÓN VIGENTE'
+            motivo = 'El socio no tiene una autorización de datos vigente: el caso no se decide hasta que la firme.'
+        } else if (!rango) {
             dictamen = 'RECHAZADO'; veredicto = 'FUERA DEL ALCANCE DEL NANOCRÉDITO'
             motivo = String.format('El Nanocrédito Digital es de $%,.2f a $%,.2f y de 1 a %d meses.', montoMin, montoMax, plazoMax)
         } else if (fallidos) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR ELEGIBILIDAD'
             motivo = "No cumple la elegibilidad del Nanocrédito: ${fallidos.join(', ')}.".toString()
         } else if (!nivel && !sinBuro) {
-            dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR PUNTAJE'
+            dictamen = 'RECHAZADO'; veredicto = RECHAZO_PUNTAJE
             motivo = "Puntaje ${puntaje} bajo el corte mínimo de ${p.puntaje_corte}.".toString()
         } else if (cupo < montoMin) {
             dictamen = 'RECHAZADO'; veredicto = 'RECHAZO POR CAPACIDAD'
@@ -217,7 +226,7 @@ class MotorNanocredito {
             ['Buró de crédito', sinBuro ? '' : String.format('PD %.1f %%', pdBuro * 100) + (muchasConsultas ? ", ${e.consultasBuro30d} consultas en 30 días" : ''), ptsBuro, 40],
             ['Capacidad de pago', String.format('cuota/ingreso %.1f %%', rci * 100), ptsCapacidad, 30],
             ['Estabilidad laboral', String.format('%s, %.1f años', estabilidad.toLowerCase(), anios), ptsEstabilidad, 20],
-            ['Arraigo e inclusión', cabezaHogar ? 'mujer cabeza de hogar' : 'identidad validada', ptsInclusion, 10],
+            ['Arraigo e inclusión', cabezaHogar == null ? MotorScoring.SIN_DATO : cabezaHogar ? 'mujer cabeza de hogar' : 'identidad validada', ptsInclusion, 10],
         ].findAll { List f -> !(sinBuro && f[0] == 'Buró de crédito') }                       // sin dato no hay aporte
         List<Map> factores = dimensiones.collect { List f ->
             double aporte = Math.round(((f[3] as int) / 2d - (f[2] as int)) / 10d * 1000) / 1000d  // menos puntos → más riesgo
@@ -248,7 +257,7 @@ class MotorNanocredito {
             detalle      : [
                 metodologia: 'Nanocrédito Digital v2 · Producto 25 · niveles Oro/Plata/Bronce (parámetros en Oracle)',
                 veredicto  : veredicto,
-                elegibilidad: filtros + [antiguedadMinima: antiguedadOk == null ? 'NO_PARAMETRIZADA' : antiguedadOk],
+                elegibilidad: filtros + [consentimiento: e.consentimientoVigente, antiguedadMinima: antiguedadOk == null ? 'NO_PARAMETRIZADA' : antiguedadOk],
                 puntaje    : [buro: ptsBuro, consultasBuro30d: e.consultasBuro30d == null ? 'NO_INFORMADO' : e.consultasBuro30d, capacidad: ptsCapacidad, estabilidad: ptsEstabilidad, inclusion: ptsInclusion,
                               total: puntaje, nivel: nivel?.nivel ?: (dictamen == 'RECHAZADO' ? 'RECHAZO' : 'SIN_NIVEL'), mujerCabezaHogar: cabezaHogar] + (sinBuro ? [maximo: dimensiones.sum { it[3] as int }] : [:]),
                 cupo       : [nivel: nivel?.monto_max, plazoNivel: nivel?.plazo_max, final: sinBuro ? null : cupo, plazo: plazoOferta] +

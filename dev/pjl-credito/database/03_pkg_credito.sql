@@ -146,10 +146,17 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   IS
     v_etapa_nueva  tb_subetapa.id_etapa%TYPE;
     v_etapa_actual tb_solicitud_credito.id_etapa%TYPE;
+    v_sub_actual   tb_solicitud_credito.id_subetapa%TYPE;
+    v_estado       tb_solicitud_credito.estado%TYPE;
     v_fecha        TIMESTAMP := NVL(p_fecha, LOCALTIMESTAMP);
   BEGIN
     SELECT id_etapa INTO v_etapa_nueva FROM tb_subetapa WHERE id_subetapa = p_id_subetapa;
-    SELECT id_etapa INTO v_etapa_actual FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
+    SELECT id_etapa, id_subetapa, estado INTO v_etapa_actual, v_sub_actual, v_estado
+      FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
+    -- Suspendida (el socio revocó su autorización): admite notas en su historial, pero no avanza
+    IF v_estado = 'SUSPENDIDA' AND p_id_subetapa <> v_sub_actual THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud está suspendida: el socio debe firmar de nuevo su autorización.');
+    END IF;
 
     UPDATE tb_solicitud_credito
        SET id_subetapa = p_id_subetapa,
@@ -300,6 +307,9 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_desg   NUMBER;
   BEGIN
     SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
+    IF v_sol.estado = 'SUSPENDIDA' THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud está suspendida: el socio debe firmar de nuevo su autorización.');
+    END IF;
     IF v_sol.estado <> 'APROBADA' THEN
       RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud no está aprobada (estado ' || v_sol.estado || ').');
     END IF;
@@ -329,6 +339,9 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_momento TIMESTAMP := CASE WHEN p_fecha IS NULL THEN LOCALTIMESTAMP ELSE CAST(TRUNC(p_fecha) AS TIMESTAMP) + INTERVAL '10' HOUR END;
   BEGIN
     SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
+    IF v_sol.estado = 'SUSPENDIDA' THEN
+      RAISE_APPLICATION_ERROR(e_estado_invalido, 'La solicitud está suspendida: el socio debe firmar de nuevo su autorización.');
+    END IF;
 
     -- Desembolso duplicado: una solicitud genera a lo sumo una operación (también uk_credito_solicitud)
     SELECT COUNT(*) INTO v_existe FROM tb_credito WHERE id_solicitud = p_id_solicitud;

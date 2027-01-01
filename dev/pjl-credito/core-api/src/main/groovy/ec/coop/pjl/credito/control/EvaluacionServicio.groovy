@@ -1,5 +1,6 @@
 package ec.coop.pjl.credito.control
 
+import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
@@ -143,12 +144,17 @@ class EvaluacionServicio {
         false
     }
 
+    /** El socio revocó o dejó vencer su autorización: no es un fallo del motor y no gasta intentos. */
+    static boolean faltaAutorizacion(Throwable ex) {
+        ex instanceof ErrorNegocio && ((ErrorNegocio) ex).codigo in ['SOLICITUD_SUSPENDIDA', CodigoError.SIN_CONSENTIMIENTO_LOPDP]
+    }
+
     /**
      * Deja constancia de un fallo que repetir no arregla (la evaluación ya se revirtió). Al llegar a {@link #MAX_FALLOS} el
      * programador deja de intentarlo: el analista corrige la causa y vuelve a validar los datos externos.
      */
     private void registrarFallo(Long id, Exception ex) {
-        if (esTransitorio(ex)) return
+        if (esTransitorio(ex) || faltaAutorizacion(ex)) return
         try {
             nuevaTransaccion.execute {
                 Map s = repo.bloquear(id)
@@ -180,8 +186,10 @@ class EvaluacionServicio {
                      WHERE s.estado = 'EN_PROCESO' AND s.id_subetapa = '3.1'
                        AND s.fecha_etapa < LOCALTIMESTAMP - NUMTODSINTERVAL(:m, 'MINUTE')
                        AND NOT EXISTS (SELECT 1 FROM tb_decision d WHERE d.id_solicitud = s.id_solicitud AND d.instancia = 'MATRIZ_AUTOMATICA')
+                       AND EXISTS (SELECT 1 FROM tb_consentimiento_lopdp c WHERE c.id_socio = s.id_socio AND c.revocado = 'N' AND c.reemplazado = 'N'
+                                      AND c.vigente_hasta >= TRUNC(SYSDATE) AND c.version_texto = :v)
                        AND ${SQL_FALLOS} < :max
-                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS]).collect { (it.idSolicitud as Number).longValue() }
+                     ORDER BY s.fecha_etapa FETCH FIRST 50 ROWS ONLY""".toString(), [m: minutos, max: MAX_FALLOS, v: ConsentimientoServicio.VERSION_TEXTO]).collect { (it.idSolicitud as Number).longValue() }
     }
 
     /**
@@ -213,10 +221,13 @@ class EvaluacionServicio {
         }
         Map s = repo.bloquear(id)
         Map previa = bd.uno("SELECT id_decision FROM tb_decision WHERE id_solicitud = :id AND instancia = 'MATRIZ_AUTOMATICA'", [id: id])
+        if (s.estado == 'SUSPENDIDA') throw ErrorNegocio.suspendida()
         if (previa) return [resultado: resultado(id) ?: [:] + previa]    // ya evaluada: no se duplica
         if (s.estado != 'EN_PROCESO' || s.idSubetapa != '3.1') {
             throw ErrorNegocio.conflicto('La solicitud no tiene los datos consolidados (CU-2.3) para evaluarse.')
         }
+        // Sin autorización vigente no hay dictamen, ni a favor ni en contra: la solicitud espera en 3.1
+        if (!socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO)) throw ErrorNegocio.sinConsentimiento()
         [solicitud: s, datos: armarEntrada(id, s, socios.porId(s.idSocio as Long))]
     }
 
@@ -348,7 +359,7 @@ class EvaluacionServicio {
         BigDecimal cuotas = cuotaExterna + (propias.cuotaReciente as BigDecimal) + (propias.cuotaOfertas as BigDecimal)
         BigDecimal pasivos = deudaExterna + (propias.saldoReciente as BigDecimal) + (propias.enTramite as BigDecimal)
         LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
-        int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
+        Integer edad = nacimiento == null ? null : java.time.Period.between(nacimiento, LocalDate.now()).years
         int perfil = perfilLaboral(actividades)
         BigDecimal depositos = n(di.saldoPlazoFijo)
         BigDecimal pignorable = MotorScoring.conDepositoAPlazo(producto) ? (depositos - pignorado(s, id, excluirCredito)).max(0.0G) : depositos
@@ -364,8 +375,8 @@ class EvaluacionServicio {
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
             tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
             segmento: producto.segmento, subsegmento: producto.subsegmento, perfil: perfil,
-            estadoCivil: socio.estadoCivil ?: 'SOLTERO', sexo: socio.sexo ?: 'M', cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
-            edad: edad, provincia: socio.provincia ?: '',
+            estadoCivil: socio.estadoCivil, sexo: socio.sexo, cargasFamiliares: (socio.cargasFamiliares ?: 0) as Integer,
+            edad: edad, provincia: socio.provincia,
             ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
             ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
             egresos: egresos, cuotaSfn: cuotas,
@@ -422,6 +433,7 @@ class EvaluacionServicio {
         BigDecimal exposicion = e.monto + e.exposicionPrevia
         List<String> verificar = []
         if (e.ingresos <= 0.0G) verificar << 'Ingreso mensual no declarado o en cero: requiere verificación manual.'
+        if (e.edad == null) verificar << 'Falta la edad del socio: requiere verificación manual.'
         if (!e.ingresoRespaldado) verificar << 'Falta un respaldo de ingresos validado: requiere verificación manual.'
         if (exposicion > motor.p.umbralAutomatico && e.exposicionPrevia > 0.0G) {
             verificar << String.format('La exposición total del socio ($%,.2f) supera $%,.2f: lo resuelve el comité.', exposicion, motor.p.umbralAutomatico)
@@ -565,20 +577,34 @@ class EvaluacionServicio {
      */
     void exigirSinImpedimentos(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
         validarCapacidadAlAceptar(id, s, condicion, excluirCredito, decision?.instancia == 'COMITE')
-        String actual = dictamenActual(id, s, condicion, excluirCredito)
-        if (actual == 'RECHAZADO') throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
+        Map ev = evaluacionActual(id, s, condicion, excluirCredito)
+        String actual = ev.dictamen
+        if (actual == 'RECHAZADO' && !revisadoPorComite(id, ev, decision)) {
+            throw ErrorNegocio.conflicto('Con la información actual el dictamen de la solicitud sería negativo.')
+        }
         if (actual == 'SUJETO_VERIFICACION' && !cubiertoPorComite(id, decision)) {
             throw ErrorNegocio.conflicto('Con la información actual el caso requiere verificación: derívalo al comité.')
         }
     }
 
     boolean requiereVerificacion(Long id, Map s, Map condicion, Long excluirCredito, Map decision) {
-        !cubiertoPorComite(id, decision) && dictamenActual(id, s, condicion, excluirCredito) == 'SUJETO_VERIFICACION'
+        !cubiertoPorComite(id, decision) && evaluacionActual(id, s, condicion, excluirCredito).dictamen == 'SUJETO_VERIFICACION'
     }
 
-    /** El fallo del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
+    /**
+     * El socio impugnó un rechazo automático y el comité lo aprobó: el mismo rechazo por riesgo o puntaje no vuelve a impedirlo.
+     * Los filtros objetivos (edad, mora, listas y capacidad) sí, y también un rechazo por una causa que el comité no revisó.
+     */
+    private boolean revisadoPorComite(Long id, Map ev, Map decision) {
+        String causa = (ev.detalle as Map)?.veredicto
+        if (!(causa in [MotorScoring.RECHAZO_RIESGO, MotorNanocredito.RECHAZO_PUNTAJE]) || !cubiertoPorComite(id, decision)) return false
+        Map previo = resultado(id)
+        previo?.dictamen == 'RECHAZADO' && (previo.detalle as Map)?.veredicto == causa
+    }
+
+    /** El fallo aprobatorio del comité cubre la zona gris, salvo que después una fuente haya dejado de informar. */
     private boolean cubiertoPorComite(Long id, Map decision) {
-        if (decision?.instancia != 'COMITE') return false
+        if (decision?.instancia != 'COMITE' || decision.veredictoMaestro != 'APROBADO') return false
         LocalDateTime fallo = decision.fecha as LocalDateTime
         bd.lista('SELECT fecha_consulta, informado FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id]).every {
             !(it.informado in [false, 'N']) || fallo == null || !(it.fechaConsulta as LocalDateTime)?.isAfter(fallo)
@@ -586,10 +612,10 @@ class EvaluacionServicio {
     }
 
     /**
-     * El dictamen que daría hoy la matriz sobre la oferta, que puede ser menor que lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
+     * La evaluación que daría hoy la matriz sobre la oferta, que puede ser menor que lo solicitado. No llama al modelo: reutiliza la PD interna guardada, de modo
      * que solo cambian los datos.
      */
-    private String dictamenActual(Long id, Map s, Map condicion, Long excluirCredito) {
+    private Map evaluacionActual(Long id, Map s, Map condicion, Long excluirCredito) {
         Map oferta = s + [montoSolicitado: condicion.montoAprobado, plazoMeses: condicion.plazoMeses]
         Map datos = armarEntrada(id, oferta, socios.porId(s.idSocio as Long), excluirCredito)
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
@@ -602,7 +628,7 @@ class EvaluacionServicio {
             boolean delModelo = previa?.pdInterna != null && previa.modelo != null && previa.modelo != MotorScoring.MODELO_GLM
             ev = motor.evaluar(e, delModelo ? [pd: previa.pdInterna, modelo: previa.modelo] : null)
         }
-        controlar(ev, e, producto).dictamen
+        controlar(ev, e, producto)
     }
 
     /**

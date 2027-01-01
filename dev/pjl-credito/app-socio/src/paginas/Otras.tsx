@@ -5,8 +5,10 @@ import {
   ArrowLeft,
   Building2,
   Fingerprint,
+  IdCard,
   KeyRound,
   LogOut,
+  Scale,
   ShieldCheck,
   ShieldOff,
 } from 'lucide-react';
@@ -26,6 +28,7 @@ import {
   verificarBiometriaLopdp,
 } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, salir, useAviso } from '../componentes/Base';
+import { EnlaceAviso, FirmarAutorizacion } from '../componentes/TextosLegales';
 import { dinero, fechaLarga, pct, verificacion } from '../formato';
 
 export function Simulador() {
@@ -203,7 +206,10 @@ interface Consentimiento extends Autorizacion {
   canal: string;
   revocado: boolean;
   fechaRevocacion: string | null;
+  /** El socio firmó otra después de esta. */
+  reemplazado?: boolean;
 }
+const enUso = (c: Consentimiento) => !c.revocado && !c.reemplazado;
 interface Agencia {
   codigo: string;
   nombre: string;
@@ -248,6 +254,9 @@ export function Perfil() {
     onSuccess: (lista) => {
       cliente.setQueryData(['consentimientos'], lista);
       void cliente.invalidateQueries({ queryKey: ['inicio'] });
+      // Revocar pone en pausa las solicitudes en curso
+      void cliente.invalidateQueries({ queryKey: ['solicitud'] });
+      void cliente.invalidateQueries({ queryKey: ['solicitudes'] });
       setRevocar(null);
       aviso('Autorización revocada.');
     },
@@ -296,6 +305,11 @@ export function Perfil() {
     },
   });
   const botonConfirmar = useFocoAlTerminar(confirmarLopdpBio.status);
+  // Vigente es la que dice el inicio: una vencida o de una versión anterior ya no sirve y se firma otra
+  const vigente = (c: Consentimiento) =>
+    enUso(c) && inicio.data?.consentimiento?.idConsentimiento === c.idConsentimiento;
+  // Sin respuesta del inicio no se sabe si la que está en uso sigue vigente: no se afirma ni se pide otra firma
+  const sinVigente = permisos.data && !permisos.data.some(inicio.data ? vigente : enUso);
 
   return (
     <div className="pagina">
@@ -323,6 +337,9 @@ export function Perfil() {
               <dd>{s.correo}</dd>
             </div>
           </dl>
+          <Link to="/acceso" className="btn btn-bloque">
+            <IdCard size={18} aria-hidden /> Cambiar contacto o usuario
+          </Link>
         </section>
       )}
 
@@ -403,11 +420,11 @@ export function Perfil() {
           <ul className="lista tarjeta">
             {permisos.data.map((c) => (
               <li key={c.idConsentimiento}>
-                <span className={`icono-redondo ${c.revocado ? 'apagado' : ''}`}>
-                  {c.revocado ? (
-                    <ShieldOff size={20} aria-hidden />
-                  ) : (
+                <span className={`icono-redondo ${vigente(c) ? '' : 'apagado'}`}>
+                  {vigente(c) ? (
                     <ShieldCheck size={20} aria-hidden />
+                  ) : (
+                    <ShieldOff size={20} aria-hidden />
                   )}
                 </span>
                 <span className="lista-texto">
@@ -415,29 +432,36 @@ export function Perfil() {
                   <span className="muted">
                     {c.revocado
                       ? `Revocada el ${fechaLarga(c.fechaRevocacion)}`
-                      : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`}
+                      : c.reemplazado
+                        ? 'Reemplazada por una más reciente'
+                        : vigente(c)
+                          ? `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`
+                          : `Firmada el ${fechaLarga(c.fechaOtorgamiento)}${inicio.data ? ' · ya no está vigente' : ''}`}
                   </span>
                   <span className="muted">
                     Versión {c.versionTexto} · {verificacion(c)}
                   </span>
                 </span>
-                {!c.revocado && (
+                {enUso(c) && (
                   <div className="pila">
-                    {conBiometria && !c.verificadoBiometria && !!credencialesBio.data?.length && (
-                      <button
-                        ref={
-                          c.idConsentimiento === confirmarLopdpBio.variables
-                            ? botonConfirmar
-                            : undefined
-                        }
-                        type="button"
-                        className="btn btn-chico"
-                        disabled={confirmarLopdpBio.isPending}
-                        onClick={() => confirmarLopdpBio.mutate(c.idConsentimiento)}
-                      >
-                        <Fingerprint size={14} aria-hidden /> Confirmar
-                      </button>
-                    )}
+                    {conBiometria &&
+                      vigente(c) &&
+                      !c.verificadoBiometria &&
+                      !!credencialesBio.data?.length && (
+                        <button
+                          ref={
+                            c.idConsentimiento === confirmarLopdpBio.variables
+                              ? botonConfirmar
+                              : undefined
+                          }
+                          type="button"
+                          className="btn btn-chico"
+                          disabled={confirmarLopdpBio.isPending}
+                          onClick={() => confirmarLopdpBio.mutate(c.idConsentimiento)}
+                        >
+                          <Fingerprint size={14} aria-hidden /> Confirmar
+                        </button>
+                      )}
                     <button
                       type="button"
                       className="btn btn-chico btn-peligro"
@@ -453,6 +477,17 @@ export function Perfil() {
         ) : (
           <p className="tarjeta vacia-texto">No has firmado autorizaciones.</p>
         )}
+        {sinVigente && (
+          <div className="tarjeta">
+            <FirmarAutorizacion boton="Firmar autorización" />
+          </div>
+        )}
+        <Link to="/derechos" className="btn btn-bloque">
+          <Scale size={18} aria-hidden /> Mis derechos sobre mis datos
+        </Link>
+        <p className="centro">
+          <EnlaceAviso />
+        </p>
       </section>
 
       <section className="pila" aria-labelledby="t-ag">
@@ -487,7 +522,8 @@ export function Perfil() {
         <div className="pila">
           <p>
             Si revocas tu autorización, la cooperativa no podrá consultar la central de riesgos ni
-            evaluar nuevas solicitudes hasta que firmes otra.
+            evaluar nuevas solicitudes hasta que firmes otra. Tus solicitudes en curso quedarán en
+            pausa; si firmas de nuevo, siguen donde quedaron.
           </p>
           {mutacion.isError && <ErrorCaja texto={mensaje(mutacion.error)} />}
           <button

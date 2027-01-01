@@ -66,13 +66,16 @@ BEGIN
     SELECT id_socio, 'Prueba AL-30', identificacion, 'MOVIL', '2025.1', RPAD('A', 64, 'A'),
            TRUNC(SYSDATE) + 1, 'CREDENCIALES' FROM tb_socio WHERE id_socio = socio_prueba;
   SELECT id_consentimiento INTO firma_prueba FROM tb_consentimiento_lopdp
-   WHERE id_socio = socio_prueba AND revocado = 'N';
+   WHERE id_socio = socio_prueba AND revocado = 'N' AND reemplazado = 'N';
   verifica_vista('N', 'versión anterior sin vencer');
-  UPDATE tb_consentimiento_lopdp SET version_texto = '2026.1', vigente_hasta = TRUNC(SYSDATE) - 1
+  UPDATE tb_consentimiento_lopdp SET version_texto = '2026.2', vigente_hasta = TRUNC(SYSDATE) - 1
    WHERE id_consentimiento = firma_prueba;
   verifica_vista('N', 'versión actual vencida');
   UPDATE tb_consentimiento_lopdp SET vigente_hasta = TRUNC(SYSDATE) WHERE id_consentimiento = firma_prueba;
   verifica_vista('S', 'versión actual en su último día');
+  UPDATE tb_consentimiento_lopdp SET reemplazado = 'S' WHERE id_consentimiento = firma_prueba;
+  verifica_vista('N', 'versión actual reemplazada por otra');
+  UPDATE tb_consentimiento_lopdp SET reemplazado = 'N' WHERE id_consentimiento = firma_prueba;
   UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
    WHERE id_consentimiento = firma_prueba;
   verifica_vista('N', 'versión actual revocada');
@@ -81,7 +84,7 @@ BEGIN
   -- El reporte siguiente no redefine reglas de renovación ni altera consentimientos históricos.
   SELECT COUNT(*) INTO n FROM (
     SELECT id_socio, version_texto FROM tb_consentimiento_lopdp
-     WHERE revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)
+     WHERE revocado = 'N' AND reemplazado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)
      GROUP BY id_socio, version_texto HAVING COUNT(*) > 1);
   DBMS_OUTPUT.PUT_LINE('DIAGNOSTICO duplicados vigentes por socio/versión: ' || n);
   SELECT COUNT(*) INTO n FROM tb_consulta_externa x JOIN tb_solicitud_credito s ON s.id_solicitud = x.id_solicitud

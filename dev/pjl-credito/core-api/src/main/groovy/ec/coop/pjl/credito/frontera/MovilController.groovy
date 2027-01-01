@@ -4,9 +4,11 @@ import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.CarteraServicio
 import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.DerechosTitularServicio
 import ec.coop.pjl.credito.control.InformacionServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
@@ -50,6 +52,10 @@ class MovilController {
     final CoreBancarioCliente core
     @Autowired
     AvisoServicio avisos
+    @Autowired
+    AutenticacionServicio auth
+    @Autowired
+    DerechosTitularServicio derechos
 
     MovilController(SolicitudServicio solicitudes, SolicitudRepositorio repoSolicitudes, CarteraServicio cartera, CarteraRepositorio repoCartera,
                     SocioRepositorio socios, ConsentimientoServicio consentimientos, InformacionServicio info, CoreBancarioCliente core) {
@@ -75,7 +81,7 @@ class MovilController {
         Map ficha = socios.porId(id)
         Map c = core.socio(ficha.cedula as String)
         [socio         : [nombres: ficha.nombres, apellidos: "${ficha.apellidoPaterno} ${ficha.apellidoMaterno ?: ''}".trim(), numeroSocio: ficha.numeroSocio,
-                          agencia: ficha.agencia, celular: ficha.celular, correo: ficha.correo],
+                          agencia: ficha.agencia, celular: ficha.celular, correo: socios.correoAvisos(id)],
          cuentas       : c?.cuentas ?: [],
          creditos      : repoCartera.cartera([idSocio: id]),
          solicitudes   : repoSolicitudes.bandeja([idSocio: id, activas: true]),
@@ -85,14 +91,17 @@ class MovilController {
     }
 
     @GetMapping('/solicitudes')
-    List<Map> misSolicitudes() { repoSolicitudes.bandeja([idSocio: socio()]) }
+    List<Map> misSolicitudes() {
+        List<Long> impugnables = derechos?.impugnables(socio()) ?: []
+        repoSolicitudes.bandeja([idSocio: socio()]).collect { it + [impugnable: (it.idSolicitud as Long) in impugnables] }
+    }
 
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
         s + [condicion: solicitudes.ofertaSocio(id), documentos: sinRevisor(repoSolicitudes.documentos(id)),
              kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
-             lineaTiempo: repoSolicitudes.lineaTiempo(id, true)]
+             lineaTiempo: repoSolicitudes.lineaTiempo(id, true), impugnacion: derechos?.impugnacion(id)]
     }
 
     /** Solicitud corta desde el teléfono; la autorización LOPDP se firma en el mismo paso. */
@@ -171,7 +180,7 @@ class MovilController {
     @PostMapping('/solicitudes/{id}/aceptacion')
     Map aceptar(@PathVariable Long id, @RequestBody(required = false) Map datos) {
         propia(id)
-        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'))
+        solicitudes.aceptarOferta(id, socio(), Montos.entero(datos?.version, 'versión de la oferta'), confirmacion(datos))
     }
 
     @GetMapping('/creditos/{id}')
@@ -184,8 +193,15 @@ class MovilController {
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true)
+        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true, confirmacion(p))
     }
+
+    /** Lo que confirma el segundo factor: {idReto, asercion}. */
+    private static Map confirmacion(Map datos) { datos?.segundoFactor instanceof Map ? datos.segundoFactor as Map : null }
+
+    /** Nombre con el que ingresa el socio en lugar de su cédula. */
+    @PutMapping('/alias')
+    Map alias(@RequestBody Map datos) { auth.definirAlias(UsuarioActual.jwt(), datos.alias as String, datos.claveActual as String) }
 
     @GetMapping('/avisos')
     List<Map> misAvisos() { avisos.delSocio(socio()) }
@@ -206,4 +222,18 @@ class MovilController {
 
     @PostMapping('/consentimientos/{id}/revocacion')
     List<Map> revocar(@PathVariable Long id) { consentimientos.revocar(socio(), id) }
+
+    @GetMapping('/pedidos')
+    List<Map> misPedidos() { derechos.delSocio(socio()) }
+
+    @PostMapping('/pedidos')
+    @ResponseStatus(HttpStatus.CREATED)
+    Map pedir(@RequestBody Map d) { derechos.registrar(socio(), d) }
+
+    @GetMapping('/pedidos/{id}')
+    Map pedido(@PathVariable Long id) { derechos.pedido(socio(), id) }
+
+    /** Copia de los datos del socio: acceso y portabilidad (LOPDP). */
+    @GetMapping('/datos')
+    Map misDatos() { derechos.copia(socio()) }
 }

@@ -15,6 +15,7 @@ import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
 import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.ConsentimientoServicio
+import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import groovy.json.JsonOutput
@@ -54,7 +55,7 @@ class BiometriaWebAuthnTest {
         new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(rsa)))
     }
 
-    private static byte[] authDataCon(String rpId, int flags, int signCount) {
+    static byte[] authDataCon(String rpId, int flags, int signCount) {
         byte[] authData = new byte[37]
         byte[] rpHash = MessageDigest.getInstance('SHA-256').digest(rpId.getBytes(StandardCharsets.UTF_8))
         System.arraycopy(rpHash, 0, authData, 0, 32)
@@ -66,7 +67,7 @@ class BiometriaWebAuthnTest {
         authData
     }
 
-    private static byte[] firmarAsercion(KeyPair kp, byte[] authData, byte[] clientBytes) {
+    static byte[] firmarAsercion(KeyPair kp, byte[] authData, byte[] clientBytes) {
         byte[] clientHash = MessageDigest.getInstance('SHA-256').digest(clientBytes)
         byte[] firmado = new byte[authData.length + clientHash.length]
         System.arraycopy(authData, 0, firmado, 0, authData.length)
@@ -77,13 +78,13 @@ class BiometriaWebAuthnTest {
         signer.sign()
     }
 
-    private static Map<String, Object> entornoPrueba() {
+    static Map<String, Object> entornoPrueba() {
         BCryptPasswordEncoder pwdEnc = new BCryptPasswordEncoder()
         String hashClave = pwdEnc.encode('Pjl.2026')
         List<Map<String, Object>> creds = []
         List<Map<String, Object>> retos = []
         List<Map<String, Object>> auditoria = []
-        Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null]
+        Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null, versionOferta: 1]
 
         Bd bdFake = new Bd(null) {
             @Override
@@ -98,6 +99,7 @@ class BiometriaWebAuthnTest {
                             ? creds.find { it.credentialId == params.cid && it.activa == 'S' }
                             : creds.find { it.credentialId == params.cid }
                 }
+                if (sql.contains('tb_condicion_credito')) return [version: estadoUsuario.versionOferta] as Map<String, Object>
                 if (sql.contains('tb_usuario')) {
                     Map<String, Object> u = [
                         idUsuario     : 9L,
@@ -117,12 +119,13 @@ class BiometriaWebAuthnTest {
             @Override
             int ejecutar(String sql, Map params = [:]) {
                 if (sql.startsWith('INSERT INTO int_reto_webauthn')) {
-                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, expira: params.exp, usado: null]
+                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, operacion: params.o, expira: params.exp, usado: null]
                     return 1
                 }
                 if (sql.startsWith('UPDATE int_reto_webauthn')) {
                     def r = retos.find {
                         it.challenge == params.ch && it.idSocio == params.s && it.proposito == params.p &&
+                                (sql.contains('operacion IS NULL') ? it.operacion == null : it.operacion == params.o) &&
                                 it.usado == null && ((LocalDateTime) it.expira).isAfter(LocalDateTime.now())
                     }
                     if (!r) return 0
@@ -148,6 +151,11 @@ class BiometriaWebAuthnTest {
                     }
                     return 1
                 }
+                if (sql.contains('SET intentos_fallidos = :maximo + 1')) {      // marca el bloqueo una sola vez
+                    if (!estadoUsuario.bloqueadoHasta || estadoUsuario.intentosFallidos != params.maximo) return 0
+                    estadoUsuario.intentosFallidos = (params.maximo as int) + 1
+                    return 1
+                }
                 if (sql.contains('SET activa = \'N\'')) {
                     def c = creds.find { it.idCredencial == params.id && it.idSocio == params.s && it.activa == 'S' }
                     if (!c) return 0
@@ -155,8 +163,9 @@ class BiometriaWebAuthnTest {
                     return 1
                 }
                 if (sql.startsWith('UPDATE tb_credencial_webauthn SET sign_count')) {
-                    def c = creds.find { it.idCredencial == params.id }
-                    if (c) c.signCount = params.sc
+                    def c = creds.find { it.idCredencial == params.id && (it.signCount ?: 0) == params.previo }
+                    if (!c) return 0
+                    c.signCount = params.sc
                     return 1
                 }
                 1
@@ -205,7 +214,7 @@ class BiometriaWebAuthnTest {
 
     @Test
     void auditoriaYConsumoDeRetoUsanTransaccionIndependienteRequiresNew() {
-        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave'].each { String nombre ->
+        ['auditar', 'consumirReto', 'registrarFalloClave', 'aceptarClave', 'exigirIp', 'avisarBloqueo'].each { String nombre ->
             Method m = AuditoriaSeguridad.declaredMethods.find { it.name == nombre }
             assertNotNull(m, "Falta método ${nombre}")
             Transactional tx = m.getAnnotation(Transactional)
@@ -220,6 +229,11 @@ class BiometriaWebAuthnTest {
         BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
         List<Map<String, Object>> auditoria = env.auditoria as List<Map<String, Object>>
         Map<String, Object> estadoUsuario = env.estadoUsuario as Map<String, Object>
+        List<String> avisados = []
+        svc.auditoriaSeguridad.avisos = new RecuperacionClaveServicio(null, null, null, 'x', 'x', 'x', 30) {
+            @Override
+            boolean avisarBloqueo(Map u, String destino, int minutos, String ip) { avisados << (u.usuario as String); true }
+        }
 
         KeyPairGenerator ecGen = KeyPairGenerator.getInstance('EC')
         ecGen.initialize(new ECGenParameterSpec('secp256r1'))
@@ -236,6 +250,9 @@ class BiometriaWebAuthnTest {
         }
         assertNotNull(estadoUsuario.bloqueadoHasta, 'La cuenta debe quedar bloqueada al 3er fallo de clave')
         assertEquals(3, auditoria.count { it.evento == 'BIOMETRIA_FALLO' && it.detalle == 'REGISTRO_CLAVE_INVALIDA' })
+
+        assertEquals(['1145525752'], avisados, 'El tercer fallo avisa al titular una sola vez')
+        assertEquals(1, auditoria.count { it.evento == 'LOGIN_BLOQUEADO' })
 
         // Aunque ahora envíe la clave correcta, sigue bloqueada
         Map ops4 = svc.opcionesRegistro(1L)
@@ -376,7 +393,12 @@ class BiometriaWebAuthnTest {
         Map<String, Object> insertado = [:]
         Bd bdFake = new Bd(null) {
             @Override
-            List<Map<String, Object>> lista(String sql, Map p = [:]) { [] }
+            List<Map<String, Object>> lista(String sql, Map p = [:]) {
+                sql.contains('lop_texto') ? [[tipo: 'AUTORIZACION', version: '2026.2', huella: 'c' * 64] as Map<String, Object>] : []
+            }
+
+            @Override
+            int ejecutar(String sql, Map p = [:]) { 0 }
 
             @Override
             Long insertar(String tabla, Map vals, String pk) {
@@ -392,7 +414,8 @@ class BiometriaWebAuthnTest {
             Map porId(Long id) { [idSocio: id, cedula: '1145525752', nombres: 'María', apellidoPaterno: 'Fernanda', celular: '099', correo: 'm@t.ec'] }
         }
         ConsentimientoServicio cs = new ConsentimientoServicio(bdFake, sociosFake)
-        cs.firmar(1L, 'MOVIL', [acepta: true, verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
+        cs.firmar(1L, 'MOVIL', [acepta: true, versionTexto: '2026.2', huellaTexto: 'c' * 64,
+                                verificadoBiometria: true, metodoVerificacion: 'WEBAUTHN_PLATAFORMA'])
 
         // Punto 3 (LOPDP Art. 8): el servidor ignora la declaración del cliente y guarda 'N' / 'CREDENCIALES'
         assertEquals('N', insertado.verificado_biometria)

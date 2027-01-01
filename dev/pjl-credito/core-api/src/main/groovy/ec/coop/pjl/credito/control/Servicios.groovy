@@ -4,15 +4,18 @@ import ec.coop.pjl.seguridad.Cedula
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.credito.entidad.Alcance
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.CatalogoRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
 import ec.coop.pjl.credito.integracion.NubePrivadaCliente
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.jwt.Jwt
@@ -28,47 +31,146 @@ import java.time.LocalDateTime
 import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
 
-/** LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. */
+/**
+ * LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. Cada firma nombra el texto publicado
+ * (LOP_TEXTO) que el socio leyó y su huella se recalcula con los datos de la fila (scripts/verificar_consentimientos.py).
+ * Revocar suspende las solicitudes en trámite, sin evaluarlas ni rechazarlas; firmar de nuevo las devuelve a donde estaban.
+ */
 @Service
 class ConsentimientoServicio {
 
     static final String VERSION_TEXTO = SocioRepositorio.VERSION_CONSENTIMIENTO
+    /**
+     * Con la acreditación pedida al core (ACREDITANDO) o el crédito desembolsado no se suspende: hay dinero en juego. Tampoco
+     * mientras Cumplimiento revisa el caso (BLOQUEADA): ese control es una obligación legal y no depende de la autorización.
+     */
+    static final List<String> SUSPENDIBLES = ['EN_PROCESO', 'EN_COMITE', 'APROBADA'].asImmutable()
+    static final int MINIMO_RESPALDO = 5, MAXIMO_RESPALDO = 120
+    static final String EN_DESEMBOLSO = 'Los créditos desembolsados y los desembolsos ya pedidos al core continúan: la cooperativa debe administrar esas obligaciones.'
+
     final Bd bd
     final SocioRepositorio socios
+    @Autowired(required = false) AvisoServicio avisos
 
     ConsentimientoServicio(Bd bd, SocioRepositorio socios) { this.bd = bd; this.socios = socios }
 
+    static String huella(String texto) { MessageDigest.getInstance('SHA-256').digest(texto.getBytes('UTF-8')).encodeHex().toString() }
+
+    /** Huella de una firma: cédula, versión y huella del texto, momento y canal, tal como quedan en la fila. */
+    static String huellaFirma(String cedula, String version, String huellaTexto, String firmadoEn, String canal) {
+        huella([cedula, version, huellaTexto, firmadoEn, canal].join('|'))
+    }
+
     @Transactional
     Long firmar(Long idSocio, String canal, Map datos) {
-        if (!datos?.acepta) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        if (datos?.acepta != true) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        Map texto = socios.texto('AUTORIZACION')
+        if (!texto) throw new IllegalStateException("Falta publicar el texto de la autorización ${VERSION_TEXTO} (LOP_TEXTO).")
+        if (datos.versionTexto?.toString() != texto.version || datos.huellaTexto?.toString() != texto.huella) {
+            throw new ErrorNegocio(HttpStatus.CONFLICT, 'TEXTO_DESACTUALIZADO', 'El texto de la autorización cambió. Vuelve a leerlo antes de firmar.')
+        }
         socios.bloquear(idSocio)
-        Map vigente = socios.consentimientoVigente(idSocio, VERSION_TEXTO)
-        if (vigente) return (vigente.idConsentimiento as Number).longValue()
+        if (canal != 'MOVIL' && socios.autorizacionRevocada(idSocio)) {
+            throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'REVOCADA_POR_EL_SOCIO', 'El socio revocó su autorización: solo él puede firmarla de nuevo, desde la app.')
+        }
         Map socio = socios.porId(idSocio)
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
-        String firma = MessageDigest.getInstance('SHA-256')
-                .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
+        String firmadoEn = Instant.now().truncatedTo(ChronoUnit.MILLIS).toString()
+        String firma = huellaFirma(socio.cedula as String, texto.version as String, texto.huella as String, firmadoEn, canal)
         String metodo = canal == 'AGENCIA' ? 'PRESENCIAL' : 'CREDENCIALES'
+        // Antes de insertar: Oracle admite una sola autorización sin revocar ni reemplazar por socio
+        bd.ejecutar("UPDATE tb_consentimiento_lopdp SET reemplazado = 'S' WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N'", [s: idSocio])
         // LOPDP Art. 8: el cliente nunca declara verificado_biometria; solo el servidor lo marca tras validar firma WebAuthn.
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
-            canal: canal, version_texto: VERSION_TEXTO, firma_hash: firma, ip_origen: UsuarioActual.ip()?.take(45),
-            vigente_hasta: LocalDate.now().plusMonths(24),
+            canal: canal, version_texto: texto.version, huella_texto: texto.huella, firmado_en: firmadoEn, firma_hash: firma,
+            ip_origen: UsuarioActual.ip()?.take(45), vigente_hasta: LocalDate.now().plusMonths(24),
             verificado_biometria: 'N', metodo_verificacion: metodo,
         ], 'ID_CONSENTIMIENTO')
         bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}… (${metodo})", UsuarioActual.ip())
+        reanudar(idSocio)
+        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Firma ${id}".toString())
         id
     }
 
+    /** El socio revoca desde la app. La autorización que cerró lleva el resumen de lo que pasó con sus solicitudes. */
     @Transactional
     List<Map> revocar(Long idSocio, Long idConsentimiento) {
+        socios.bloquear(idSocio)
+        if (!abiertas(idSocio).contains(idConsentimiento)) throw ErrorNegocio.noEncontrado('La autorización vigente')
+        Map r = cerrar(idSocio, 'Desde la app')
+        socios.consentimientos(idSocio).collect { Map c ->
+            (c.idConsentimiento as Long) == idConsentimiento ? c + r.subMap(['solicitudesSuspendidas', 'solicitudesEnDesembolso', 'mensaje']) : c
+        }
+    }
+
+    /** Revocación pedida en la agencia, con el documento que firmó el socio como respaldo. Solo de la agencia de quien la registra. */
+    @Transactional
+    Map revocarEnAgencia(Long idSocio, Map datos) {
+        exigirDeSuAgencia(idSocio)
+        new SeparacionFunciones(bd).exigirCedulasAjenas([socios.porId(idSocio).cedula])
+        String respaldo = respaldoObligatorio(datos)
+        socios.bloquear(idSocio)
+        if (!abiertas(idSocio)) throw ErrorNegocio.noEncontrado('La autorización vigente')
+        cerrar(idSocio, "En agencia, respaldo ${AuditoriaIntegracion.enmascarar(respaldo)}".toString())
+    }
+
+    void exigirDeSuAgencia(Long idSocio) {
+        Map socio = socios.porId(idSocio)
+        String agencia = socios.agenciaDelUsuario(UsuarioActual.idUsuario())
+        if (!socio || !agencia || socio.agencia != agencia) throw ErrorNegocio.noEncontrado('El socio')
+    }
+
+    static String respaldoObligatorio(Map datos) {
+        String respaldo = datos?.respaldo?.toString()?.trim()
+        if (!respaldo || respaldo.length() < MINIMO_RESPALDO || respaldo.length() > MAXIMO_RESPALDO) {
+            throw ErrorNegocio.regla("Indica el respaldo firmado por el socio (entre ${MINIMO_RESPALDO} y ${MAXIMO_RESPALDO} caracteres).")
+        }
+        respaldo
+    }
+
+    /** Autorizaciones sin revocar ni reemplazar. */
+    List<Long> abiertas(Long idSocio) {
+        bd.lista("SELECT id_consentimiento FROM tb_consentimiento_lopdp WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N'", [s: idSocio])
+                .collect { (it.idConsentimiento as Number).longValue() }
+    }
+
+    /** La solicitud espera, en el estado en que está, a que el socio firme de nuevo. */
+    static void suspender(Bd bd, Long id, String subetapa) {
+        bd.ejecutar("UPDATE tb_solicitud_credito SET estado_previo = estado, estado = 'SUSPENDIDA' WHERE id_solicitud = :id", [id: id])
+        bd.avanzarEtapa(id, subetapa, 'Solicitud suspendida',
+                'Revocaste tu autorización de datos. No es un rechazo: si la firmas de nuevo, la solicitud continúa donde estaba.', 'Sistema')
+    }
+
+    private Map cerrar(Long idSocio, String origen) {
+        List<Long> cerradas = abiertas(idSocio)
         int n = bd.ejecutar('''UPDATE tb_consentimiento_lopdp SET revocado = 'S', fecha_revocacion = LOCALTIMESTAMP
-                                WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' ''', [c: idConsentimiento, s: idSocio])
-        if (!n) throw ErrorNegocio.noEncontrado('La autorización vigente')
-        bd.auditar(UsuarioActual.usuario(), 'REVOCAR_CONSENTIMIENTO', 'SOCIO', idSocio, "Consentimiento ${idConsentimiento}", UsuarioActual.ip())
-        socios.consentimientos(idSocio)
+                                WHERE id_socio = :s AND revocado = 'N' AND reemplazado = 'N' ''', [s: idSocio])
+        List<Map> enTramite = bd.lista('''SELECT id_solicitud, id_subetapa, estado FROM tb_solicitud_credito
+                                           WHERE id_socio = :s AND estado IN (:estados) ORDER BY id_solicitud FOR UPDATE''',
+                [s: idSocio, estados: SUSPENDIBLES + ['ACREDITANDO']])
+        List<Map> suspendidas = enTramite.findAll { it.estado in SUSPENDIBLES }
+        suspendidas.each { Map s -> suspender(bd, (s.idSolicitud as Number).longValue(), s.idSubetapa as String) }
+        List<Long> ids = suspendidas.collect { (it.idSolicitud as Number).longValue() }
+        List<Long> enDesembolso = enTramite.findAll { it.estado == 'ACREDITANDO' }.collect { (it.idSolicitud as Number).longValue() }
+        bd.auditar(UsuarioActual.usuario(), 'REVOCAR_CONSENTIMIENTO', 'SOCIO', idSocio,
+                "${origen}. Autorizaciones cerradas: ${n}. Solicitudes suspendidas: ${ids ?: 'ninguna'}".toString(), UsuarioActual.ip())
+        avisos?.registrar(idSocio, AvisoServicio.AUTORIZACION, AvisoServicio.REALIZADO, "Revocación ${cerradas.max()}".toString())
+        [autorizacionesCerradas: n, solicitudesSuspendidas: ids, solicitudesEnDesembolso: enDesembolso,
+         mensaje: (ids ? 'Tus solicitudes en trámite quedaron suspendidas, sin contar como un rechazo. ' : '') + EN_DESEMBOLSO]
+    }
+
+    /** Vuelven al estado en que estaban; las que esperaban la evaluación las retoma el programador. */
+    private void reanudar(Long idSocio) {
+        bd.lista("SELECT id_solicitud, id_subetapa FROM tb_solicitud_credito WHERE id_socio = :s AND estado = 'SUSPENDIDA' ORDER BY id_solicitud FOR UPDATE", [s: idSocio]).each { Map s ->
+            Long id = (s.idSolicitud as Number).longValue()
+            bd.ejecutar("UPDATE tb_solicitud_credito SET estado = estado_previo, estado_previo = NULL WHERE id_solicitud = :id AND estado = 'SUSPENDIDA'", [id: id])
+            bd.avanzarEtapa(id, s.idSubetapa as String, 'Solicitud reanudada', 'Firmaste de nuevo tu autorización de datos.', 'Sistema')
+            bd.auditar(UsuarioActual.usuario(), 'REANUDAR_SOLICITUD', 'SOLICITUD', id, null, UsuarioActual.ip())
+        }
     }
 }
 
@@ -85,11 +187,14 @@ class CarteraServicio {
     /** [Objetivo] movimientos contables por la bandeja de salida: sin efecto si la mensajería está desactivada. */
     @Autowired(required = false) ContabilidadServicio contabilidad
     @Autowired OperacionCoreServicio operaciones
+    @Autowired SegundoFactorServicio segundoFactor
     /** Aviso al socio de cada pago: su falla nunca cambia el resultado del dinero. */
     @Autowired(required = false) AvisoServicio avisos
     @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
+    private final SeparacionFunciones separacion
 
     CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
+        this.separacion = new SeparacionFunciones(bd)
         this.bd = bd; this.repo = repo; this.catalogo = catalogo; this.socios = socios; this.core = core
     }
 
@@ -99,31 +204,103 @@ class CarteraServicio {
     }
 
     /**
-     * Pago de cuota. Canal MOVIL: se valida en Oracle y se deja pedida la operación, se debita la cuenta de ahorros en el core
-     * sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}).
+     * Pago de cuota desde la app (canal MOVIL): se valida en Oracle y se deja pedida la operación, se debita la cuenta de ahorros
+     * en el core sin transacción abierta y se registra el pago (ver {@link OperacionCoreServicio}). El de ventanilla es
+     * {@link #pagarVentanilla}.
      *
      * El reintento no cobra dos veces: la referencia sale de la clave que envía la app, así que devuelve el pago ya registrado
      * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
      * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
+     *
+     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no.
      */
     Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
-              boolean soloConfirmar = false) {
+              boolean soloConfirmar = false, Map confirmacion = null) {
         Map cr = repo.credito(idCredito)
         // Canal del socio: lo ajeno responde igual que lo inexistente (404), sin revelar que existe
         if (!cr || (idSocioPropietario != null && (cr.idSocio as Long) != idSocioPropietario)) throw ErrorNegocio.noEncontrado('El crédito')
-        if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
-        monto = monto.setScale(2, RoundingMode.HALF_UP)
-        if (canal != 'MOVIL') {
-            return operaciones.enTransaccion { registrarPago(idCredito, monto, canal, "VEN-${System.currentTimeMillis().toString().takeRight(9)}") }
-        }
+        monto = montoPositivo(monto)
+        if (canal != 'MOVIL') throw ErrorNegocio.regla('El pago en ventanilla se registra con su comprobante.')
 
         String referencia = referenciaApp(idCredito, monto, clave)
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return previo
         // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
-        String cuenta = soloConfirmar || operaciones.debitoAbierto(idCredito) ? null : cuentaAhorros(cr.idSocio as Long)
+        String cuenta = null
+        if (!soloConfirmar && !operaciones.debitoAbierto(idCredito)) {
+            segundoFactor.exigir(cr.idSocio as Long, SegundoFactorServicio.PAGO, idCredito, monto, confirmacion)
+            cuenta = cuentaAhorros(cr.idSocio as Long)
+        }
         Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
+    }
+
+    /**
+     * Pago recibido en ventanilla. Lleva el número del comprobante entregado al socio, que no se repite, y una clave por pago:
+     * reenviarla devuelve el pago ya registrado.
+     */
+    Map pagarVentanilla(Long idCredito, BigDecimal monto, String comprobante, String clave) {
+        BigDecimal valor = montoPositivo(monto)
+        String recibo = comprobanteValido(comprobante)
+        if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('Falta la clave del pago (clave). Actualiza la página e intenta de nuevo.')
+        repo.credito(idCredito)
+        separacion.exigirSinInteresEnCredito(idCredito)
+        operaciones.enTransaccion { registrarConComprobante(idCredito, valor, recibo, clave) }
+    }
+
+    /**
+     * Registra un pago del personal, en la transacción de quien llama. El crédito queda bloqueado, así que dos envíos de la
+     * misma clave no corren a la vez.
+     * @param idRecaudo el recaudo que se confirma, dueño del comprobante; null si el pago es de ventanilla
+     */
+    Map registrarConComprobante(Long idCredito, BigDecimal monto, String comprobante, String clave, Long idRecaudo = null) {
+        repo.bloquear(idCredito)
+        Map previo = bd.uno('SELECT id_pago, id_credito, monto, referencia, comprobante FROM tb_pago WHERE clave_idempotencia = :clave', [clave: clave])
+        if (previo) {
+            boolean mismo = (previo.idCredito as Long) == idCredito && (previo.monto as BigDecimal).compareTo(monto) == 0 && previo.comprobante == comprobante
+            if (!mismo) throw claveRepetida()
+            return [idPago: previo.idPago, referencia: previo.referencia, monto: monto, comprobante: comprobante, credito: repo.credito(idCredito)]
+        }
+        exigirComprobanteLibre(comprobante, idRecaudo)
+        byte[] huella = MessageDigest.getInstance('SHA-256').digest(clave.getBytes('UTF-8'))
+        Map pago = registrarPago(idCredito, monto, 'VENTANILLA', "VEN-${huella.encodeHex().toString().take(16).toUpperCase()}")
+        try {
+            bd.ejecutar('UPDATE tb_pago SET comprobante = :comprobante, clave_idempotencia = :clave WHERE id_pago = :id',
+                    [comprobante: comprobante, clave: clave, id: pago.idPago])
+        } catch (DuplicateKeyException e) {      // la misma clave o el mismo número entró a la vez en otro crédito: se deshace este pago
+            throw e.message?.toUpperCase(Locale.ROOT)?.contains('UK_PAGO_CLAVE') ? claveRepetida() : comprobanteRepetido()
+        }
+        pago + [comprobante: comprobante]
+    }
+
+    /** Un comprobante respalda un solo pago, sea de ventanilla o de un recaudo que no se rechazó. */
+    void exigirComprobanteLibre(String comprobante, Long idRecaudo = null) {
+        Map usado = bd.uno('''SELECT 1 AS ok FROM tb_pago WHERE comprobante = :comprobante
+                              UNION ALL
+                              SELECT 1 FROM cob_recaudo WHERE comprobante = :comprobante AND estado <> 'RECHAZADO' AND id_recaudo <> :propio''',
+                [comprobante: comprobante, propio: idRecaudo ?: 0L])
+        if (usado) throw comprobanteRepetido()
+    }
+
+    private static ErrorNegocio claveRepetida() {
+        ErrorNegocio.conflicto('Esa clave ya se usó en otro pago. Actualiza la página antes de registrar uno nuevo.')
+    }
+
+    static ErrorNegocio comprobanteRepetido() {
+        new ErrorNegocio(HttpStatus.CONFLICT, 'COMPROBANTE_REPETIDO', 'Ese comprobante ya respalda otro pago.')
+    }
+
+    static BigDecimal montoPositivo(BigDecimal monto) {
+        if (monto == null || monto <= 0.0G) throw ErrorNegocio.regla('Ingresa un monto mayor que cero.')
+        monto.setScale(2, RoundingMode.HALF_UP)
+    }
+
+    /** Sin distinguir mayúsculas: «a-1» y «A-1» son el mismo recibo. */
+    static String comprobanteValido(String comprobante) {
+        String recibo = comprobante?.trim()?.toUpperCase(Locale.ROOT)
+        if (!recibo) throw ErrorNegocio.regla('Indica el número del comprobante (comprobante).')
+        if (!(recibo ==~ '[A-Z0-9][A-Z0-9./-]{2,39}')) throw ErrorNegocio.regla('El comprobante debe tener entre 3 y 40 letras, números, puntos, guiones o barras.')
+        recibo
     }
 
     /** Débito pedido al core que falta registrar, para que la app muestre y repita ese monto; null si no hay. */
@@ -240,6 +417,7 @@ class CarteraServicio {
         if (!idCredito) throw ErrorNegocio.regla('Indica el crédito (idCredito).')
         Map cr = repo.credito(idCredito)
         if (!cr) throw ErrorNegocio.noEncontrado('El crédito')
+        separacion.exigirSinInteresEnCredito(idCredito)
         if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado.')
         Long gestor = Montos.identificador(a.idGestor, 'gestor') ?: bd.uno("SELECT MIN(id_usuario) AS id FROM tb_usuario WHERE rol = 'COBRANZA' AND activo = 'S'", [:])?.id as Long
         if (!gestor || !bd.uno("SELECT 1 AS ok FROM tb_usuario WHERE id_usuario = :u AND rol = 'COBRANZA' AND activo = 'S'", [u: gestor])) {
@@ -264,12 +442,13 @@ class CarteraServicio {
     @Transactional
     Map ejecutarCobranza(Long idGestion, Map g) {
         Map gestion = repo.gestion(idGestion)
-        if (!gestion) throw ErrorNegocio.noEncontrado('La gestión de cobranza')
-        if (gestion.estado != 'ASIGNADA') throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
-        if (UsuarioActual.rol() == 'COBRANZA' && (gestion.idUsuario as Long) != UsuarioActual.idUsuario()) {
-            throw ErrorNegocio.prohibido('Este caso está asignado a otro gestor.')
+        // Un caso de otro gestor responde igual que uno que no existe
+        if (!gestion || (Alcance.porGestion() && (gestion.idUsuario as Long) != UsuarioActual.idUsuario())) {
+            throw ErrorNegocio.noEncontrado('La gestión de cobranza')
         }
+        if (gestion.estado != 'ASIGNADA') throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
         Long idCredito = gestion.idCredito as Long
+        separacion.exigirSinInteresEnCredito(idCredito)
         if (!(g.accion in ['LLAMADA', 'MENSAJE', 'VISITA', 'NOTIFICACION', 'ACUERDO_PAGO', 'DEMANDA'])) throw ErrorNegocio.regla('Acción de cobranza no válida.')
         if (!(g.resultado in ['CONTACTADO', 'NO_CONTACTADO', 'PROMESA_PAGO', 'PAGO_REALIZADO', 'RENUENTE'])) throw ErrorNegocio.regla('Resultado no válido.')
         boolean exigeFecha = g.resultado == 'PROMESA_PAGO' || g.accion == 'ACUERDO_PAGO'
@@ -317,15 +496,9 @@ class CarteraServicio {
     @Transactional
     void atenderAlerta(Long idAlerta) {
         Map alerta = bd.uno('SELECT id_alerta, id_credito, atendida FROM tb_alerta_cartera WHERE id_alerta = :id', [id: idAlerta])
-        if (!alerta) throw ErrorNegocio.noEncontrado('La alerta')
+        if (!alerta || (Alcance.porGestion() && !repo.asignado(alerta.idCredito as Long))) throw ErrorNegocio.noEncontrado('La alerta')
         if (alerta.atendida in ['S', true]) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
-        if (UsuarioActual.rol() == 'COBRANZA') {
-            Map asignada = bd.uno('''SELECT 1 AS ok FROM tb_gestion_cobranza
-                                      WHERE id_credito = :c AND id_usuario = :u
-                                      FETCH FIRST 1 ROWS ONLY''',
-                    [c: alerta.idCredito, u: UsuarioActual.idUsuario()])
-            if (!asignada) throw ErrorNegocio.prohibido('Solo puedes atender alertas de créditos asignados a tu gestión.')
-        }
+        separacion.exigirSinInteresEnCredito(alerta.idCredito as Long)
         int n = bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S', atendida_por = :u, fecha_atencion = LOCALTIMESTAMP WHERE id_alerta = :id AND atendida = 'N'",
                 [id: idAlerta, u: UsuarioActual.idUsuario()])
         if (n == 0) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
@@ -334,7 +507,8 @@ class CarteraServicio {
 
     /** CU-6.2: listado de visitas en mora mayor a 90 días acotado al gestor cuando el rol es COBRANZA. */
     List<Map> visitasCobranza() {
-        Long idGestor = UsuarioActual.rol() == 'COBRANZA' ? UsuarioActual.idUsuario() : null
+        // Una sesión de cobranza sin cuenta enlazada no tiene casos: -1 no es ninguna
+        Long idGestor = Alcance.porGestion() ? (UsuarioActual.idUsuario() ?: -1L) : null
         List<Map> filas = repo.moraCuatroMeses(idGestor).collect { Map f ->
             Map copia = new LinkedHashMap(f)
             if (copia.cedula) copia.cedula = Cedula.enmascarar(copia.cedula as String)
@@ -373,6 +547,7 @@ class CarteraServicio {
 }
 
 /** Autenticación con JWT firmado con RSA (RS256, SAD §12.1). */
+@Slf4j
 @Service
 class AutenticacionServicio {
 
@@ -388,6 +563,11 @@ class AutenticacionServicio {
     /** La clave se renueva al menos una vez al año. */
     @Value('${pjl.acceso.clave-dias:365}')
     long claveDias = 365
+    /** Con un proveedor de identidad activo, el personal entra solo por él. */
+    @Value('${pjl.seguridad.idp.jwk-set-uri:}')
+    String idpUri
+    private static final List<String> APLICACIONES = ['web', 'movil']
+    private static final String ALIAS = '[A-Za-z0-9.-]{4,40}'
 
     AutenticacionServicio(SocioRepositorio socios, PasswordEncoder encoder, JwtEncoder jwt, Bd bd, BloqueoAcceso bloqueo,
                           RecuperacionClaveServicio avisos, @Value('${pjl.jwt.minutos:15}') long minutos) {
@@ -397,14 +577,12 @@ class AutenticacionServicio {
     }
 
     Map login(String usuario, String clave, String app) {
+        if (!(app in APLICACIONES)) throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', 'La aplicación debe ser web o movil.')
         String ip = UsuarioActual.ip()
-        if (!bloqueo.ipPermitida(ip)) {
-            bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_LIMITE_IP', 'USUARIO', null, app, ip)
-            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
-        }
+        bloqueo.exigirIp(ip, usuario)
         // Sin clave no se busca la cuenta (la respuesta no puede delatarla) ni se gasta un intento
         if (!clave) rechazar(null, false, usuario, app, ip)
-        Map u = usuario ? socios.usuario(usuario.trim()) : null
+        Map u = usuario ? socios.paraIngreso(usuario.trim()) : null
         // También con la cuenta bloqueada se compara su propio hash: tarda lo mismo que cualquier fallo y se descarta
         boolean coincide = encoder.matches(clave, u ? u.claveHash as String : hashFicticio)
         if (!u || !coincide) rechazar(u, u && bloqueo.registrarFallo(u.idUsuario as Long), usuario, app, ip)
@@ -412,6 +590,7 @@ class AutenticacionServicio {
         boolean esSocio = u.rol == 'SOCIO'
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
+        if (!esSocio && idpUri?.trim()) exigirEmergencia(u, ip)
         String token = SesionServicio.emitir(jwt, u, minutos)
         // SAD §12: las claves se guardan con BCrypt; un hash heredado (p. ej. PBKDF2 de los datos de prueba) se
         // reemplaza por uno BCrypt en el primer ingreso correcto.
@@ -428,12 +607,23 @@ class AutenticacionServicio {
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
     }
 
+    /** Con el proveedor de identidad activo, la clave local queda para las cuentas de emergencia, y cada uso se registra. */
+    private void exigirEmergencia(Map u, String ip) {
+        if (u.emergencia in [true, 'S']) {
+            log.warn('Ingreso local con la cuenta de emergencia {}', u.usuario)
+            bd.auditar(u.usuario as String, 'LOGIN_EMERGENCIA', 'USUARIO', u.idUsuario, null, ip)
+            return
+        }
+        bd.auditar(u.usuario as String, 'LOGIN_LOCAL_CERRADO', 'USUARIO', u.idUsuario, null, ip)
+        throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'INGRESO_LOCAL_CERRADO', 'El personal ingresa con el proveedor de identidad de la cooperativa.')
+    }
+
     /** Datos de la sesión, con el ingreso anterior y el vencimiento de la clave que guarda la cuenta. */
     Map yo(Jwt j) {
         Object id = j.getClaim(SesionServicio.VERSION) == null ? null : j.getClaim('idUsuario')
-        Map cuenta = id == null ? null : bd.uno('SELECT ingreso_anterior, clave_cambiada FROM tb_usuario WHERE id_usuario = :id', [id: id])
+        Map cuenta = id == null ? null : bd.uno('SELECT ingreso_anterior, clave_cambiada, alias FROM tb_usuario WHERE id_usuario = :id', [id: id])
         [usuario: j.subject, nombre: j.getClaim('nombre'), rol: j.getClaim('rol'), agencia: j.getClaim('agencia'), idSocio: j.getClaim('idSocio'),
-         ingresoAnterior: cuenta?.ingresoAnterior, claveVence: SesionServicio.claveVence(cuenta?.claveCambiada, claveDias)]
+         alias: cuenta?.alias, ingresoAnterior: cuenta?.ingresoAnterior, claveVence: SesionServicio.claveVence(cuenta?.claveCambiada, claveDias)]
     }
 
     /**
@@ -443,28 +633,10 @@ class AutenticacionServicio {
      */
     @Transactional(noRollbackFor = ErrorNegocio)
     Map cambiarClave(Jwt actual, String claveActual, String claveNueva) {
-        if (actual.getClaim(SesionServicio.VERSION) == null) {
-            throw ErrorNegocio.conflicto('La clave de esta cuenta la administra el proveedor de identidad.')
-        }
         String ip = UsuarioActual.ip()
-        if (!bloqueo.ipPermitida(ip)) {
-            throw new ErrorNegocio(HttpStatus.TOO_MANY_REQUESTS, 'DEMASIADOS_INTENTOS', "Demasiados intentos fallidos desde tu conexión. Espera ${BloqueoAcceso.VENTANA_MS.intdiv(60_000)} minutos.".toString())
-        }
-        if (!claveActual) throw ErrorNegocio.regla('Escribe tu clave actual.')
-        Map u = socios.usuario(actual.subject)
-        if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
+        Map u = comprobarClave(actual, claveActual, 'CAMBIAR_CLAVE_FALLIDO', ip)
         Long id = u.idUsuario as Long
         long version = (actual.getClaim(SesionServicio.VERSION) as Number).longValue()
-        String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
-        if (!encoder.matches(claveActual, u.claveHash as String)) {
-            boolean recienBloqueada = bloqueo.registrarFallo(id)
-            bloqueo.falloDesde(ip)
-            bd.auditar(u.usuario as String, 'CAMBIAR_CLAVE_FALLIDO', 'USUARIO', id, null, ip)
-            if (recienBloqueada) avisarBloqueo(u, ip)
-            throw ErrorNegocio.regla(rechazo)
-        }
-        // Antes que las reglas de la clave nueva: bloqueada la cuenta, nada dice si la actual era la correcta
-        if (!bloqueo.aceptar(id)) throw ErrorNegocio.regla(rechazo)
         String problema = RecuperacionClaveServicio.problemaDeClave(claveNueva, u.usuario as String)
         if (problema) throw ErrorNegocio.regla(problema)
         if (encoder.matches(claveNueva, u.claveHash as String)) throw ErrorNegocio.regla('La nueva clave debe ser distinta de la actual.')
@@ -484,6 +656,56 @@ class AutenticacionServicio {
         }
         Map sesionNueva = u + [versionSesion: version + 1]
         [token: SesionServicio.emitir(jwt, sesionNueva, minutos), expiraEn: minutos * 60]
+    }
+
+    /**
+     * Nombre con el que ingresa el socio en lugar de su cédula, que otras personas conocen. Pide la clave actual, y solo con
+     * ella correcta se responde si el alias está libre.
+     */
+    @Transactional(noRollbackFor = ErrorNegocio)
+    Map definirAlias(Jwt actual, String alias, String claveActual) {
+        String nuevo = alias?.trim()
+        if (!nuevo?.matches(ALIAS) || nuevo.matches('[0-9]+')) {
+            throw ErrorNegocio.regla('El alias lleva de 4 a 40 caracteres: letras sin tilde, números, punto o guion, y no puede ser solo números.')
+        }
+        String ip = UsuarioActual.ip()
+        Map u = comprobarClave(actual, claveActual, 'CAMBIAR_ALIAS_FALLIDO', ip)
+        if (u.rol != 'SOCIO') throw ErrorNegocio.prohibido('El alias es solo para los socios.')
+        Number ocupado = bd.valor('SELECT COUNT(*) FROM tb_usuario WHERE id_usuario <> :id AND (LOWER(usuario) = LOWER(:a) OR LOWER(alias) = LOWER(:a))',
+                [id: u.idUsuario, a: nuevo]) as Number
+        if (ocupado) throw aliasEnUso()
+        try {
+            bd.ejecutar('UPDATE tb_usuario SET alias = :a WHERE id_usuario = :id', [a: nuevo, id: u.idUsuario])
+        } catch (DuplicateKeyException ignored) {   // otro socio lo tomó entre la consulta y el cambio
+            throw aliasEnUso()
+        }
+        bd.auditar(u.usuario as String, 'CAMBIAR_ALIAS', 'USUARIO', u.idUsuario, null, ip)
+        [alias: nuevo]
+    }
+
+    private static ErrorNegocio aliasEnUso() { new ErrorNegocio(HttpStatus.CONFLICT, 'ALIAS_EN_USO', 'Ese alias no está disponible. Elige otro.') }
+
+    /** La cuenta de la sesión, si la clave actual es correcta. Los fallos cuentan para el mismo bloqueo que el ingreso. */
+    private Map comprobarClave(Jwt actual, String claveActual, String accionFallo, String ip) {
+        if (actual.getClaim(SesionServicio.VERSION) == null) {
+            throw ErrorNegocio.conflicto('La clave de esta cuenta la administra el proveedor de identidad.')
+        }
+        bloqueo.exigirIp(ip, actual.subject)
+        if (!claveActual) throw ErrorNegocio.regla('Escribe tu clave actual.')
+        Map u = socios.usuario(actual.subject)
+        if (!u) throw ErrorNegocio.noEncontrado('La cuenta')
+        Long id = u.idUsuario as Long
+        String rechazo = "La clave actual no es correcta. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString()
+        if (!encoder.matches(claveActual, u.claveHash as String)) {
+            boolean recienBloqueada = bloqueo.registrarFallo(id)
+            bloqueo.falloDesde(ip)
+            bd.auditar(u.usuario as String, accionFallo, 'USUARIO', id, null, ip)
+            if (recienBloqueada) avisarBloqueo(u, ip)
+            throw ErrorNegocio.regla(rechazo)
+        }
+        // Antes que cualquier otra regla: bloqueada la cuenta, nada dice si la clave era la correcta
+        if (!bloqueo.aceptar(id)) throw ErrorNegocio.regla(rechazo)
+        u
     }
 
     private void avisarBloqueo(Map u, String ip) {

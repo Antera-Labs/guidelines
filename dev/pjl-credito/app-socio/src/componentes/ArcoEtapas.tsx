@@ -48,16 +48,18 @@ export function ArcoEtapas({ etapa, subetapa, estado, tam = 220, claro = false }
   const desembolsada = estado === 'DESEMBOLSADA';
   // BLOQUEADA no se muestra como cerrada: el socio solo sabe que está en revisión (CU-1.2, PLA/FT)
   const enRevision = estado === 'BLOQUEADA';
+  // SUSPENDIDA espera una firma del socio: tampoco está cerrada
+  const especial = enRevision ? 'En revisión' : estado === 'SUSPENDIDA' ? 'En pausa' : null;
   const cerrada = estado === 'RECHAZADA' || estado === 'DESISTIDA' || estado === 'ANULADA';
   const actual = desembolsada ? 6 : etapa;
   const avance = desembolsada
     ? 1
     : Math.max(0.04, (SUBETAPAS.indexOf(subetapa) + 1) / SUBETAPAS.length);
   const hueco = 0.012;
-  const nombre = enRevision ? 'En revisión' : (ETAPAS[actual - 1]?.paraSocio ?? '');
+  const nombre = especial ?? ETAPAS[actual - 1]?.paraSocio ?? '';
   const etiqueta = cerrada
     ? `Solicitud cerrada en la etapa ${etapa} de 6`
-    : `Etapa ${actual} de 6: ${enRevision ? nombre : ETAPAS[actual - 1]?.nombre}`;
+    : `Etapa ${actual} de 6: ${especial ?? ETAPAS[actual - 1]?.nombre}`;
 
   return (
     <figure

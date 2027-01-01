@@ -78,6 +78,7 @@ export class Pantalla {
     }
     const r = this.respuestas[clave];
     const valor = typeof r === 'function' ? r(req.body) : r;
+    if (valor instanceof Observable) return valor as Observable<HttpResponse<unknown>>;
     return valor instanceof Fallo
       ? throwError(
           () =>

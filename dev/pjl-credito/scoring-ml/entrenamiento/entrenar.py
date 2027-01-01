@@ -22,6 +22,8 @@ import datetime as dt
 import json
 import math
 import random
+import re
+import unicodedata
 from pathlib import Path
 
 import numpy as np
@@ -45,6 +47,28 @@ SEGMENTO_PRODUCTO = {
     "PRESTAMOS MICROCREDITO": "MICROCREDITO", "LINEA INMOBILIARIO": "INMOBILIARIO", "LINEA PRODUCTIVO CORPORATIVO": "PRODUCTIVO",
 }
 
+COLUMNA_GRUPO = "Grupo Socio"
+# Palabras que delatan una columna de contacto, domicilio o identidad (cabecera sin tildes, en minúsculas)
+PERSONALES = re.compile(r"\b(tel\w*|fono\w*|cel|celular\w*|movil\w*|whatsapp|correo\w*|e ?mail\w*|mail\w*|cedula\w*|ci|identifica\w*|identidad|ruc|dni|nui"
+                        r"|pasaporte\w*|nombre\w*|apellido\w*|direccion\w*|domicilio\w*|calle\w*)\b")
+
+
+def rechazar_datos_personales(cabecera: list[str]) -> None:
+    """Se detiene antes de leer ninguna fila; el mensaje solo nombra las columnas."""
+    simple = lambda c: re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", c).encode("ascii", "ignore").decode().lower())
+    hay = [c for c in cabecera if PERSONALES.search(simple(c))]
+    if hay:
+        raise SystemExit(f"El consolidado trae columnas de contacto o identidad: {hay}. Quítalas antes de entregarlo; "
+                         f"para separar por socio usa un código sin significado en «{COLUMNA_GRUPO}».")
+
+
+def codigo_grupo(fila: tuple, columna: int | None) -> str:
+    """Código del socio en la fila; se detiene si parece una identificación o un contacto."""
+    grupo = str(fila[columna] or "").strip() if columna is not None else ""
+    if "@" in grupo or re.fullmatch(r"\d{7,13}", grupo):
+        raise SystemExit(f"«{COLUMNA_GRUPO}» debe traer un código sin significado, no una identificación ni un contacto.")
+    return grupo
+
 
 def leer_consolidado(ruta: str) -> tuple[list[dict], list[int], dict]:
     import openpyxl
@@ -52,6 +76,7 @@ def leer_consolidado(ruta: str) -> tuple[list[dict], list[int], dict]:
     hoja = openpyxl.load_workbook(ruta, read_only=True, data_only=True).worksheets[0]
     filas = hoja.iter_rows(values_only=True)
     cab = {str(c).strip(): i for i, c in enumerate(next(filas)) if c}
+    rechazar_datos_personales(list(cab))
     faltan = [c for c in COLUMNAS.values() if c not in cab]
     if faltan:
         raise SystemExit(f"Al consolidado le faltan columnas: {faltan}")
@@ -59,6 +84,7 @@ def leer_consolidado(ruta: str) -> tuple[list[dict], list[int], dict]:
     X, y = [], []
     descartes = {"sin_historial": 0, "edad_fuera_de_rango": 0, "datos_invalidos": 0}
     for f in filas:
+        codigo_grupo(f, cab.get(COLUMNA_GRUPO))
         estado = str(f[ix["estado"]] or "").strip().upper()
         if estado not in CON_HISTORIAL:
             descartes["sin_historial"] += 1

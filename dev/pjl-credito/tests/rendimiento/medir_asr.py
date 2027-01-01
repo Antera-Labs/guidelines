@@ -83,8 +83,9 @@ class Flujo:
         self.t = {rol: self.api.login(u, demo["clave"]) for rol, u in usuarios.items()}
         self.productos = self.api.llamar("GET", "/catalogos/productos", self.t["ASESOR"])[1]
         core = json.loads((RAIZ / "core-api/src/main/resources/simulador/core-bancario.json").read_text(encoding="utf-8"))
-        self.socios = itertools.cycle(core)
-        self.total_socios = len(core)
+        propios = [c for c, s in core.items() if s.get("agencia") == "Loja Centro"]   # los que alcanza el asesor de las pruebas
+        self.socios = itertools.cycle(propios)
+        self.total_socios = len(propios)
 
     def consolidar(self, cedula: str, producto: int, monto: float, plazo: int, sueldo: float):
         st, s = self.api.llamar("POST", "/solicitudes", self.t["ASESOR"], formulario(cedula, producto, monto, plazo, True, sueldo))

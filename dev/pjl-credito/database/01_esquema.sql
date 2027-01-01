@@ -117,8 +117,14 @@ CREATE TABLE tb_usuario (
   version_sesion        NUMBER(10)    DEFAULT 0 NOT NULL,
   clave_cambiada        TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,   -- la clave se renueva al menos una vez al año
   ingreso_anterior      TIMESTAMP,                          -- se muestra al ingresar; ultimo_acceso es el ingreso en curso
+  cedula                VARCHAR2(10),   -- personal: para detectar que alguien tramite su propio crédito
+  sub_idp               VARCHAR2(255),   -- identificador del proveedor de identidad enlazado a la cuenta
+  alias                 VARCHAR2(40),   -- nombre de ingreso elegido por el socio, distinto de la cédula
+  emergencia            CHAR(1) DEFAULT 'N' NOT NULL,   -- S = puede ingresar con clave local aunque el proveedor de identidad esté activo
   CONSTRAINT ck_usuario_socio CHECK ((rol = 'SOCIO' AND id_socio IS NOT NULL) OR (rol <> 'SOCIO')),
-  CONSTRAINT ck_usuario_correo CHECK (correo IS NULL OR correo LIKE '%_@_%._%')
+  CONSTRAINT ck_usuario_correo CHECK (correo IS NULL OR correo LIKE '%_@_%._%'),
+  CONSTRAINT ck_usuario_emergencia CHECK (emergencia IN ('S','N')),
+  CONSTRAINT ck_usuario_cedula CHECK (cedula IS NULL OR REGEXP_LIKE(cedula, '^[0-9]{10}$'))
 );
 
 -- Recuperación de clave: se guarda solo el SHA-256 del token; vence y se usa una sola vez
@@ -152,6 +158,9 @@ CREATE TABLE tb_consentimiento_lopdp (
   verificado_biometria  CHAR(1)       DEFAULT 'N' NOT NULL CONSTRAINT ck_consent_biometria CHECK (verificado_biometria IN ('S','N')),
   metodo_verificacion   VARCHAR2(40),
   revocado              CHAR(1)       DEFAULT 'N' NOT NULL CONSTRAINT ck_consent_revocado CHECK (revocado IN ('S','N')),
+  firmado_en            VARCHAR2(40),   -- instante firmado, tal como entra en la huella
+  huella_texto          CHAR(64),   -- SHA-256 del texto aceptado (LOP_TEXTO)
+  reemplazado           CHAR(1) DEFAULT 'N' NOT NULL CONSTRAINT ck_consent_reemplazado CHECK (reemplazado IN ('S','N')),   -- S = hay una autorización posterior; no es una revocación
   fecha_revocacion      TIMESTAMP
 );
 
@@ -174,6 +183,7 @@ CREATE TABLE int_reto_webauthn (
   challenge             VARCHAR2(128) NOT NULL CONSTRAINT pk_reto_webauthn PRIMARY KEY,
   id_socio              NUMBER        NOT NULL CONSTRAINT fk_reto_webauthn_socio REFERENCES tb_socio ON DELETE CASCADE,
   proposito             VARCHAR2(30)  NOT NULL,
+  operacion             VARCHAR2(200),   -- operación y monto que autoriza un reto TRANSACCION
   expira                TIMESTAMP     NOT NULL,
   usado                 TIMESTAMP
 );
@@ -197,7 +207,8 @@ CREATE TABLE tb_solicitud_credito (
   id_asesor             NUMBER        CONSTRAINT fk_solicitud_asesor REFERENCES tb_usuario,
   id_etapa              NUMBER(1)     DEFAULT 1 NOT NULL CONSTRAINT fk_solicitud_etapa REFERENCES tb_etapa,
   id_subetapa           VARCHAR2(4)   DEFAULT '1.1' NOT NULL CONSTRAINT fk_solicitud_subetapa REFERENCES tb_subetapa,
-  estado                VARCHAR2(15)  DEFAULT 'EN_PROCESO' NOT NULL CONSTRAINT ck_sol_estado CHECK (estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','ACREDITANDO','RECHAZADA','DESEMBOLSADA','DESISTIDA','ANULADA')),
+  estado                VARCHAR2(15)  DEFAULT 'EN_PROCESO' NOT NULL CONSTRAINT ck_sol_estado CHECK (estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','ACREDITANDO','RECHAZADA','DESEMBOLSADA','DESISTIDA','ANULADA','SUSPENDIDA')),
+  estado_previo         VARCHAR2(15),   -- estado al que vuelve una solicitud SUSPENDIDA
   tipo_operacion        VARCHAR2(20)  DEFAULT 'NUEVA' NOT NULL CONSTRAINT ck_sol_tipo_op CHECK (tipo_operacion IN ('NUEVA','NOVACION','REFINANCIAMIENTO','REESTRUCTURACION')),
   id_credito_origen     NUMBER,       -- FK a tb_credito (al final del script): operación que se nova, refinancia o reestructura
   dictamen              VARCHAR2(20)  CONSTRAINT ck_sol_dictamen CHECK (dictamen IN ('APROBADO','RECHAZADO','SUJETO_VERIFICACION')),
@@ -210,7 +221,8 @@ CREATE TABLE tb_solicitud_credito (
   observaciones         VARCHAR2(1000),
   fecha_solicitud       TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
   fecha_etapa           TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
-  fecha_cierre          TIMESTAMP
+  fecha_cierre          TIMESTAMP,
+  CONSTRAINT ck_sol_suspendida CHECK ((estado = 'SUSPENDIDA' AND estado_previo IS NOT NULL) OR (estado <> 'SUSPENDIDA' AND estado_previo IS NULL))
 );
 
 CREATE TABLE tb_actividad_economica (
@@ -596,6 +608,8 @@ CREATE TABLE tb_pago (
   monto                 NUMBER(12,2)  NOT NULL CONSTRAINT ck_pago_monto CHECK (monto > 0),
   canal                 VARCHAR2(20)  NOT NULL CONSTRAINT ck_pago_canal CHECK (canal IN ('VENTANILLA','MOVIL','WEB','DEBITO_AUTOMATICO')),
   referencia            VARCHAR2(40),
+  clave_idempotencia    VARCHAR2(80),   -- pagos del personal: un reenvío devuelve el mismo pago
+  comprobante           VARCHAR2(40),   -- número del recibo de ventanilla
   aplicado_capital      NUMBER(12,2)  DEFAULT 0 NOT NULL,
   aplicado_interes      NUMBER(12,2)  DEFAULT 0 NOT NULL,
   aplicado_mora         NUMBER(12,2)  DEFAULT 0 NOT NULL,
@@ -701,7 +715,7 @@ CREATE INDEX ix_usuario_socio       ON tb_usuario (id_socio);
 ALTER TABLE tb_solicitud_credito ADD CONSTRAINT fk_solicitud_credito_origen FOREIGN KEY (id_credito_origen) REFERENCES tb_credito;
 -- Una operación se cancela con un solo crédito nuevo y tiene a lo sumo una solicitud en curso que la cancele
 CREATE UNIQUE INDEX uk_credito_origen ON tb_credito (id_credito_origen);
-CREATE UNIQUE INDEX uk_sol_origen_en_curso ON tb_solicitud_credito (CASE WHEN estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','ACREDITANDO') THEN id_credito_origen END);
+CREATE UNIQUE INDEX uk_sol_origen_en_curso ON tb_solicitud_credito (CASE WHEN estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','ACREDITANDO','SUSPENDIDA') THEN id_credito_origen END);
 
 -- Operaciones de dinero pedidas al core bancario. La intención se confirma ANTES de llamar al core, con una clave de
 -- idempotencia estable: si la respuesta se pierde, el reintento usa la misma clave y la operación queda a la vista.
@@ -735,7 +749,7 @@ CREATE INDEX ix_int_operacion_cred ON int_operacion_core (id_credito);
 CREATE TABLE int_aviso (
   id_aviso            NUMBER         GENERATED BY DEFAULT AS IDENTITY CONSTRAINT pk_int_aviso PRIMARY KEY,
   id_socio            NUMBER         NOT NULL CONSTRAINT fk_int_aviso_socio REFERENCES tb_socio,
-  tipo                VARCHAR2(12)   NOT NULL CONSTRAINT ck_int_aviso_tipo CHECK (tipo IN ('INGRESO','PAGO','DESEMBOLSO','CLAVE')),
+  tipo                VARCHAR2(12)   NOT NULL CONSTRAINT ck_int_aviso_tipo CHECK (tipo IN ('INGRESO','PAGO','DESEMBOLSO','CLAVE','CONTACTO','AUTORIZACION','PEDIDO')),
   resultado           VARCHAR2(14)   NOT NULL CONSTRAINT ck_int_aviso_resultado CHECK (resultado IN ('REALIZADO','RECHAZADO','POR_CONFIRMAR')),
   referencia          VARCHAR2(80)   NOT NULL,
   monto               NUMBER(12,2)   CONSTRAINT ck_int_aviso_monto CHECK (monto > 0),
@@ -885,3 +899,137 @@ CREATE TABLE rep_diario (
   contenido         CLOB           NOT NULL CONSTRAINT ck_rep_diario_json CHECK (contenido IS JSON),
   generado          TIMESTAMP      DEFAULT SYS_EXTRACT_UTC(SYSTIMESTAMP) NOT NULL   -- UTC
 );
+
+-- ---------------------------------------------------------------------
+--  Accesos y datos personales
+--  LOP_*: textos publicados, pedidos del titular y constancia de lo eliminado (LOPDP).
+--  COB_RECAUDO: cobro que propone Cobranza y confirma Operaciones. SOC_CAMBIO_CONTACTO: correo y celular, con código al socio.
+-- ---------------------------------------------------------------------
+CREATE TABLE lop_texto (
+  tipo              VARCHAR2(12)   NOT NULL CONSTRAINT ck_lop_texto_tipo CHECK (tipo IN ('AUTORIZACION','AVISO')),
+  version           VARCHAR2(10)   NOT NULL,
+  contenido         VARCHAR2(4000) NOT NULL,
+  huella            CHAR(64)       NOT NULL,            -- SHA-256 del contenido en UTF-8
+  publicado         TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  CONSTRAINT pk_lop_texto PRIMARY KEY (tipo, version)
+);
+CREATE TABLE lop_pedido (
+  id_pedido         NUMBER         GENERATED BY DEFAULT AS IDENTITY CONSTRAINT pk_lop_pedido PRIMARY KEY,
+  id_socio          NUMBER         NOT NULL CONSTRAINT fk_lop_pedido_socio REFERENCES tb_socio,
+  tipo              VARCHAR2(13)   NOT NULL CONSTRAINT ck_lop_pedido_tipo CHECK (tipo IN ('ACCESO','RECTIFICACION','ELIMINACION','OPOSICION','PORTABILIDAD','IMPUGNACION')),
+  id_solicitud      NUMBER         CONSTRAINT fk_lop_pedido_solicitud REFERENCES tb_solicitud_credito,
+  motivo            VARCHAR2(1000),
+  estado            VARCHAR2(10)   DEFAULT 'RECIBIDO' NOT NULL CONSTRAINT ck_lop_pedido_estado CHECK (estado IN ('RECIBIDO','RESUELTO')),
+  fecha_pedido      TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  fecha_limite      DATE           NOT NULL,
+  canal             VARCHAR2(10)   DEFAULT 'MOVIL' NOT NULL CONSTRAINT ck_lop_pedido_canal CHECK (canal IN ('MOVIL','AGENCIA')),
+  registrado_por    VARCHAR2(40)   NOT NULL,
+  respaldo          VARCHAR2(120),                      -- referencia del formulario firmado, si se pide en agencia
+  resultado         VARCHAR2(10)   CONSTRAINT ck_lop_pedido_result CHECK (resultado IN ('ACEPTADO','NEGADO')),
+  respuesta         VARCHAR2(1000),
+  id_usuario        NUMBER         CONSTRAINT fk_lop_pedido_usuario REFERENCES tb_usuario,
+  respondido_por    VARCHAR2(40),
+  fecha_respuesta   TIMESTAMP,
+  CONSTRAINT ck_lop_pedido_impugna CHECK ((tipo = 'IMPUGNACION' AND id_solicitud IS NOT NULL AND motivo IS NOT NULL)
+    OR (tipo <> 'IMPUGNACION' AND id_solicitud IS NULL)),
+  CONSTRAINT ck_lop_pedido_motivo CHECK (tipo NOT IN ('RECTIFICACION','OPOSICION') OR motivo IS NOT NULL),
+  CONSTRAINT ck_lop_pedido_agencia CHECK (canal = 'MOVIL' OR respaldo IS NOT NULL),
+  CONSTRAINT ck_lop_pedido_respuesta CHECK ((estado = 'RECIBIDO' AND resultado IS NULL AND respuesta IS NULL)
+    OR (estado = 'RESUELTO' AND resultado IS NOT NULL AND respuesta IS NOT NULL AND respondido_por IS NOT NULL AND fecha_respuesta IS NOT NULL))
+);
+CREATE TABLE lop_supresion (
+  id_solicitud      NUMBER         CONSTRAINT pk_lop_supresion PRIMARY KEY CONSTRAINT fk_lop_supresion_sol REFERENCES tb_solicitud_credito,
+  causa             VARCHAR2(10)   NOT NULL CONSTRAINT ck_lop_supresion_causa CHECK (causa IN ('PLAZO','PEDIDO')),
+  id_pedido         NUMBER         CONSTRAINT fk_lop_supresion_pedido REFERENCES lop_pedido,
+  politica          VARCHAR2(80)   NOT NULL,            -- valor y versión del parámetro que la autorizó
+  filas             NUMBER(5)      NOT NULL,
+  archivos          NUMBER(5)      NOT NULL,
+  fecha             TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  CONSTRAINT ck_lop_supresion_pedido CHECK ((causa = 'PEDIDO' AND id_pedido IS NOT NULL) OR (causa = 'PLAZO' AND id_pedido IS NULL))
+);
+CREATE TABLE lop_archivo_borrar (                        -- archivos de expedientes eliminados que siguen en la nube
+  uri               VARCHAR2(400)  CONSTRAINT pk_lop_archivo PRIMARY KEY,
+  id_solicitud      NUMBER         NOT NULL CONSTRAINT fk_lop_archivo_sol REFERENCES tb_solicitud_credito,
+  creado            TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  ultimo_intento    TIMESTAMP
+);
+CREATE TABLE cob_recaudo (
+  id_recaudo        NUMBER         GENERATED BY DEFAULT AS IDENTITY CONSTRAINT pk_cob_recaudo PRIMARY KEY,
+  id_credito        NUMBER         NOT NULL CONSTRAINT fk_cob_recaudo_credito REFERENCES tb_credito,
+  monto             NUMBER(12,2)   NOT NULL CONSTRAINT ck_cob_recaudo_monto CHECK (monto > 0),
+  comprobante       VARCHAR2(40)   NOT NULL,
+  estado            VARCHAR2(10)   DEFAULT 'PROPUESTO' NOT NULL CONSTRAINT ck_cob_recaudo_estado CHECK (estado IN ('PROPUESTO','CONFIRMADO','RECHAZADO')),
+  propuesto_por     NUMBER         NOT NULL CONSTRAINT fk_cob_recaudo_propone REFERENCES tb_usuario,
+  fecha             TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  resuelto_por      NUMBER         CONSTRAINT fk_cob_recaudo_resuelve REFERENCES tb_usuario,
+  fecha_resolucion  TIMESTAMP,
+  motivo            VARCHAR2(300),
+  id_pago           NUMBER         CONSTRAINT fk_cob_recaudo_pago REFERENCES tb_pago,
+  CONSTRAINT ck_cob_recaudo_resuelto CHECK ((estado = 'PROPUESTO' AND resuelto_por IS NULL AND id_pago IS NULL)
+    OR (estado = 'CONFIRMADO' AND resuelto_por IS NOT NULL AND resuelto_por <> propuesto_por AND id_pago IS NOT NULL)
+    OR (estado = 'RECHAZADO' AND resuelto_por IS NOT NULL AND resuelto_por <> propuesto_por AND motivo IS NOT NULL AND id_pago IS NULL))
+);
+CREATE TABLE soc_cambio_contacto (
+  id_cambio         NUMBER         GENERATED BY DEFAULT AS IDENTITY CONSTRAINT pk_soc_cambio PRIMARY KEY,
+  id_socio          NUMBER         NOT NULL CONSTRAINT fk_soc_cambio_socio REFERENCES tb_socio,
+  correo            VARCHAR2(120),
+  celular           VARCHAR2(15),
+  hash_codigo       CHAR(64)       NOT NULL,            -- el código solo lo conoce el socio
+  intentos          NUMBER(2)      DEFAULT 0 NOT NULL CONSTRAINT ck_soc_cambio_intentos CHECK (intentos >= 0),
+  estado            VARCHAR2(10)   DEFAULT 'PENDIENTE' NOT NULL CONSTRAINT ck_soc_cambio_estado CHECK (estado IN ('PENDIENTE','CONFIRMADO','ANULADO')),
+  pedido_por        VARCHAR2(40)   NOT NULL,
+  ip_origen         VARCHAR2(45),
+  creado            TIMESTAMP      DEFAULT LOCALTIMESTAMP NOT NULL,
+  expira            TIMESTAMP      NOT NULL,
+  resuelto          TIMESTAMP,
+  CONSTRAINT ck_soc_cambio_dato CHECK (correo IS NOT NULL OR celular IS NOT NULL)
+);
+CREATE UNIQUE INDEX uk_lop_pedido_abierto ON lop_pedido (CASE WHEN tipo <> 'IMPUGNACION' AND estado = 'RECIBIDO' THEN id_socio END, CASE WHEN tipo <> 'IMPUGNACION' AND estado = 'RECIBIDO' THEN tipo END);
+CREATE UNIQUE INDEX uk_lop_pedido_impugna ON lop_pedido (CASE WHEN tipo = 'IMPUGNACION' THEN id_solicitud END);
+CREATE INDEX ix_lop_pedido_socio ON lop_pedido (id_socio, fecha_pedido);
+CREATE UNIQUE INDEX uk_cob_recaudo_comprobante ON cob_recaudo (CASE WHEN estado <> 'RECHAZADO' THEN comprobante END);
+CREATE INDEX ix_cob_recaudo_credito ON cob_recaudo (id_credito, estado);
+CREATE UNIQUE INDEX uk_soc_cambio_pendiente ON soc_cambio_contacto (CASE WHEN estado = 'PENDIENTE' THEN id_socio END);
+CREATE UNIQUE INDEX uk_usuario_sub_idp ON tb_usuario (sub_idp);
+CREATE UNIQUE INDEX uk_usuario_alias ON tb_usuario (LOWER(alias));
+CREATE UNIQUE INDEX uk_pago_clave ON tb_pago (clave_idempotencia);
+CREATE UNIQUE INDEX uk_pago_comprobante ON tb_pago (comprobante);
+CREATE UNIQUE INDEX uk_consent_vigente ON tb_consentimiento_lopdp (CASE WHEN revocado = 'N' AND reemplazado = 'N' THEN id_socio END);
+CREATE OR REPLACE TRIGGER trg_lop_pedido
+BEFORE INSERT OR UPDATE OR DELETE ON lop_pedido FOR EACH ROW
+DECLARE
+  v_usuario  tb_auditoria.usuario%TYPE;
+BEGIN
+  IF DELETING THEN
+    RAISE_APPLICATION_ERROR(-20720, 'Un pedido del titular no se borra: es la constancia de su trámite.');
+  END IF;
+  IF UPDATING AND :OLD.estado = 'RESUELTO' THEN
+    RAISE_APPLICATION_ERROR(-20721, 'El pedido ya fue respondido y no se modifica.');
+  END IF;
+  IF UPDATING AND (:NEW.id_pedido <> :OLD.id_pedido OR :NEW.id_socio <> :OLD.id_socio OR :NEW.tipo <> :OLD.tipo OR NVL(:NEW.id_solicitud, -1) <> NVL(:OLD.id_solicitud, -1)
+                   OR :NEW.motivo <> :OLD.motivo OR (:NEW.motivo IS NULL AND :OLD.motivo IS NOT NULL) OR (:NEW.motivo IS NOT NULL AND :OLD.motivo IS NULL)
+                   OR :NEW.fecha_limite <> :OLD.fecha_limite OR :NEW.canal <> :OLD.canal OR :NEW.registrado_por <> :OLD.registrado_por
+                   OR NVL(:NEW.respaldo, '-') <> NVL(:OLD.respaldo, '-') OR :NEW.fecha_pedido <> :OLD.fecha_pedido) THEN
+    RAISE_APPLICATION_ERROR(-20722, 'Lo que pidió el titular no se modifica: solo se registra la respuesta.');
+  END IF;
+  v_usuario := CASE WHEN INSERTING THEN :NEW.registrado_por ELSE NVL(:NEW.respondido_por, 'sistema') END;
+  -- Sin cédula ni texto libre: tb_auditoria no se puede corregir después
+  INSERT INTO tb_auditoria (usuario, accion, entidad, id_entidad, detalle, ip_origen)
+  VALUES (v_usuario,
+          'PEDIDO_TITULAR_' || :NEW.estado, 'LOP_PEDIDO', TO_CHAR(:NEW.id_pedido),
+          :NEW.tipo || NVL2(:NEW.id_solicitud, ' de la solicitud ' || :NEW.id_solicitud, '') || NVL2(:NEW.resultado, ': ' || :NEW.resultado, ''),
+          SYS_CONTEXT('USERENV', 'IP_ADDRESS'));
+END;
+/
+CREATE OR REPLACE TRIGGER trg_lop_supresion
+BEFORE UPDATE OR DELETE ON lop_supresion FOR EACH ROW
+BEGIN
+  RAISE_APPLICATION_ERROR(-20723, 'La constancia de una eliminación no se modifica ni se borra.');
+END;
+/
+CREATE OR REPLACE TRIGGER trg_lop_texto
+BEFORE UPDATE OR DELETE ON lop_texto FOR EACH ROW
+BEGIN
+  RAISE_APPLICATION_ERROR(-20724, 'Un texto publicado no se modifica ni se borra: publique otra versión.');
+END;
+/

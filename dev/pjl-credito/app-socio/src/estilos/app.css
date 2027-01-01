@@ -45,7 +45,8 @@ a {
 }
 button,
 input,
-select {
+select,
+textarea {
   font: inherit;
   color: inherit;
 }
@@ -418,6 +419,14 @@ main {
 }
 .entrada[aria-invalid='true'] {
   border-color: var(--peligro-500);
+}
+textarea.entrada {
+  resize: vertical;
+}
+/* Los textos legales pueden traer saltos de línea y palabras largas */
+.parrafo-legal {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
 }
 select.entrada {
   appearance: none;
@@ -1329,14 +1338,16 @@ fieldset legend.titulo-seccion {
   color: var(--tinta-600);
   font-weight: 600;
 }
-.autorizacion h2 {
+.autorizacion h2,
+.autorizacion h3 {
   display: flex;
   gap: 8px;
   align-items: flex-start;
   font-size: var(--t-16);
   color: var(--azul-900);
 }
-.autorizacion h2 svg {
+.autorizacion h2 svg,
+.autorizacion h3 svg {
   flex: none;
   margin-top: 1px;
   color: var(--ok-700);

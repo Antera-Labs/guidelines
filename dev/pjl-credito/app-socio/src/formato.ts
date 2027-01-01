@@ -49,6 +49,11 @@ export function verificacion(a: {
   return 'sin método de verificación registrado';
 }
 
+/** Quita lo que no puede ir en un usuario: solo letras, números, punto y guion. */
+export const limpiarUsuario = (v: string) => v.replace(/[^A-Za-z0-9.-]/g, '');
+/** Usuario propio: de 4 a 40 caracteres y no solo dígitos, para que no se confunda con una cédula. */
+export const esAlias = (v: string) => /^[A-Za-z0-9.-]{4,40}$/.test(v) && /\D/.test(v);
+
 export const ultimos4 = (n: string) => `•••• ${n.slice(-4)}`;
 
 export const ETAPAS = [

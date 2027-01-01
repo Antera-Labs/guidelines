@@ -4,6 +4,7 @@ import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import ec.coop.pjl.credito.config.DecodificadorJwt
+import ec.coop.pjl.credito.entidad.Bd
 import org.junit.jupiter.api.Test
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
@@ -50,7 +51,16 @@ class DecodificadorJwtTest {
         d
     }
 
-    DecodificadorJwt conIdp = new DecodificadorJwt(decodificador(CORE), decodificador(IDP, EMISOR), 'rol', true)
+    /** Cuentas enlazadas por su identificador del IdP. */
+    static final Bd CUENTAS = new Bd(null) {
+        @Override
+        Map<String, Object> uno(String sql, Map p = [:]) {
+            String rol = [jcastillo: 'COMITE', a: 'CARTERA'][p.sub as String]
+            rol ? [idUsuario: 7L, usuario: p.sub, nombreCompleto: 'Prueba', rol: rol, agencia: 'Matriz', activo: true] as Map<String, Object> : null
+        }
+    }
+
+    DecodificadorJwt conIdp = new DecodificadorJwt(decodificador(CORE), decodificador(IDP, EMISOR), 'rol', true, [:], CUENTAS, EMISOR)
     DecodificadorJwt sinIdp = new DecodificadorJwt(decodificador(CORE))
 
     @Test
@@ -77,7 +87,7 @@ class DecodificadorJwtTest {
 
     @Test
     void claimDeRolConfigurable() {
-        def d = new DecodificadorJwt(decodificador(CORE), decodificador(IDP, EMISOR), 'pjl_rol', true)
+        def d = new DecodificadorJwt(decodificador(CORE), decodificador(IDP, EMISOR), 'pjl_rol', true, [:], CUENTAS, EMISOR)
         assertEquals('CARTERA', d.decode(firmar(IDP, [iss: EMISOR, sub: 'a', pjl_rol: ['CARTERA'], amr: ['mfa']])).getClaimAsString('rol'))
         assertThrows(JwtException) { d.decode(firmar(IDP, [iss: EMISOR, sub: 'a', pjl_rol: ['CARTERA', 'ADMIN'], amr: ['mfa']])) }
     }

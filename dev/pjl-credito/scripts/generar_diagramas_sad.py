@@ -94,7 +94,7 @@ CLASES, TABLAS = leer_clases(), leer_tablas()
 PAQUETE = {m.lower() for m in re.findall(r'(?:PROCEDURE|FUNCTION) (\w+)',
            (RAIZ / 'database/03_pkg_credito.sql').read_text(encoding='utf-8').split('PACKAGE BODY')[0])}
 VISTAS = {v.lower() for v in re.findall(r'VIEW (\w+)', (RAIZ / 'database/04_vistas.sql').read_text(encoding='utf-8'), re.I)}
-COMPLEMENTARIAS = {'par_definicion', 'par_valor', 'int_mensaje_salida', 'int_operacion_core', 'int_aviso', 'rep_diario'}
+COMPLEMENTARIAS = {'par_definicion', 'par_valor', 'int_mensaje_salida', 'int_operacion_core', 'int_aviso', 'rep_diario', 'lop_texto', 'lop_supresion', 'lop_archivo_borrar'}
 
 
 def firma(clase, metodo):
@@ -400,14 +400,14 @@ tb_credito --> tb_cuota'''.splitlines()] + ['legend bottom', 'Los adaptadores lo
 # ---------------------------------------------------------------------------------------------------------------------
 
 ER_1 = [['tb_recuperacion_clave', 'tb_usuario', 'tb_socio', 'tb_credencial_webauthn'], ['tb_etapa', 'tb_solicitud_credito', 'tb_consentimiento_lopdp'],
-        ['tb_subetapa', 'tb_historial_solicitud', 'tb_producto_credito']]
+        ['tb_subetapa', 'tb_historial_solicitud', 'tb_producto_credito'], ['lop_texto', 'lop_pedido', 'lop_supresion', 'lop_archivo_borrar', 'soc_cambio_contacto']]
 ER_2 = [['tb_actividad_economica', 'tb_conyuge', 'tb_referencia', 'tb_bien'], ['tb_consulta_externa', 'tb_solicitud_credito', 'tb_situacion_financiera'],
         ['tb_validacion_kyc', 'tb_documento', 'tb_datos_internos', 'tb_feature_vector_local']]
-ER_3 = [['tb_evaluacion', 'tb_solicitud_credito', 'tb_condicion_credito'], ['tb_decision', 'tb_credito', 'tb_pago'],
+ER_3 = [['tb_evaluacion', 'tb_solicitud_credito', 'tb_condicion_credito'], ['tb_decision', 'tb_credito', 'tb_pago', 'cob_recaudo'],
         ['tb_provision', 'tb_cuota', 'tb_alerta_cartera', 'tb_gestion_cobranza'], ['par_definicion', 'par_valor', 'int_mensaje_salida', 'int_reto_webauthn'], ['rep_diario', 'tb_auditoria', 'int_operacion_core', 'int_aviso']]
 CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'tb_socio': ['identificacion', 'nombres_completos', 'estado'], 'tb_usuario': ['usuario', 'rol', 'clave_hash'], 'tb_recuperacion_clave': ['hash_token', 'expira'],
-    'tb_consentimiento_lopdp': ['firma_hash', 'vigente_hasta', 'revocado'], 'tb_credencial_webauthn': ['credential_id', 'algoritmo', 'metodo_biometrico', 'activa'], 'int_reto_webauthn': ['proposito', 'expira', 'usado'], 'tb_producto_credito': ['codigo', 'subsegmento', 'tasa_referencial', 'parametros_json'],
+    'tb_consentimiento_lopdp': ['firma_hash', 'huella_texto', 'vigente_hasta', 'revocado', 'reemplazado'], 'tb_credencial_webauthn': ['credential_id', 'algoritmo', 'metodo_biometrico', 'activa'], 'int_reto_webauthn': ['proposito', 'expira', 'usado'], 'tb_producto_credito': ['codigo', 'subsegmento', 'tasa_referencial', 'parametros_json'],
     'tb_etapa': ['nombre', 'caso_uso'], 'tb_subetapa': ['nombre', 'automatica'], 'tb_solicitud_credito': ['monto_solicitado', 'plazo_meses', 'tipo_operacion', 'estado', 'dictamen'],
     'tb_actividad_economica': ['condicion', 'sector'], 'tb_conyuge': ['cedula'], 'tb_referencia': ['tipo', 'nombre'], 'tb_bien': ['tipo', 'valor_comercial'],
     'tb_situacion_financiera': ['total_ingresos', 'total_egresos', 'patrimonio'], 'tb_validacion_kyc': ['datos_validados', 'resultado'],
@@ -421,6 +421,8 @@ CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'tb_provision': ['periodo', 'pd', 'lgd', 'ead', 'perdida_esperada'], 'tb_auditoria': ['usuario', 'accion', 'entidad', 'fecha'],
     'par_definicion': ['ambito', 'obligatorio'], 'par_valor': ['version', 'valor', 'origen', 'estado', 'aprobado_por'],
     'int_mensaje_salida': ['tipo', 'estado', 'intentos'], 'int_operacion_core': ['clave_idempotencia', 'tipo', 'monto', 'estado'], 'int_aviso': ['tipo', 'resultado', 'estado_correo'], 'rep_diario': ['periodo', 'contenido'],
+    'lop_texto': ['tipo', 'version', 'huella'], 'lop_pedido': ['tipo', 'estado', 'fecha_limite', 'resultado'], 'lop_supresion': ['causa', 'politica', 'fecha'], 'lop_archivo_borrar': ['uri', 'creado'],
+    'cob_recaudo': ['monto', 'comprobante', 'estado'], 'soc_cambio_contacto': ['correo', 'celular', 'estado', 'expira'],
 }
 
 

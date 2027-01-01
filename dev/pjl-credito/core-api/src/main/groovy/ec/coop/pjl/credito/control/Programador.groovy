@@ -73,6 +73,7 @@ class CandadoProgramador {
  * del período con su reporte diario (CU-6.3) vía PKG_CREDITO; cada cinco minutos recupera las evaluaciones SD-03 pendientes.
  * Si el monitoreo o las provisiones del día no quedaron hechos, se reintentan cada pocos minutos
  * (pjl.programador.reintento-ms). Sin el monitoreo del día no hay provisiones ni reporte.
+ * Cada noche elimina además los expedientes con el plazo de conservación vencido, si la cooperativa lo aprobó (LOPDP).
  * Ninguno expone endpoints (SAD §7.4). Se desactiva con pjl.programador.activo=false.
  */
 @Slf4j
@@ -88,6 +89,7 @@ class Programador {
     final ReporteServicio reportes
     @Autowired(required = false) OperacionCoreServicio operaciones
     @Autowired(required = false) SolicitudServicio solicitudes
+    @Autowired(required = false) DerechosTitularServicio derechos
     /** Las mismas expresiones de los disparadores diarios: el reintento no se adelanta a la hora de cada tarea. */
     @Value('${pjl.programador.monitoreo:0 0 2 * * *}') String cronMonitoreo = '0 0 2 * * *'
     @Value('${pjl.programador.provisiones:0 30 2 * * *}') String cronProvisiones = '0 30 2 * * *'
@@ -120,6 +122,26 @@ class Programador {
             if (hecho) log.info('Provisiones del período y reporte diario generados (CU-6.3).')
         } catch (Exception e) {
             log.error('Falló el cálculo diario de provisiones', e)
+        }
+    }
+
+    /** LOPDP: sin candado diario, porque cada expediente se bloquea y se elimina una sola vez aunque corran varias réplicas. */
+    @Scheduled(cron = '${pjl.programador.conservacion:0 0 3 * * *}', zone = '${pjl.programador.zona:America/Guayaquil}')
+    void conservacionDiaria() {
+        try {
+            int n = derechos?.aplicarConservacion() ?: 0
+            if (n) log.info("Conservación: ${n} expediente(s) eliminados por plazo vencido.")
+        } catch (Exception e) {
+            log.error('Falló la aplicación del plazo de conservación', e)
+        }
+    }
+
+    @Scheduled(fixedDelayString = '${pjl.programador.archivos-ms:60000}', initialDelayString = '${pjl.programador.archivos-ms:60000}')
+    void borrarArchivosEliminados() {
+        try {
+            derechos?.borrarArchivos()
+        } catch (Exception e) {
+            log.error('No se pudieron leer los archivos por borrar', e)
         }
     }
 
