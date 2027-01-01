@@ -24,6 +24,11 @@ interface Demo {
           Cerramos tu sesión porque no la usaste durante {{ minutos }} minutos. Ingresa de nuevo.
         </p>
       }
+      @if (cerrada()) {
+        <p class="aviso-sesion" role="status">
+          Cerraste tu sesión en otra pestaña. Ingresa de nuevo.
+        </p>
+      }
       @if (cambiada()) {
         <p class="aviso-sesion" role="status">Tu clave se cambió. Ingresa de nuevo.</p>
       }
@@ -222,6 +227,7 @@ export class Ingreso implements OnInit {
   private readonly router = inject(Router);
   readonly vencida = input<string>();
   readonly cambiada = input<string>();
+  readonly cerrada = input<string>();
   readonly inactiva = input<string>();
   protected readonly minutos = INACTIVIDAD_MIN;
   readonly cuenta = input<string>();

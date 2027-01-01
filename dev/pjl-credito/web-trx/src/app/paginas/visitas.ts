@@ -167,7 +167,7 @@ function sector(v: Mapa): string {
           } @else {
             <div class="panel-cuerpo carga" role="status" aria-label="Cargando las visitas">
               @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-                <div class="esqueleto" style="height: 60px"></div>
+                <div class="esqueleto" [style.height.px]="60"></div>
               }
             </div>
           }

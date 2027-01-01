@@ -99,7 +99,7 @@ const CARGANDO: Lista = { filas: null, error: null };
             <div class="vacio"><strong>No hay operaciones por confirmar</strong></div>
           }
         } @else {
-          <div class="esqueleto" style="height: 120px" role="status" aria-label="Cargando"></div>
+          <div class="esqueleto" [style.height.px]="120" role="status" aria-label="Cargando"></div>
         }
       </section>
 
@@ -178,7 +178,12 @@ const CARGANDO: Lista = { filas: null, error: null };
               </form>
             }
           } @else {
-            <div class="esqueleto" style="height: 120px" role="status" aria-label="Cargando"></div>
+            <div
+              class="esqueleto"
+              [style.height.px]="120"
+              role="status"
+              aria-label="Cargando"
+            ></div>
           }
         </section>
       }

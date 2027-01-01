@@ -371,16 +371,21 @@ export class Tarifario implements OnInit {
     void this.simular();
   }
 
+  private pedido = 0;
+
   protected async simular() {
+    const n = ++this.pedido; // una respuesta que llega tarde no reemplaza a la de los datos actuales
     this.simulando.set(true);
     this.errorSim.set(null);
     try {
-      this.resultado.set(await this.api.post<Mapa>('/info/simulacion', this.sim));
+      const r = await this.api.post<Mapa>('/info/simulacion', this.sim);
+      if (n === this.pedido) this.resultado.set(r);
     } catch (e) {
+      if (n !== this.pedido) return;
       this.resultado.set(null);
       this.errorSim.set(mensajeError(e));
     } finally {
-      this.simulando.set(false);
+      if (n === this.pedido) this.simulando.set(false);
     }
   }
 }

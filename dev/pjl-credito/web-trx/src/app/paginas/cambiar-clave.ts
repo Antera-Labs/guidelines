@@ -20,7 +20,8 @@ import { reglasClave } from './restablecer';
             ? 'Tu clave venció o es provisional. Cámbiala para seguir usando LorenteScore.'
             : 'Elige una clave que no uses en otros sitios.'
         }}
-        Al guardarla se cierra la sesión y vuelves a ingresar.
+        Al guardarla se cierra la sesión, se borran tus solicitudes sin terminar y vuelves a
+        ingresar.
       </p>
       <form (ngSubmit)="guardar()" class="campos" novalidate>
         <div class="campo">
@@ -140,7 +141,6 @@ export class CambiarClave {
     }
   }
 
-  /** Los borradores se conservan, como al vencer la sesión: la misma persona vuelve a ingresar. */
   protected cerrarSesion(queryParams?: Record<string, string | number>): void {
     this.api.salir();
     this.sesion.cerrar();

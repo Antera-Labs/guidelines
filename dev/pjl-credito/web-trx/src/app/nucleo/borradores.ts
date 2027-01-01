@@ -1,5 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { Sesion } from './api';
+import { BORRADORES, Sesion } from './api';
 
 /** Una solicitud a medio llenar: el modelo del formulario y el paso en que quedó. */
 export interface Borrador {
@@ -15,22 +15,29 @@ const MAXIMO = 12;
 
 /**
  * Borradores de «Nueva solicitud» del usuario actual.
- * Se guardan en sessionStorage: sobreviven a recargas y a una sesión vencida en la misma pestaña,
- * y se borran al cerrar la pestaña o la sesión, porque contienen datos personales del socio (LOPDP).
+ * Se guardan en sessionStorage: sobreviven a recargas y se borran al cerrar la pestaña o la sesión, también si vence
+ * (ver `Sesion.cerrar`), porque contienen datos personales del socio (LOPDP).
  */
 @Injectable({ providedIn: 'root' })
 export class Borradores {
   private readonly sesion = inject(Sesion);
   readonly lista = signal<Borrador[]>([]);
 
-  private clave(): string {
-    return `pjl.web.borradores.${this.sesion.usuario()?.usuario ?? 'anonimo'}`;
+  constructor() {
+    this.sesion.alCerrar.add(() => this.lista.set([]));
+  }
+
+  /** Sin sesión no hay a quién guardarle datos de un socio. */
+  private clave(): string | null {
+    const usuario = this.sesion.usuario()?.usuario;
+    return usuario ? BORRADORES + usuario : null;
   }
 
   cargar(): Borrador[] {
+    const clave = this.clave();
     let l: Borrador[] = [];
     try {
-      l = JSON.parse(sessionStorage.getItem(this.clave()) ?? '[]');
+      l = JSON.parse((clave && sessionStorage.getItem(clave)) ?? '[]');
     } catch {
       l = [];
     }
@@ -54,21 +61,12 @@ export class Borradores {
     this.escribir(this.cargar().filter((b) => b.id !== id));
   }
 
-  /** Al cerrar sesión: no dejar datos de socios en el navegador. */
-  limpiar(): void {
-    try {
-      sessionStorage.removeItem(this.clave());
-    } catch {
-      /* sin almacenamiento */
-    }
-    this.lista.set([]);
-  }
-
   private escribir(l: Borrador[]): void {
-    if (!this.sesion.usuario()) return; // sin sesión no hay a quién guardarle datos de un socio
+    const clave = this.clave();
+    if (!clave) return;
     this.lista.set(l);
     try {
-      sessionStorage.setItem(this.clave(), JSON.stringify(l));
+      sessionStorage.setItem(clave, JSON.stringify(l));
     } catch {
       /* sin almacenamiento: quedan solo en memoria */
     }

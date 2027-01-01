@@ -42,7 +42,7 @@ const AVISO_MS = 60_000;
           <h2 id="inactiva-titulo">¿Sigues trabajando?</h2>
           <p id="inactiva-texto">
             Por seguridad, tu sesión se cerrará en un minuto si no la usas. Si tienes una solicitud
-            abierta, queda guardada en «Sin terminar».
+            sin enviar, se borrará para proteger los datos del socio.
           </p>
           <button #boton type="button" class="btn btn-primario" (click)="seguir()">
             Seguir trabajando
@@ -97,6 +97,11 @@ export class GuardiaSesion {
     gestos.forEach((g) => window.addEventListener(g, gesto, { capture: true, passive: true }));
     document.addEventListener('visibilitychange', revisar);
     window.addEventListener('pageshow', revisar);
+    this.sesion.alSalirEnOtra(() => {
+      this.aviso.set(false);
+      this.sesion.cerrar();
+      void this.router.navigate(['/ingreso'], { queryParams: { cerrada: 1 } });
+    });
     inject(DestroyRef).onDestroy(() => {
       clearInterval(reloj);
       gestos.forEach((g) => window.removeEventListener(g, gesto, { capture: true }));
@@ -120,14 +125,14 @@ export class GuardiaSesion {
       if (this.sesion.envios > 0) return;
       this.aviso.set(false);
       this.api.salir();
-      this.sesion.vencer();
+      this.sesion.cerrar();
       void this.router.navigate(['/ingreso'], { queryParams: { inactiva: 1 } });
       return;
     }
     if (!this.sesion.token()) {
       if (this.sesion.envios > 0) return;
       this.aviso.set(false);
-      this.sesion.vencer();
+      this.sesion.cerrar();
       void this.router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       return;
     }
