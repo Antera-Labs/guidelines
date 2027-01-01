@@ -309,7 +309,7 @@ export const OPERACIONES = {
   "POST /parametros/{codigo}/versiones": "Propone una versión (sin efecto hasta su aprobación)",
   "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás",
   "PUT /parametros/versiones/{id}/retiro": "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro",
-  "GET /movil/inicio": "Inicio del socio",
+  "GET /movil/inicio": "Inicio del socio; si los avisos fallan, responde igual con avisosDisponibles en false",
   "GET /movil/solicitudes": "Solicitudes del socio",
   "GET /movil/solicitudes/{id}": "Detalle de una solicitud propia",
   "POST /movil/solicitudes": "CU-1.1 Solicitud desde la app, con la firma LOPDP",

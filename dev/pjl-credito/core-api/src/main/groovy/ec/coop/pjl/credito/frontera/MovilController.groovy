@@ -15,6 +15,7 @@ import ec.coop.pjl.credito.entidad.CarteraRepositorio
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import ec.coop.pjl.credito.entidad.SolicitudRepositorio
 import ec.coop.pjl.credito.integracion.CoreBancarioCliente
+import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -35,8 +36,9 @@ import org.springframework.web.multipart.MultipartFile
 
 /**
  * App del socio (React). Información: core (API) y nube privada. Transacciones: solo Oracle.
- * El socio solo ve y opera sus propios datos (idSocio del JWT).
+ * El socio solo ve y opera sus propios datos (idSocio del JWT), con los campos de {@link VistaSocio}.
  */
+@Slf4j
 @RestController
 @RequestMapping('/api/v1/movil')
 @PreAuthorize("hasRole('SOCIO')")
@@ -82,26 +84,35 @@ class MovilController {
         Map c = core.socio(ficha.cedula as String)
         [socio         : [nombres: ficha.nombres, apellidos: "${ficha.apellidoPaterno} ${ficha.apellidoMaterno ?: ''}".trim(), numeroSocio: ficha.numeroSocio,
                           agencia: ficha.agencia, celular: ficha.celular, correo: socios.correoAvisos(id)],
-         cuentas       : c?.cuentas ?: [],
-         creditos      : repoCartera.cartera([idSocio: id]),
-         solicitudes   : repoSolicitudes.bandeja([idSocio: id, activas: true]),
-         consentimiento: socios.consentimientoVigente(id, ConsentimientoServicio.VERSION_TEXTO)
-                 ?.subMap(['idConsentimiento', 'versionTexto', 'fechaOtorgamiento', 'vigenteHasta', 'verificadoBiometria', 'metodoVerificacion']),
-         avisos        : info.avisos().avisos]
+         cuentas       : VistaSocio.cuentas(c?.cuentas),
+         creditos      : VistaSocio.creditos(repoCartera.cartera([idSocio: id])),
+         solicitudes   : VistaSocio.solicitudes(repoSolicitudes.bandeja([idSocio: id, activas: true])),
+         consentimiento: VistaSocio.autorizacion(socios.consentimientoVigente(id, ConsentimientoServicio.VERSION_TEXTO))] + avisosInstitucionales()
+    }
+
+    /** Los avisos salen de otro servicio: si falla, el inicio se muestra sin ellos y lo dice. */
+    private Map avisosInstitucionales() {
+        try {
+            return [avisos: info.avisos().avisos ?: [], avisosDisponibles: true]
+        } catch (Exception e) {
+            log.warn('El inicio de la app se muestra sin los avisos: {}', e.class.simpleName)
+            return [avisos: [], avisosDisponibles: false]
+        }
     }
 
     @GetMapping('/solicitudes')
     List<Map> misSolicitudes() {
         List<Long> impugnables = derechos?.impugnables(socio()) ?: []
-        repoSolicitudes.bandeja([idSocio: socio()]).collect { it + [impugnable: (it.idSolicitud as Long) in impugnables] }
+        VistaSocio.solicitudes(repoSolicitudes.bandeja([idSocio: socio()]).collect { it + [impugnable: (it.idSolicitud as Long) in impugnables] })
     }
 
     @GetMapping('/solicitudes/{id}')
     Map solicitud(@PathVariable Long id) {
         Map s = propia(id)
-        s + [condicion: solicitudes.ofertaSocio(id), documentos: sinRevisor(repoSolicitudes.documentos(id)),
-             kyc: repoSolicitudes.kyc(id)?.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']),
-             lineaTiempo: repoSolicitudes.lineaTiempo(id, true), impugnacion: derechos?.impugnacion(id)]
+        VistaSocio.solicitud(s) + [
+                condicion: VistaSocio.condicion(solicitudes.ofertaSocio(id)), documentos: VistaSocio.documentos(repoSolicitudes.documentos(id)),
+                kyc: VistaSocio.identidad(repoSolicitudes.kyc(id)), lineaTiempo: VistaSocio.lineaTiempo(repoSolicitudes.lineaTiempo(id, true)),
+                impugnacion: derechos?.impugnacion(id)]
     }
 
     /** Solicitud corta desde el teléfono; la autorización LOPDP se firma en el mismo paso. */
@@ -139,7 +150,7 @@ class MovilController {
                 deudasSfnConsumo: f.deudas != null ? f.deudas : 0,
             ],
         ]
-        solicitudes.crear(formulario, 'MOVIL')
+        VistaSocio.solicitud(solicitudes.crear(formulario, 'MOVIL'))
     }
 
     @PostMapping('/solicitudes/{id}/kyc')
@@ -147,26 +158,21 @@ class MovilController {
         propia(id)
         // Al socio solo se le informa el resultado: el detalle de las listas PLA/FT queda para el personal.
         Map r = solicitudes.validarIdentidad(id, datos ?: [:])
-        if (!r.bloqueada) return ResponseEntity.ok(r.subMap(['resultado', 'datosValidados', 'codigoDactilarValidado']))
-        // SAD Tabla 7.3: coincidencia PLA/FT → 422 y solicitud bloqueada; al socio no se le revela la lista
-        ResponseEntity.unprocessableEntity().body([codigo: CodigoError.REVISION_CUMPLIMIENTO, resultado: 'RECHAZADO',
+        if (!r.bloqueada) return ResponseEntity.ok(VistaSocio.identidad(r))
+        // SAD Tabla 7.3: coincidencia PLA/FT → 422 y solicitud bloqueada; al socio solo se le dice que su caso está en revisión
+        ResponseEntity.unprocessableEntity().body([codigo: CodigoError.REVISION_CUMPLIMIENTO, resultado: 'EN_REVISION',
                                                    mensaje: 'Tu solicitud necesita una revisión adicional. Tu asesor se comunicará contigo.'])
     }
 
     /** SD-05 [cliente rechaza]: el socio rechaza las condiciones o retira su solicitud (estado DESISTIDA). */
     @PatchMapping('/solicitudes/{id}')
-    Map desistir(@PathVariable Long id, @RequestBody Map d) { solicitudes.desistir(id, d, socio()) }
+    Map desistir(@PathVariable Long id, @RequestBody Map d) { VistaSocio.solicitud(solicitudes.desistir(id, d, socio())) }
 
     @PostMapping(path = '/solicitudes/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     List<Map> documento(@PathVariable Long id, @RequestParam String tipo, @RequestParam MultipartFile archivo) {
         propia(id)
-        sinRevisor(solicitudes.registrarDocumento(id, tipo, archivo))
-    }
-
-    /** El socio ve el estado de cada documento, no quién lo revisó ni su observación interna. */
-    private static List<Map> sinRevisor(List<Map> documentos) {
-        documentos*.findAll { !(it.key in ['revisadoPor', 'observacionRevision']) }
+        VistaSocio.documentos(solicitudes.registrarDocumento(id, tipo, archivo))
     }
 
     /** Envía el expediente al motor automático: datos internos, buró, score y dictamen. */
@@ -174,7 +180,7 @@ class MovilController {
     Map enviar(@PathVariable Long id) {
         propia(id)
         solicitudes.procesar(id)
-        solicitudes.conResultado(id)
+        VistaSocio.envio(solicitudes.conResultado(id))
     }
 
     @PostMapping('/solicitudes/{id}/aceptacion')
@@ -187,13 +193,12 @@ class MovilController {
     Map credito(@PathVariable Long id) {
         Map d = cartera.detalle(id)
         if ((d.idSocio as Long) != socio()) throw ErrorNegocio.noEncontrado('El crédito')
-        d.remove('gestiones'); d.remove('alertas')
-        d + [pagoPorConfirmar: cartera.pagoPorConfirmar(id)]
+        VistaSocio.detalleCredito(d) + [pagoPorConfirmar: cartera.pagoPorConfirmar(id)]
     }
 
     @PostMapping('/creditos/{id}/pagos')
     Map pagar(@PathVariable Long id, @RequestBody Map p, @RequestHeader(value = 'Idempotency-Key', required = false) String clave) {
-        cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true, confirmacion(p))
+        VistaSocio.pago(cartera.pagar(id, Montos.leer(p.monto, 'monto'), 'MOVIL', socio(), clave, p.soloConfirmar == true, confirmacion(p)))
     }
 
     /** Lo que confirma el segundo factor: {idReto, asercion}. */

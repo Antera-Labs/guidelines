@@ -187,7 +187,7 @@ class PanelController {
         if (local && !Alcance.incluyeAgencia(local.agencia)) throw ErrorNegocio.noEncontrado('El socio')
         Map c = core.socio(cedula)
         if ((!c && !local) || (!local && !Alcance.incluyeAgencia(c.agencia))) throw ErrorNegocio.noEncontrado('El socio')
-        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long, SocioRepositorio.VERSION_CONSENTIMIENTO) : null]
+        [core: c, ficha: local, consentimiento: local ? VistaSocio.autorizacion(socios.consentimientoVigente(local.idSocio as Long)) : null]
     }
 }
 

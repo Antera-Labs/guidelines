@@ -58,8 +58,9 @@ PROMPT == Paquete y vistas vigentes
 SET DEFINE ON
 EXEC DBMS_UTILITY.COMPILE_SCHEMA(USER, compile_all => FALSE)
 
--- 3. Permisos y versión. Se registra al final: core-api no arranca contra una migración a medias
+-- 3. Permisos, versión y endurecimiento. Se registran al final: core-api no arranca contra una migración a medias
 @@2027-01-02_permisos_y_version.sql
+@@2027-01-03_endurecimiento.sql
 
 PROMPT == Validaciones
 @@2026-12-14_parametros_y_bandeja_validacion.sql
@@ -79,6 +80,8 @@ PROMPT == Validaciones
 @@2026-12-31_cartera_avisos_y_decision_validacion.sql
 @@2027-01-01_accesos_y_datos_personales_validacion.sql
 @@2027-01-02_permisos_y_version_validacion.sql
+@@2027-01-03_endurecimiento_validacion.sql
 SET DEFINE ON
 @@_anotar.sql 2027-01-02_permisos_y_version
-PROMPT Esquema en la versión 2027-01-02_permisos_y_version.
+@@_anotar.sql 2027-01-03_endurecimiento
+PROMPT Esquema en la versión 2027-01-03_endurecimiento.

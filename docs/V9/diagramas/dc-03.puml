@@ -39,7 +39,7 @@ class EvaluacionServicio <<control>> {
 }
 
 class MotorScoring <<control>> {
-  + evaluar(e: Entrada, ml: Map): Map
+  + evaluar(e: Entrada, respuestaMl: Map): Map
   + glm(e: Entrada): Map
   + pisoInec(cargasFamiliares: int): double
   + {static} cuotaFrancesa(monto: BigDecimal, tasaAnual: BigDecimal, plazo: int): BigDecimal

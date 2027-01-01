@@ -214,7 +214,7 @@ class CarteraServicio {
      * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
      * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
      *
-     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no.
+     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no. La clave vale para un solo monto.
      */
     Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
               boolean soloConfirmar = false, Map confirmacion = null) {
@@ -227,13 +227,15 @@ class CarteraServicio {
         String referencia = referenciaApp(idCredito, monto, clave)
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return previo
+        // Terminar un débito ya pedido nunca cobra otro monto: el que se retoma es el que quedó abierto
+        if (!soloConfirmar) exigirMismoMonto(idCredito, monto, clave, referencia)
         // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
         String cuenta = null
         if (!soloConfirmar && !operaciones.debitoAbierto(idCredito)) {
             segundoFactor.exigir(cr.idSocio as Long, SegundoFactorServicio.PAGO, idCredito, monto, confirmacion)
             cuenta = cuentaAhorros(cr.idSocio as Long)
         }
-        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
+        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, clave, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
     }
 
@@ -247,7 +249,10 @@ class CarteraServicio {
         if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('Falta la clave del pago (clave). Actualiza la página e intenta de nuevo.')
         repo.credito(idCredito)
         separacion.exigirSinInteresEnCredito(idCredito)
-        operaciones.enTransaccion { registrarConComprobante(idCredito, valor, recibo, clave) }
+        operaciones.enTransaccion {
+            comprobantesDeUnoEnUno()
+            registrarConComprobante(idCredito, valor, recibo, clave)
+        }
     }
 
     /**
@@ -259,7 +264,8 @@ class CarteraServicio {
         repo.bloquear(idCredito)
         Map previo = bd.uno('SELECT id_pago, id_credito, monto, referencia, comprobante FROM tb_pago WHERE clave_idempotencia = :clave', [clave: clave])
         if (previo) {
-            boolean mismo = (previo.idCredito as Long) == idCredito && (previo.monto as BigDecimal).compareTo(monto) == 0 && previo.comprobante == comprobante
+            boolean mismo = (previo.idCredito as Long) == idCredito && previo.comprobante == comprobante
+            if ((previo.monto as BigDecimal).compareTo(monto) != 0) throw claveReutilizada()
             if (!mismo) throw claveRepetida()
             return [idPago: previo.idPago, referencia: previo.referencia, monto: monto, comprobante: comprobante, credito: repo.credito(idCredito)]
         }
@@ -275,6 +281,12 @@ class CarteraServicio {
         pago + [comprobante: comprobante]
     }
 
+    /**
+     * Ventanilla y recaudo miran la tabla del otro para saber si un comprobante está libre: se atienden de uno en uno hasta el fin
+     * de la transacción. Va antes de cualquier otro bloqueo para no cruzarse con quien ya tiene el crédito.
+     */
+    void comprobantesDeUnoEnUno() { bd.ejecutar('LOCK TABLE cob_recaudo IN SHARE ROW EXCLUSIVE MODE') }
+
     /** Un comprobante respalda un solo pago, sea de ventanilla o de un recaudo que no se rechazó. */
     void exigirComprobanteLibre(String comprobante, Long idRecaudo = null) {
         Map usado = bd.uno('''SELECT 1 AS ok FROM tb_pago WHERE comprobante = :comprobante
@@ -282,6 +294,19 @@ class CarteraServicio {
                               SELECT 1 FROM cob_recaudo WHERE comprobante = :comprobante AND estado <> 'RECHAZADO' AND id_recaudo <> :propio''',
                 [comprobante: comprobante, propio: idRecaudo ?: 0L])
         if (usado) throw comprobanteRepetido()
+    }
+
+    private static ErrorNegocio claveReutilizada() {
+        new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'CLAVE_REUTILIZADA', 'La clave de este pago ya se usó con otro monto. Revisa tus pagos y empieza uno nuevo.')
+    }
+
+    /** La clave que envió la app ya pidió otro monto en este crédito: no es un reintento, así que no se cobra nada. */
+    private void exigirMismoMonto(Long idCredito, BigDecimal monto, String clave, String referencia) {
+        boolean reutilizada = repo.cobrosApp(idCredito).any { Map c ->
+            BigDecimal anterior = (c.monto as BigDecimal).setScale(2, RoundingMode.HALF_UP)
+            c.referencia != referencia && anterior.compareTo(monto) != 0 && referenciaApp(idCredito, anterior, clave) == c.referencia
+        }
+        if (reutilizada) throw claveReutilizada()
     }
 
     private static ErrorNegocio claveRepetida() {
@@ -324,10 +349,12 @@ class CarteraServicio {
     }
 
     /** Paso 1: con el crédito bloqueado, comprueba que el pago se podrá registrar y deja pedido el débito. */
-    private Map prepararDebito(Long idCredito, BigDecimal monto, String referencia, String cuenta, boolean soloConfirmar) {
+    private Map prepararDebito(Long idCredito, BigDecimal monto, String claveApp, String cuenta, boolean soloConfirmar) {
+        String referencia = referenciaApp(idCredito, monto, claveApp)
         repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return [registrado: previo]
+        if (!soloConfirmar) exigirMismoMonto(idCredito, monto, claveApp, referencia)
         Map abierto = operaciones.debitoAbierto(idCredito)
         String clave = "DEB-${referencia}"
         if (abierto) {
@@ -402,7 +429,7 @@ class CarteraServicio {
         [idPago: idPago, referencia: referencia, monto: monto, credito: credito]
     }
 
-    /** Misma clave, crédito y monto → misma referencia. Con otro monto es otro pago: lo cobrado y lo registrado siempre coinciden. */
+    /** Misma clave, crédito y monto → misma referencia. El monto forma parte de ella: lo cobrado y lo registrado siempre coinciden. */
     private static String referenciaApp(Long idCredito, BigDecimal monto, String clave) {
         if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('No pudimos identificar tu pago. Actualiza la app e intenta de nuevo.')
         byte[] huella = MessageDigest.getInstance('SHA-256').digest("${idCredito}|${monto.toPlainString()}|${clave}".getBytes('UTF-8'))

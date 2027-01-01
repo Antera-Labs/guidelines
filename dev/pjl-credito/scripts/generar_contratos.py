@@ -34,7 +34,7 @@ EXTRA = {
     ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (solicitud BLOQUEADA) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                         "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("put", "/decisiones/{id}/condiciones"): {"422": "El monto supera el aprobado o la cuota supera la capacidad de pago (indica el monto máximo). Se conserva la oferta anterior"},
-    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
+    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "REVISION_CUMPLIMIENTO (resultado EN_REVISION, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                               "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)", "409": "Solicitud equivalente en trámite o MAXIMO_SOLICITUDES"},
     ("post", "/movil/solicitudes/{id}/documentos"): {"422": "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o TIPO_NO_PERMITIDO (lo carga la cooperativa)",
@@ -55,7 +55,8 @@ EXTRA = {
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
     ("put", "/decisiones/{id}/comite/fallo"): {"409": "Estado no admite la acción, MISMA_PERSONA (creó la solicitud) o CONFLICTO_INTERES"},
     ("put", "/desembolsos/{id}/legalizacion"): {"409": "MISMA_PERSONA (hizo el desembolso) o CONFLICTO_INTERES"},
-    ("post", "/cartera/{id}/pagos"): {"409": "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES"},
+    ("post", "/cartera/{id}/pagos"): {"409": "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES",
+                                      "422": "CLAVE_REUTILIZADA: la clave ya se usó con otro monto"},
     ("post", "/cartera/{id}/recaudos"): {"409": "COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
     ("post", "/recaudos/{id}/confirmacion"): {"409": "Ya resuelto, MISMA_PERSONA, COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
     ("post", "/recaudos/{id}/rechazo"): {"409": "Ya resuelto, MISMA_PERSONA o CONFLICTO_INTERES"},
@@ -63,14 +64,15 @@ EXTRA = {
     ("post", "/movil/contacto"): {"429": "Demasiados pedidos en 24 horas"},
     ("post", "/socios/{id}/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
     ("post", "/movil/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
-    ("post", "/movil/creditos/{id}/pagos"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago", "409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
+    ("post", "/movil/creditos/{id}/pagos"): {"422": "CLAVE_REUTILIZADA (la clave ya pidió otro monto: no se cobra nada) o regla de negocio",
+                                             "403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago", "409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
 # Cabeceras propias de una operación
 CABECERAS = {
     ("post", "/movil/creditos/{id}/pagos"): [{
         "name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string", "pattern": "^[A-Za-z0-9-]{16,64}$"},
-        "description": "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez."}],
+        "description": "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez; con otro monto responde 422."}],
 }
 
 
@@ -166,7 +168,7 @@ e("put", "/parametros/versiones/{id}/aprobacion", "Parámetros institucionales",
 e("put", "/parametros/versiones/{id}/retiro", "Parámetros institucionales", "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro", "RIESGO, ADMIN", "Derivacion")
 # Canal móvil
 for m, r, s, c, cod in [
-    ("get", "/movil/inicio", "Inicio del socio", None, "200"),
+    ("get", "/movil/inicio", "Inicio del socio; si los avisos fallan, responde igual con avisosDisponibles en false", None, "200"),
     ("get", "/movil/solicitudes", "Solicitudes del socio", None, "200"),
     ("get", "/movil/solicitudes/{id}", "Detalle de una solicitud propia", None, "200"),
     ("post", "/movil/solicitudes", "CU-1.1 Solicitud desde la app, con la firma LOPDP", "Objeto", "201"),
