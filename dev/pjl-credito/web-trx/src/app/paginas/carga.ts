@@ -12,7 +12,6 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Api, ROL_NOMBRE, Sesion } from '../nucleo/api';
-import { Borradores } from '../nucleo/borradores';
 import { fecha } from '../nucleo/formato';
 import { Icono } from '../ui/icono';
 
@@ -242,7 +241,6 @@ const MINIMO_MS = 1400;
 export class Carga implements OnInit {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
-  private readonly borradores = inject(Borradores);
   private readonly injector = inject(Injector);
   private readonly destruccion = inject(DestroyRef);
   protected readonly sesion = inject(Sesion);
@@ -299,7 +297,6 @@ export class Carga implements OnInit {
 
   protected cambiarUsuario(): void {
     this.api.salir();
-    this.borradores.limpiar();
     this.sesion.cerrar();
     void this.router.navigate(['/ingreso']);
   }

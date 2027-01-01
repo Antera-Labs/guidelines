@@ -12,7 +12,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { Api, Sesion, codigoError, mensajeError } from '../nucleo/api';
+import { Api, codigoError, mensajeError } from '../nucleo/api';
 import { Borrador, Borradores, haceCuanto, nuevoIdBorrador } from '../nucleo/borradores';
 import type { TextoLegal } from '../nucleo/contratos';
 import { Avisos, FORMATOS, dinero, enmascarar } from '../nucleo/formato';
@@ -317,13 +317,7 @@ export class NuevaSolicitud implements OnInit {
       const id = this.borrador() ?? null;
       untracked(() => this.abrir(id));
     });
-    const guardar = () => this.guardarActual();
-    const sesion = inject(Sesion);
-    sesion.alVencer.add(guardar);
-    inject(DestroyRef).onDestroy(() => {
-      guardar();
-      sesion.alVencer.delete(guardar);
-    });
+    inject(DestroyRef).onDestroy(() => this.guardarActual());
   }
 
   ngOnInit(): void {

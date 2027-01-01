@@ -179,8 +179,8 @@ interface DatosPanel {
           </div>
         </div>
       } @else if (!error()) {
-        <div class="esqueleto" style="height: 180px; border-radius: 16px"></div>
-        <div class="esqueleto" style="height: 360px; border-radius: 16px"></div>
+        <div class="esqueleto" [style.height.px]="180" [style.border-radius.px]="16"></div>
+        <div class="esqueleto" [style.height.px]="360" [style.border-radius.px]="16"></div>
       }
     </div>
   `,

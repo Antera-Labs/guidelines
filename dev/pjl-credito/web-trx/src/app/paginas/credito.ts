@@ -362,8 +362,8 @@ type Mapa = Record<string, any>;
           </div>
         </div>
       } @else {
-        <div class="esqueleto" style="height: 120px; border-radius: 16px"></div>
-        <div class="esqueleto" style="height: 420px; border-radius: 16px"></div>
+        <div class="esqueleto" [style.height.px]="120" [style.border-radius.px]="16"></div>
+        <div class="esqueleto" [style.height.px]="420" [style.border-radius.px]="16"></div>
       }
     </div>
   `,

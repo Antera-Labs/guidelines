@@ -40,6 +40,29 @@ export async function verificarFijacion(host, puerto, huellas, conectar = host, 
   return { ...r, aceptado: huellas.includes(r.huella) };
 }
 
+/** SHA-256 en Base64: 32 bytes → 44 caracteres terminados en «=». */
+const HUELLA = /^[A-Za-z0-9+/]{43}=$/;
+const DOMINIOS_PERMITIDOS = new Set(['socio.pjl-credito.coop']);
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Construye y valida el objeto de fijación con las mismas reglas que la app antes de imprimirlo. */
+export function construirFijacion({ host, vigente, respaldo, caduca, ahora = new Date() }) {
+  const dominio = host ?? 'socio.pjl-credito.coop';
+  const errores = [];
+  if (!DOMINIOS_PERMITIDOS.has(dominio)) errores.push(`Dominio no permitido para la app del socio: ${dominio}`);
+  const huellas = [vigente, respaldo];
+  for (const h of huellas) {
+    if (typeof h !== 'string' || !HUELLA.test(h)) errores.push(`Huella SPKI SHA-256 inválida: ${String(h).slice(0, 12)}…`);
+  }
+  if (vigente === respaldo) errores.push('Huellas repetidas: la de respaldo debe ser otra clave.');
+  const marca = typeof caduca === 'string' && FECHA.test(caduca) ? Date.parse(`${caduca}T00:00:00Z`) : Number.NaN;
+  const valida = !Number.isNaN(marca) && new Date(marca).toISOString().slice(0, 10) === caduca;
+  if (!valida) errores.push('Fecha de caducidad inválida (use AAAA-MM-DD).');
+  else if (marca <= ahora.getTime()) errores.push('La fecha de caducidad debe ser posterior a hoy.');
+  if (errores.length > 0) throw new Error(`Fijación de certificados inválida: ${errores.join(' ')}`);
+  return { dominios: [dominio], huellasSpkiSha256: huellas, tlsMinimo: 'TLSv1.3', caduca };
+}
+
 function argumentos(argv) {
   const a = {};
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, '')] = argv[i + 1];
@@ -56,7 +79,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ? { huella: huellaDeCertificado(readFileSync(a.cert)), protocolo: '(archivo)' }
     : await huellaDeServidor(a.host, Number(a.puerto), a.conectar ?? a.host, a.confiar === 'si');
   const respaldo = huellaDeCertificado(readFileSync(a.respaldo));
+  const salida = construirFijacion({ host: a.host, vigente: vigente.huella, respaldo, caduca: a.caduca });
   console.error(`Huella vigente ${vigente.huella} (${vigente.protocolo}) · respaldo ${respaldo}`);
-  console.log(JSON.stringify({ dominios: [a.host ?? 'socio.pjl-credito.coop'], huellasSpkiSha256: [vigente.huella, respaldo],
-                               tlsMinimo: 'TLSv1.3', caduca: a.caduca }, null, 2));
+  console.log(JSON.stringify(salida, null, 2));
 }

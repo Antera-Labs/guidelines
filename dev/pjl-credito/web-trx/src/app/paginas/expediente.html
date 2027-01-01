@@ -781,7 +781,7 @@
                 </p>
               }
             } @else if (sesion.actua('ASESOR', 'ANALISTA')) {
-              <div class="campo" style="max-width: 240px; margin-bottom: 8px">
+              <div class="campo" [style.max-width.px]="240" [style.margin-bottom.px]="8">
                 <label for="codigoDactilarKyc">Código dactilar (10 caracteres)</label>
                 <input
                   id="codigoDactilarKyc"
@@ -1130,7 +1130,7 @@
                       "
                     >
                       <i [style.width.%]="usoCuota()! / 1.5" [class.alto]="usoCuota()! > 100"></i>
-                      <span class="tope ko" style="left: 66.6%">100 %</span>
+                      <span class="tope ko" [style.left.%]="66.6">100 %</span>
                     </div>
                   </div>
                 } @else {
@@ -1987,9 +1987,9 @@
       }
     </div>
   } @else {
-    <div class="esqueleto" style="height: 120px; border-radius: 16px"></div>
-    <div class="esqueleto" style="height: 88px; border-radius: 16px"></div>
-    <div class="esqueleto" style="height: 360px; border-radius: 16px"></div>
+    <div class="esqueleto" [style.height.px]="120" [style.border-radius.px]="16"></div>
+    <div class="esqueleto" [style.height.px]="88" [style.border-radius.px]="16"></div>
+    <div class="esqueleto" [style.height.px]="360" [style.border-radius.px]="16"></div>
   }
 </div>
 

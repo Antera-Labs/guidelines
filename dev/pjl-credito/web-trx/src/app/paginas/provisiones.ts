@@ -263,6 +263,8 @@ export class Provisiones implements OnInit {
     return t && t['ead'] ? (t['perdidaEsperada'] / t['ead']) * 100 : 0;
   });
 
+  private pedido = 0;
+
   ngOnInit(): void {
     void this.cargar();
     void this.cargarReportes();
@@ -290,11 +292,14 @@ export class Provisiones implements OnInit {
   }
 
   protected async cargar(periodo?: string) {
+    const n = ++this.pedido; // una respuesta que llega tarde no reemplaza a la del período actual
     try {
-      this.datos.set(await this.api.get<Mapa>('/provisiones', { periodo }));
+      const datos = await this.api.get<Mapa>('/provisiones', { periodo });
+      if (n !== this.pedido) return;
+      this.datos.set(datos);
       this.error.set(null);
     } catch (e) {
-      this.error.set(mensajeError(e));
+      if (n === this.pedido) this.error.set(mensajeError(e));
     }
   }
 

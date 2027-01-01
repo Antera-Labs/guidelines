@@ -99,14 +99,18 @@ export function Solicitar() {
   const [sim, setSim] = useState<Simulacion | null>(null);
   useEffect(() => {
     if (!producto) return;
+    let vigente = true; // una respuesta que llega tarde no reemplaza a la de los datos actuales
     const t = setTimeout(() => {
       api<Simulacion>('/info/simulacion', {
         cuerpo: { idProducto: producto.id, monto, plazoMeses: plazo },
       })
-        .then(setSim)
-        .catch(() => setSim(null));
+        .then((r) => vigente && setSim(r))
+        .catch(() => vigente && setSim(null));
     }, 250);
-    return () => clearTimeout(t);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
   }, [producto, monto, plazo]);
 
   const totalGastos = useMemo(

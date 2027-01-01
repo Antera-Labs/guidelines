@@ -185,7 +185,7 @@ type Mapa = Record<string, any>;
           } @else {
             <div class="panel-cuerpo carga">
               @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-                <div class="esqueleto" style="height: 44px"></div>
+                <div class="esqueleto" [style.height.px]="44"></div>
               }
             </div>
           }
@@ -406,6 +406,8 @@ export class Cartera {
   protected readonly paginaNum = computed(() => this.pagina6().actual);
   protected readonly visibles = computed(() => this.pagina6().visibles);
 
+  private pedido = 0;
+
   constructor() {
     effect(() => {
       void this.cargar({
@@ -417,11 +419,14 @@ export class Cartera {
   }
 
   private async cargar(p: Record<string, string | null>) {
+    const n = ++this.pedido; // una respuesta que llega tarde no reemplaza a la del filtro actual
     try {
-      this.filas.set(await this.api.get<Mapa[]>('/cartera', p));
+      const filas = await this.api.get<Mapa[]>('/cartera', p);
+      if (n !== this.pedido) return;
+      this.filas.set(filas);
       this.error.set(null);
     } catch (e) {
-      this.error.set(mensajeError(e));
+      if (n === this.pedido) this.error.set(mensajeError(e));
     }
   }
 

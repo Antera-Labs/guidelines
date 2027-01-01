@@ -218,7 +218,11 @@ export function Inicio() {
               <div>
                 <h2 id="t-movimientos">Tus avisos</h2>
                 <p className="suave">
-                  {sinLeer ? `${sinLeer} sin leer` : 'Ingresos, pagos, desembolsos y claves.'}
+                  {avisos.isError
+                    ? 'No se pudieron cargar. Ábrelos para reintentar.'
+                    : sinLeer
+                      ? `${sinLeer} sin leer`
+                      : 'Ingresos, pagos, desembolsos y claves.'}
                 </p>
               </div>
               <Link to="/avisos" className="btn btn-chico">
@@ -230,6 +234,12 @@ export function Inicio() {
               <h2 id="t-avisos" className="titulo-seccion">
                 Avisos de la cooperativa
               </h2>
+              {d.avisosDisponibles === false && (
+                <ErrorCaja
+                  texto="No se pudieron cargar tus avisos."
+                  reintentar={() => consulta.refetch()}
+                />
+              )}
               <div className="avisos-lista">
                 {d.avisos.map((a) => (
                   <article key={a.id} className="tarjeta aviso-coop">

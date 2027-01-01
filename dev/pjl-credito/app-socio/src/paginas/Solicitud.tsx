@@ -130,7 +130,9 @@ export function Solicitud() {
             ? '¡Tu solicitud fue preaprobada! Tu asesor define las condiciones.'
             : d === 'SUJETO_VERIFICACION'
               ? 'Tu solicitud necesita una revisión adicional del comité.'
-              : 'Tu solicitud no fue aprobada esta vez.',
+              : d === 'RECHAZADO'
+                ? 'Tu solicitud no fue aprobada esta vez.'
+                : 'Tu solicitud está en revisión.',
         d === 'RECHAZADO' ? 'error' : 'ok',
       );
     },
@@ -617,7 +619,7 @@ function Documentos({
     <>
       <Texto
         t="Sube tus documentos"
-        d="Toma una foto clara o sube un PDF. Se guardan en tu expediente digital, cifrados en la nube privada de la cooperativa."
+        d="Toma una foto clara o sube un PDF. Se guardan en tu expediente digital de la cooperativa."
       />
       <ul className="docs">
         {DOCS.map((d) => (

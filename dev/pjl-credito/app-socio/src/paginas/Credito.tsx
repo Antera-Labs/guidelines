@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, CircleCheck } from 'lucide-react';
 import {
   api,
@@ -81,13 +81,17 @@ export function PagarCuota({
     0,
   );
   const abierto = detalle.data?.pagoPorConfirmar;
+  // La hoja se desmonta al cerrarla: así se sabe, al reabrirla, que el pago anterior sigue en camino
+  const enCamino = useIsMutating({ mutationKey: ['pago', credito.idCredito] }) > 0;
   const [listo, setListo] = useState<{ referencia: string; monto: number } | null>(null);
   const pago = useMutation({
+    mutationKey: ['pago', credito.idCredito],
     mutationFn: () => {
       const propio = leerPendiente(credito.idCredito);
       // El cobro abierto en el servidor manda. Puede ser de otra pestaña: se confirma sin guardarlo como propio
+      const clave = propio?.monto === abierto?.monto ? propio?.clave : undefined; // una clave vale para un solo monto
       const envio = abierto
-        ? { clave: propio?.clave ?? crypto.randomUUID(), monto: abierto.monto }
+        ? { clave: clave ?? crypto.randomUUID(), monto: abierto.monto }
         : (propio ?? { clave: crypto.randomUUID(), monto: sugerido });
       if (!abierto) guardarPendiente(credito.idCredito, envio);
       return conSegundoFactor(
@@ -122,10 +126,13 @@ export function PagarCuota({
       aviso('Pago registrado. Gracias por pagar a tiempo.');
     },
   });
-  const pendiente = pago.isPending ? null : (abierto ?? leerPendiente(credito.idCredito));
+  const pendiente = enCamino ? null : (abierto ?? leerPendiente(credito.idCredito));
   const total = pendiente?.monto ?? sugerido;
   // Un pago por confirmar pudo haberse cobrado ya: el saldo no impide repetirlo
   const insuficiente = !pendiente && cuenta.saldo < sugerido;
+  // El servidor ya tiene un pago con esa clave: no se ofrece otro hasta ver cómo quedó el crédito
+  const reutilizada = pago.error instanceof ErrorApi && pago.error.codigo === 'CLAVE_REUTILIZADA';
+  const porRevisar = reutilizada && (detalle.isFetching || detalle.isError);
 
   return (
     <Hoja abierta={abierta} titulo={listo ? 'Pago realizado' : 'Pagar cuota'} alCerrar={alCerrar}>
@@ -143,6 +150,11 @@ export function PagarCuota({
         </div>
       ) : detalle.isPending ? (
         <Esqueleto alto={56} n={3} />
+      ) : !detalle.data && !pendiente ? (
+        <ErrorCaja
+          texto={`No pudimos consultar cuánto debes pagar. ${mensaje(detalle.error)}`}
+          reintentar={() => detalle.refetch()}
+        />
       ) : (
         <div className="pila">
           <dl className="resumen-pago">
@@ -188,7 +200,14 @@ export function PagarCuota({
               Tu saldo no alcanza. Deposita en tu cuenta o paga en ventanilla.
             </p>
           )}
-          {pago.isError && <ErrorOperacion error={pago.error} />}
+          {reutilizada ? (
+            <ErrorCaja texto="Ya enviaste un pago con otro monto. Revisa tus pagos realizados antes de hacer uno nuevo." />
+          ) : (
+            pago.isError && <ErrorOperacion error={pago.error} />
+          )}
+          {reutilizada && detalle.isError && (
+            <ErrorCaja texto={mensaje(detalle.error)} reintentar={() => detalle.refetch()} />
+          )}
           {pendiente && (
             <p className="texto-alerta">
               No sabemos si tu último pago se completó. Confírmalo aquí: si ya se cobró, no se cobra
@@ -198,10 +217,10 @@ export function PagarCuota({
           <button
             type="button"
             className="btn btn-primario btn-bloque btn-grande"
-            disabled={pago.isPending || insuficiente}
+            disabled={enCamino || insuficiente || porRevisar}
             onClick={() => pago.mutate()}
           >
-            {pago.isPending
+            {enCamino
               ? 'Procesando pago…'
               : `${pendiente ? 'Confirmar pago de' : 'Pagar'} ${dinero(total)}`}
           </button>
@@ -335,11 +354,11 @@ export function Credito() {
               </ul>
             </section>
           )}
-          {ahorro && (
+          {ahorro && pagar && (
             <PagarCuota
               credito={c}
               cuenta={ahorro}
-              abierta={pagar}
+              abierta
               alCerrar={() => setPagar(false)}
               alPagar={() => {
                 void cliente.invalidateQueries({ queryKey: ['credito', c.idCredito] });

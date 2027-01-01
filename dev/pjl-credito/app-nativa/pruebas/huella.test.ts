@@ -10,7 +10,7 @@ import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { huellaDeCertificado, huellaDeServidor, verificarFijacion } from '../herramientas/huella-spki.mjs';
+import { construirFijacion, huellaDeCertificado, huellaDeServidor, verificarFijacion } from '../herramientas/huella-spki.mjs';
 
 const dir = mkdtempSync(join(tmpdir(), 'pjl-fijacion-'));
 const HOST = 'socio.pjl-credito.coop';
@@ -68,4 +68,17 @@ test('servidor con otra clave (aunque el nombre coincida): la fijación lo recha
 
 test('un servidor que solo ofrece TLS 1.2 no llega a negociar', async () => {
   await assert.rejects(huellaDeServidor(HOST, puertos.tls12!, '127.0.0.1', true));
+});
+
+test('construirFijacion acepta una configuración válida y rechaza errores comunes', () => {
+  const h1 = huellaDeCertificado(vigente.cert);
+  const h2 = huellaDeCertificado(respaldo.cert);
+  const ahora = new Date('2026-12-31T00:00:00Z');
+  const cfg = construirFijacion({ host: HOST, vigente: h1, respaldo: h2, caduca: '2027-06-30', ahora });
+  assert.deepEqual(cfg, { dominios: [HOST], huellasSpkiSha256: [h1, h2], tlsMinimo: 'TLSv1.3', caduca: '2027-06-30' });
+  assert.throws(() => construirFijacion({ host: HOST, vigente: h1, respaldo: h1, caduca: '2027-06-30', ahora }), /repetidas/);
+  assert.throws(() => construirFijacion({ host: HOST, vigente: h1, respaldo: h2, caduca: '2026-12-30', ahora }), /posterior/);
+  assert.throws(() => construirFijacion({ host: HOST, vigente: h1, respaldo: h2, caduca: '2027-02-30', ahora }), /inválida/);
+  assert.throws(() => construirFijacion({ host: 'otro.example.com', vigente: h1, respaldo: h2, caduca: '2027-06-30', ahora }), /Dominio no permitido/);
+  assert.throws(() => construirFijacion({ host: HOST, vigente: 'mala', respaldo: h2, caduca: '2027-06-30', ahora }), /Huella/);
 });
