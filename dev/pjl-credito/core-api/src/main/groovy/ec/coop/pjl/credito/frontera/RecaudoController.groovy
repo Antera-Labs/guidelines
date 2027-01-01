@@ -27,6 +27,7 @@ class RecaudoController {
     @PreAuthorize("hasRole('COBRANZA')")
     Map proponer(@PathVariable Long id, @RequestBody Map r) { recaudos.proponer(id, Montos.leer(r.monto, 'monto'), r.comprobante as String) }
 
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_RECAUDOS', entidad = 'RECAUDO')
     @GetMapping('/recaudos')
     @PreAuthorize("hasAnyRole('OPERACIONES','CARTERA','COBRANZA')")
     List<Map> listar(@RequestParam(required = false) String estado) { recaudos.listar(estado) }

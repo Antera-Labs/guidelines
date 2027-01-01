@@ -160,6 +160,7 @@ class PanelController {
     }
 
     /** Totales para todo el personal; las filas con nombres de socios, solo para los roles que abren ese detalle. */
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_PANEL', entidad = 'PANEL', listas = ['alertas', 'recientes'])
     @GetMapping('/panel')
     @PreAuthorize(Acceso.PERSONAL)
     Map panel() {
@@ -176,6 +177,7 @@ class PanelController {
     @GetMapping('/catalogos/productos') List<Map> productos() { catalogo.tarifario() }
 
     /** Prellenado del formulario: datos del core (API) + ficha local + estado LOPDP. */
+    @Lectura(tipo = 'socio', accion = 'CONSULTA_SOCIO', entidad = 'SOCIO')
     @GetMapping('/core/socios/{cedula}')
     @PreAuthorize(Acceso.CORE)
     Map socio(@PathVariable String cedula) {
@@ -198,6 +200,7 @@ class SolicitudController {
 
     SolicitudController(SolicitudServicio servicio, SolicitudRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_BANDEJA', entidad = 'SOLICITUD')
     @GetMapping
     @PreAuthorize(Acceso.EXPEDIENTE)
     List<Map> bandeja(@RequestParam Map<String, String> f) {
@@ -205,6 +208,7 @@ class SolicitudController {
     }
 
     @PreAuthorize(Acceso.EXPEDIENTE)
+    @Lectura(tipo = 'expediente', accion = 'CONSULTA_EXPEDIENTE', entidad = 'SOLICITUD')
     @GetMapping('/{id}') Map expediente(@PathVariable Long id) { servicio.expedienteCompleto(id) }
 
     @PostMapping
@@ -265,6 +269,7 @@ class SolicitudController {
         servicio.revisarDocumento(id, idDocumento, d)
     }
 
+    @Lectura(tipo = 'documento')
     @GetMapping('/{id}/documentos/{idDocumento}/archivo')
     @PreAuthorize(Acceso.EXPEDIENTE)
     ResponseEntity<byte[]> archivo(@PathVariable Long id, @PathVariable Long idDocumento) {
@@ -376,6 +381,7 @@ class CarteraController {
 
     CarteraController(CarteraServicio servicio, CarteraRepositorio repo) { this.servicio = servicio; this.repo = repo }
 
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_CARTERA', entidad = 'CREDITO')
     @GetMapping('/cartera')
     @PreAuthorize(Acceso.CARTERA)
     List<Map> cartera(@RequestParam Map<String, String> f) {
@@ -383,6 +389,7 @@ class CarteraController {
     }
 
     @PreAuthorize(Acceso.CARTERA)
+    @Lectura(tipo = 'credito', accion = 'CONSULTA_CREDITO', entidad = 'CREDITO')
     @GetMapping('/cartera/{id}') Map credito(@PathVariable Long id) { servicio.detalle(id) }
 
     @PostMapping('/cartera/{id}/pagos')
@@ -407,11 +414,13 @@ class CarteraController {
 
     /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
     @PreAuthorize(Acceso.COBRANZA)
+    @Lectura(tipo = 'listado')
     @GetMapping('/cobranzas/visitas') List<Map> visitas() { servicio.visitasCobranza() }
 
     // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
 
     @PreAuthorize(Acceso.ALERTAS)
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_ALERTAS', entidad = 'ALERTA')
     @GetMapping('/alertas') List<Map> alertas() { repo.alertas() }
 
     @PostMapping('/alertas/{id}/atencion')
@@ -508,6 +517,7 @@ class PedidoTitularController {
     Map revocar(@PathVariable Long id, @RequestBody Map d) { consentimientos.revocarEnAgencia(id, d) }
 
     /** El servicio limita además lo que ve cada rol: el jefe, su agencia; el comité, las impugnaciones. */
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_PEDIDOS_TITULAR', entidad = 'PEDIDO_TITULAR')
     @GetMapping('/pedidos-titular')
     @PreAuthorize("hasAnyRole('CUMPLIMIENTO','JEFE_AGENCIA','COMITE')")
     List<Map> bandeja(@RequestParam(required = false) String estado) { derechos.bandeja(estado) }

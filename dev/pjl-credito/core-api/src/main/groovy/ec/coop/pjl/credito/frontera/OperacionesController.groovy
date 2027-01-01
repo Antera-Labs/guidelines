@@ -25,6 +25,7 @@ class OperacionesController {
         this.operaciones = operaciones; this.bandeja = bandeja
     }
 
+    @Lectura(tipo = 'listado', accion = 'CONSULTA_OPERACIONES_CORE', entidad = 'OPERACION_CORE')
     @GetMapping('/operaciones-core')
     @PreAuthorize("hasAnyRole('OPERACIONES','RIESGO')")
     List<Map> operacionesCore() { operaciones.pendientes() }

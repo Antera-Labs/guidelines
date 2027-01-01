@@ -563,6 +563,7 @@ class AutenticacionServicio {
     /** La clave se renueva al menos una vez al año. */
     @Value('${pjl.acceso.clave-dias:365}')
     long claveDias = 365
+    @Autowired(required = false) MetricasSeguridad metricas
     /** Con un proveedor de identidad activo, el personal entra solo por él. */
     @Value('${pjl.seguridad.idp.jwk-set-uri:}')
     String idpUri
@@ -717,6 +718,7 @@ class AutenticacionServicio {
     /** El mensaje es siempre el mismo: no dice si la cuenta existe ni si está bloqueada. Al titular se le avisa por correo. */
     private void rechazar(Map u, boolean recienBloqueada, String usuario, String app, String ip) {
         bloqueo.falloDesde(ip)
+        metricas?.ingresoFallido(app)
         bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
         if (recienBloqueada) avisarBloqueo(u, ip)
         throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES',
