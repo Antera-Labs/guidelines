@@ -1174,6 +1174,13 @@ END;
         comprobar("Pago mayor que lo adeudado → 422 sin tocar la cuenta", st == 422 and estado_pago() == (saldo_0, pagos_0 + 3), f"{st} {estado_pago()}")
 
     # =========================================================== E. respaldo KISS GLM v15
+    # El asesor solo atiende a los socios de su agencia: las solicitudes de ejemplo que nadie usa de aquí en adelante los liberan
+    for (sid_ej,) in bd.filas("""SELECT x.id_solicitud FROM tb_solicitud_credito x JOIN tb_socio s ON s.id_socio = x.id_socio
+                                  WHERE s.agencia = 'Loja Centro' AND x.estado = 'EN_PROCESO' AND SUBSTR(x.id_subetapa, 1, 1) IN ('1', '2')"""):
+        st, r = api.llamar("PATCH", f"/solicitudes/{sid_ej}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "E2E: libera al socio"})
+        if st != 200:
+            raise RuntimeError(f"No se pudo desistir la solicitud de ejemplo {sid_ej}: {st} {r}")
+
     def socio_libre(sin_creditos: bool = False) -> str:
         return bd.valor(f"""SELECT MIN(s.identificacion) FROM tb_socio s WHERE s.agencia = 'Loja Centro' AND NOT EXISTS (SELECT 1 FROM tb_solicitud_credito x
                            WHERE x.id_socio = s.id_socio AND x.estado IN ('EN_PROCESO','APROBADA','BLOQUEADA','EN_COMITE'))
@@ -1196,6 +1203,7 @@ END;
     comprobar("Socio sin historial en el buró: verificación manual, sin score inventado y con la PD maestra igual a la interna",
               st == 200 and res.get("dictamen") == "SUJETO_VERIFICACION" and bool(fila) and fila[0][0] == "-" and not (fila[0][1] or "").strip("- ")
               and fila[0][2:] == ["SIN_HISTORIAL", "S"], f"{st} {res.get('dictamen')} {fila}")
+    api.llamar("PATCH", f"/solicitudes/{sid_sb}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})   # libera al socio
 
     def sin_buro(cedula: str, producto: int, monto: float, plazo: int, **extra) -> tuple[int, dict]:
         api.llamar("PUT", f"{a.api}/sim/externos/{cedula}/buro/historial", cuerpo={"existe": False})
@@ -1234,9 +1242,11 @@ END;
     st2, _ = api.llamar("PUT", f"/decisiones/{sid_nb}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
     tasa = bd.valor(f"SELECT tasa_nominal FROM tb_condicion_credito WHERE id_solicitud = {sid_nb}")
     comprobar("Nanocrédito sin buró: el comité aprueba y las condiciones usan la tasa del producto", (st1, st2, tasa) == (200, 200, "15.6"), f"{st1} {st2} {tasa}")
+    api.llamar("PATCH", f"/solicitudes/{sid_nb}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})   # libera al socio
 
     # Solicitud sintética cuyo ingreso supera el filtro cuota/ingreso, pero cuyo flujo no cubre todo el capital.
-    sid_lim, res = sin_buro(socio_libre(), 25, 300, 4, sueldo=350)
+    # Sin créditos previos: con otras cuotas el rechazo sería por sobreendeudamiento y no habría flujo que comprobar.
+    sid_lim, res = sin_buro(socio_libre(sin_creditos=True), 25, 300, 4, sueldo=350)
     limite = res["detalle"]["cupo"]["flujo"]
     ruta = f"/decisiones/{sid_lim}"
     api.llamar("POST", ruta + "/comite", t["ANALISTA"], {"motivo": "Flujo sintético limitado."})
@@ -1265,6 +1275,7 @@ END;
               (igual, inicial, menor, mayor, corto) == (200, 200, 200, 422, 422)
               and float(monto_inicial) == limite and float(final) == limite - 1,
               f"HTTP={igual}/{inicial}/{menor}/{mayor}/{corto}, capital={monto_inicial}/{final}")
+    api.llamar("PATCH", f"/solicitudes/{sid_lim}", t["ASESOR"], {"estado": "DESISTIDA", "motivo": "Fin del E2E"})   # libera al socio
 
     # Sin otras cuotas: el único límite que falla es la capacidad
     sid_nc, res = sin_buro(socio_libre(sin_creditos=True), 25, 50, 1, sueldo=220)
