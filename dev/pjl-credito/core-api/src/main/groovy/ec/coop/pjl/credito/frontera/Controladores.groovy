@@ -477,7 +477,7 @@ class ParametroController {
     Map resolver(@PathVariable Long id, @RequestBody Map d) { parametros.resolver(id, d) }
 
     @PutMapping('/versiones/{id}/retiro')
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('RIESGO','ADMIN')")
     Map retirar(@PathVariable Long id, @RequestBody Map d) { parametros.retirar(id, d) }
 }
 

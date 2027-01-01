@@ -50,7 +50,6 @@ class DesembolsoServicio {
         String cuenta = s.estado == 'APROBADA' ? cuentaAhorros(s.idSocio as Long) : null
         Map paso = operaciones.enTransaccion { preparar(id, s.idSocio as Long, cuenta, comprobar) }
         Map r = paso.registrado ?: acreditarYRegistrar(id, s.idSocio as Long, paso)
-        avisar(s.idSocio as Long, AvisoServicio.REALIZADO, "SOL-${id}".toString(), r.montoAcreditado as BigDecimal)
         evaluaciones.indicadores?.desembolso(id)
         r + [solicitud: repo.cabecera(id)]
     }
@@ -62,7 +61,14 @@ class DesembolsoServicio {
     }
 
     private String cuentaAhorros(Long idSocio) {
-        Map ficha = core.socio(socios.porId(idSocio).cedula as String)
+        Map socio = socios.porId(idSocio)
+        Map ficha = core.socio(socio.cedula as String)
+        if (SolicitudServicio.estadoSegunCore(socio.estado, ficha?.estado)) {
+            operaciones.enTransaccion {
+                socios.bloquear(idSocio)
+                SolicitudServicio.sincronizarEstado(bd, idSocio, socio.estado, ficha.estado)
+            }
+        }
         String cuenta = ((ficha?.cuentas ?: []) as List<Map>).find { it.tipo == 'AHORRO_VISTA' && it.estado == 'ACTIVA' }?.numero
         if (!cuenta) throw ErrorNegocio.regla('El socio no tiene una cuenta de ahorros activa en el core para acreditar el crédito.')
         cuenta
@@ -88,7 +94,7 @@ class DesembolsoServicio {
                 [o_neto: Bd.NUMERO, o_tasa_desgravamen: Bd.NUMERO])
         BigDecimal neto = r[0] as BigDecimal
         // 0 es válido: novación que solo cancela la operación de origen; no hay nada que pedirle al core
-        if (neto == 0.0G) return [registrado: registrar(id, cuenta, 0.0G, ahora.toLocalDate(), null)]
+        if (neto == 0.0G) return [registrado: registrar(id, idSocio, cuenta, 0.0G, ahora.toLocalDate(), null)]
         // La tasa queda con la operación: si cambia antes de registrar, el neto acreditado sigue siendo el correcto
         Map intento = operaciones.abrir(clave, OperacionCoreServicio.ACREDITACION, [id_solicitud: id, tasa_desgravamen: r[1]], cuenta, neto, ahora)
         bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'ACREDITANDO' WHERE id_solicitud = :id", [id: id])
@@ -99,21 +105,14 @@ class DesembolsoServicio {
     private Map acreditarYRegistrar(Long id, Long idSocio, Map intento) {
         String cuenta = intento.cuenta
         BigDecimal monto = intento.monto as BigDecimal
-        String comprobante
-        boolean rechazada = false
-        try {
-            comprobante = operaciones.pedir(intento, { core.acreditar(cuenta, monto, "SOL-${id}".toString()) }) {
-                rechazada = true
-                bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA' WHERE id_solicitud = :id AND estado = 'ACREDITANDO'", [id: id])
-            }
-        } catch (ErrorNegocio e) {
-            if (rechazada) avisar(idSocio, AvisoServicio.RECHAZADO, "SOL-${id}-${intento.intento}".toString(), monto)
-            throw e
+        String comprobante = operaciones.pedir(intento, { core.acreditar(cuenta, monto, "SOL-${id}".toString()) }) {
+            bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'APROBADA' WHERE id_solicitud = :id AND estado = 'ACREDITANDO'", [id: id])
+            avisar(idSocio, AvisoServicio.RECHAZADO, "SOL-${id}-${intento.intento}".toString(), monto)
         }
         try {
             operaciones.enTransaccion {
                 if (repo.bloquear(id).estado != 'ACREDITANDO') throw ErrorNegocio.conflicto('Otra petición ya terminó este desembolso.')
-                Map r = registrar(id, cuenta, monto, SolicitudServicio.fechaLocal(intento.creada), comprobante)
+                Map r = registrar(id, idSocio, cuenta, monto, SolicitudServicio.fechaLocal(intento.creada), comprobante)
                 operaciones.confirmar(intento, comprobante)
                 r
             }
@@ -123,20 +122,16 @@ class DesembolsoServicio {
         }
     }
 
-    /** Aviso al socio después de resuelto el dinero: si falla, solo se registra en el log. */
+    /** Aviso al socio en la transacción que guarda el resultado: se confirma o se revierte con él. El correo sale después. */
     private void avisar(Long idSocio, String resultado, String referencia, BigDecimal monto) {
-        try {
-            avisos?.registrar(idSocio, AvisoServicio.DESEMBOLSO, resultado, referencia, monto != null && monto > 0.0G ? monto : null)
-        } catch (Exception e) {
-            log.warn('No se pudo registrar el aviso del desembolso {}', referencia, e)
-        }
+        avisos?.registrar(idSocio, AvisoServicio.DESEMBOLSO, resultado, referencia, monto > 0.0G ? monto : null)
     }
 
     /**
      * PKG_CREDITO crea el crédito, debita el desgravamen y cancela la operación de origen en novaciones. El neto se recalcula
-     * a la fecha en que se pidió y debe coincidir con lo acreditado. Eventos, contabilidad y auditoría van en la misma transacción.
+     * a la fecha en que se pidió y debe coincidir con lo acreditado. Eventos, contabilidad, auditoría y el aviso al socio van en la misma transacción.
      */
-    private Map registrar(Long id, String cuenta, BigDecimal acreditado, LocalDate fechaNeto, String comprobante) {
+    private Map registrar(Long id, Long idSocio, String cuenta, BigDecimal acreditado, LocalDate fechaNeto, String comprobante) {
         BigDecimal saldoOrigen = contabilidad?.saldoOrigen(id, fechaNeto) ?: 0.0G      // antes de que se cancele la operación de origen
         def r = bd.llamarNombrado('pkg_credito.desembolsar',
                 [p_id_solicitud: id, p_cuenta: cuenta, p_actor: UsuarioActual.nombre(), p_admite_sintetico: evaluaciones.entorno.admiteSintetico(),
@@ -149,6 +144,7 @@ class DesembolsoServicio {
         contabilidad?.desembolso(idCredito, operacion, repo.condicion(id).montoAprobado as BigDecimal, acreditado, saldoOrigen)
         bd.auditar(UsuarioActual.usuario(), 'DESEMBOLSO', 'CREDITO', idCredito,
                 comprobante ? "Comprobante ${comprobante}" : 'Sin acreditación: el neto es cero', UsuarioActual.ip())
+        avisar(idSocio, AvisoServicio.REALIZADO, "SOL-${id}".toString(), acreditado)
         [idCredito: idCredito, numeroOperacion: operacion, comprobante: comprobante, montoAcreditado: acreditado]
     }
 }

@@ -288,7 +288,7 @@ class EvaluacionServicio {
                 bd.ejecutar("UPDATE tb_solicitud_credito SET estado = 'RECHAZADA', dictamen = 'RECHAZADO', fecha_cierre = LOCALTIMESTAMP WHERE id_solicitud = :id", [id: id])
                 bd.avanzarEtapa(id, '4.1', 'Dictamen automático: rechazado', ev.motivo as String, ACTOR)
         }
-        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, score ${sinPd ? 'no determinado' : ev.score}, modelo ${ev.modelo}", UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'MOTOR_EVALUACION', 'SOLICITUD', id, "Dictamen ${ev.dictamen}, modelo ${ev.modelo}", UsuarioActual.ip())
         bandeja?.registrar('DictamenEmitido', id, [idSolicitud: id, dictamen: ev.dictamen, instancia: 'MATRIZ_AUTOMATICA',
                                                    categoria: ev.categoria, modelo: ev.modelo])
         indicadores?.dictamen(ev.dictamen as String, 'MATRIZ_AUTOMATICA', ev.superaFiltros as boolean)
@@ -529,7 +529,8 @@ class EvaluacionServicio {
         e.monto = condicion.montoAprobado as BigDecimal
         e.plazo = (condicion.plazoMeses as Number).intValue()
         Map deOferta = (MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : motor.evaluar(e)).filtros as Map
-        List<String> fallas = [edad: 'la edad al vencimiento', mora: 'mora vigente o demanda judicial', listas: 'las listas de control']
+        List<String> fallas = [edad: 'la edad al vencimiento', mora: 'mora vigente o demanda judicial', listas: 'las listas de control',
+                               socioActivo: 'el socio está inactivo en la cooperativa']
                 .findAll { String filtro, String texto -> !deOferta[filtro] }.values().toList()
         if (fallas) {
             throw ErrorNegocio.conflicto("Con la información actual el socio no supera los filtros de crédito: ${fallas.join(', ')}.".toString())
@@ -663,6 +664,11 @@ class EvaluacionServicio {
         if (respuestaMl && entorno.produccion && respuestaMl.aptoProduccion != true) {
             modeloIgnorado = respuestaMl.modelo ?: 'sin versión'
             log.warn('El modelo {} no está aprobado para producción: la PD interna sale del GLM v15', respuestaMl.modelo)
+            respuestaMl = null
+        }
+        if (respuestaMl && !MotorScoring.pdValida(respuestaMl.pd)) {
+            modeloIgnorado = respuestaMl.modelo ?: 'sin versión'
+            log.warn('El modelo {} no devolvió una PD entre 0 y 1: la PD interna sale del GLM v15', respuestaMl.modelo)
             respuestaMl = null
         }
         Map ev = motor.evaluar(e, respuestaMl)

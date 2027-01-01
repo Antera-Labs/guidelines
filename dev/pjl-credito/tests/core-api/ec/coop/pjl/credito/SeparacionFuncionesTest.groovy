@@ -48,6 +48,7 @@ class SeparacionFuncionesTest {
             if (sql.contains("a.accion = 'DESEMBOLSO'")) return desembolso
             if (sql.contains('AS cedula_propia')) return [[cedulaPropia: cedulaPropia]]
             if (sql.contains('AS cedula_socio')) return [[cedulaSocio: SOCIO, cedulaConyuge: CONYUGE, detalleGarantia: "Garante: Ana Vega, C.I. ${GARANTE}."]]
+            if (sql.contains('tb_consentimiento_lopdp')) return [[idConsentimiento: 3L]]
             if (sql.contains('FROM tb_documento')) return [[tipo: 'CONTRATO', estado: 'RECIBIDO'], [tipo: 'PAGARE', estado: 'RECIBIDO']]
             if (sql =~ /FROM (tb_solicitud_credito|v_bandeja_solicitudes|v_expediente_solicitud)/) {
                 return [[idSolicitud: ID, idSocio: 7L, agencia: 'Loja Centro', estado: estado, idSubetapa: '4.2', dictamen: 'APROBADO', montoSolicitado: 1000.0G, plazoMeses: 12]]
@@ -73,6 +74,7 @@ class SeparacionFuncionesTest {
 
     final BdActores bd = new BdActores()
     final List<Long> desembolsados = []
+    int aprobacionesValidadas = 0
     SolicitudServicio servicio
 
     @BeforeEach
@@ -80,6 +82,9 @@ class SeparacionFuncionesTest {
         def evaluaciones = new EvaluacionServicio(null, null, null, null, null, null, null, null, null, null, null) {
             @Override
             boolean consultasVencidas(Long id) { false }
+
+            @Override
+            void validarAprobacion(Long id, Map s, BigDecimal monto, int plazo) { aprobacionesValidadas++ }
         }
         servicio = new SolicitudServicio(bd, new SolicitudRepositorio(bd), new SocioRepositorio(bd), null, evaluaciones, null, null, null, null, null, null)
         servicio.desembolsos = new DesembolsoServicio(bd, null, null, null, null, null) {
@@ -102,7 +107,7 @@ class SeparacionFuncionesTest {
         [e.estado.value(), e.codigo]
     }
 
-    private void fallar() { servicio.resolverComite(ID, [dictamen: 'RECHAZADO', motivo: 'Capacidad de pago insuficiente', acta: 'AC-1']) }
+    private void fallar() { servicio.resolverComite(ID, [dictamen: 'RECHAZADO', motivo: 'Capacidad de pago insuficiente', acta: 'AC-1', votosFavor: 0, votosContra: 3]) }
 
     @Test
     void quienCreoLaSolicitudNoLaFalla() {
@@ -111,6 +116,35 @@ class SeparacionFuncionesTest {
         assertEquals([], bd.escrituras)
         entrar('COMITE', 12L)
         fallar()
+        assertTrue(bd.escrituras.contains('tb_decision'))
+    }
+
+    private void fallarCon(String dictamen, Object favor, Object contra) {
+        servicio.resolverComite(ID, [dictamen: dictamen, motivo: 'Resolución motivada del comité', acta: 'AC-1', votosFavor: favor, votosContra: contra])
+    }
+
+    @Test
+    void elFalloDelComiteExigeLaMayoriaQueDiceElDictamen() {
+        entrar('COMITE', 12L)
+        [['APROBADO', 0, 3], ['APROBADO', 1, 2], ['APROBADO', 2, 2], ['RECHAZADO', 3, 0], ['RECHAZADO', 2, 2],
+         ['APROBADO', null, null], ['APROBADO', 3, null], ['RECHAZADO', null, 3],             // sin todos los votos
+         ['APROBADO', 1, 0], ['RECHAZADO', 0, 2]].each { String dictamen, Object favor, Object contra ->     // menos de tres
+            assertEquals(422, rechazo { fallarCon(dictamen, favor, contra) }[0], "${dictamen} ${favor}-${contra}")
+        }
+        assertEquals([[], 0], [bd.escrituras, aprobacionesValidadas])
+        [['APROBADO', 2, 1], ['APROBADO', 3, 0], ['RECHAZADO', 1, 2]].each { String dictamen, int favor, int contra ->
+            bd.escrituras.clear()
+            fallarCon(dictamen, favor, contra)
+            assertTrue(bd.escrituras.contains('tb_decision'), "${dictamen} ${favor}-${contra}")
+        }
+    }
+
+    @Test
+    void elMinimoDeVotosDelComiteSeConfigura() {
+        entrar('COMITE', 12L)
+        servicio.votosMinimosComite = 5
+        assertEquals(422, rechazo { fallarCon('APROBADO', 4, 0) }[0])
+        fallarCon('APROBADO', 3, 2)
         assertTrue(bd.escrituras.contains('tb_decision'))
     }
 

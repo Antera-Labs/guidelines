@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpServer
 import ec.coop.pjl.credito.comun.Entorno
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.control.AvisoServicio
 import ec.coop.pjl.credito.control.DesembolsoServicio
 import ec.coop.pjl.credito.control.EvaluacionServicio
 import ec.coop.pjl.credito.control.OperacionCoreServicio
@@ -56,6 +57,9 @@ class DesembolsoUnicoTest {
         List<String> auditoria = []
         BigDecimal neto = 2000.00G
         BigDecimal tasa = 0.005G
+        List<List> avisos = []
+        boolean avisoCaido = false
+        boolean fallarAlConfirmarRegistro = false
 
         BdFalsa() { super(null) }
 
@@ -70,6 +74,11 @@ class DesembolsoUnicoTest {
         @Override
         int ejecutar(String sql, Map p = [:]) {
             if (OperacionesCoreFalsas.es(sql)) return operaciones.ejecutar(sql, p)
+            if (sql.contains('INTO int_aviso')) {
+                assertTrue(tm.abierta(), 'el aviso se guarda con el resultado, en la misma transacción')
+                if (avisoCaido) throw new IllegalStateException('No se pudo guardar el aviso')
+                if (!avisos.any { it[0] == p.r && it[1] == p.f }) avisos = avisos + [[p.r, p.f, p.m]]
+            }
             if (sql.contains("SET estado = 'ACREDITANDO'")) estado = 'ACREDITANDO'
             if (sql.contains("SET estado = 'APROBADA'") && estado == 'ACREDITANDO') estado = 'APROBADA'
             1
@@ -91,14 +100,15 @@ class DesembolsoUnicoTest {
             }
             creditos << [id: creditos.size() + 1L, monto: neto, cuenta: entrada.p_cuenta]
             estado = 'DESEMBOLSADA'
+            if (fallarAlConfirmarRegistro) { fallarAlConfirmarRegistro = false; tm.fallaAlConfirmar = true }
             [(0): creditos.size() as Long]
         }
     }
 
     final BdFalsa bd = new BdFalsa()
     final OperacionesCoreFalsas.Transacciones tm = new OperacionesCoreFalsas.Transacciones(
-            { [bd.estado, bd.creditos.collect(), bd.auditoria.collect(), bd.operaciones.filas] },
-            { List f -> bd.estado = f[0]; bd.creditos = f[1]; bd.auditoria = f[2]; bd.operaciones.filas = f[3] })
+            { [bd.estado, bd.creditos.collect(), bd.auditoria.collect(), bd.operaciones.filas, bd.avisos] },
+            { List f -> bd.estado = f[0]; bd.creditos = f[1]; bd.auditoria = f[2]; bd.operaciones.filas = f[3]; bd.avisos = f[4] })
 
     // -------------------------------------------------------------- core
     final ExecutorService hilos = Executors.newCachedThreadPool()
@@ -147,6 +157,7 @@ class DesembolsoUnicoTest {
             Map porId(Long id) { [cedula: '1104680132'] }
         }
         servicio = new DesembolsoServicio(bd, new SolicitudRepositorio(bd), socios, evaluaciones, core, operaciones)
+        servicio.avisos = new AvisoServicio(bd)
     }
 
     @AfterEach
@@ -338,11 +349,43 @@ class DesembolsoUnicoTest {
     }
 
     @Test
+    void elAvisoDelDesembolsoSeGuardaConElCreditoOSeDeshaceConEl() {
+        bd.avisoCaido = true
+        def e = assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) }
+        assertEquals('PENDIENTE_REGISTRO', e.codigo)
+        assertEquals([[], [], 'ACREDITANDO'], [bd.creditos, bd.avisos, bd.estado], 'sin aviso no queda el crédito a medias')
+        bd.avisoCaido = false
+        servicio.desembolsar(ID, comprobar)
+        assertEquals([[['REALIZADO', 'SOL-191', 2000.00G]], 1, 1], [bd.avisos, bd.creditos.size(), claves.size()])
+    }
+
+    @Test
+    void siElRegistroSeRevierteNoQuedaAviso() {
+        conEsperaLarga()
+        retener = new CountDownLatch(1)
+        def primero = hilos.submit({ servicio.desembolsar(ID, comprobar) } as Callable)
+        assertTrue(llego.await(5, TimeUnit.SECONDS))
+        bd.fallarAlConfirmarRegistro = true
+        retener.countDown()
+        def e = assertThrows(ExecutionException) { primero.get(5, TimeUnit.SECONDS) }.cause as ErrorNegocio
+        assertEquals('PENDIENTE_REGISTRO', e.codigo)
+        assertEquals([[], []], [bd.creditos, bd.avisos])
+    }
+
+    @Test
+    void elRechazoDelCoreAvisaUnaVezPorIntento() {
+        modo = 'RECHAZO'
+        2.times { assertThrows(ErrorNegocio) { servicio.desembolsar(ID, comprobar) } }
+        assertEquals([['RECHAZADO', 'SOL-191-1', 2000.00G], ['RECHAZADO', 'SOL-191-2', 2000.00G]], bd.avisos)
+    }
+
+    @Test
     void unNetoCeroNoLlamaAlCore() {
         bd.neto = 0.0G
         Map r = servicio.desembolsar(ID, comprobar)
         assertEquals([0.0G, null, 'DESEMBOLSADA'], [r.montoAcreditado, r.comprobante, bd.estado])
         assertEquals([[], []], [claves, bd.operaciones.filas])
+        assertEquals([['REALIZADO', 'SOL-191', null]], bd.avisos)
     }
 
     @Test

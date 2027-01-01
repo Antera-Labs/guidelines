@@ -162,8 +162,8 @@ e("post", "/mensajes-salida/{id}/reenvio", "Operación", "Devuelve a la cola un 
 # Parámetros institucionales versionados (10 §A): doble control, vigencia y auditoría
 e("get", "/parametros", "Parámetros institucionales", "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial", "RIESGO, ANALISTA, COMITE, OPERACIONES, ADMIN")
 e("post", "/parametros/{codigo}/versiones", "Parámetros institucionales", "Propone una versión (sin efecto hasta su aprobación)", "RIESGO, ADMIN", "ParametroVersion", "201")
-e("put", "/parametros/versiones/{id}/aprobacion", "Parámetros institucionales", "Aprueba o rechaza una versión; quien propone no aprueba (doble control)", "ADMIN", "ParametroDecision")
-e("put", "/parametros/versiones/{id}/retiro", "Parámetros institucionales", "Retira una versión vigente (queda en el historial)", "ADMIN", "Derivacion")
+e("put", "/parametros/versiones/{id}/aprobacion", "Parámetros institucionales", "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás", "ADMIN", "ParametroDecision")
+e("put", "/parametros/versiones/{id}/retiro", "Parámetros institucionales", "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro", "RIESGO, ADMIN", "Derivacion")
 # Canal móvil
 for m, r, s, c, cod in [
     ("get", "/movil/inicio", "Inicio del socio", None, "200"),
@@ -247,9 +247,10 @@ ESQUEMAS = {
         "motivo": {"type": "string", "minLength": 10, "maxLength": 1000}, "respaldo": {"type": "string", "minLength": 5, "maxLength": 120}}},
     "RespuestaPedido": {"type": "object", "required": ["resultado", "respuesta"], "properties": {
         "resultado": {"type": "string", "enum": ["ACEPTADO", "NEGADO"]}, "respuesta": {"type": "string", "minLength": 10, "maxLength": 1000}}},
-    "Fallo": {"type": "object", "required": ["dictamen", "motivo", "acta"], "properties": {
+    "Fallo": {"type": "object", "required": ["dictamen", "motivo", "acta", "votosFavor", "votosContra"], "properties": {
         "dictamen": {"type": "string", "enum": ["APROBADO", "RECHAZADO"]}, "motivo": {"type": "string", "minLength": 10},
-        "acta": {"type": "string", "maxLength": 120}, "votosFavor": {"type": "integer"}, "votosContra": {"type": "integer"},
+        "acta": {"type": "string", "maxLength": 120}, "votosFavor": {"type": "integer", "minimum": 0, "maximum": 99},
+        "votosContra": {"type": "integer", "minimum": 0, "maximum": 99, "description": "La mayoría de los votos debe corresponder al dictamen; un empate no decide"},
         "montoAprobado": {"type": "number"}, "plazo": {"type": "integer"}}},
     "Condiciones": {"type": "object", "properties": {
         "montoAprobado": {"type": "number"}, "plazoMeses": {"type": "integer"},

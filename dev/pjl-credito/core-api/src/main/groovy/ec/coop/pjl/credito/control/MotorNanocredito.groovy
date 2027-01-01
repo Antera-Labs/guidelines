@@ -51,6 +51,9 @@ class MotorNanocredito {
     static Map parametros(Map producto) {
         Map p = producto?.parametrosJson instanceof Map ? (Map) producto.parametrosJson : null
         if (!p?.niveles) throw new IllegalStateException('El Producto 25 no tiene sus parámetros en Oracle (tb_producto_credito.parametros_json).')
+        if (!((p.niveles as List<Map>)*.pd_nivel + [p.pd_sin_nivel]).every { MotorScoring.pdValida(it) }) {
+            throw new IllegalStateException('El Producto 25 tiene en Oracle una PD que no está entre 0 y 1 (tb_producto_credito.parametros_json).')
+        }
         p
     }
 
