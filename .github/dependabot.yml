@@ -126,6 +126,7 @@ updates:
       - /dev/pjl-credito/core-api
       - /dev/pjl-credito/scoring-ml
       - /dev/pjl-credito/database
+      - /dev/pjl-credito/iac/respaldo
       - /dev/pjl-credito/.devcontainer
     target-branch: staging
     schedule:
