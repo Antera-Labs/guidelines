@@ -49,6 +49,12 @@ class BiometriaWebAuthnServicio {
     /** Confirmación de una operación: solo la verifica SegundoFactorServicio, nunca los endpoints de verificación. */
     static final String TRANSACCION = 'TRANSACCION'
     static final Set<String> ALGORITMOS_VALIDOS = ['ES256', 'RS256'] as Set<String>
+    /** Lo que la app del socio declara (app-socio/src/biometria.ts). Se muestra después: solo se guardan estos textos. */
+    static final Set<String> METODOS = ['WEBAUTHN_PLATAFORMA'] as Set<String>
+    static final Set<String> DISPOSITIVOS = ['iOS (Face ID / Touch ID)', 'Huawei (HMS Biometría)', 'Xiaomi/Poco (HyperOS/MIUI)',
+                                             'Android (BiometricPrompt)', 'Navegador con sensor local'] as Set<String>
+    private static final Pattern ID_CREDENCIAL = ~/[A-Za-z0-9_-]{1,255}/
+    private static final int LARGO_CLAVE_PUBLICA = 2000
     static final String FALLO_GENERICO = 'No se pudo verificar tu biometría. Intenta nuevamente o usa tu clave.'
     private static final SecureRandom RNG = new SecureRandom()
 
@@ -62,6 +68,9 @@ class BiometriaWebAuthnServicio {
     final String rpNombre
     final Set<String> origenesPermitidos
     final byte[] rpIdHashEsperado
+    /** Duración máxima de la sesión, la misma que aplica SesionServicio. */
+    @Value('${pjl.jwt.maximo-horas:8}')
+    long maximoHoras = 8
 
     BiometriaWebAuthnServicio(
             Bd bd,
@@ -150,40 +159,14 @@ class BiometriaWebAuthnServicio {
      */
     @Transactional
     Map<String, Object> registrarCredencial(Long idSocio, Map datos) {
-        String ip = UsuarioActual.ip()
-        auditoriaSeguridad.exigirIp(ip)
-        String clave = (datos?.clave as String) ?: ''
-        Map<String, Object> u = bd.uno(
-                'SELECT id_usuario, usuario, rol, nombre_completo, correo, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
-                [s: idSocio])
-        if (!u) {
-            auditarFallo(null, idSocio, 'REGISTRO_USUARIO_INACTIVO')
-            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Debes confirmar tu clave actual para activar la biometría.')
-        }
-        Long idUsuario = (u.idUsuario as Number).longValue()
-        if (estaBloqueado(u.bloqueadoHasta)) {
-            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CUENTA_BLOQUEADA')
-            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
-        }
-        if (clave.empty || !passwordEncoder.matches(clave, u.claveHash as String)) {
-            // OWASP A07 / SEPS-CE Art. 8 num. 8: aplica el mismo tope de 3 fallos en transacción REQUIRES_NEW
-            boolean recienBloqueada = auditoriaSeguridad.registrarFalloClave(idUsuario)
-            auditoriaSeguridad.falloDesde(ip)
-            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CLAVE_INVALIDA')
-            if (recienBloqueada) auditoriaSeguridad.avisarBloqueo(u, socios.correoAvisos(idSocio), ip)
-            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Debes confirmar tu clave actual para activar la biometría.')
-        }
-        if (!auditoriaSeguridad.aceptarClave(idUsuario)) {
-            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_CUENTA_BLOQUEADA')
-            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
-        }
+        Map<String, Object> u = exigirClave(idSocio, datos?.clave as String, 'REGISTRO', 'Debes confirmar tu clave actual para activar la biometría.')
 
         String credentialId = (datos?.credentialId as String)?.trim()
         String clavePublica = (datos?.clavePublica as String)?.trim()
         String algoritmo = ((datos?.algoritmo as String)?.trim()?.toUpperCase(Locale.ROOT)) ?: 'ES256'
         String clientDataB64 = (datos?.clientDataJSON as String)?.trim()
-        String metodo = ((datos?.metodoBiometrico as String)?.trim()?.take(40)) ?: 'WEBAUTHN_PLATAFORMA'
-        String dispositivo = (datos?.dispositivo as String)?.trim()?.take(120)
+        String metodo = (datos?.metodoBiometrico as String)?.trim() ?: 'WEBAUTHN_PLATAFORMA'
+        String dispositivo = (datos?.dispositivo as String)?.trim() ?: null
 
         if (!credentialId || !clavePublica || !clientDataB64) {
             auditarFallo(u.usuario as String, idSocio, 'REGISTRO_DATOS_INCOMPLETOS')
@@ -192,6 +175,11 @@ class BiometriaWebAuthnServicio {
         if (!(algoritmo in ALGORITMOS_VALIDOS)) {
             auditarFallo(u.usuario as String, idSocio, 'REGISTRO_ALGORITMO_NO_SOPORTADO')
             throw ErrorNegocio.regla('Algoritmo WebAuthn no soportado (use ES256 o RS256).')
+        }
+        if (!(metodo in METODOS) || (dispositivo && !(dispositivo in DISPOSITIVOS)) || !ID_CREDENCIAL.matcher(credentialId).matches() ||
+                clavePublica.length() > LARGO_CLAVE_PUBLICA) {
+            auditarFallo(u.usuario as String, idSocio, 'REGISTRO_DATOS_NO_VALIDOS')
+            throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'DATO_NO_VALIDO', 'Los datos del dispositivo no son válidos.')
         }
 
         Map clientData = decodificarClientData(clientDataB64, u.usuario as String, idSocio)
@@ -214,8 +202,8 @@ class BiometriaWebAuthnServicio {
 
         Long idCred = bd.insertar('tb_credencial_webauthn', [
             id_socio          : idSocio,
-            credential_id     : credentialId.take(255),
-            clave_publica_cose: clavePublica.take(2000),
+            credential_id     : credentialId,
+            clave_publica_cose: clavePublica,
             algoritmo         : algoritmo,
             sign_count        : 0L,
             metodo_biometrico : metodo,
@@ -227,9 +215,45 @@ class BiometriaWebAuthnServicio {
         [idCredencial: idCred, credentialId: credentialId, metodoBiometrico: metodo, dispositivo: dispositivo]
     }
 
-    /** Da de baja una credencial biométrica propia del socio autenticado (OWASP A01: filtrado por id_socio). */
+    /** La cuenta del socio, si confirma su clave actual. Los fallos cuentan para el mismo bloqueo que el ingreso. */
+    private Map<String, Object> exigirClave(Long idSocio, String claveDada, String accion, String rechazo) {
+        String ip = UsuarioActual.ip()
+        auditoriaSeguridad.exigirIp(ip)
+        String clave = claveDada ?: ''
+        Map<String, Object> u = bd.uno(
+                'SELECT id_usuario, usuario, rol, nombre_completo, correo, clave_hash, bloqueado_hasta FROM tb_usuario WHERE id_socio = :s AND rol = \'SOCIO\' AND activo = \'S\'',
+                [s: idSocio])
+        if (!u) {
+            auditarFallo(null, idSocio, "${accion}_USUARIO_INACTIVO".toString())
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', rechazo)
+        }
+        Long idUsuario = (u.idUsuario as Number).longValue()
+        if (estaBloqueado(u.bloqueadoHasta)) {
+            auditarFallo(u.usuario as String, idSocio, "${accion}_CUENTA_BLOQUEADA".toString())
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
+        }
+        if (clave.empty || !passwordEncoder.matches(clave, u.claveHash as String)) {
+            // OWASP A07 / SEPS-CE Art. 8 num. 8: aplica el mismo tope de 3 fallos en transacción REQUIRES_NEW
+            boolean recienBloqueada = auditoriaSeguridad.registrarFalloClave(idUsuario)
+            auditoriaSeguridad.falloDesde(ip)
+            auditarFallo(u.usuario as String, idSocio, "${accion}_CLAVE_INVALIDA".toString())
+            if (recienBloqueada) auditoriaSeguridad.avisarBloqueo(u, socios.correoAvisos(idSocio), ip)
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', rechazo)
+        }
+        if (!auditoriaSeguridad.aceptarClave(idUsuario)) {
+            auditarFallo(u.usuario as String, idSocio, "${accion}_CUENTA_BLOQUEADA".toString())
+            throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', 'Tu cuenta está temporalmente bloqueada.')
+        }
+        u
+    }
+
+    /**
+     * Da de baja una credencial biométrica propia del socio autenticado (OWASP A01: filtrado por id_socio). Pide la clave actual:
+     * sin credencial, quien tenga la sesión abierta podría evitar el segundo factor.
+     */
     @Transactional
-    void revocarCredencial(Long idSocio, Long idCredencial) {
+    void revocarCredencial(Long idSocio, Long idCredencial, String clave) {
+        exigirClave(idSocio, clave, 'BAJA', 'Debes confirmar tu clave actual para dar de baja el dispositivo.')
         int n = bd.ejecutar('''UPDATE tb_credencial_webauthn SET activa = 'N'
                                 WHERE id_credencial = :id AND id_socio = :s AND activa = 'S' ''',
                 [id: idCredencial, s: idSocio])
@@ -260,12 +284,11 @@ class BiometriaWebAuthnServicio {
         }
 
         auditoriaSeguridad.exigirIp(UsuarioActual.ip())
-        // LOGIN público: respuesta idéntica exista o no la cédula / tenga o no biometría activa
-        Map u = usuario?.trim() ? socios.paraIngreso(usuario.trim()) : null
-        Long idSocio = u?.idSocio as Long
-        if (idSocio && !estaBloqueado(u?.bloqueadoHasta) && !listarCredenciales(idSocio).empty) {
-            guardarReto(challenge, idSocio, prop)
-        }
+        // LOGIN público: respuesta idéntica, y con las mismas sentencias, exista o no la cédula / tenga o no biometría activa
+        Map u = SesionServicio.cuentaDeIngreso(bd, socios, usuario?.trim() ?: '-', true)
+        Long idSocio = (u?.idSocio as Long) ?: BloqueoAcceso.NADIE
+        boolean activa = !listarCredenciales(idSocio).empty && !estaBloqueado(u?.bloqueadoHasta)
+        guardarReto(challenge, activa ? idSocio : BloqueoAcceso.NADIE, prop)
         opcionesPara(challenge, prop, [])
     }
 
@@ -325,10 +348,11 @@ class BiometriaWebAuthnServicio {
         if (prop == 'CONSENTIMIENTO_LOPDP') {
             Long idC = Montos.identificador(datos.idConsentimiento, 'autorización')
             if (idC) {
-                bd.ejecutar('''UPDATE tb_consentimiento_lopdp
+                int confirmadas = bd.ejecutar('''UPDATE tb_consentimiento_lopdp
                                   SET verificado_biometria = 'S', metodo_verificacion = :m
                                 WHERE id_consentimiento = :c AND id_socio = :s AND revocado = 'N' AND reemplazado = 'N' ''',
                         [m: cred.metodoBiometrico, c: idC, s: idSocio])
+                if (confirmadas != 1) throw ErrorNegocio.noEncontrado('Una autorización vigente con ese número')
             }
             bd.auditar(u.usuario as String, 'BIOMETRIA_LOPDP', 'SOCIO', idSocio,
                     "Consentimiento ${idC ?: 'pendiente'} (${cred.metodoBiometrico})", UsuarioActual.ip())
@@ -342,7 +366,7 @@ class BiometriaWebAuthnServicio {
         [
             token   : token,
             expiraEn: minutosJwt * 60,
-            ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
+            ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso, maximoHoras),
             usuario : [
                 usuario: Cedula.enmascarar(u.usuario as String),
                 nombre : u.nombreCompleto,
@@ -460,14 +484,15 @@ class BiometriaWebAuthnServicio {
 
     private void guardarReto(String challenge, Long idSocio, String proposito, String operacion = null) {
         bd.ejecutar('DELETE FROM int_reto_webauthn WHERE expira < LOCALTIMESTAMP OR usado IS NOT NULL', [:])
+        // El vencimiento sale del reloj de Oracle, el mismo que lo comprueba. Sin un socio (NADIE) no inserta nada
         bd.ejecutar('''INSERT INTO int_reto_webauthn (challenge, id_socio, proposito, operacion, expira)
-                       VALUES (:ch, :s, :p, :o, :exp)''', [
+                       SELECT :ch, id_socio, :p, :o, LOCALTIMESTAMP + NUMTODSINTERVAL(:seg, 'SECOND') FROM tb_socio WHERE id_socio = :s''', [
             ch : challenge,
             s  : idSocio,
             p  : proposito,
             o  : operacion,
-            exp: LocalDateTime.now().plusSeconds(TTL_CHALLENGE_SEG),
-        ])
+            seg: TTL_CHALLENGE_SEG,
+        ] as Map<String, Object>)
     }
 
     private void consumirReto(String challenge, Long idSocio, String proposito, String usuario, String operacion = null) {
@@ -484,7 +509,7 @@ class BiometriaWebAuthnServicio {
 
     private void validarOrigen(String origin, String usuario, Long idSocio) {
         if (!origin || !(origin in origenesPermitidos)) {
-            auditarFallo(usuario, idSocio, "ORIGEN_NO_PERMITIDO(${origin?.take(60)})")
+            auditarFallo(usuario, idSocio, "ORIGEN_NO_PERMITIDO(${origin?.take(60)?.replaceAll('[^A-Za-z0-9:/._-]', '?')})")
             throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'NO_AUTORIZADO', FALLO_GENERICO)
         }
     }

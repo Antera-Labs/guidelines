@@ -68,6 +68,16 @@ class TransporteSeguroTest {
         assertNotNull(guardia('produccion', ['pjl.integraciones.scoring-ml-url': '', 'pjl.integraciones.scoring-ml-secreto': '']))
     }
 
+    @Test
+    void lasTrazasActivasTampocoSalenEnClaro() {
+        String activas = 'management.tracing.export.enabled', destino = 'management.opentelemetry.tracing.export.otlp.endpoint'
+        def e = assertThrows(IllegalStateException) { guardia('produccion', [(activas): 'true', (destino): 'http://otel.interno:4318/v1/traces']) }
+        assertTrue(e.message.contains('PJL_OTLP_ENDPOINT') && !e.message.contains('interno'), e.message)
+        assertNotNull(guardia('produccion', [(activas): 'true', (destino): 'https://otel.test/v1/traces']))
+        assertNotNull(guardia('produccion', [(activas): 'false', (destino): 'http://otel.interno:4318/v1/traces']))
+        assertNotNull(guardia('uat', [(activas): 'true', (destino): 'http://otel.interno:4318/v1/traces']))
+    }
+
     /** Contra un SMTP sin TLS, el envío de producción falla y queda registrado. */
     @Test
     void enProduccionElCorreoNoSaleSinTls() {

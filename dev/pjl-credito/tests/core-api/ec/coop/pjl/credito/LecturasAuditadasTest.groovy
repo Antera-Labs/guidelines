@@ -157,7 +157,7 @@ class LecturasAuditadasTest {
 
     @Test
     void losAccesosDenegadosSeAnotanConTopePorUsuarioEIp() {
-        def accesos = new AccesosDenegados(new AuditoriaSeguridad(bd, null), new BloqueoAcceso(bd, 15, 30))
+        def accesos = new AccesosDenegados(new AuditoriaSeguridad(bd, null))
         accesos.metricas = metricas
         30.times { accesos.registrar('cobranza.uno', 'GET', "/api/v1/core/socios/${AlcancePersonalTest.CEDULA}", '10.0.0.1') }
         assertEquals(AccesosDenegados.MAX_FILAS, bd.filas.size())

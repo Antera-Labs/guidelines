@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import org.junit.jupiter.api.AfterEach
@@ -36,12 +37,14 @@ class RecuperacionClaveTest {
         final List<Map> enlaces = []
         final List<Map> bitacora = []
         final List<String> orden = []
+        final List<String> sentencias = []
         boolean activa = true   // Filas convierte CHAR(1) 'S'/'N' en booleano
 
         BdFalsa() { super(null) }
 
         @Override
         Object valor(String sql, Map p = [:]) {
+            sentencias << sql
             if (sql.contains('FROM tb_recuperacion_clave')) { orden << 'contar'; return enlaces.count { it.idUsuario == p.id } }
             if (sql.contains('FROM tb_auditoria')) {
                 return bitacora.count { it.ip == p.ip && it.accion != 'RECUPERAR_CLAVE_LIMITE_IP' && sql.contains("'${it.accion}'") }
@@ -51,6 +54,7 @@ class RecuperacionClaveTest {
 
         @Override
         Map uno(String sql, Map p = [:]) {
+            sentencias << sql
             if (sql.contains('FOR UPDATE')) { orden << 'bloquear'; return [idUsuario: p.id] }
             if (sql.contains('LOWER(usuario)')) return usuarios.find { it.usuario == p.u }
             def e = enlaces.find { it.h == p.h }
@@ -60,6 +64,8 @@ class RecuperacionClaveTest {
 
         @Override
         int ejecutar(String sql, Map p = [:]) {
+            sentencias << sql
+            if (p.id == BloqueoAcceso.NADIE) return 0
             if (sql.contains('INSERT INTO tb_recuperacion_clave')) {
                 enlaces << [h: p.h, idUsuario: p.id, expira: LocalDateTime.now().plusMinutes(p.m as int), usado: null]
                 return 1
@@ -188,6 +194,17 @@ class RecuperacionClaveTest {
         assertEquals([], bd.enlaces)
         assertEquals([], smtp.textos)
         assertEquals(['RECUPERAR_CLAVE_SIN_CUENTA'] * 3, bd.acciones())
+        assertEquals(['luis', '1100000001'], bd.bitacora.drop(1)*.usuario)
+        assertTrue(bd.bitacora[0].usuario ==~ /desconocido:[0-9a-f]{8}/, 'lo escrito no se guarda si no es una cuenta')
+    }
+
+    @Test
+    void pedirElEnlaceCuestaLoMismoExistaONoLaCuenta() {
+        def trabajo = { String usuario -> bd.sentencias.clear(); servicio.solicitar(usuario); bd.sentencias.collect { it } }
+        def conCuenta = trabajo('ana')
+        ['nadie', 'luis', '1100000001', 'ana', 'ana', 'ana'].each { assertEquals(conCuenta, trabajo(it), it) }
+        assertEquals('RECUPERAR_CLAVE_LIMITE', bd.bitacora.last().accion)
+        assertEquals(3, bd.enlaces.size())
     }
 
     @Test

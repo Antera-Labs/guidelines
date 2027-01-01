@@ -49,8 +49,8 @@ class BiometriaController {
     @DeleteMapping('/credenciales/{id}')
     @PreAuthorize("hasRole('SOCIO')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void revocar(@PathVariable Long id) {
-        biometria.revocarCredencial(socio(), id)
+    void revocar(@PathVariable Long id, @RequestBody Map datos) {
+        biometria.revocarCredencial(socio(), id, datos.clave as String)
     }
 
     @PostMapping('/registro/opciones')

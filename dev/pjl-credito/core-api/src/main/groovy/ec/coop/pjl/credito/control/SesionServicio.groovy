@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.control
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
+import ec.coop.pjl.credito.entidad.SocioRepositorio
 import groovy.transform.CompileStatic
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
@@ -34,7 +35,7 @@ class SesionServicio {
 
     static final String VERSION = 'ver'
     static final String INGRESO = 'ingreso'
-    private static final String EMISOR = 'pjl-core-api'
+    static final String EMISOR = 'pjl-core-api'
 
     private final JwtEncoder jwt
     private final Bd bd
@@ -45,6 +46,9 @@ class SesionServicio {
         this.jwt = jwt; this.bd = bd; this.minutos = minutos; this.maximoHoras = maximoHoras
     }
 
+    /** Destinatario del token: la app del socio o la Web Trx, según el rol de la cuenta. */
+    static String destinatario(Object rol) { rol == 'SOCIO' ? 'pjl-credito-movil' : 'pjl-credito-web' }
+
     /** Token de un ingreso nuevo. `u` es la fila de TB_USUARIO leída al comprobar la credencial. */
     static String emitir(JwtEncoder jwt, Map u, long minutos, Map<String, Object> extra = [:]) {
         Instant ahora = Instant.now()
@@ -52,6 +56,18 @@ class SesionServicio {
                                       (VERSION): u.versionSesion ?: 0L, (INGRESO): ahora.epochSecond] as Map<String, Object>
         if (u.idSocio) claims.idSocio = u.idSocio
         firmar(jwt, u.usuario as String, ahora, ahora.plus(Duration.ofMinutes(minutos)), claims + extra)
+    }
+
+    /**
+     * La cuenta con la que se ingresa: por su alias o, si no tiene uno, por su usuario. Con alias, el usuario ya no sirve. Hace
+     * siempre las dos consultas, para que el tiempo no diga cuál acertó. Si el usuario de alguien del personal coincide con el
+     * alias de un socio, vale la del canal por el que se entra.
+     */
+    static Map cuentaDeIngreso(Bd bd, SocioRepositorio socios, String nombre, boolean socio) {
+        Map porUsuario = socios.usuario(nombre)
+        Map porAlias = bd.uno('SELECT * FROM tb_usuario WHERE LOWER(alias) = LOWER(:u) AND activo = \'S\'', [u: nombre])
+        List<Map> posibles = [porUsuario?.alias ? null : porUsuario, porAlias].findAll { Map u -> u != null }
+        posibles.find { Map u -> (u.rol == 'SOCIO') == socio } ?: (posibles ? posibles[0] : null)
     }
 
     /**
@@ -75,7 +91,7 @@ class SesionServicio {
      * El ingreso anterior de la cuenta, si su sesión aún podría seguir abierta (dentro de la duración máxima): la app lo
      * muestra para que el titular reconozca un ingreso que no es suyo.
      */
-    static LocalDateTime ingresoAnterior(Object ultimoAcceso, long maximoHoras = 8) {
+    static LocalDateTime ingresoAnterior(Object ultimoAcceso, long maximoHoras) {
         LocalDateTime anterior = ultimoAcceso instanceof LocalDateTime ? (LocalDateTime) ultimoAcceso : null
         anterior != null && anterior.isAfter(LocalDateTime.now().minusHours(maximoHoras)) ? anterior : null
     }
@@ -97,7 +113,7 @@ class SesionServicio {
         }
         Instant vence = ahora.plus(Duration.ofMinutes(minutos))
         if (vence.isAfter(limite)) vence = limite
-        Map<String, Object> claims = actual.claims.findAll { String k, Object v -> !(k in ['iss', 'sub', 'iat', 'exp']) }
+        Map<String, Object> claims = actual.claims.findAll { String k, Object v -> !(k in ['iss', 'sub', 'aud', 'iat', 'exp']) }
         [token: firmar(jwt, actual.subject, ahora, vence, claims), expiraEn: Duration.between(ahora, vence).seconds]
     }
 
@@ -110,9 +126,25 @@ class SesionServicio {
     }
 
     private static String firmar(JwtEncoder jwt, String sujeto, Instant emitido, Instant vence, Map<String, Object> claims) {
-        JwtClaimsSet.Builder b = JwtClaimsSet.builder().issuer(EMISOR).subject(sujeto).issuedAt(emitido).expiresAt(vence)
+        JwtClaimsSet.Builder b = JwtClaimsSet.builder().issuer(EMISOR).subject(sujeto)
+                .audience([destinatario(claims.rol)]).issuedAt(emitido).expiresAt(vence)
         claims.each { String k, Object v -> b.claim(k, v) }
         jwt.encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.RS256).build(), b.build())).tokenValue
+    }
+}
+
+/** Un token propio lleva su emisor, el destinatario de su rol y un vencimiento; si comparte la clave otro servicio, el suyo no vale aquí. */
+@CompileStatic
+class TokenPropio implements OAuth2TokenValidator<Jwt> {
+
+    private static final OAuth2TokenValidatorResult AJENO =
+            OAuth2TokenValidatorResult.failure(new OAuth2Error('invalid_token', 'El token no es de este sistema', null))
+
+    @Override
+    OAuth2TokenValidatorResult validate(Jwt jwt) {
+        boolean propio = jwt.getClaimAsString('iss') == SesionServicio.EMISOR && jwt.issuedAt != null && jwt.expiresAt != null &&
+                jwt.audience?.contains(SesionServicio.destinatario(jwt.getClaim('rol')))
+        propio ? OAuth2TokenValidatorResult.success() : AJENO
     }
 }
 

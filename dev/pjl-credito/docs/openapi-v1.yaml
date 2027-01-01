@@ -386,7 +386,7 @@ paths:
     delete:
       tags:
         - "Autenticación"
-      summary: "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)"
+      summary: "Da de baja una credencial WebAuthn/FIDO2 propia del socio, que confirma su clave actual"
       description: "Roles: SOCIO."
       parameters:
         - name: "id"
@@ -394,11 +394,17 @@ paths:
           required: true
           schema:
             type: "integer"
+      requestBody:
+        required: true
+        content:
+          "application/json":
+            schema:
+              "$ref": "#/components/schemas/ClaveActual"
       responses:
         "204":
           description: "Correcto"
         "401":
-          description: "Sin sesión"
+          description: "Sin sesión, o NO_AUTORIZADO: la clave actual no es correcta (cuenta para el bloqueo del ingreso)"
           content:
             "application/problem+json":
               schema:
@@ -417,6 +423,18 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "422":
           description: "Regla de negocio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "No es una credencial activa del socio"
+          content:
+            "application/problem+json":
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "429":
+          description: "Demasiados fallos desde la misma IP"
           content:
             "application/problem+json":
               schema:
@@ -4233,6 +4251,15 @@ components:
               type: "string"
             signature:
               type: "string"
+    ClaveActual:
+      type: "object"
+      required:
+        - "clave"
+      properties:
+        clave:
+          type: "string"
+          format: "password"
+          description: "Clave actual del socio"
     CambioClave:
       type: "object"
       required:

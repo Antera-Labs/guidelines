@@ -27,6 +27,9 @@ export interface SegundoFactor {
   idReto: string;
   asercion: Record<string, unknown>;
 }
+export interface ClaveActual {
+  clave: string;
+}
 export interface CambioClave {
   claveActual: string;
   claveNueva: string;
@@ -241,7 +244,7 @@ export const OPERACIONES = {
   "POST /auth/recuperar/restablecer": "Guarda la clave nueva",
   "POST /auth/recuperar/desbloquear": "Quita el bloqueo del ingreso con el enlace del aviso",
   "GET /auth/biometria/credenciales": "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)",
-  "DELETE /auth/biometria/credenciales/{id}": "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)",
+  "DELETE /auth/biometria/credenciales/{id}": "Da de baja una credencial WebAuthn/FIDO2 propia del socio, que confirma su clave actual",
   "POST /auth/biometria/registro/opciones": "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local",
   "POST /auth/biometria/registro/verificar": "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)",
   "POST /auth/biometria/verificar/opciones": "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP",

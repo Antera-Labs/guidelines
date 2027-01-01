@@ -8,7 +8,7 @@ import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.stereotype.Component
 
 /**
- * En producción nada sale en claro: core-api no arranca con un sistema externo por http ni con Oracle sin TCPS (salvo la propia
+ * En producción nada sale en claro: core-api no arranca con un sistema externo o el colector de trazas por http ni con Oracle sin TCPS (salvo la propia
  * máquina), y el correo exige STARTTLS y comprueba el nombre del servidor. scoring-ml es interno del clúster y admite http solo
  * con el secreto compartido.
  */
@@ -38,6 +38,9 @@ class GuardiaTransporte {
         if (env.getProperty('pjl.integraciones.scoring-ml-url') && !env.getProperty('pjl.integraciones.scoring-ml-secreto')?.trim()) {
             fallos << 'PJL_SCORING_ML_SECRETO es obligatorio con PJL_SCORING_ML_URL'
         }
+        // Las trazas llevan rutas y tiempos de cada operación
+        String trazas = env.getProperty('management.opentelemetry.tracing.export.otlp.endpoint')
+        if (env.getProperty('management.tracing.export.enabled', Boolean, false) && trazas && !cifrada(trazas)) fallos << 'PJL_OTLP_ENDPOINT debe usar https'
         // El mensaje nombra la variable y no su valor: una URL puede llevar credenciales
         if (fallos) throw new IllegalStateException("core-api no arranca en producción: ${fallos.join('; ')}.".toString())
         correos.findAll { it instanceof JavaMailSenderImpl }.each { JavaMailSender correo ->

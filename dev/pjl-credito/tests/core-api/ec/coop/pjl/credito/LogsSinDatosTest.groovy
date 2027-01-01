@@ -3,6 +3,7 @@ package ec.coop.pjl.credito
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertTrue
 
+import ch.qos.logback.classic.AsyncAppender
 import ch.qos.logback.classic.LoggerContext
 import ch.qos.logback.classic.encoder.PatternLayoutEncoder
 import ch.qos.logback.core.OutputStreamAppender
@@ -52,6 +53,27 @@ class LogsSinDatosTest {
         [CEDULA, 'MARIA', "D'ALVA", 'Jim'].each { assertTrue(!texto.contains(it), "${it}: ${texto}") }
         assertTrue(texto.contains('IDENTIFICACION:\'***\'') && texto.contains('11******52'))
         assertTrue(texto.contains('LogsSinDatosTest'), 'la pila se conserva')
+    }
+
+    @Test
+    void unAppenderDentroDeOtroTambienSeProtege() {
+        def contexto = (LoggerContext) LoggerFactory.ILoggerFactory
+        def codificador = new PatternLayoutEncoder(context: contexto, pattern: '%msg%n')
+        codificador.start()
+        def salida = new ByteArrayOutputStream()
+        def interno = new OutputStreamAppender(context: contexto, encoder: codificador, outputStream: salida)
+        interno.start()
+        def externo = new AsyncAppender(context: contexto)
+        externo.addAppender(interno)
+        externo.start()
+        EnmascaradorLogs.proteger(externo)
+        def log = contexto.getLogger('prueba.anidada')
+        log.additive = false
+        log.addAppender(externo)
+        log.info('socio {}', CEDULA)
+        externo.stop()   // vacía la cola
+        log.detachAppender(externo)
+        assertEquals('socio 11******52', salida.toString('UTF-8').trim())
     }
 
     @Test

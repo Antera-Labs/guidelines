@@ -136,7 +136,7 @@ class IdpFederadoTest {
     void laConfiguracionExigeHttpsYEmisor() {
         def cfg = new SeguridadConfig()
         def ex = assertThrows(IllegalStateException) {
-            cfg.jwtDecoder(CORE, "http://127.0.0.1:${servidor.address.port}/certs", EMISOR, 'pjl-credito', 'rol', true, '', null)
+            cfg.jwtDecoder(CORE, "http://127.0.0.1:${servidor.address.port}/certs", EMISOR, 'pjl-credito', 'rol', true, '', null, '')
         }
         assertTrue(ex.message.contains('HTTPS'), ex.message)
     }

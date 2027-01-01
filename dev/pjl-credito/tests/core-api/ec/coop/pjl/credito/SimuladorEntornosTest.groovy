@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.config.GuardiaEntorno
 import ec.coop.pjl.credito.control.BiometriaWebAuthnServicio
 import ec.coop.pjl.credito.control.SolicitudServicio
 import ec.coop.pjl.credito.entidad.Bd
@@ -20,6 +21,7 @@ import ec.coop.pjl.credito.simulador.SimuladorController
 import ec.coop.pjl.seguridad.CodigoError
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.springframework.boot.builder.SpringApplicationBuilder
 import org.springframework.context.annotation.Profile
 import org.springframework.mock.env.MockEnvironment
 
@@ -97,6 +99,34 @@ class SimuladorEntornosTest {
             env.setActiveProfiles('simulador', prod)
             assertThrows(IllegalStateException) { new GuardiaSimulador(env) }
         }
+    }
+
+    @Test
+    void sinPerfilOConUnEntornoDesconocidoNoArranca() {
+        def comprobar = { String entorno, String... perfiles ->
+            def env = new MockEnvironment()
+            if (entorno != null) env.setProperty('pjl.entorno', entorno)
+            env.setActiveProfiles(perfiles)
+            GuardiaEntorno.comprobar(env)
+        }
+        comprobar(null, 'simulador'); comprobar('uat-local', 'simulador'); comprobar('PRODUCCION', 'produccion'); comprobar('uat', 'uat')
+        assertTrue(assertThrows(IllegalStateException) { comprobar('desarrollo') }.message.contains('SPRING_PROFILES_ACTIVE'))
+        ['produccoin', 'qa', ' produccion'].each { String e ->
+            assertTrue(assertThrows(IllegalStateException) { comprobar(e, 'simulador') }.message.contains('PJL_ENTORNO'), e)
+            assertThrows(IllegalStateException) { new GuardiaSimulador(new MockEnvironment().withProperty('pjl.entorno', e)) }
+        }
+        assertThrows(IllegalStateException) { comprobar('uat', 'produccoin') }
+    }
+
+    /** La guardia se aplica al arrancar la aplicación, antes que cualquier otro componente. */
+    @Test
+    void laAplicacionSinPerfilSeDetieneConUnMensajeClaro() {
+        def e = assertThrows(Exception) {
+            new SpringApplicationBuilder(CoreApiApplication).logStartupInfo(false).run('--server.port=0', '--spring.main.banner-mode=off').close()
+        }
+        Throwable raiz = e
+        while (raiz.cause) raiz = raiz.cause
+        assertTrue(raiz.message.contains('SPRING_PROFILES_ACTIVE'), raiz.message)
     }
 
     @Test
