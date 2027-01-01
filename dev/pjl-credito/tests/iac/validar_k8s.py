@@ -139,12 +139,15 @@ def main() -> int:
             continue
         if a.salida:
             (a.salida / f"{nombre}.yaml").write_text(yaml, encoding="utf-8")
+        comprobar(f"{ruta}: core-api entra como PJL_APP y comparte el secreto con scoring-ml",
+                  valor(yaml, "PJL_DB_USER") == "PJL_APP" and yaml.count("key: PJL_SCORING_ML_SECRETO") == 2)
         entornos = {valor(yaml, "PJL_ENTORNO").lower(), valor(yaml, "SPRING_PROFILES_ACTIVE").lower()}
         if nombre in SIN_ORACLE:
             comprobar(f"{ruta}: entorno y perfil de producción", entornos == {"produccion"})
             comprobar(f"{ruta}: sin Oracle ni datos de prueba",
                       "pjl-credito-oracle" not in yaml and "PJL_DATOS_PRUEBA" not in yaml
                       and not objetos(yaml) & {"StatefulSet/oracle", "Service/oracle"})
+            comprobar(f"{ruta}: la clave del dueño del esquema no llega al clúster", "key: PJL_DB_PASSWORD" not in yaml)
             comprobar(f"{ruta}: la dirección de la base la pone quien despliega", ".invalid" in valor(yaml, "PJL_DB_URL"))
             if nombre != "base":
                 comprobar_red(ruta, yaml)

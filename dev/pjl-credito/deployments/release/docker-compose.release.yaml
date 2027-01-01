@@ -42,6 +42,10 @@ services:
       PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}
       # Motor ML Scoring & RAG (SAD §2). Si no responde en 3 s, el motor usa el GLM v15 institucional.
       PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8000}
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:?Falta PJL_SCORING_ML_SECRETO (openssl rand -hex 32)}
+      # Antivirus de los documentos: en producción core-api no arranca sin él, salvo renuncia explícita
+      PJL_ANTIVIRUS_HOST: ${PJL_ANTIVIRUS_HOST:-}
+      PJL_ANTIVIRUS_OPCIONAL: ${PJL_ANTIVIRUS_OPCIONAL:-false}
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:?Falta PJL_SMTP_HOST}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:?Falta PJL_SMTP_PORT}
       PJL_SMTP_USUARIO: ${PJL_SMTP_USUARIO:-}
@@ -77,6 +81,9 @@ services:
   scoring-ml:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-scoring-ml:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    environment:
+      PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:?Falta PJL_SCORING_ML_SECRETO}
     volumes:
       - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
     restart: unless-stopped

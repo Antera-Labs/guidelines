@@ -97,7 +97,7 @@ comprobar "metrics-server entrega métricas de CPU al HPA" "$(k get hpa core-api
   test -n "$(k get hpa core-api -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')"
 claves=$(k get secret pjl-credito-secretos -o jsonpath='{.data}' | python3 -c "import json,sys;print(' '.join(sorted(json.load(sys.stdin))))")
 comprobar "Secret pjl-credito-secretos con las claves esperadas (solo nombres)" "$claves" \
-  test "$claves" = "ORACLE_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA"
+  test "$claves" = "ORACLE_PASSWORD PJL_APP_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA PJL_SCORING_ML_SECRETO"
 comprobar "ConfigMap core-api-config: perfil simulador (UAT local), Redis deshabilitado" "" \
   test "$(k get cm core-api-config -o jsonpath='{.data.SPRING_PROFILES_ACTIVE}:{.data.PJL_CACHE_REDIS_HABILITADO}')" = simulador:false
 comprobar "Sin Redis en el clúster (ni pods ni servicios)" "" test -z "$(kubectl get pods,svc -A 2>/dev/null | grep -i redis)"

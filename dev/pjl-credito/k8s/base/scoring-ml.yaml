@@ -36,6 +36,12 @@ spec:
         - name: scoring-ml
           image: pjl-credito-scoring-ml
           ports: [{ name: http, containerPort: 8000 }]
+          env:
+            # En producción no arranca sin el secreto
+            - name: PJL_ENTORNO
+              valueFrom: { configMapKeyRef: { name: core-api-config, key: PJL_ENTORNO } }
+            - name: PJL_SCORING_ML_SECRETO
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_SCORING_ML_SECRETO } }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

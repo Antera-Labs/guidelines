@@ -78,6 +78,9 @@ spec:
               value: "si"
             - name: APP_USER_PASSWORD
               valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_DB_PASSWORD } }
+            # Usuario de core-api: se crea en el primer arranque
+            - name: PJL_APP_PASSWORD
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_APP_PASSWORD } }
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: { drop: [ALL] }
