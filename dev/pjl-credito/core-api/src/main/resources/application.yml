@@ -231,3 +231,5 @@ logging:
       max-history: 7
   level:
     ec.coop.pjl: INFO
+    # Su aviso repite el valor que no pudo convertir (puede ser un nombre)
+    org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver: ERROR

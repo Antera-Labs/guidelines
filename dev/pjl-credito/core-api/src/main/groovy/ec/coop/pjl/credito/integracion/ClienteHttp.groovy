@@ -323,14 +323,14 @@ abstract class ClienteHttp {
                 // 422 ilegible: lo respondió un intermediario, no el sistema
                 fallo(ruta, vars, 'HTTP 422 ilegible')
                 medir(inicio, 'respuesta_invalida')
-                throw new ErrorIntegracion(sistema, 'HTTP 422 ilegible', e)
+                throw new ErrorIntegracion(sistema, 'HTTP 422 ilegible', CausaExterna.de(e))
             }
             circuito.exito()                             // 4xx: el sistema está disponible
             medir(inicio, rechazo ? 'rechazo_negocio' : 'error_4xx')
             if (rechazo) {
                 throw new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'RECHAZO_' + sistema.toUpperCase().replace(' ', '_'), rechazo)
             }
-            throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", e)
+            throw new ErrorIntegracion(sistema, "HTTP ${e.statusCode.value()}", CausaExterna.de(e))
         } catch (Exception e) {
             // Sin respuesta, 5xx, HTML, cuerpo cortado o fuera de contrato: ninguna sirve y todas cuentan como falla
             anotada = true
@@ -342,8 +342,8 @@ abstract class ClienteHttp {
             medir(inicio, sinRespuesta ? 'sin_respuesta' : e instanceof HttpServerErrorException ? 'error_5xx' : 'respuesta_invalida')
             if (e instanceof ErrorIntegracion) throw e
             String detalle = e instanceof RestClientResponseException ? causa : "${causa}: ${AuditoriaIntegracion.enmascarar(e.message)}"
-            if (sinRespuesta && e.cause instanceof ConnectException) throw new ErrorNoEnviado(sistema, detalle, e)
-            throw new ErrorIntegracion(sistema, detalle, e)
+            if (sinRespuesta && e.cause instanceof ConnectException) throw new ErrorNoEnviado(sistema, detalle, CausaExterna.de(e))
+            throw new ErrorIntegracion(sistema, detalle, CausaExterna.de(e))
         } finally {
             if (!anotada) circuito.liberar()
         }
