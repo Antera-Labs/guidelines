@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +37,9 @@ class ModeloPD:
         self.booster = xgb.Booster()
         self.booster.load_model(str(self.directorio / ARCHIVO_MODELO))
         meta = self.directorio / ARCHIVO_METADATOS
-        self.metadatos = json.loads(meta.read_text(encoding="utf-8")) if meta.is_file() else {}
+        contenido = meta.read_bytes() if meta.is_file() else b"{}"
+        self.huella_metadatos = huella(contenido)
+        self.metadatos = json.loads(contenido)
         self.variables: list[str] = self.metadatos.get("variables", V.NOMBRES)  # un modelo puede usar una parte del vector
         if not set(self.variables) <= set(V.NOMBRES):
             raise ValueError("El modelo se entrenó con otro vector de variables; vuelve a entrenarlo.")
@@ -68,6 +71,10 @@ class ModeloPD:
             faltan.append("sin acta de aprobación")
         if m.get("sha256_modelo") != huella((self.directorio / ARCHIVO_MODELO).read_bytes()):
             faltan.append("el archivo no es el que se validó")
+        # Los metadatos llevan la huella del modelo; la de los metadatos la fija el despliegue. Quien cambie los archivos de la
+        # carpeta no puede, solo con eso, aprobar otro modelo.
+        if os.getenv("PJL_MODELO_HUELLA", "").strip().lower() != self.huella_metadatos:
+            faltan.append("sus metadatos no son los aprobados (PJL_MODELO_HUELLA)")
         return faltan
 
     def predecir(self, solicitud: dict) -> dict:

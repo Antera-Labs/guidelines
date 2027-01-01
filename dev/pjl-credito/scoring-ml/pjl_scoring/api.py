@@ -17,6 +17,7 @@ La inferencia se mide aparte del tiempo de red (campo inferenciaMs) para contras
 from __future__ import annotations
 
 import hmac
+import logging
 import os
 import time
 from pathlib import Path
@@ -26,6 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .modelo import ModeloPD
 from .rag import BaseConocimiento
+
+log = logging.getLogger("uvicorn.error")
 
 SECRETO = os.getenv("PJL_SCORING_ML_SECRETO", "").strip()
 PRODUCCION = os.getenv("PJL_ENTORNO", "").strip().lower() in ("produccion", "prod", "production")
@@ -108,7 +111,8 @@ def calcular_pd(s: SolicitudPD) -> dict:
         r["inferenciaMs"] = round((time.perf_counter() - inicio) * 1000, 3)
         return r
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e)) from e
+        log.warning("Solicitud de PD no válida: %s", e)
+        raise HTTPException(status_code=422, detail="Los datos de la solicitud no son válidos") from e
 
 
 @app.post("/v1/explicacion", dependencies=PROTEGIDA)

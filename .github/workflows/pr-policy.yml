@@ -37,13 +37,13 @@ jobs:
       issues: read # validar el issue de la rama (opcional)
       pull-requests: write # título, cuerpo y etiqueta del PR (no comentarios)
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: devops/scripts
           persist-credentials: false
 
       - name: Validar PR
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { validarPR } = require('./devops/scripts/pr-policy.js');
@@ -60,6 +60,6 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      - uses: actions/labeler@v7
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           sync-labels: true

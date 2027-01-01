@@ -1,6 +1,6 @@
 # Mantiene al día las GitHub Actions y las dependencias npm, Gradle, Python,
 # de imágenes (Dockerfile y Compose) y de Terraform.
-# Las Actions de terceros van fijadas por SHA en los workflows: Dependabot
+# Las Actions van fijadas por SHA en los workflows: Dependabot
 # actualiza el SHA y el comentario de versión.
 # GitHub lee este archivo solo de la rama por defecto (main): un cambio aquí
 # empieza a regir con la siguiente promoción.

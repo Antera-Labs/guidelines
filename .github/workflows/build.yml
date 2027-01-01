@@ -47,7 +47,7 @@ jobs:
       imagenes: ${{ steps.imagenes.outputs.lista }}
       sha: ${{ steps.imagenes.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -91,7 +91,7 @@ jobs:
       matrix:
         app: ${{ fromJSON(needs.detect.outputs.ui) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -101,7 +101,7 @@ jobs:
           working_directory: ${{ matrix.app.producto }}
           install_args: node
           cache: false
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !matrix.app.mise }}
         with:
           node-version: ${{ vars.NODE_VERSION || '22' }}
@@ -112,7 +112,7 @@ jobs:
         env:
           SALIDA: ${{ runner.temp }}/artefactos
         run: bash devops/scripts/empaquetar.sh ui "${{ matrix.app.dir }}" "${{ matrix.app.nombre }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artefacto-${{ matrix.app.nombre }}
           path: ${{ runner.temp }}/artefactos/
@@ -128,7 +128,7 @@ jobs:
       matrix:
         svc: ${{ fromJSON(needs.detect.outputs.servicios) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -138,7 +138,7 @@ jobs:
           working_directory: ${{ matrix.svc.producto }}
           install_args: java
           cache: false
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ !matrix.svc.mise }}
         with:
           distribution: temurin
@@ -150,7 +150,7 @@ jobs:
         env:
           SALIDA: ${{ runner.temp }}/artefactos
         run: bash devops/scripts/empaquetar.sh servicio "${{ matrix.svc.dir }}" "${{ matrix.svc.nombre }}"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artefacto-${{ matrix.svc.nombre }}
           path: ${{ runner.temp }}/artefactos/
@@ -166,7 +166,7 @@ jobs:
       matrix:
         prod: ${{ fromJSON(needs.detect.outputs.productos) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -184,7 +184,7 @@ jobs:
             bash devops/scripts/empaquetar.sh deployments "$DIR" "$NOMBRE"
           fi
           mkdir -p "$SALIDA"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: artefacto-${{ matrix.prod.nombre }}
           path: ${{ runner.temp }}/artefactos/
@@ -205,7 +205,7 @@ jobs:
       matrix:
         img: ${{ fromJSON(needs.detect.outputs.imagenes) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.tag }}
           persist-credentials: false
@@ -287,6 +287,19 @@ jobs:
           exit-code: "1"
           format: table
 
+      # Inventario de componentes de la imagen (CycloneDX): se adjunta al Release. También para una imagen reutilizada.
+      - name: Inventario de componentes (SBOM)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.nombre.outputs.imagen }}${{ steps.existe.outputs.existe == 'true' && format('@{0}', steps.existe.outputs.digest) || format(':{0}', inputs.tag) }}
+          format: cyclonedx
+          output: ${{ matrix.img.nombre }}.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artefacto-sbom-${{ matrix.img.nombre }}
+          path: ${{ matrix.img.nombre }}.cdx.json
+          if-no-files-found: error
+
       # La etiqueta de versión va al final, ya firmada: si la firma falla, el
       # reintento no la encuentra y vuelve a construir, escanear y firmar.
       - name: Subir la imagen a GHCR
@@ -300,7 +313,7 @@ jobs:
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGEN:$SHA")"
           echo "digest=${digest#*@}" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.existe.outputs.existe != 'true'
         with:
           subject-name: ${{ steps.nombre.outputs.imagen }}
@@ -322,7 +335,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/imagen"
           echo "$IMAGEN:$TAG@$DIGEST" > "$RUNNER_TEMP/imagen/${{ matrix.img.nombre }}.txt"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: imagen-${{ matrix.img.nombre }}
           path: ${{ runner.temp }}/imagen/
@@ -339,12 +352,12 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: artefacto-*
           path: release
           merge-multiple: true
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: imagen-*
           path: imagenes
@@ -366,7 +379,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/*
 

@@ -30,10 +30,10 @@ up-observabilidad: env ## [Objetivo] Todo más Prometheus (127.0.0.1:9090), Graf
 	PJL_TRAZAS_HABILITADAS=true PJL_LOG_ARCHIVO=/var/pjl/registros/core-api.json $(COMPOSE) --profile observabilidad up -d --build
 
 down: ## Detiene todo (conserva los datos)
-	$(COMPOSE) --profile observabilidad --profile tls down
+	$(COMPOSE) --profile '*' down
 
 reset: ## Vuelve a los datos iniciales (borra los volúmenes de Oracle y del expediente)
-	$(COMPOSE) down -v
+	$(COMPOSE) --profile '*' down -v
 	$(COMPOSE) up -d
 
 logs: ## Sigue los registros de todos los servicios

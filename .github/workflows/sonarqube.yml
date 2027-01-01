@@ -50,7 +50,8 @@ jobs:
       group: sonar-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Solo si existe: el secreto llega únicamente al paso que analiza, no a las pruebas ni a los instaladores.
+      CON_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
       # Sin espacios: el scanner separa los argumentos por espacio.
       SONAR_EXCLUSIONES: "**/node_modules/**,**/dist/**,**/coverage/**,**/build/**,**/.angular/**,docs/**,**/*.spec.ts,**/*.test.ts,**/*.test.js,**/tests/**,**/pruebas/**,**/database/05_datos_prueba.sql,**/simulador/**/*.json,**/*.png,**/*.jpg,**/*.jpeg,**/*.gif,**/*.webp,**/*.ico,**/*.jar,**/*.docx,**/*.xlsx,**/*.pptx,**/*.pdf,**/*.log,**/*.drawio,**/*.archimate"
       # generar_contratos.py escribe el mismo archivo en shared y en cada app: se
@@ -58,13 +59,13 @@ jobs:
       SONAR_SIN_DUPLICACION: "**/shared/contracts/src/index.ts,**/web-trx/src/app/nucleo/contratos.ts,**/app-socio/src/contratos.ts"
     steps:
       - name: Sin SONAR_TOKEN
-        if: env.SONAR_TOKEN == ''
+        if: env.CON_TOKEN != 'true'
         run: |
           echo "::notice::Falta el secreto SONAR_TOKEN (o es un PR desde un fork): no se analiza. Ver devops/README.md § SonarQube Cloud."
           echo "SonarQube Cloud omitido: falta el secreto \`SONAR_TOKEN\`." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/checkout@v7
-        if: env.SONAR_TOKEN != ''
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.CON_TOKEN == 'true'
         with:
           # Historia completa: Sonar la usa para el «código nuevo» y el blame.
           fetch-depth: 0
@@ -72,7 +73,7 @@ jobs:
 
       - name: Proyectos
         id: detect
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         env:
           TODOS: "true"
         run: bash devops/scripts/detect-projects.sh
@@ -80,14 +81,14 @@ jobs:
       # Solo el binario de mise: desde la carpeta de cada app, mise encuentra el
       # mise.toml de su producto subiendo de carpeta e instala ese Node.
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         with:
           install: false
 
       # Cobertura de las apps que tengan el script test:coverage (lcov).
       - name: Cobertura de las apps
         id: cobertura
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         env:
           UI: ${{ steps.detect.outputs.ui }}
         run: |
@@ -106,26 +107,26 @@ jobs:
           echo "lcov=$(IFS=,; echo "${rutas[*]}")" >> "$GITHUB_OUTPUT"
 
       # Los scripts del pipeline no son una app: mismo Node y mismas pruebas que el job «pipeline» del CI.
-      - uses: actions/setup-node@v7
-        if: env.SONAR_TOKEN != ''
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: env.CON_TOKEN == 'true'
         with:
           node-version: ${{ vars.NODE_VERSION || '22' }}
       - name: Cobertura de los scripts del pipeline
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         run: |
           mkdir -p coverage
           node --test --experimental-test-coverage \
             --test-coverage-include="devops/scripts/**" --test-coverage-exclude="**/*.test.js" \
             --test-reporter=lcov --test-reporter-destination=coverage/lcov.info "devops/scripts/**/*.test.js"
 
-      - uses: actions/setup-python@v6
-        if: env.SONAR_TOKEN != ''
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        if: env.CON_TOKEN == 'true'
         with:
           python-version: "3.12"
 
       # Motor ML y generadores del producto (Cobertura XML).
       - name: Cobertura de Python
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         working-directory: dev/pjl-credito
         run: |
           # Lock combinado de scoring-ml y los generadores: un solo entorno
@@ -136,7 +137,7 @@ jobs:
       # SQL: ejecuta migraciones en un Oracle desechable y recoge hits por línea
       # con DBMS_PROFILER. No excluye SQL del análisis ni modifica el Quality Gate.
       - name: Cobertura real de PL/SQL
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         working-directory: dev/pjl-credito
         run: |
           node --test tests/database/cobertura_plsql.test.mjs
@@ -144,7 +145,7 @@ jobs:
 
       - name: Proyecto en SonarQube Cloud
         id: sonar
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         env:
           ORGANIZACION: ${{ vars.SONAR_ORGANIZATION }}
           CLAVE: ${{ vars.SONAR_PROJECT_KEY }}
@@ -158,8 +159,8 @@ jobs:
       # desde cuándo cuenta. En un PR no va: Sonar compara contra staging.
       - name: Versión
         id: version
-        if: env.SONAR_TOKEN != '' && github.event_name != 'pull_request'
-        uses: actions/github-script@v9
+        if: env.CON_TOKEN == 'true' && github.event_name != 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const { versionSonar } = require('./devops/scripts/version-sonar.js');
@@ -167,7 +168,7 @@ jobs:
 
       - name: Argumentos del análisis
         id: args
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
@@ -184,9 +185,10 @@ jobs:
       # código (imágenes, binarios, Office, logs de evidencia), que el scanner
       # leía como texto y daban «problems with file encoding».
       - uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        if: env.SONAR_TOKEN != ''
+        if: env.CON_TOKEN == 'true'
         env:
           SONAR_HOST_URL: https://sonarcloud.io
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:
           # qualitygate.wait: el job falla si el Quality Gate no pasa.
           args: >
@@ -203,7 +205,7 @@ jobs:
             ${{ steps.args.outputs.extra }}
 
       - name: Resumen
-        if: always() && env.SONAR_TOKEN != ''
+        if: always() && env.CON_TOKEN == 'true'
         env:
           CLAVE: ${{ steps.sonar.outputs.clave }}
           VERSION: ${{ steps.version.outputs.version }}
@@ -220,8 +222,8 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Reporte de cobertura
-        if: env.SONAR_TOKEN != '' && steps.cobertura.outputs.lcov != ''
-        uses: actions/upload-artifact@v7
+        if: env.CON_TOKEN == 'true' && steps.cobertura.outputs.lcov != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cobertura
           path: |

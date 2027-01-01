@@ -103,3 +103,28 @@ tests:
         exp_alerts:
           - exp_labels: { severidad: critica, instance: a }
             exp_annotations: { resumen: "Peticiones que no consiguen conexión con la base de datos" }
+  # El tiempo de la prueba empieza en 0: el vencimiento se expresa en segundos desde ahí
+  - name: certificado que vence en 20 días
+    interval: 1h
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="certificados",instance="https://socio.ejemplo"}'
+        values: '1728000x400'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: PjlCertificadoPorVencer
+        exp_alerts:
+          - exp_labels: { severidad: media, instance: "https://socio.ejemplo" }
+            exp_annotations: { resumen: "El certificado de https://socio.ejemplo vence en menos de 30 días" }
+      - eval_time: 1h
+        alertname: PjlCertificadoPorVencerPronto
+        exp_alerts: []
+      - eval_time: 6d
+        alertname: PjlCertificadoPorVencerPronto
+        exp_alerts:
+          - exp_labels: { severidad: alta, instance: "https://socio.ejemplo" }
+            exp_annotations: { resumen: "El certificado de https://socio.ejemplo vence en menos de 15 días" }
+      - eval_time: 14d
+        alertname: PjlCertificadoCritico
+        exp_alerts:
+          - exp_labels: { severidad: critica, instance: "https://socio.ejemplo" }
+            exp_annotations: { resumen: "El certificado de https://socio.ejemplo vence en menos de 7 días" }

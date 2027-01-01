@@ -47,11 +47,11 @@ def exige(cond, msg):
 g, n, npm = man["gradle"], man["node"], man["npm"]
 exige(f"gradle-{g['version']}-bin.zip" in lee("core-api/gradle/wrapper/gradle-wrapper.properties"),
       f"el wrapper de Gradle no es {g['version']}")
-exige(re.search(rf"^FROM {re.escape(g['image'])}( |$)", lee("core-api/Dockerfile"), re.M),
+exige(re.search(rf"^FROM {re.escape(g['image'])}(@sha256:[0-9a-f]{{64}})?( |$)", lee("core-api/Dockerfile"), re.M),
       f"core-api/Dockerfile no compila con {g['image']}")
 exige(g["image"].endswith(f"jdk{mayor(rt['java'])}"), f"{g['image']} no es el JDK {mayor(rt['java'])} de mise.toml")
 for app in ("web-trx", "app-socio"):
-    exige(re.search(rf"^FROM {re.escape(n['image'])}( |$)", lee(f"{app}/Dockerfile"), re.M),
+    exige(re.search(rf"^FROM {re.escape(n['image'])}(@sha256:[0-9a-f]{{64}})?( |$)", lee(f"{app}/Dockerfile"), re.M),
           f"{app}/Dockerfile no compila con {n['image']}")
 exige(n["version"] == mayor(rt["node"]) and n["image"].startswith(f"node:{n['version']}"),
       f"Node {n['version']} / {n['image']} no coincide con node = {rt['node']} de mise.toml")
@@ -151,9 +151,9 @@ pruebas_ml() {
     echo "    Sin las librerías en Python local: Docker $PYTHON_IMAGE"
     docker run --rm \
       -v "$PIP_CACHE":/root/.cache/pip \
-      -v "$ml":/app:ro,z -v "$RAIZ/tests/scoring-ml":/pruebas:ro,z \
+      -v "$ml":/app:ro,z -v "$RAIZ/tests":/pruebas:ro,z \
       -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 -w /app "$PYTHON_IMAGE" \
-      sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt && python -m pytest /pruebas -q -p no:cacheprovider"
+      sh -c "pip install -q --disable-pip-version-check --root-user-action=ignore -r requirements-dev.txt && python -m pytest /pruebas/scoring-ml -q -p no:cacheprovider"
   fi
 }
 

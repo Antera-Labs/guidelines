@@ -44,7 +44,7 @@ jobs:
           echo "::notice::Falta el secreto SONAR_TOKEN: no hay reporte. Ver devops/README.md § SonarQube Cloud."
           echo "Reporte de SonarQube Cloud omitido: falta el secreto \`SONAR_TOKEN\`." >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: env.SONAR_TOKEN != ''
         with:
           sparse-checkout: devops/scripts
@@ -53,7 +53,7 @@ jobs:
       - name: Consultar SonarQube Cloud
         id: datos
         if: env.SONAR_TOKEN != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           DIAS: ${{ inputs.dias || 7 }}
           SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
@@ -77,7 +77,7 @@ jobs:
 
       - name: Subir el reporte
         if: env.SONAR_TOKEN != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.datos.outputs.nombre }}
           path: |
@@ -87,7 +87,7 @@ jobs:
 
       - name: Publicar el issue
         if: env.SONAR_TOKEN != ''
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TITULO: ${{ steps.datos.outputs.titulo }}
           ARCHIVO: ${{ env.SALIDA }}/${{ steps.datos.outputs.nombre }}.md

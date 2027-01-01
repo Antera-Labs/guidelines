@@ -84,6 +84,7 @@ services:
     environment:
       PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
       PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:?Falta PJL_SCORING_ML_SECRETO}
+      PJL_MODELO_HUELLA: ${PJL_MODELO_HUELLA:-}
     volumes:
       - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
     restart: unless-stopped
@@ -115,6 +116,8 @@ networks:
     ipam:
       config:
         - subnet: 172.29.20.0/24
+          # El resto de contenedores recibe IP de aquí: ninguno puede tomar la de un proxy de confianza
+          ip_range: 172.29.20.128/25
 
 volumes:
   expediente:

@@ -59,7 +59,7 @@ jobs:
       productos: ${{ steps.detect.outputs.productos }}
       pipeline: ${{ steps.detect.outputs.pipeline }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Historia completa para el diff contra la base, sin bajar contenidos
           # de archivos que no se usan (clon blobless).
@@ -91,7 +91,7 @@ jobs:
       run:
         working-directory: ${{ matrix.app.dir }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -107,12 +107,12 @@ jobs:
         with:
           working_directory: ${{ matrix.app.producto }}
           install_args: node
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ !matrix.app.mise }}
         with:
           node-version: ${{ vars.NODE_VERSION || '22' }}
 
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}-${{ hashFiles(matrix.app.lock) }}
@@ -149,7 +149,7 @@ jobs:
           node "$GITHUB_WORKSPACE/devops/scripts/cobertura.js" "${{ matrix.app.nombre }}" "${lcov[@]}" >> "$GITHUB_STEP_SUMMARY"
       - name: Publicar cobertura
         if: steps.scripts.outputs.cobertura == 'true'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cobertura-${{ matrix.app.nombre }}
           path: ${{ matrix.app.dir }}/coverage/
@@ -169,7 +169,7 @@ jobs:
       run:
         working-directory: ${{ matrix.svc.dir }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -178,7 +178,7 @@ jobs:
         with:
           working_directory: ${{ matrix.svc.producto }}
           install_args: java
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ !matrix.svc.mise }}
         with:
           distribution: temurin
@@ -202,7 +202,7 @@ jobs:
       - name: Resumen de cobertura
         run: node "$GITHUB_WORKSPACE/devops/scripts/cobertura.js" "${{ matrix.svc.nombre }}" build/reports/jacoco/test/jacocoTestReport.xml >> "$GITHUB_STEP_SUMMARY"
       - name: Publicar cobertura
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cobertura-${{ matrix.svc.nombre }}
           path: ${{ matrix.svc.dir }}/build/reports/jacoco/test/
@@ -210,7 +210,7 @@ jobs:
 
       - name: Reportes de pruebas, CodeNarc y FindSecBugs
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reportes-${{ matrix.svc.nombre }}
           path: |
@@ -231,10 +231,10 @@ jobs:
       matrix:
         svc: ${{ fromJSON(needs.detect.outputs.python) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: ${{ matrix.svc.python }}
           cache: pip
@@ -266,7 +266,7 @@ jobs:
       run:
         working-directory: ${{ matrix.prod.dir }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -400,7 +400,7 @@ jobs:
       run:
         working-directory: ${{ matrix.prod.dir }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -409,7 +409,7 @@ jobs:
       - name: Recuperar las dependencias de core-api
         id: gradle
         if: matrix.prod.compose != ''
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cache-gradle
           key: imagen-gradle-${{ hashFiles(format('{0}/core-api/*.gradle', matrix.prod.dir), format('{0}/core-api/gradle/**', matrix.prod.dir), format('{0}/shared/core-security/*.gradle', matrix.prod.dir), format('{0}/**/gradle.lockfile', matrix.prod.dir)) }}
@@ -452,7 +452,7 @@ jobs:
 
       - name: Guardar las dependencias de core-api
         if: matrix.prod.compose != '' && steps.gradle.outputs.cache-hit != 'true' && github.event_name == 'push'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cache-gradle
           key: ${{ steps.gradle.outputs.cache-primary-key }}
@@ -551,11 +551,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ vars.NODE_VERSION || '22' }}
 
@@ -576,18 +576,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Archivos sensibles versionados
         run: bash devops/scripts/archivos-sensibles.sh
 
+      # Secretos en el árbol de trabajo. La salida no muestra el valor hallado.
+      - name: Secretos (gitleaks)
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.0@sha256:691af3c7c5a48b16f187ce3446d5f194838f91238f27270ed36eef6359a574d9 \
+            dir /repo --config /repo/.github/gitleaks.toml --redact --no-banner --max-target-megabytes 5 --verbose
+
       # Dependencias nuevas con vulnerabilidades altas o críticas conocidas.
       # Sin comentario en el PR: el resultado queda en el resumen del job.
       - name: Revisión de dependencias
         if: github.event_name == 'pull_request'
-        uses: actions/dependency-review-action@v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
           fail-on-severity: high
           comment-summary-in-pr: never
