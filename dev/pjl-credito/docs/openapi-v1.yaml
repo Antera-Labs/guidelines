@@ -3019,7 +3019,7 @@ paths:
     put:
       tags:
         - "Parámetros institucionales"
-      summary: "Aprueba o rechaza una versión; quien propone no aprueba (doble control)"
+      summary: "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás"
       description: "Roles: ADMIN."
       parameters:
         - name: "id"
@@ -3068,8 +3068,8 @@ paths:
     put:
       tags:
         - "Parámetros institucionales"
-      summary: "Retira una versión vigente (queda en el historial)"
-      description: "Roles: ADMIN."
+      summary: "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro"
+      description: "Roles: RIESGO, ADMIN."
       parameters:
         - name: "id"
           in: "path"
@@ -4514,6 +4514,8 @@ components:
         - "dictamen"
         - "motivo"
         - "acta"
+        - "votosFavor"
+        - "votosContra"
       properties:
         dictamen:
           type: "string"
@@ -4528,8 +4530,13 @@ components:
           maxLength: 120
         votosFavor:
           type: "integer"
+          minimum: 0
+          maximum: 99
         votosContra:
           type: "integer"
+          minimum: 0
+          maximum: 99
+          description: "La mayoría de los votos debe corresponder al dictamen; un empate no decide"
         montoAprobado:
           type: "number"
         plazo:

@@ -5,11 +5,13 @@ import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
+import org.springframework.http.HttpStatus
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 
 /**
  * Parámetros institucionales versionados (PAR_DEFINICION / PAR_VALOR; 10 §A).
@@ -135,9 +137,9 @@ class ParametroServicio {
         if (idProducto != null && !bd.valor('SELECT COUNT(*) FROM tb_producto_credito WHERE id_producto = :p', [p: idProducto])) {
             throw ErrorNegocio.noEncontrado("El producto ${idProducto}")
         }
-        LocalDate desde = d.vigenteDesde ? LocalDate.parse(d.vigenteDesde as String) : LocalDate.now()
+        LocalDate desde = fecha(d.vigenteDesde, 'vigenteDesde') ?: LocalDate.now()
         if (desde.isBefore(LocalDate.now())) throw ErrorNegocio.regla('La vigencia no puede ser retroactiva: las decisiones pasadas no cambian.')
-        LocalDate hasta = d.vigenteHasta ? LocalDate.parse(d.vigenteHasta as String) : null
+        LocalDate hasta = fecha(d.vigenteHasta, 'vigenteHasta')
         if (hasta != null && hasta.isBefore(desde)) throw ErrorNegocio.regla('La vigencia termina antes de empezar.')
         int version = ((bd.valor('''SELECT NVL(MAX(version), 0) FROM par_valor
                                      WHERE codigo = :c AND NVL(id_producto, -1) = NVL(:p, -1)''', [c: codigo, p: idProducto]) ?: 0) as int) + 1
@@ -147,47 +149,87 @@ class ParametroServicio {
         bd.uno('SELECT * FROM par_valor WHERE id_valor = :id', [id: id])
     }
 
-    /** PUT /parametros/versiones/{id}/aprobacion: APROBAR o RECHAZAR; quien aprueba no puede ser quien propuso. */
+    private static LocalDate fecha(Object valor, String campo) {
+        if (!valor?.toString()?.trim()) return null
+        try {
+            LocalDate.parse(valor.toString().trim())
+        } catch (DateTimeParseException ignored) {
+            throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'DATO_NO_VALIDO', "La fecha «${campo}» no es válida (formato AAAA-MM-DD).".toString())
+        }
+    }
+
+    private static boolean retiroPendiente(Map v) { v.estado == 'VIGENTE' && v.retiroPropuestoPor && !v.retiroResueltoPor }
+
+    private static String decisionDe(Map d) {
+        String decision = d?.decision as String
+        if (!(decision in ['APROBAR', 'RECHAZAR'])) throw ErrorNegocio.regla('La decisión es APROBAR o RECHAZAR.')
+        decision
+    }
+
+    /**
+     * PUT /parametros/versiones/{id}/aprobacion: APROBAR o RECHAZAR un alta o un retiro propuestos; quien aprueba no puede ser
+     * quien propuso. Un alta rige desde la fecha propuesta o, si ya pasó, desde hoy: las decisiones pasadas no cambian.
+     */
     @Transactional
     Map resolver(Long id, Map d) {
         Map v = bd.uno('SELECT * FROM par_valor WHERE id_valor = :id FOR UPDATE', [id: id])
         if (!v) throw ErrorNegocio.noEncontrado("La versión ${id}")
+        if (retiroPendiente(v)) return resolverRetiro(id, v, d)
         if (v.estado != 'PROPUESTO') throw ErrorNegocio.conflicto("La versión ya está ${v.estado}.")
         String usuario = UsuarioActual.usuario()
         if (usuario == v.propuestoPor) throw ErrorNegocio.prohibido('Doble control: quien propone un parámetro no puede aprobarlo.')
-        String decision = d.decision as String
-        if (!(decision in ['APROBAR', 'RECHAZAR'])) throw ErrorNegocio.regla('La decisión es APROBAR o RECHAZAR.')
+        String decision = decisionDe(d)
         if (decision == 'APROBAR' && v.origen == 'SINTETICO_UAT' && entorno.produccion) {
             throw ErrorNegocio.regla('En producción no se aprueban valores sintéticos.')
         }
+        LocalDate desde = SolicitudServicio.fechaLocal(v.vigenteDesde)
         if (decision == 'APROBAR') {
+            LocalDate hoy = LocalDate.now(), hasta = SolicitudServicio.fechaLocal(v.vigenteHasta)
+            if (desde.isBefore(hoy)) desde = hoy
+            if (hasta != null && hasta.isBefore(desde)) {
+                throw ErrorNegocio.conflicto('La vigencia propuesta ya terminó: recházala y registra una versión nueva.')
+            }
             // La versión nueva reemplaza a la vigente del mismo origen: la anterior cierra el día previo
             bd.ejecutar('''UPDATE par_valor SET vigente_hasta = :desde - 1, motivo = SUBSTR(motivo || ' · Reemplazada por v' || :ver, 1, 400)
                             WHERE codigo = :c AND NVL(id_producto, -1) = NVL(:p, -1) AND origen = :o AND estado = 'VIGENTE'
                               AND vigente_desde < :desde AND (vigente_hasta IS NULL OR vigente_hasta >= :desde)''',
-                    [desde: v.vigenteDesde, ver: v.version, c: v.codigo, p: v.idProducto, o: v.origen])
+                    [desde: desde, ver: v.version, c: v.codigo, p: v.idProducto, o: v.origen])
             bd.ejecutar('''UPDATE par_valor SET estado = 'RETIRADO', aprobado_por = NVL(aprobado_por, :u),
                                    motivo = SUBSTR(motivo || ' · Reemplazada por v' || :ver, 1, 400)
                             WHERE codigo = :c AND NVL(id_producto, -1) = NVL(:p, -1) AND origen = :o AND estado = 'VIGENTE'
                               AND vigente_desde >= :desde AND id_valor <> :id''',
-                    [u: usuario, ver: v.version, c: v.codigo, p: v.idProducto, o: v.origen, desde: v.vigenteDesde, id: id])
+                    [u: usuario, ver: v.version, c: v.codigo, p: v.idProducto, o: v.origen, desde: desde, id: id])
         }
-        bd.ejecutar('''UPDATE par_valor SET estado = :e, aprobado_por = :u, fecha_aprobacion = LOCALTIMESTAMP,
+        bd.ejecutar('''UPDATE par_valor SET estado = :e, aprobado_por = :u, fecha_aprobacion = LOCALTIMESTAMP, vigente_desde = :desde,
                               motivo = SUBSTR(NVL2(:m, NVL(motivo, '') || ' · ' || :m, motivo), 1, 400)
                         WHERE id_valor = :id''',
-                [e: decision == 'APROBAR' ? 'VIGENTE' : 'RECHAZADO', u: usuario, m: (d.motivo as String)?.take(200), id: id])
+                [e: decision == 'APROBAR' ? 'VIGENTE' : 'RECHAZADO', u: usuario, desde: desde, m: (d.motivo as String)?.take(200), id: id])
         bd.uno('SELECT * FROM par_valor WHERE id_valor = :id', [id: id])
     }
 
-    /** PUT /parametros/versiones/{id}/retiro: deja sin efecto una versión vigente (queda en el historial). */
+    /** El retiro rige desde que se aprueba; rechazado, la versión sigue vigente y se puede volver a proponer. */
+    private Map resolverRetiro(Long id, Map v, Map d) {
+        String usuario = UsuarioActual.usuario()
+        if (usuario == v.retiroPropuestoPor) throw ErrorNegocio.prohibido('Doble control: quien propone un retiro no puede aprobarlo.')
+        bd.ejecutar('UPDATE par_valor SET estado = :e, retiro_resuelto_por = :u WHERE id_valor = :id',
+                [e: decisionDe(d) == 'APROBAR' ? 'RETIRADO' : 'VIGENTE', u: usuario, id: id])
+        bd.uno('SELECT * FROM par_valor WHERE id_valor = :id', [id: id])
+    }
+
+    /**
+     * PUT /parametros/versiones/{id}/retiro: propone dejar sin efecto una versión vigente. Sigue rigiendo hasta que otra
+     * persona apruebe el retiro con {@link #resolver}, igual que en un alta.
+     */
     @Transactional
     Map retirar(Long id, Map d) {
         Map v = bd.uno('SELECT * FROM par_valor WHERE id_valor = :id FOR UPDATE', [id: id])
         if (!v) throw ErrorNegocio.noEncontrado("La versión ${id}")
         if (v.estado != 'VIGENTE') throw ErrorNegocio.conflicto("Solo se retira una versión VIGENTE (está ${v.estado}).")
+        if (retiroPendiente(v)) throw ErrorNegocio.conflicto('Ya hay un retiro propuesto para esta versión: otra persona debe resolverlo.')
         String motivo = (d?.motivo as String)?.trim()
         if (!motivo) throw ErrorNegocio.regla('Indique el motivo del retiro.')
-        bd.ejecutar('''UPDATE par_valor SET estado = 'RETIRADO', motivo = SUBSTR(NVL(motivo, '') || ' · Retiro: ' || :m || ' (' || :u || ')', 1, 400)
+        bd.ejecutar('''UPDATE par_valor SET retiro_propuesto_por = :u, fecha_retiro_propuesto = LOCALTIMESTAMP, motivo_retiro = :m,
+                              retiro_resuelto_por = NULL
                         WHERE id_valor = :id''', [m: motivo.take(200), u: UsuarioActual.usuario(), id: id])
         bd.uno('SELECT * FROM par_valor WHERE id_valor = :id', [id: id])
     }

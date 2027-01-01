@@ -197,15 +197,20 @@ class MotorScoring {
     /** PD del buró derivada del score con los puntos del módulo v15 (score 710 → 18 %, score 820 → 6,5 %). */
     static double pdDesdeScoreBuro(int score) { 1 / (1 + Math.exp(-(5.907d - 0.010455d * score))) }
 
+    /** Una probabilidad estimada es un número entre 0 y 1, sin llegar a ninguno; cualquier otro valor no sirve para decidir. */
+    static boolean pdValida(Object pd) {
+        pd instanceof Number && ((Number) pd).doubleValue() > 0d && ((Number) pd).doubleValue() < 1d
+    }
+
     /** El buró no tiene score ni PD del socio: ningún motor puede aprobarlo ni rechazarlo por riesgo (ADR 0008). */
-    static boolean sinHistorialBuro(Entrada e) { e.pdBuro == null && e.scoreBuro == null }
+    static boolean sinHistorialBuro(Entrada e) { !pdValida(e.pdBuro) && e.scoreBuro == null }
 
     /**
      * PD del buró: la entregada o la derivada del score. Sin historial es la propia PD interna, de modo que la mezcla
      * 60/40 da la PD interna y el buró no aporta nada; no se inventa un score.
      */
     static double pdDelBuro(Entrada e, double pdInterna) {
-        e.pdBuro != null ? e.pdBuro.doubleValue() : e.scoreBuro != null ? pdDesdeScoreBuro(e.scoreBuro) : pdInterna
+        pdValida(e.pdBuro) ? e.pdBuro.doubleValue() : e.scoreBuro != null ? pdDesdeScoreBuro(e.scoreBuro) : pdInterna
     }
 
     static int scoreDesdePd(double pd) {
@@ -219,6 +224,15 @@ class MotorScoring {
         if (segmento != 'MICROCREDITO') return tnaDesdeTea(p.teaMaxima.CONSUMO)
         String s = (subsegmento ?: '').toLowerCase()
         tnaDesdeTea(s.contains('ampliada') ? p.teaMaxima.AMPLIADA : s.contains('simple') ? p.teaMaxima.SIMPLE : p.teaMaxima.MINORISTA)
+    }
+
+    /**
+     * Tasa (%) ya redondeada a dos decimales sin pasar del techo legal: en el techo se redondea hacia abajo. Un tarifario que
+     * por sí mismo supera el techo se conserva como piso y queda señalado en la evaluación (tarifaSuperaTecho).
+     */
+    private BigDecimal hastaElTecho(BigDecimal redondeada, Entrada e, BigDecimal piso = e.tasa) {
+        BigDecimal techo = BigDecimal.valueOf(techoTna(e.segmento, e.subsegmento) * 100)
+        piso > techo ? redondeada : redondeada.min(techo.setScale(2, RoundingMode.FLOOR))
     }
 
     double pisoInec(int cargasFamiliares) {
@@ -278,8 +292,9 @@ class MotorScoring {
     }
 
     // ------------------------------------------------------------------ evaluación completa
-    /** @param ml respuesta del servicio scoring-ml ({pd, modelo, factores}); null si no respondió */
-    Map evaluar(Entrada e, Map ml = null) {
+    /** @param respuestaMl respuesta del servicio scoring-ml ({pd, modelo, factores}); null si no respondió. Sin una PD válida no se usa */
+    Map evaluar(Entrada e, Map respuestaMl = null) {
+        Map ml = pdValida(respuestaMl?.pd) ? respuestaMl : null
         boolean consumo = e.segmento != 'MICROCREDITO'
         String gar = e.garantia in PRELACION ? e.garantia : 'NINGUNA'
         e.garantia = gar
@@ -305,12 +320,13 @@ class MotorScoring {
             mora              : e.deudaVencida.compareTo(0.0G) == 0 && !e.demandaJudicial && !e.moraVigenteInterna,
             sobreendeudamiento: endeud <= ENDEUDAMIENTO_MAXIMO,
             listas            : e.listasOk,
+            socioActivo       : e.socioActivo,
         ]
 
         // 3.3 PD interna (ML o GLM), PD del buró y PD maestra
         Map g = glm(e)
         double pdGlm = (double) g.pd
-        Double pdMl = ml?.pd != null ? (ml.pd as double) : null
+        Double pdMl = ml ? (ml.pd as double) : null
         double pdInterna = pdMl != null ? pdMl : pdGlm
         boolean sinBuro = sinHistorialBuro(e)
         double pdBuro = pdDelBuro(e, pdInterna)
@@ -378,7 +394,7 @@ class MotorScoring {
             pd           : dec(pdMaestra, 5),
             pdInterna    : dec(pdInterna, 5),
             pdBuro       : dec(pdBuro, 5),
-            tasaRaroc    : dec(tasaAplicable * 100, 2),
+            tasaRaroc    : hastaElTecho(dec(tasaAplicable * 100, 2), e),
             score        : score,
             categoria    : corteCat[0],
             puntoCorte   : corteCat[1],
@@ -418,7 +434,8 @@ class MotorScoring {
 
     private Map veredicto(Map<String, Boolean> f, boolean sinBuro, boolean backToBack, String estadistico, double indice,
                           boolean cubreTasa, boolean tasaAjustada, BigDecimal monto) {
-        List<String> politica = ['edad', 'mora', 'listas'].findAll { !f[it] }
+        List<String> politica = [edad: 'edad', mora: 'mora', listas: 'listas', socioActivo: 'socio inactivo en la cooperativa']
+                .findAll { String filtro, String texto -> f[filtro] == false }.values().toList()
         if (politica) {
             return [dictamen: 'RECHAZADO', veredicto: 'NEGADO POR POLÍTICA',
                     motivo  : "No supera los filtros de política: ${politica.join(', ')}.".toString()]
@@ -453,12 +470,22 @@ class MotorScoring {
             return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'VIABLE POR COMPENSACIÓN DE PRICING Y CAPACIDAD (GERENCIA / COMITÉ)',
                     motivo  : "La PD maestra excede el apetito, pero el pricing la compensa y ${i5}: decide el comité.".toString()]
         }
+        // Cada motivo nombra solo lo que falló
+        List<String> causas = []
+        if (!dentro) causas << 'la PD maestra excede el apetito de riesgo'
+        if (!cincoC) causas << "${i5} bajo el mínimo de 65".toString()
         if (cubreTasa) {
             return [dictamen: 'SUJETO_VERIFICACION', veredicto: 'COMITÉ DE CRÉDITO: RIESGO COMPENSADO POR PRICING (REFORZAR GARANTÍA / 5 C\'s)',
-                    motivo  : "${i5} bajo el mínimo de 65: el comité debe reforzar la garantía.".toString()]
+                    motivo  : "${enumerar(causas)}: el comité debe reforzar la garantía.".toString()]
         }
         [dictamen: 'RECHAZADO', veredicto: RECHAZO_RIESGO,
-         motivo  : 'La PD maestra excede el apetito de riesgo y la TNA óptima supera el techo legal de la tasa.']
+         motivo  : "${enumerar(causas + ['la TNA óptima supera el techo legal de la tasa'])}.".toString()]
+    }
+
+    /** «La primera, la segunda y la tercera». */
+    private static String enumerar(List<String> partes) {
+        String texto = partes.size() > 1 ? "${partes.init().join(', ')} y ${partes.last()}" : partes[0]
+        texto[0].toUpperCase() + texto.substring(1)
     }
 
     private Map aprobar(String veredicto, String motivo, BigDecimal monto) {
@@ -477,11 +504,12 @@ class MotorScoring {
     Map condiciones(Map ev, Entrada e, Map producto, List<String> tiposBien) {
         Map det = ev.detalle as Map ?: [:]
         Map pr = det.pricing as Map
+        boolean nano = MotorNanocredito.esNanocredito(producto)
+        BigDecimal tasaPiso = nano ? MotorNanocredito.tasaPara(producto, e.perfil) : e.tasa
         BigDecimal tasa = pr ? [e.tasa, (pr.tasaAplicable as BigDecimal) * 100G].max() : e.tasa
-        tasa = tasa.setScale(2, RoundingMode.CEILING)
+        tasa = hastaElTecho(tasa.setScale(2, RoundingMode.CEILING), e, tasaPiso)
         BigDecimal monto = e.monto
         BigDecimal cuotaMax = (det.capacidad as Map)?.cuotaMaxima as BigDecimal
-        boolean nano = MotorNanocredito.esNanocredito(producto)
         if (nano) MotorNanocredito.validarOferta(ev, e, producto, tasa)
         boolean exento = det.riesgo?.dictamenEstadistico == 'BACK_TO_BACK' && !sinHistorialBuro(e)
         if (!nano && !exento && cuotaMax == null) throw ErrorNegocio.regla('No consta la cuota máxima de la evaluación.')

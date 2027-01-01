@@ -114,8 +114,8 @@ export interface Fallo {
   dictamen: "APROBADO" | "RECHAZADO";
   motivo: string;
   acta: string;
-  votosFavor?: number;
-  votosContra?: number;
+  votosFavor: number;
+  votosContra: number;
   montoAprobado?: number;
   plazo?: number;
 }
@@ -304,8 +304,8 @@ export const OPERACIONES = {
   "POST /mensajes-salida/{id}/reenvio": "Devuelve a la cola un mensaje FALLIDO, con motivo auditado",
   "GET /parametros": "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial",
   "POST /parametros/{codigo}/versiones": "Propone una versión (sin efecto hasta su aprobación)",
-  "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza una versión; quien propone no aprueba (doble control)",
-  "PUT /parametros/versiones/{id}/retiro": "Retira una versión vigente (queda en el historial)",
+  "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás",
+  "PUT /parametros/versiones/{id}/retiro": "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro",
   "GET /movil/inicio": "Inicio del socio",
   "GET /movil/solicitudes": "Solicitudes del socio",
   "GET /movil/solicitudes/{id}": "Detalle de una solicitud propia",
