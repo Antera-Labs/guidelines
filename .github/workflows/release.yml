@@ -38,6 +38,7 @@ jobs:
     permissions:
       contents: write # crear el tag y el Release
       pull-requests: read # PR fusionado y sus etiquetas
+      checks: read # ci-ok del commit
     concurrency:
       group: release-main
       # Encolar, nunca cancelar: cortar un release a la mitad puede dejar un

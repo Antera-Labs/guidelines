@@ -1,0 +1,50 @@
+# Producción con Gateway API en lugar de ingress-nginx (retirado). No es la ruta por defecto: la activa quien administra
+# el clúster, con un controlador que implemente Gateway API (sus CRD v1 deben estar instalados).
+#   python3 -I tests/iac/validar_k8s.py --despliegue k8s/overlays/gateway-api     # falla mientras falte algo
+#   kubectl apply -k k8s/overlays/gateway-api
+# Si antes se aplicó el Ingress, hay que borrarlo aparte: kubectl -n pjl-credito delete ingress --all
+#
+# Lo que el estándar Gateway API NO expresa y debe fijarse con las políticas propias de la implementación elegida, antes
+# de exponerlo (k8s/base/ingress.yaml e ingress-nginx-tls13.yaml lo hacían):
+#   - TLS 1.3 como versión mínima;
+#   - cuerpo máximo de 64 KB, y 12 MB solo en /api/v1/solicitudes y /api/v1/movil/solicitudes (core-api lo limita igual);
+#   - ritmo por IP con respuesta 429: 120/min en /api/v1/auth, simulación, textos, pedidos, alias y contacto; 300/min en
+#     las rutas de solicitudes;
+#   - IP real del cliente (PJL_PROXIES_CONFIABLES) y registro de acceso sin consulta, dígitos largos ni Referer.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pjl-credito
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pjl-credito
+    includeSelectors: false
+resources:
+  - ../produccion
+  - gateway.yaml
+patches:
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: { name: pjl-ingress }
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: { name: pjl-ingress-documentos }
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: { name: pjl-ingress-acceso }
+  - patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: { name: pjl-ingress-limites }
+  # REEMPLAZAR: namespace donde corren los pods del controlador (los únicos que llegan a las webs y a core-api)
+  - target: { kind: NetworkPolicy, name: desde-ingress }
+    patch: |
+      - op: replace
+        path: /spec/ingress/0/from/0/namespaceSelector/matchLabels/kubernetes.io~1metadata.name
+        value: reemplazar.invalid

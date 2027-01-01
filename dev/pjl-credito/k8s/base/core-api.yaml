@@ -52,7 +52,9 @@ spec:
             - configMapRef: { name: core-api-config }
           env:
             - name: PJL_DB_PASSWORD
-              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_DB_PASSWORD } }
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_APP_PASSWORD } }
+            - name: PJL_SCORING_ML_SECRETO
+              valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_SCORING_ML_SECRETO } }
             - name: PJL_JWT_CLAVE_PRIVADA
               valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_JWT_CLAVE_PRIVADA } }
             - name: PJL_JWT_CLAVE_PUBLICA
@@ -78,6 +80,7 @@ spec:
           readinessProbe:
             httpGet: { path: /actuator/health/readiness, port: http }
             periodSeconds: 10
+            timeoutSeconds: 5        # la comprobación de la base responde en 3 s como máximo
           lifecycle:
             preStop: { sleep: { seconds: 10 } }
           volumeMounts:

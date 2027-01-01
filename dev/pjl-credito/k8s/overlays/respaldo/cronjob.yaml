@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: respaldo-config
+data:
+  # REEMPLAZAR: objetivos aprobados por la cooperativa, en horas. Con otro texto, el respaldo se detiene.
+  PJL_RPO_HORAS: REEMPLAZAR
+  PJL_RTO_HORAS: REEMPLAZAR
+  PJL_RESPALDO_COMPONENTES: expediente
+  PJL_EXPEDIENTE_DIR: /var/pjl/expediente
+  PJL_RESPALDO_DESTINO: /var/pjl/respaldos
+  PJL_RESPALDO_CLAVE_ARCHIVO: /var/run/pjl/clave
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: respaldo-expediente
+spec:
+  # REEMPLAZAR la frecuencia según el RPO y quitar «suspend». Este valor es solo un marcador.
+  schedule: "0 0 1 1 *"
+  suspend: true
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: respaldo }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            # El mismo usuario que core-api, dueño de los archivos del expediente
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: respaldo
+              image: pjl-credito-respaldo
+              command: [bash, -c, "bash /opt/pjl/respaldo/respaldar.sh && bash /opt/pjl/respaldo/respaldar.sh --comprobar-rpo"]
+              envFrom:
+                - configMapRef: { name: respaldo-config }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 100m, memory: 128Mi }
+                limits: { cpu: "1", memory: 512Mi }
+              volumeMounts:
+                - { name: expediente, mountPath: /var/pjl/expediente, readOnly: true }
+                - { name: respaldos, mountPath: /var/pjl/respaldos }
+                - { name: clave, mountPath: /var/run/pjl, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: expediente, persistentVolumeClaim: { claimName: expediente, readOnly: true } }
+            # La crea quien administra el clúster, en un almacenamiento distinto del que guarda el expediente
+            - { name: respaldos, persistentVolumeClaim: { claimName: respaldos } }
+            - { name: clave, secret: { secretName: pjl-credito-respaldo, defaultMode: 0440 } }
+            - { name: tmp, emptyDir: {} }

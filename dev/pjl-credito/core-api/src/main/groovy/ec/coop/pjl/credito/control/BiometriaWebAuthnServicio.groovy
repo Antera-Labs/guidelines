@@ -523,7 +523,11 @@ class BiometriaWebAuthnServicio {
         hasta != null && hasta.isAfter(LocalDateTime.now())
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) MetricasSeguridad metricas
+
     private void auditarFallo(String usuario, Long idSocio, String motivo) {
+        // Sin sesión es un ingreso; con ella, el registro de la huella o la confirmación de una operación
+        if (UsuarioActual.jwt() == null && !motivo.startsWith('REGISTRO_')) metricas?.ingresoFallido('biometria')
         String actor = usuario ? Cedula.enmascarar(usuario) : (UsuarioActual.usuario() ?: 'anonimo')
         auditoriaSeguridad.auditar(actor, 'BIOMETRIA_FALLO', 'CREDENCIAL_WEBAUTHN', idSocio, motivo, UsuarioActual.ip())
     }

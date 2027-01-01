@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generado por Ansible: zona completa de la red del clúster. Desde esa red solo se llega al listener. -->
+<zone>
+  <short>pjl-oracle</short>
+  <description>Listener de Oracle de PJL Crédito, solo desde la red del clúster</description>
+  <source address="{{ red_kubernetes_cidr }}"/>
+{% if oracle_endurecimiento_tcp_habilitado | bool %}
+  <port protocol="tcp" port="{{ oracle_endurecimiento_puerto }}"/>
+{% endif %}
+{% if oracle_endurecimiento_puerto_tcps | string | length > 0 %}
+  <port protocol="tcp" port="{{ oracle_endurecimiento_puerto_tcps }}"/>
+{% endif %}
+</zone>

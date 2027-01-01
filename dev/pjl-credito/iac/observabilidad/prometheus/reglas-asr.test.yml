@@ -153,3 +153,21 @@ tests:
         exp_alerts:
           - exp_labels: { severidad: alta }
             exp_annotations: { resumen: "Mensajes hacia el ESB en estado FALLIDO esperan reenvío" }
+  - name: una caída de 90 minutos no apaga las alertas de disponibilidad
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api"}'
+        values: '1x60 0x90'
+      - series: 'http_server_requests_seconds_count{application="core-api",uri="/api/v1/solicitudes",status="200"}'
+        values: '0+600x60 stale'
+    alert_rule_test:
+      - eval_time: 150m
+        alertname: PjlDisponibilidadQuemaRapida
+        exp_alerts:
+          - exp_labels: { severidad: critica, asr: ASR-02 }
+            exp_annotations: { resumen: "core-api consume el presupuesto de error de 99,9 % a más de 14,4× en 1 h" }
+      - eval_time: 150m
+        alertname: PjlCoreApiCaido
+        exp_alerts:
+          - exp_labels: { severidad: critica, asr: ASR-02, job: core-api }
+            exp_annotations: { resumen: "Prometheus no puede raspar core-api" }

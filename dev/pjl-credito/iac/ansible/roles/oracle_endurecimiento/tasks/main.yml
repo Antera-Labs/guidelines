@@ -5,19 +5,20 @@
       - red_kubernetes_cidr is defined
       - (red_kubernetes_cidr | ansible.utils.ipaddr('net')) == red_kubernetes_cidr
       - oracle_home is defined
+      - oracle_endurecimiento_tcp_habilitado | bool or oracle_endurecimiento_puerto_tcps | string | length > 0
+      - oracle_endurecimiento_puerto_tcps | string | length == 0 or oracle_endurecimiento_tcps_wallet | length > 0
     fail_msg: "Defina red_kubernetes_cidr (CIDR) y oracle_home en el inventario institucional."
     quiet: true
 
-- name: Listener solo en la IP privada del servidor
-  ansible.builtin.lineinfile:
-    path: "{{ oracle_home }}/network/admin/listener.ora"
-    regexp: '^\s*\(ADDRESS = \(PROTOCOL = TCP\)'
-    line: "      (ADDRESS = (PROTOCOL = TCP)(HOST = {{ oracle_endurecimiento_ip_escucha }})(PORT = {{ oracle_endurecimiento_puerto }}))"
+- name: Archivo listener.ora completo, solo en la IP privada del servidor
+  ansible.builtin.template:
+    src: listener.ora.j2
+    dest: "{{ oracle_home }}/network/admin/listener.ora"
     owner: "{{ oracle_endurecimiento_usuario }}"
     group: "{{ oracle_endurecimiento_grupo }}"
     mode: "0640"
-    create: true
-  notify: Recargar el listener
+    backup: true
+  notify: Reiniciar el listener
 
 - name: Cifrado e integridad de Oracle Net exigidos por el servidor (sqlnet.ora)
   ansible.builtin.blockinfile:
@@ -28,6 +29,11 @@
       SQLNET.ENCRYPTION_TYPES_SERVER = ({{ oracle_endurecimiento_net_cifrado }})
       SQLNET.CRYPTO_CHECKSUM_SERVER = REQUIRED
       SQLNET.CRYPTO_CHECKSUM_TYPES_SERVER = ({{ oracle_endurecimiento_net_integridad }})
+      {% if oracle_endurecimiento_puerto_tcps | string | length > 0 %}
+      SSL_CLIENT_AUTHENTICATION = FALSE
+      SSL_VERSION = 1.2 or 1.3
+      WALLET_LOCATION = (SOURCE = (METHOD = FILE)(METHOD_DATA = (DIRECTORY = {{ oracle_endurecimiento_tcps_wallet }})))
+      {% endif %}
     owner: "{{ oracle_endurecimiento_usuario }}"
     group: "{{ oracle_endurecimiento_grupo }}"
     mode: "0640"
@@ -55,10 +61,61 @@
     - "{{ role_path }}/../../../oracle/tde-verificacion.sql"
     - "{{ role_path }}/../../../oracle/tde-reversion.sql"
 
-- name: Firewall · 1521 solo desde la red del clúster
+- name: Firewall · zona completa de la red del clúster
+  ansible.builtin.template:
+    src: pjl-oracle.xml.j2
+    dest: "{{ oracle_endurecimiento_firewalld_zonas }}/pjl-oracle.xml"
+    owner: root
+    group: root
+    mode: "0644"
+  when: oracle_endurecimiento_gestionar_firewall | bool
+  notify: Recargar firewalld
+
+# La zona nueva entra en vigor antes de retirar las reglas viejas: el clúster no pierde la conexión
+- name: Aplicar la zona y los reinicios pendientes
+  ansible.builtin.meta: flush_handlers
+
+# Aperturas anteriores que dejarían el listener al alcance de cualquier red: en la zona por defecto
+- name: Firewall · sin el puerto del listener abierto en la zona por defecto
+  ansible.posix.firewalld:
+    port: "{{ item }}/tcp"
+    permanent: true
+    immediate: true
+    state: disabled
+  loop: "{{ [oracle_endurecimiento_puerto, oracle_endurecimiento_puerto_tcps] | map('string') | select | list }}"
+  when: oracle_endurecimiento_gestionar_firewall | bool and oracle_endurecimiento_recargar_firewall | bool
+
+- name: Firewall · sin la regla suelta de versiones anteriores del rol
   ansible.posix.firewalld:
     rich_rule: "rule family=ipv4 source address={{ red_kubernetes_cidr }} port port={{ oracle_endurecimiento_puerto }} protocol=tcp accept"
     permanent: true
     immediate: true
-    state: enabled
-  when: oracle_endurecimiento_gestionar_firewall | bool
+    state: disabled
+  when: oracle_endurecimiento_gestionar_firewall | bool and oracle_endurecimiento_recargar_firewall | bool
+
+- name: Estado del listener
+  ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl status"
+  environment:
+    ORACLE_HOME: "{{ oracle_home }}"
+  become: true
+  become_user: "{{ oracle_endurecimiento_usuario }}"
+  register: oracle_endurecimiento_estado
+  changed_when: false
+  when: not ansible_check_mode
+
+- name: El listener escucha exactamente en la IP y los puertos indicados
+  ansible.builtin.assert:
+    that:
+      - anunciados | sort == esperados | sort
+    fail_msg: "El listener no escucha donde se indicó. Esperado: {{ esperados }}. Anunciado: {{ anunciados }}."
+    quiet: true
+  vars:
+    anunciados: >-
+      {{ oracle_endurecimiento_estado.stdout.split('Listening Endpoints Summary') | last | regex_replace('(?im)^.*Presentation=HTTP.*$', '')
+         | regex_findall('[(]PROTOCOL=(?:tcps|tcp|TCPS|TCP)[)][(]HOST=[^)]*[)][(]PORT=[0-9]+[)]') | map('lower') | unique | list }}
+    esperados: >-
+      {{ (['(protocol=tcp)(host=' ~ oracle_endurecimiento_ip_escucha ~ ')(port=' ~ oracle_endurecimiento_puerto ~ ')']
+          if oracle_endurecimiento_tcp_habilitado | bool else [])
+         + (['(protocol=tcps)(host=' ~ oracle_endurecimiento_ip_escucha ~ ')(port=' ~ oracle_endurecimiento_puerto_tcps ~ ')']
+            if oracle_endurecimiento_puerto_tcps | string | length > 0 else []) }}
+  when: not ansible_check_mode

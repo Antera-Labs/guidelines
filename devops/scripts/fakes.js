@@ -21,8 +21,10 @@ function crearGithub(estado) {
       compareCommitsWithBasehead: async ({ basehead, per_page: porPagina, page = 1 }) => {
         const commits = (estado.compare || {})[basehead] || [];
         const files = page === 1 ? (estado.archivos || {})[basehead] || [] : undefined;
-        return datos({ commits: commits.slice((page - 1) * porPagina, page * porPagina), files });
+        const status = (estado.relacion || {})[basehead] || 'ahead';
+        return datos({ status, commits: commits.slice((page - 1) * porPagina, page * porPagina), files });
       },
+      getContent: async ({ path, ref }) => datos((estado.contenidos || {})[`${ref}:${path}`] || noEncontrado()),
       getBranch: async ({ branch }) => ((estado.ramas || ['main', 'staging']).includes(branch) ? datos({ name: branch }) : noEncontrado()),
       listReleases: async () => datos(releases()),
       getReleaseByTag: async ({ tag }) => datos(releases().find((r) => r.tag_name === tag) || noEncontrado()),
@@ -45,6 +47,14 @@ function crearGithub(estado) {
       createComment: async (p) => (registrar('createComment', p), datos({})),
       updateComment: async (p) => (registrar('updateComment', p), datos({})),
       addLabels: async (p) => (registrar('addLabels', p), datos([])),
+    },
+  };
+
+  // Por defecto el CI del commit está en verde.
+  rest.checks = {
+    listForRef: async ({ ref, check_name: nombre }) => {
+      const todas = (estado.checks || {})[ref] || [{ name: 'ci-ok', status: 'completed', conclusion: 'success', app: { slug: 'github-actions' } }];
+      return datos({ check_runs: todas.filter((c) => c.name === nombre) });
     },
   };
 

@@ -41,6 +41,9 @@ services:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:-PjlSys2026}
       APP_USER: SCORE_PJL
       APP_USER_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
+      # Usuario con el que se conecta core-api, con permisos mínimos. Solo se crea en el primer arranque: en una base que ya
+      # existía lo crea database/07_usuario_aplicacion.sql
+      PJL_APP_PASSWORD: ${PJL_APP_PASSWORD:-PjlApp2026}
       NLS_LANG: AMERICAN_AMERICA.AL32UTF8
       TZ: America/Guayaquil
       # Personas ficticias y cuentas de demostración, solo en el primer arranque. Con otro valor, la base queda sin cuentas.
@@ -69,6 +72,8 @@ services:
     expose: ["8000"]
     environment:
       PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
+      # Secreto compartido con core-api: opcional aquí, obligatorio en producción
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:-}
     volumes:
       # Modelo entrenado con la cartera real (no se versiona): si falta, se usa el modelo base de la imagen.
       - ./scoring-ml/modelos:/app/modelos:ro
@@ -85,8 +90,8 @@ services:
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-simulador}
       PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
       PJL_DB_URL: jdbc:oracle:thin:@//oracle:1521/FREEPDB1
-      PJL_DB_USER: SCORE_PJL
-      PJL_DB_PASSWORD: ${PJL_DB_PASSWORD:-PjlCredito2026}
+      PJL_DB_USER: PJL_APP
+      PJL_DB_PASSWORD: ${PJL_APP_PASSWORD:-PjlApp2026}
       # JWT RS256: sin claves, el perfil simulador genera un par temporal al arrancar
       PJL_JWT_CLAVE_PRIVADA: ${PJL_JWT_CLAVE_PRIVADA:-}
       PJL_JWT_CLAVE_PUBLICA: ${PJL_JWT_CLAVE_PUBLICA:-}
@@ -105,6 +110,7 @@ services:
       PJL_EXTERNOS_URL: http://localhost:8080/sim/externos
       PJL_NUBE_URL: http://localhost:8080/sim/nube
       PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8000}
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:-}
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:-correo}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:-1025}
       PJL_WEB_URL: ${PJL_WEB_URL:-http://localhost:8081}
@@ -256,8 +262,29 @@ services:
     volumes:
       - ./iac/observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
       - ./iac/observabilidad/prometheus/reglas-asr.yml:/etc/prometheus/reglas-asr.yml:ro,z
+      - ./iac/observabilidad/prometheus/reglas-seguridad.yml:/etc/prometheus/reglas-seguridad.yml:ro,z
     ports: ["127.0.0.1:9090:9090"]
-    depends_on: [core-api, otel-collector]
+    depends_on: [core-api, otel-collector, alertmanager]
+
+  # Entrega las alertas. El destinatario sale de PJL_ALERTAS_*: en desarrollo puede faltar (con PJL_ALERTAS_CORREO, el
+  # correo llega al buzón local); en producción el guion no arranca sin él.
+  alertmanager:
+    logging: *registros
+    profiles: ["observabilidad"]
+    image: prom/alertmanager:v0.28.1
+    entrypoint: ["/bin/sh", "/opt/pjl/arrancar.sh"]
+    environment:
+      PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
+      PJL_ALERTAS_CORREO: ${PJL_ALERTAS_CORREO:-}
+      PJL_ALERTAS_REMITENTE: ${PJL_ALERTAS_REMITENTE:-alertas@pjl-credito.test}
+      PJL_ALERTAS_SMTP: ${PJL_ALERTAS_SMTP:-correo:1025}
+      PJL_ALERTAS_SMTP_TLS: ${PJL_ALERTAS_SMTP_TLS:-false}
+      PJL_ALERTAS_SMTP_USUARIO: ${PJL_ALERTAS_SMTP_USUARIO:-}
+      PJL_ALERTAS_SMTP_CLAVE_ARCHIVO: ${PJL_ALERTAS_SMTP_CLAVE_ARCHIVO:-}
+      PJL_ALERTAS_WEBHOOK_ARCHIVO: ${PJL_ALERTAS_WEBHOOK_ARCHIVO:-}
+    volumes:
+      - ./iac/observabilidad/alertmanager/arrancar.sh:/opt/pjl/arrancar.sh:ro,z
+    ports: ["127.0.0.1:9093:9093"]
 
   grafana:
     logging: *registros

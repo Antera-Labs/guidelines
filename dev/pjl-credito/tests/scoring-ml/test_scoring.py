@@ -122,6 +122,37 @@ def test_api(dir_modelo, monkeypatch):
     assert c.get("/salud/ready").status_code == 200
 
 
+def _api(monkeypatch, dir_modelo, **entorno):
+    monkeypatch.setenv("PJL_MODELO_DIR", str(dir_modelo))
+    for nombre, valor in entorno.items():
+        monkeypatch.setenv(nombre, valor)
+    return importlib.reload(importlib.import_module("pjl_scoring.api"))
+
+
+def test_las_rutas_v1_exigen_el_secreto_compartido(dir_modelo, monkeypatch):
+    c = TestClient(_api(monkeypatch, dir_modelo, PJL_ENTORNO="produccion", PJL_SCORING_ML_SECRETO="secreto-de-prueba").app)
+    rutas = (("post", "/v1/pd", SOLICITUD), ("post", "/v1/explicacion", {"dictamen": "APROBADO"}), ("get", "/v1/modelo", None))
+    for verbo, ruta, cuerpo in rutas:
+        for cabeceras in ({}, {"X-PJL-Secreto": "otro"}, {"X-PJL-Secreto": "secreto-de-prueba-mas"}):
+            assert c.request(verbo, ruta, json=cuerpo, headers=cabeceras).status_code == 401
+        assert c.request(verbo, ruta, json=cuerpo, headers={"X-PJL-Secreto": "secreto-de-prueba"}).status_code == 200
+    assert c.get("/salud/ready").status_code == 200
+
+
+def test_el_secreto_es_ascii_y_produccion_no_publica_la_documentacion(dir_modelo, monkeypatch):
+    with pytest.raises(RuntimeError, match="ASCII"):
+        _api(monkeypatch, dir_modelo, PJL_SCORING_ML_SECRETO="contraseña")
+    c = TestClient(_api(monkeypatch, dir_modelo, PJL_ENTORNO="produccion", PJL_SCORING_ML_SECRETO="secreto-de-prueba").app)
+    assert [c.get(r).status_code for r in ("/docs", "/redoc", "/openapi.json")] == [404] * 3
+
+
+def test_en_produccion_no_arranca_sin_secreto(dir_modelo, monkeypatch):
+    monkeypatch.delenv("PJL_SCORING_ML_SECRETO", raising=False)
+    for entorno in ("produccion", "PRODUCTION"):
+        with pytest.raises(RuntimeError, match="PJL_SCORING_ML_SECRETO"):
+            _api(monkeypatch, dir_modelo, PJL_ENTORNO=entorno)
+
+
 def test_inferencia_medida_y_bajo_el_asr(dir_modelo, monkeypatch):
     """SAD ASR: inferencia < 300 ms. Se mide solo el cómputo del modelo (no la red ni el timeout del cliente)."""
     monkeypatch.setenv("PJL_MODELO_DIR", str(dir_modelo))

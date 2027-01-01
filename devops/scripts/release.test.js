@@ -111,3 +111,35 @@ test('staging: resume lo acumulado y la próxima versión sin publicar nada', as
   assert.match(salida.summary, /Próxima versión: v1\.1\.0 \(sin publicar\)/);
   assert.match(salida.summary, /16\/10\/2026 · desde v1\.0\.0/);
 });
+
+test('con ci-ok en rojo, sin terminar o ausente: no publica ni reconstruye', async () => {
+  const ci = (conclusion, status = 'completed', slug = 'github-actions', id = 1) => ({ id, name: 'ci-ok', status, conclusion, app: { slug } });
+  const casos = [[ci('failure')], [ci(null, 'in_progress')], [], [ci('success', 'completed', 'otra-app')], [ci('failure', 'completed', 'github-actions', 2), ci('success')], [ci('success'), ci(null, 'in_progress', 'github-actions', 2)]];
+  for (const checks of casos) {
+    const estado = { ...promocion(), checks: { m1: checks } };
+    const github = crearGithub(estado);
+    const { core } = crearCore();
+    await assert.rejects(publicar({ github, context: contexto('m1'), core, ahora: AHORA, env: {} }), /ci-ok/);
+    assert.deepEqual(github.escrituras('createRelease'), []);
+    estado.tags.push({ name: 'v1.1.0', sha: 'm1' });
+    await assert.rejects(publicar({ github, context: contexto('m1'), core, ahora: AHORA, env: {} }), /ci-ok/);
+  }
+});
+
+test('un CI relanzado en verde publica aunque el anterior fallara', async () => {
+  const ci = (id, conclusion) => ({ id, name: 'ci-ok', status: 'completed', conclusion, app: { slug: 'github-actions' } });
+  const { github } = await correr(publicar, { ...promocion(), checks: { m1: [ci(1, 'failure'), ci(2, 'success')] } }, contexto('m1'));
+  assert.equal(github.escrituras('createRelease').length, 1);
+});
+
+test('un commit que no desciende de la última versión no se publica', async () => {
+  for (const relacion of ['behind', 'diverged']) {
+    const estado = promocion();
+    estado.tags.push({ name: 'v1.1.0', sha: 'm2' });
+    estado.relacion = { 'v1.1.0...m1': relacion };
+    const { github, salida } = await correr(publicar, estado, contexto('m1'));
+    assert.deepEqual(github.escrituras('createRelease'), []);
+    assert.deepEqual(salida.outputs, { publicado: 'false', version: '', tag: '' });
+    assert.match(salida.summary, /v1\.1\.0/);
+  }
+});

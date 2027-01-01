@@ -4,6 +4,7 @@ import ec.coop.pjl.credito.comun.ErrorLimite
 import ec.coop.pjl.credito.entidad.Bd
 import groovy.util.logging.Slf4j
 import jakarta.annotation.PostConstruct
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Service
 
@@ -33,6 +34,7 @@ class BloqueoAcceso {
     final int maxFallosIp
     /** La misma expresión que usa Tomcat para aceptar X-Forwarded-For. */
     @Value('${server.tomcat.remoteip.internal-proxies:}') String proxiesConfiables
+    @Autowired(required = false) MetricasSeguridad metricas
     private final AtomicLong ultimaLimpieza = new AtomicLong()
     private final Map<String, List<Long>> fallosPorIp = new ConcurrentHashMap<>()
     /** Cuándo se registró que una IP llegó al tope: una sola fila de bitácora por ventana. */
@@ -59,12 +61,14 @@ class BloqueoAcceso {
      * tercer fallo ninguna entra, acierte o no. Así solo valen tres intentos, sin esperas ni bloqueos a medias si el proceso cae.
      */
     boolean registrarFallo(Long idUsuario) {
-        bd.ejecutar('''UPDATE tb_usuario
+        boolean bloqueada = bd.ejecutar('''UPDATE tb_usuario
                           SET intentos_fallidos = CASE WHEN bloqueado_hasta IS NULL THEN intentos_fallidos + 1 ELSE 1 END,
                               bloqueado_hasta = CASE WHEN bloqueado_hasta IS NULL AND intentos_fallidos + 1 >= :maximo
                                                      THEN LOCALTIMESTAMP + NUMTODSINTERVAL(:minutos, 'MINUTE') END
                         WHERE id_usuario = :id AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= LOCALTIMESTAMP)''',
                 [id: idUsuario, maximo: MAX_INTENTOS, minutos: minutos]) == 1 && marcarBloqueo(idUsuario)
+        if (bloqueada) metricas?.bloqueo()
+        bloqueada
     }
 
     /** La marca (un valor sobre el máximo) evita repetir el aviso al titular; vencido el bloqueo, se cuenta desde 1. */

@@ -31,6 +31,7 @@ class RecepcionSolicitudTest {
 
     static class BdFalsa extends Bd {
         final List<String> efectos = []
+        final List<String> auditados = []
         boolean conConsentimiento = true
         int activas = 0
         String consultaActivas
@@ -58,6 +59,9 @@ class RecepcionSolicitudTest {
 
         @Override
         int ejecutar(String sql, Map p = [:]) { efectos << sql; 1 }
+
+        @Override
+        void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { auditados << "${accion} ${entidad} ${id} ${detalle}".toString() }
 
         @Override
         Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) { efectos << "INSERT ${tabla}".toString(); 15L }
@@ -108,6 +112,17 @@ class RecepcionSolicitudTest {
         def (int estado, Map cuerpo) = enviar(completa())
         assertEquals([409, 'MAXIMO_SOLICITUDES'], [estado, cuerpo.codigo])
         assertTrue(!bd.efectos.contains('INSERT tb_solicitud_credito'))
+    }
+
+    /** La bitácora dice qué campos de la ficha cambiaron, no con qué valores. */
+    @Test
+    void losCamposCambiadosDeLaFichaQuedanAnotadosPorSuNombre() {
+        assertEquals(201, enviar(completa() + [idSocio: 7, socio: [telefono: '0991234567', canton: 'Catamayo']])[0])
+        assertEquals(['ACTUALIZAR_FICHA SOCIO 7 Campos: canton, telefono, actividadEconomica'],
+                bd.auditados.findAll { it.startsWith('ACTUALIZAR_FICHA') }.collect { String fila ->
+                    assertTrue(!fila.contains('0991234567') && !fila.contains('Catamayo'), fila)
+                    fila
+                })
     }
 
     @Test

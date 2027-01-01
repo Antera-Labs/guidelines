@@ -3,11 +3,21 @@
 oracle_endurecimiento_usuario: oracle
 oracle_endurecimiento_grupo: oinstall
 oracle_endurecimiento_puerto: 1521
+# TCPS: vacío = no se publica. Con puerto, hace falta la carpeta del wallet con el certificado del servidor. Para dejar
+# solo TCPS, oracle_endurecimiento_tcp_habilitado: false.
+oracle_endurecimiento_puerto_tcps: ""
+oracle_endurecimiento_tcps_wallet: ""
+oracle_endurecimiento_tcp_habilitado: true
+# El DBA debe apuntar el parámetro local_listener de la base a esta IP: sin ello los servicios no se registran.
 # IP privada en la que escucha el listener (por defecto, la IP principal del servidor)
 oracle_endurecimiento_ip_escucha: "{{ ansible_facts['default_ipv4']['address'] }}"
 # Red privada del clúster: la define la cooperativa en el inventario (no hay valor por defecto)
 # red_kubernetes_cidr: 10.0.0.0/16
+# La zona «pjl-oracle» recibe todo lo que llega de red_kubernetes_cidr y solo admite el listener: esa red no debe ser
+# la de administración por SSH.
 oracle_endurecimiento_gestionar_firewall: true
+oracle_endurecimiento_recargar_firewall: true
+oracle_endurecimiento_firewalld_zonas: /etc/firewalld/zones
 # Cifrado nativo de Oracle Net en tránsito (además de TLS en el Ingress)
 oracle_endurecimiento_net_cifrado: AES256
 oracle_endurecimiento_net_integridad: SHA256

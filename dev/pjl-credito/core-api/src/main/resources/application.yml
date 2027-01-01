@@ -28,9 +28,16 @@ spring:
     password: ${PJL_DB_PASSWORD:PjlCredito2026}
     hikari:
       maximum-pool-size: 10
-      connection-timeout: 5000   # sin conexiones libres la petición falla pronto (503) en vez de acumularse
+      connection-timeout: 4000   # sin conexiones libres o sin base, la petición falla pronto (503) en vez de acumularse
+      validation-timeout: 2000
+      # La primera petición no abre la conexión en su propio hilo: espera como las demás, sin quedar presa de una base colgada
+      initialization-fail-timeout: -1
       data-source-properties:
         oracle.jdbc.J2EE13Compliant: true
+        oracle.net.CONNECT_TIMEOUT: 3000
+        # Una base colgada no retiene la conexión para siempre. Debe superar a la operación legítima más lenta (los procesos
+        # diarios de cartera y provisiones)
+        oracle.jdbc.ReadTimeout: ${PJL_DB_READ_TIMEOUT_MS:120000}
   servlet:
     multipart:
       max-file-size: 10MB
@@ -56,6 +63,9 @@ spring:
     properties:
       mail.smtp.auth: ${PJL_SMTP_AUTH:false}
       mail.smtp.starttls.enable: ${PJL_SMTP_TLS:false}
+      # Con TLS pedido no hay envío en claro si el servidor no lo ofrece (en producción se exige siempre: GuardiaTransporte)
+      mail.smtp.starttls.required: ${PJL_SMTP_TLS:false}
+      mail.smtp.ssl.checkserveridentity: true
       mail.smtp.connectiontimeout: 5000
       mail.smtp.timeout: 8000
       mail.smtp.writetimeout: 8000
@@ -97,6 +107,8 @@ pjl:
     nube-url: ${PJL_NUBE_URL:http://localhost:${server.port}/sim/nube}
     # Motor ML Scoring & RAG (scoring-ml). Vacío: solo el GLM v15 institucional.
     scoring-ml-url: ${PJL_SCORING_ML_URL:}
+    # Secreto compartido con scoring-ml; obligatorio en producción
+    scoring-ml-secreto: ${PJL_SCORING_ML_SECRETO:}
     # Tiempos y reintentos de core, servicios externos y nube (vía ESB en la arquitectura objetivo).
     # Solo se reintentan consultas GET; las operaciones que cambian estado no (ver ClienteHttp).
     tiempo-conexion-ms: ${PJL_INTEGRACIONES_TIEMPO_CONEXION_MS:2000}
@@ -161,6 +173,8 @@ pjl:
   # Antivirus de los documentos (ClamAV, INSTREAM). Sin host queda apagado y se anota al arrancar; si está configurado y no
   # responde, el documento no se guarda (503). Solo 127.0.0.1 (mismo pod o red del contenedor): el protocolo no cifra
   antivirus:
+    # En producción, sin host no arranca; true acepta guardar los documentos sin revisar
+    opcional: ${PJL_ANTIVIRUS_OPCIONAL:false}
     host: ${PJL_ANTIVIRUS_HOST:}
     puerto: ${PJL_ANTIVIRUS_PUERTO:3310}
     tiempo-ms: ${PJL_ANTIVIRUS_TIEMPO_MS:5000}
@@ -180,8 +194,14 @@ management:
       # Grupos liveness/readiness para las sondas de Kubernetes (k8s/base/core-api.yaml)
       probes:
         enabled: true
+      group:
+        readiness:
+          include: readinessState,baseDatos
   health:
     mail:
+      enabled: false
+    # La comprobación de la base es SaludBaseDatos, con plazo fijo
+    db:
       enabled: false
   endpoints:
     web:
@@ -231,3 +251,5 @@ logging:
       max-history: 7
   level:
     ec.coop.pjl: INFO
+    # Su aviso repite el valor que no pudo convertir (puede ser un nombre)
+    org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver: ERROR

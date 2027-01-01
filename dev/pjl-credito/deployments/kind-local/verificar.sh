@@ -97,7 +97,7 @@ comprobar "metrics-server entrega métricas de CPU al HPA" "$(k get hpa core-api
   test -n "$(k get hpa core-api -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}')"
 claves=$(k get secret pjl-credito-secretos -o jsonpath='{.data}' | python3 -c "import json,sys;print(' '.join(sorted(json.load(sys.stdin))))")
 comprobar "Secret pjl-credito-secretos con las claves esperadas (solo nombres)" "$claves" \
-  test "$claves" = "ORACLE_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA"
+  test "$claves" = "ORACLE_PASSWORD PJL_APP_PASSWORD PJL_DB_PASSWORD PJL_JWT_CLAVE_PRIVADA PJL_JWT_CLAVE_PUBLICA PJL_SCORING_ML_SECRETO"
 comprobar "ConfigMap core-api-config: perfil simulador (UAT local), Redis deshabilitado" "" \
   test "$(k get cm core-api-config -o jsonpath='{.data.SPRING_PROFILES_ACTIVE}:{.data.PJL_CACHE_REDIS_HABILITADO}')" = simulador:false
 comprobar "Sin Redis en el clúster (ni pods ni servicios)" "" test -z "$(kubectl get pods,svc -A 2>/dev/null | grep -i redis)"
@@ -267,13 +267,16 @@ hilos = [threading.Thread(target=golpe, args=(cuentas[i % len(cuentas)],)) for i
 PY
 carga_api=$!
 pod_prueba carga-ml core-api
-k exec carga-ml -- python -c "
-import json,threading,time,urllib.request
+secreto_ml=$(k get secret pjl-credito-secretos -o jsonpath='{.data.PJL_SCORING_ML_SECRETO}' | base64 -d)
+# El secreto entra por la entrada estándar: no queda en los argumentos del proceso
+printf '%s' "$secreto_ml" | k exec -i carga-ml -- python -c "
+import json,sys,threading,time,urllib.request
+s=sys.stdin.read()
 fin=time.time()+240
 b=json.dumps({'edad':40,'monto':5000,'plazoMeses':24,'cuota':255.0,'segmento':'MICROCREDITO','estadoCivil':'CASADO','garantia':'A11','dependencia':'INDEPENDIENTE','provincia':'LOJA'}).encode()
 def g():
     while time.time()<fin:
-        try: urllib.request.urlopen(urllib.request.Request('http://scoring-ml:8000/v1/pd',data=b,headers={'Content-Type':'application/json'}),timeout=10).read()
+        try: urllib.request.urlopen(urllib.request.Request('http://scoring-ml:8000/v1/pd',data=b,headers={'Content-Type':'application/json','X-PJL-Secreto':s}),timeout=10).read()
         except Exception: pass
 [threading.Thread(target=g).start() for _ in range(16)]
 " >/dev/null 2>&1 &

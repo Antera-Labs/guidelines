@@ -18,6 +18,8 @@ import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import ec.coop.pjl.credito.control.MetricasSeguridad
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.springframework.mail.MailSendException
 import org.springframework.mail.javamail.JavaMailSenderImpl
 import org.springframework.mock.web.MockHttpServletRequest
@@ -124,6 +126,20 @@ class BloqueoAccesoTest {
         falla(s, 'ana', 'correcta')
         assertEquals(1, correos.size(), 'el aviso se envía una vez por bloqueo')
         assertFalse(bd.bitacora.contains('LOGIN'))
+    }
+
+    @Test
+    void losFallosYElBloqueoSeCuentanSinUsuarioNiIp() {
+        def registro = new SimpleMeterRegistry()
+        def metricas = new MetricasSeguridad(registro)
+        def s = servicio()
+        s.metricas = metricas
+        s.bloqueo.metricas = metricas
+        3.times { falla(s, 'ana', 'mala') }
+        falla(s, 'ana', 'correcta')
+        assertEquals(4d, registro.get('pjl_ingresos_fallidos').tag('canal', 'web').counter().count())
+        assertEquals(1d, registro.get('pjl_bloqueos').counter().count())
+        assertTrue(registro.meters.every { m -> m.id.tags.every { it.key == 'canal' || it.key == 'tipo' } })
     }
 
     @Test

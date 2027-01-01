@@ -6,6 +6,7 @@ import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import ec.coop.pjl.credito.integracion.BandejaSalida
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Bd
@@ -166,7 +167,7 @@ class EvaluacionServicio {
                 if (fallos < MAX_FALLOS) return
                 bd.avanzarEtapa(id, '3.1', 'Evaluación detenida',
                         'El motor falló varias veces por la misma causa. Corrígela y vuelve a validar los datos externos.', ACTOR, false)
-                log.error("SD-03 detenido para la solicitud ${id} tras ${fallos} fallos: requiere intervención. Causa: ${ex.message}")
+                log.error("SD-03 detenido para la solicitud ${id} tras ${fallos} fallos: requiere intervención. Causa: ${ManejoErrores.recortar(ex.message)}")
             }
         } catch (DataAccessException | TransactionException otro) {     // Oracle no respondió: el próximo intento lo registra
             log.warn("No se pudo registrar el fallo de SD-03 de la solicitud ${id}", otro)

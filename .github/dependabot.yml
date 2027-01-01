@@ -1,4 +1,5 @@
-# Mantiene al día las GitHub Actions y las dependencias npm, Gradle y de Ansible.
+# Mantiene al día las GitHub Actions y las dependencias npm, Gradle, Python,
+# de imágenes (Dockerfile y Compose) y de Terraform.
 # Las Actions de terceros van fijadas por SHA en los workflows: Dependabot
 # actualiza el SHA y el comentario de versión.
 # GitHub lee este archivo solo de la rama por defecto (main): un cambio aquí
@@ -100,3 +101,69 @@ updates:
     groups:
       ansible:
         patterns: ["*"]
+
+  # Igual que en Ansible: Dependabot solo cambia requirements.txt y los .lock se regeneran en esa rama
+  # (devops/README.md § Dependencias de Python).
+  - package-ecosystem: pip
+    directories:
+      - /dev/pjl-credito/scoring-ml
+      - /dev/pjl-credito/tests/scripts
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+
+  # Imágenes base. Python se queda en 3.12, la versión con que se generan los locks.
+  - package-ecosystem: docker
+    directories:
+      - /dev/pjl-credito/web-trx
+      - /dev/pjl-credito/app-socio
+      - /dev/pjl-credito/core-api
+      - /dev/pjl-credito/scoring-ml
+      - /dev/pjl-credito/database
+      - /dev/pjl-credito/iac/respaldo
+      - /dev/pjl-credito/.devcontainer
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /dev/pjl-credito
+      - /dev/pjl-credito/.devcontainer
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: build
+      include: scope
+    labels: [dependencias]
+
+  - package-ecosystem: terraform
+    directories:
+      - /dev/pjl-credito/iac/terraform
+    target-branch: staging
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: America/Guayaquil
+    commit-message:
+      prefix: ci
+      include: scope
+    labels: [dependencias]

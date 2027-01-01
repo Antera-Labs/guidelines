@@ -3,11 +3,13 @@ package ec.coop.pjl.credito.config
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import ec.coop.pjl.credito.control.AccesosDenegados
 import ec.coop.pjl.credito.control.VigenciaSesion
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.seguridad.ClavesRsa
 import ec.coop.pjl.seguridad.Rol
 import groovy.util.logging.Slf4j
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -111,7 +113,8 @@ class SeguridadConfig {
     PasswordEncoder passwordEncoder() { PasswordEncoderFactories.createDelegatingPasswordEncoder() }
 
     @Bean
-    SecurityFilterChain cadena(HttpSecurity http, Environment env, Bd bd, @Value('${pjl.acceso.clave-dias:365}') long claveDias) {
+    SecurityFilterChain cadena(HttpSecurity http, Environment env, Bd bd, @Value('${pjl.acceso.clave-dias:365}') long claveDias,
+                               ObjectProvider<AccesosDenegados> denegados) {
         if (claveDias < 1) throw new IllegalArgumentException('PJL_ACCESO_CLAVE_DIAS debe ser 1 o más.')
         boolean simulador = env.matchesProfiles('simulador')
         // [Objetivo] APM: métricas Prometheus solo si se habilitan. El Ingress no enruta /actuator (solo /api) y la
@@ -146,6 +149,9 @@ class SeguridadConfig {
             }
             .oauth2ResourceServer { o -> o.jwt { j -> j.jwtAuthenticationConverter(SeguridadConfig.&convertir) } }
         http.addFilterBefore(new BaseNoDisponible(), BearerTokenAuthenticationFilter)
+        // Antes que ClaveVencida: así también ve sus rechazos
+        AccesosDenegados accesos = denegados.ifAvailable
+        if (accesos) http.addFilterAfter(new RegistroAccesosDenegados(accesos), BearerTokenAuthenticationFilter)
         http.addFilterAfter(new ClaveVencida(bd, claveDias), BearerTokenAuthenticationFilter)
         http.build()
     }

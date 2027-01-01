@@ -5,6 +5,7 @@ import ec.coop.pjl.seguridad.CodigoError
 import ec.coop.pjl.credito.comun.ErrorIntegracion
 import ec.coop.pjl.credito.comun.ErrorDevolucionExpediente
 import ec.coop.pjl.credito.comun.ErrorNegocio
+import ec.coop.pjl.credito.comun.Filas
 import ec.coop.pjl.credito.comun.Montos
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.entidad.Alcance
@@ -215,11 +216,18 @@ class SolicitudServicio {
         exigirAntiguedadPosible(f, fechaLocal(socio.fechaNacimiento))
         Long idSocio = socio.idSocio as Long
         socios.bloquear(idSocio)
+        // Con la fila ya bloqueada: otra solicitud pudo actualizarla mientras tanto
+        if (ficha) ficha = socios.porCedula(cedula)
+        // Solo los nombres: la bitácora no copia los datos
+        List<String> cambiados = ficha && actualizaFicha ? camposCambiados(ficha, (f.socio ?: [:]) as Map, actividadPrincipal) : []
         rechazarEquivalente(idSocio, producto, monto, plazo)
         exigirCupoDeSolicitudes(idSocio)
         if (f.socio && actualizaFicha) actualizarSocio(idSocio, f.socio as Map)
         if (actividadPrincipal && actualizaFicha) {
             bd.ejecutar('UPDATE tb_socio SET actividad_economica = :a WHERE id_socio = :s', [a: actividadPrincipal, s: idSocio])
+        }
+        if (cambiados) {
+            bd.auditar(UsuarioActual.usuario(), 'ACTUALIZAR_FICHA', 'SOCIO', idSocio, "Campos: ${cambiados.join(', ')}".toString(), UsuarioActual.ip())
         }
 
         // SD-01: sin consentimiento LOPDP vigente de la versión actual (o firmado en este acto) no se registra la solicitud → 403
@@ -450,6 +458,13 @@ class SolicitudServicio {
             if (!existente) throw ex
             existente
         }
+    }
+
+    private static List<String> camposCambiados(Map ficha, Map datos, String actividadEconomica) {
+        Map<String, Object> nuevos = columnas(datos, SOCIO_EDITABLE)
+        if (actividadEconomica) nuevos.actividad_economica = actividadEconomica
+        def texto = { v -> v instanceof Boolean ? Filas.sn(v) : v?.toString() }
+        nuevos.findAll { String col, v -> texto(ficha[Filas.camel(col)]) != texto(v) }.keySet().collect { Filas.camel(it) }
     }
 
     private void actualizarSocio(Long idSocio, Map d) {
@@ -731,6 +746,7 @@ class SolicitudServicio {
             hash_sha256  : MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString(),
             cargado_por  : UsuarioActual.usuario().take(40), garantia: garantia ?: null, valor_garantia: valorGarantia,
         ])
+        bd.auditar(UsuarioActual.usuario(), 'CARGAR_DOCUMENTO', 'SOLICITUD', id, tipo, UsuarioActual.ip())
         if (garantia) {
             bd.auditar(UsuarioActual.usuario(), 'REGISTRAR_GARANTIA', 'SOLICITUD', id, "${garantia} por ${valorGarantia.toPlainString()}".toString(), UsuarioActual.ip())
         }

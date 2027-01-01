@@ -12,6 +12,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.config.ManejoErrores
 import ec.coop.pjl.credito.config.SeguridadConfig
+import ec.coop.pjl.credito.control.AccesosDenegados
+import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.BloqueoAcceso
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
@@ -109,6 +111,10 @@ class SesionTest {
         }
 
         @org.springframework.context.annotation.Bean SesionServicio sesion(JwtEncoder jwt, Bd bd) { new SesionServicio(jwt, bd, 15L, 8L) }
+
+        @org.springframework.context.annotation.Bean AccesosDenegados accesosDenegados(Bd bd) {
+            new AccesosDenegados(new AuditoriaSeguridad(bd, null), new BloqueoAcceso(bd, 15, 30))
+        }
     }
 
     AnnotationConfigWebApplicationContext ctx
@@ -162,6 +168,14 @@ class SesionTest {
         }
         BD.cuenta.activo = 'N'
         assertEquals(401, yo(t))
+    }
+
+    @Test
+    void unRechazoDeLasReglasDeRutaQuedaAnotado() {
+        String token = ingresar().token
+        def r = mvc.perform(get('/api/v1/movil/avisos').header('Authorization', "Bearer ${token}")).andReturn().response
+        assertEquals(403, r.status)
+        assertEquals(1, BD.bitacora.count { it == 'ana ACCESO_DENEGADO' })
     }
 
     @Test

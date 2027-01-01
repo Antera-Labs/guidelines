@@ -189,6 +189,10 @@ class int_aviso <<complementaria>> {
   {field} resultado: VARCHAR2(14)
   {field} estado_correo: VARCHAR2(10)
 }
+class ver_esquema <<complementaria>> {
+  {field} migracion: VARCHAR2(80) «PK»
+  {field} aplicada: TIMESTAMP
+}
 tb_evaluacion -[hidden]right- tb_solicitud_credito
 tb_solicitud_credito -[hidden]right- tb_condicion_credito
 tb_decision -[hidden]right- tb_credito
@@ -215,10 +219,12 @@ tb_gestion_cobranza -[hidden]down- int_reto_webauthn
 rep_diario -[hidden]right- tb_auditoria
 tb_auditoria -[hidden]right- int_operacion_core
 int_operacion_core -[hidden]right- int_aviso
+int_aviso -[hidden]right- ver_esquema
 par_definicion -[hidden]down- rep_diario
 par_valor -[hidden]down- tb_auditoria
 int_mensaje_salida -[hidden]down- int_operacion_core
 int_reto_webauthn -[hidden]down- int_aviso
+int_reto_webauthn -[hidden]down- ver_esquema
 tb_solicitud_credito "1" -[norank]- "0..1" tb_evaluacion
 tb_credito "0..1" -[norank]- "0..*" tb_solicitud_credito
 tb_solicitud_credito "1" -[norank]- "0..1" tb_condicion_credito

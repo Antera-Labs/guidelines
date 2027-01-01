@@ -94,7 +94,7 @@ CLASES, TABLAS = leer_clases(), leer_tablas()
 PAQUETE = {m.lower() for m in re.findall(r'(?:PROCEDURE|FUNCTION) (\w+)',
            (RAIZ / 'database/03_pkg_credito.sql').read_text(encoding='utf-8').split('PACKAGE BODY')[0])}
 VISTAS = {v.lower() for v in re.findall(r'VIEW (\w+)', (RAIZ / 'database/04_vistas.sql').read_text(encoding='utf-8'), re.I)}
-COMPLEMENTARIAS = {'par_definicion', 'par_valor', 'int_mensaje_salida', 'int_operacion_core', 'int_aviso', 'rep_diario', 'lop_texto', 'lop_supresion', 'lop_archivo_borrar'}
+COMPLEMENTARIAS = {'par_definicion', 'par_valor', 'int_mensaje_salida', 'int_operacion_core', 'int_aviso', 'rep_diario', 'lop_texto', 'lop_supresion', 'lop_archivo_borrar', 'ver_esquema'}
 
 
 def firma(clase, metodo):
@@ -404,7 +404,7 @@ ER_1 = [['tb_recuperacion_clave', 'tb_usuario', 'tb_socio', 'tb_credencial_webau
 ER_2 = [['tb_actividad_economica', 'tb_conyuge', 'tb_referencia', 'tb_bien'], ['tb_consulta_externa', 'tb_solicitud_credito', 'tb_situacion_financiera'],
         ['tb_validacion_kyc', 'tb_documento', 'tb_datos_internos', 'tb_feature_vector_local']]
 ER_3 = [['tb_evaluacion', 'tb_solicitud_credito', 'tb_condicion_credito'], ['tb_decision', 'tb_credito', 'tb_pago', 'cob_recaudo'],
-        ['tb_provision', 'tb_cuota', 'tb_alerta_cartera', 'tb_gestion_cobranza'], ['par_definicion', 'par_valor', 'int_mensaje_salida', 'int_reto_webauthn'], ['rep_diario', 'tb_auditoria', 'int_operacion_core', 'int_aviso']]
+        ['tb_provision', 'tb_cuota', 'tb_alerta_cartera', 'tb_gestion_cobranza'], ['par_definicion', 'par_valor', 'int_mensaje_salida', 'int_reto_webauthn'], ['rep_diario', 'tb_auditoria', 'int_operacion_core', 'int_aviso', 'ver_esquema']]
 CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'tb_socio': ['identificacion', 'nombres_completos', 'estado'], 'tb_usuario': ['usuario', 'rol', 'clave_hash'], 'tb_recuperacion_clave': ['hash_token', 'expira'],
     'tb_consentimiento_lopdp': ['firma_hash', 'huella_texto', 'vigente_hasta', 'revocado', 'reemplazado'], 'tb_credencial_webauthn': ['credential_id', 'algoritmo', 'metodo_biometrico', 'activa'], 'int_reto_webauthn': ['proposito', 'expira', 'usado'], 'tb_producto_credito': ['codigo', 'subsegmento', 'tasa_referencial', 'parametros_json'],
@@ -423,6 +423,7 @@ CLAVE = {  # columnas de negocio que se muestran además de PK y FK
     'int_mensaje_salida': ['tipo', 'estado', 'intentos'], 'int_operacion_core': ['clave_idempotencia', 'tipo', 'monto', 'estado'], 'int_aviso': ['tipo', 'resultado', 'estado_correo'], 'rep_diario': ['periodo', 'contenido'],
     'lop_texto': ['tipo', 'version', 'huella'], 'lop_pedido': ['tipo', 'estado', 'fecha_limite', 'resultado'], 'lop_supresion': ['causa', 'politica', 'fecha'], 'lop_archivo_borrar': ['uri', 'creado'],
     'cob_recaudo': ['monto', 'comprobante', 'estado'], 'soc_cambio_contacto': ['correo', 'celular', 'estado', 'expira'],
+    'ver_esquema': ['migracion', 'aplicada'],
 }
 
 

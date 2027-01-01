@@ -2,7 +2,7 @@
 # Detecta qué proyectos cambiaron y con qué stack se verifican. Lo usan
 # ci-cd.yml, sast.yml, sonarqube.yml y build.yml. Escribe en $GITHUB_OUTPUT
 # (listas JSON):
-#   ui         [{"dir","nombre","producto","mise","lock","imagen"}]                     <app>/package.json
+#   ui         [{"dir","nombre","producto","mise","lock","imagen","build"}]             <app>/package.json
 #   servicios  [{"dir","nombre","producto","mise","java","imagen"}]                     <svc>/gradlew
 #   python     [{"dir","nombre","producto","python","pruebas","imagen"}]                <svc>/requirements.txt
 #   productos  [{"dir","nombre","mise","contrato","compose","release","tokens"}]
@@ -34,19 +34,24 @@ CERO="0000000000000000000000000000000000000000"
 todo=false
 motivo="solo los proyectos con cambios"
 cambios=""
+rutas="$(mktemp)"
+trap 'rm -f "$rutas"' EXIT
 if [[ "$TODOS" == "true" ]]; then
   todo=true
   motivo="todos (ejecución completa)"
 elif [[ -z "$BASE_SHA" || "$BASE_SHA" == "$CERO" ]]; then
   todo=true
   motivo="todos: no hay commit base (rama nueva o primer push)"
-elif ! cambios="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" 2>/dev/null)"; then
+elif ! git -c core.quotepath=false diff --no-renames --name-only -z "$BASE_SHA" "$HEAD_SHA" >"$rutas" 2>/dev/null; then
   todo=true
   motivo="todos: no se pudo calcular el diff contra ${BASE_SHA:0:7}"
   echo "::warning::No se pudo calcular el diff contra $BASE_SHA; se verifican todos los proyectos."
-elif grep -qE '^(\.github/workflows/ci-cd\.yml|devops/scripts/detect-projects\.sh)$' <<<"$cambios"; then
-  todo=true
-  motivo="todos: cambió el propio CI"
+else
+  cambios="$(tr '\0' '\n' <"$rutas")"
+  if grep -qE '^(\.github/workflows/ci-cd\.yml|devops/scripts/detect-projects\.sh)$' <<<"$cambios"; then
+    todo=true
+    motivo="todos: cambió el propio CI"
+  fi
 fi
 
 # ¿Algún archivo cambiado empieza por alguno de los prefijos? (comparación
@@ -111,7 +116,9 @@ for producto in ${productos_dirs[@]+"${productos_dirs[@]}"}; do
         # package-lock.json el job falla a propósito: la instalación no sería reproducible.
         lock=""
         [[ -f "$dir/package-lock.json" ]] && lock="$dir/package-lock.json"
-        ui+=("{\"dir\":\"$dir\",\"nombre\":\"$nombre\",\"producto\":\"$producto\",\"mise\":$mise,\"lock\":\"$lock\",\"imagen\":$imagen}")
+        # Sin script build no hay nada que empaquetar en el release.
+        build="$(node -p 'Boolean(require("./" + process.argv[1]).scripts?.build)' "$manifiesto")"
+        ui+=("{\"dir\":\"$dir\",\"nombre\":\"$nombre\",\"producto\":\"$producto\",\"mise\":$mise,\"lock\":\"$lock\",\"imagen\":$imagen,\"build\":$build}")
         filas+=("| \`$dir\` | node (npm) | se verifica |")
         ;;
       gradlew)

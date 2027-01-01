@@ -42,6 +42,10 @@ services:
       PJL_NUBE_URL: ${PJL_NUBE_URL:?Falta PJL_NUBE_URL (nube privada)}
       # Motor ML Scoring & RAG (SAD §2). Si no responde en 3 s, el motor usa el GLM v15 institucional.
       PJL_SCORING_ML_URL: ${PJL_SCORING_ML_URL:-http://scoring-ml:8000}
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:?Falta PJL_SCORING_ML_SECRETO (openssl rand -hex 32)}
+      # Antivirus de los documentos: en producción core-api no arranca sin él, salvo renuncia explícita
+      PJL_ANTIVIRUS_HOST: ${PJL_ANTIVIRUS_HOST:-}
+      PJL_ANTIVIRUS_OPCIONAL: ${PJL_ANTIVIRUS_OPCIONAL:-false}
       PJL_SMTP_HOST: ${PJL_SMTP_HOST:?Falta PJL_SMTP_HOST}
       PJL_SMTP_PORT: ${PJL_SMTP_PORT:?Falta PJL_SMTP_PORT}
       PJL_SMTP_USUARIO: ${PJL_SMTP_USUARIO:-}
@@ -77,6 +81,9 @@ services:
   scoring-ml:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-scoring-ml:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
+    environment:
+      PJL_ENTORNO: ${PJL_ENTORNO:-produccion}
+      PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:?Falta PJL_SCORING_ML_SECRETO}
     volumes:
       - ${PJL_MODELO_DIR:-./modelos}:/app/modelos:ro
     restart: unless-stopped
@@ -85,8 +92,9 @@ services:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-web-trx:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
-    # nginx sin root escucha en 8080 dentro del contenedor
-    ports: ["8081:8080"]
+    # nginx sin root escucha en 8080 dentro del contenedor. Sirven HTTP: delante va el proxy TLS de la cooperativa, y
+    # por eso solo escuchan en la propia máquina. PJL_BIND cambia la interfaz si el proxy está en otro equipo.
+    ports: ["${PJL_BIND:-127.0.0.1}:8081:8080"]
     networks: { default: { ipv4_address: 172.29.20.12 } }
     depends_on: [core-api]
     restart: unless-stopped
@@ -95,7 +103,7 @@ services:
     logging: *registros
     image: ${PJL_REGISTRO:-ghcr.io/antera-labs}/pjl-credito-app-socio:${PJL_VERSION:?Falta PJL_VERSION (la fija el release)}
     configs: [{ source: borde, target: /etc/nginx/conf.d/borde.conf }]
-    ports: ["8082:8080"]
+    ports: ["${PJL_BIND:-127.0.0.1}:8082:8080"]
     networks: { default: { ipv4_address: 172.29.20.13 } }
     depends_on: [core-api]
     restart: unless-stopped

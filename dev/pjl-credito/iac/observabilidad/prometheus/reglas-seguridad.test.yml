@@ -1,0 +1,105 @@
+# Pruebas de las reglas de seguridad (promtool test rules). Series sintéticas.
+rule_files: [reglas-seguridad.yml]
+evaluation_interval: 1m
+tests:
+  - name: 30 fallos de ingreso avisan en menos de 5 minutos
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api",instance="a"}'
+        values: '1x30'
+      - series: 'pjl_ingresos_fallidos_total{job="core-api",instance="a",canal="app"}'
+        values: '0x9 30x20'
+      - series: 'pjl_ingresos_fallidos_total{job="core-api",instance="a",canal="web"}'
+        values: '0+1x29'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: PjlIngresosFallidos
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PjlIngresosFallidos
+        exp_alerts:
+          - exp_labels: { severidad: alta, canal: app }
+            exp_annotations: { resumen: "Muchos ingresos fallidos por el canal app en 5 min" }
+  - name: un contador que nace ya con fallos también avisa
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api",instance="a"}'
+        values: '1x30'
+      - series: 'pjl_ingresos_fallidos_total{job="core-api",instance="a",canal="app"}'
+        values: '_x9 30x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: PjlIngresosFallidos
+        exp_alerts:
+          - exp_labels: { severidad: alta, canal: app }
+            exp_annotations: { resumen: "Muchos ingresos fallidos por el canal app en 5 min" }
+  - name: un Prometheus recién arrancado no toma el acumulado como ráfaga
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api",instance="a"}'
+        values: '1x30'
+      - series: 'pjl_ingresos_fallidos_total{job="core-api",instance="a",canal="app"}'
+        values: '500x30'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PjlIngresosFallidos
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: PjlIngresosFallidos
+        exp_alerts: []
+  - name: bloqueos, accesos denegados y lecturas masivas
+    interval: 1m
+    input_series:
+      - series: 'up{job="core-api",instance="a"}'
+        values: '1x30'
+      - series: 'pjl_bloqueos_total{job="core-api",instance="a"}'
+        values: '0+1x30'
+      - series: 'pjl_accesos_denegados_total{job="core-api",instance="a"}'
+        values: '0+10x30'
+      - series: 'pjl_lecturas_datos_total{job="core-api",instance="a",tipo="EXPEDIENTE"}'
+        values: '0+50x30'
+      - series: 'pjl_lecturas_datos_total{job="core-api",instance="a",tipo="SOCIO"}'
+        values: '0+2x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: PjlBloqueosDeCuentas
+        exp_alerts:
+          - exp_labels: { severidad: alta }
+            exp_annotations: { resumen: "Varias cuentas bloqueadas en 10 min" }
+      - eval_time: 20m
+        alertname: PjlAccesosDenegados
+        exp_alerts:
+          - exp_labels: { severidad: alta }
+            exp_annotations: { resumen: "Muchos accesos denegados (403) en 5 min" }
+      - eval_time: 20m
+        alertname: PjlLecturasMasivas
+        exp_alerts:
+          - exp_labels: { severidad: alta, tipo: EXPEDIENTE }
+            exp_annotations: { resumen: "Lectura masiva de datos (EXPEDIENTE) en 10 min" }
+  - name: base no disponible por falta de conexiones
+    interval: 1m
+    input_series:
+      - series: 'hikaricp_connections{job="core-api",instance="a",pool="HikariPool-1"}'
+        values: '10x4 0x100'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PjlBaseNoDisponible
+        exp_alerts: []
+      - eval_time: 95m
+        alertname: PjlBaseNoDisponible
+        exp_alerts:
+          - exp_labels: { severidad: critica, instance: a }
+            exp_annotations: { resumen: "core-api no tiene conexiones con la base de datos" }
+  - name: base no disponible por esperas agotadas
+    interval: 1m
+    input_series:
+      - series: 'hikaricp_connections{job="core-api",instance="a",pool="HikariPool-1"}'
+        values: '10x20'
+      - series: 'hikaricp_connections_timeout_total{job="core-api",instance="a",pool="HikariPool-1"}'
+        values: '0x4 0+5x15'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: PjlBaseSinResponder
+        exp_alerts:
+          - exp_labels: { severidad: critica, instance: a }
+            exp_annotations: { resumen: "Peticiones que no consiguen conexión con la base de datos" }

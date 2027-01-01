@@ -205,4 +205,22 @@ ALTER TABLE tb_pago DROP COLUMN comprobante;
 @migraciones/2027-01-01_accesos_y_datos_personales.sql
 @migraciones/2027-01-01_accesos_y_datos_personales_validacion.sql
 $CONTEO" 0
+paso "45. Permisos y versión: reversión y la validación falla" "@migraciones/revertir.sql 2027-01-02_permisos_y_version
+@migraciones/2027-01-02_permisos_y_version_validacion.sql" $((20941 % 256))
+paso "46. Permisos y versión: migración repetida, validación y registro de la versión" "@migraciones/2027-01-02_permisos_y_version.sql
+@migraciones/2027-01-02_permisos_y_version.sql
+@migraciones/2027-01-02_permisos_y_version_validacion.sql
+@migraciones/_anotar.sql 2027-01-02_permisos_y_version" 0
+paso "47. Toda migración está en migrar.sql y en 02_catalogos.sql" "SELECT COUNT(*) registradas FROM ver_esquema;" 0
+for f in database/migraciones/20*.sql; do
+  m=$(basename "$f" .sql); case "$m" in *_rollback|*_validacion|*_inspeccion) continue ;; esac
+  grep -qF "VALUES ('$m');" database/02_catalogos.sql || { echo "Falta $m en 02_catalogos.sql"; FALLAS=$((FALLAS+1)); }
+  grep -qE "^@@(_paso\.sql |_anotar\.sql )?$m(\.sql)?$" database/migraciones/migrar.sql || { echo "Falta $m en migrar.sql"; FALLAS=$((FALLAS+1)); }
+done
+paso "48. No quedan objetos inválidos" "WHENEVER SQLERROR EXIT SQL.SQLCODE
+DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM user_objects WHERE status <> 'VALID';
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20919, n || ' objetos inválidos'); END IF;
+END;
+/" 0
 echo; echo "Pasos fuera de lo esperado: $FALLAS"; [ $FALLAS = 0 ]

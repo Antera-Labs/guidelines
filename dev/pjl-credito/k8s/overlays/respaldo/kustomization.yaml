@@ -1,0 +1,17 @@
+# Respaldo cifrado del expediente en el clúster. No forma parte del despliegue: se aplica aparte, después de completar
+# todo lo marcado con REEMPLAZAR (kubectl apply -k k8s/overlays/respaldo). Oracle y su keystore se respaldan en el
+# servidor de la base (iac/respaldo/systemd). Secreto: kubectl -n pjl-credito create secret generic
+# pjl-credito-respaldo --from-file=clave=<archivo>. La clave se custodia además fuera del clúster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pjl-credito
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: pjl-credito
+    includeSelectors: false
+resources:
+  - cronjob.yaml
+images:
+  - name: pjl-credito-respaldo
+    newName: reemplazar.invalid/pjl-credito-respaldo
+    newTag: REEMPLAZAR

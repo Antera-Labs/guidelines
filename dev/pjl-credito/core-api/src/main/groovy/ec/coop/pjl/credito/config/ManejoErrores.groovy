@@ -11,6 +11,9 @@ import org.springframework.http.ProblemDetail
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.security.access.AccessDeniedException
+import org.springframework.transaction.CannotCreateTransactionException
+import org.springframework.transaction.TransactionException
+import org.springframework.transaction.TransactionSystemException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
@@ -65,6 +68,13 @@ class ManejoErrores {
             return problema(estado, "ORA-${sql.errorCode}", msg)
         }
         log.error('Error de base de datos: {} [{}] en {}', e.class.simpleName, recortar(e.message), origen(e))
+        problema(HttpStatus.SERVICE_UNAVAILABLE, 'BASE_DE_DATOS', 'La base de datos no respondió como se esperaba.')
+    }
+
+    /** Sin conexión con la base no hay transacción: es el mismo 503, no un error interno. */
+    @ExceptionHandler([CannotCreateTransactionException, TransactionSystemException])
+    ProblemDetail sinBase(TransactionException e) {
+        log.error('Sin transacción con la base de datos: {} en {}', e.class.simpleName, origen(e))
         problema(HttpStatus.SERVICE_UNAVAILABLE, 'BASE_DE_DATOS', 'La base de datos no respondió como se esperaba.')
     }
 

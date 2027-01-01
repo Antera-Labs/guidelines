@@ -68,6 +68,8 @@ DECLARE
     END IF;
   END;
 BEGIN
+  -- Solo sobre el esquema anterior: repetida después, copiaría datos que la migración ya no necesita
+  IF NOT tmp_v210_col('tb_socio', 'cedula') THEN RETURN; END IF;
   FOR t IN (SELECT 'tb_socio' x FROM dual UNION ALL SELECT 'tb_evaluacion' FROM dual UNION ALL
             SELECT 'tb_decision' FROM dual UNION ALL SELECT 'tb_usuario' FROM dual UNION ALL
             SELECT 'tb_solicitud_credito' FROM dual) LOOP
@@ -79,11 +81,14 @@ END;
 -- ---------------------------------------------------------------------
 --  1. tb_socio
 -- ---------------------------------------------------------------------
+DECLARE
+  n NUMBER;
 BEGIN
   IF NOT tmp_v210_col('tb_socio', 'identificacion') THEN
     tmp_v210_ddl('ALTER TABLE tb_socio RENAME COLUMN cedula TO identificacion');
-    tmp_v210_ddl('ALTER TABLE tb_socio RENAME CONSTRAINT uk_socio_cedula TO uk_socio_identificacion');
   END IF;
+  SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'UK_SOCIO_CEDULA';
+  IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_socio RENAME CONSTRAINT uk_socio_cedula TO uk_socio_identificacion'); END IF;
   IF NOT tmp_v210_col('tb_socio', 'nombres_completos') THEN
     -- 150 caracteres (no bytes): con AL32UTF8 una tilde ocupa 2 bytes
     tmp_v210_ddl('ALTER TABLE tb_socio ADD (nombres_completos VARCHAR2(150 CHAR) GENERATED ALWAYS AS '
@@ -91,32 +96,38 @@ BEGIN
   END IF;
   IF NOT tmp_v210_col('tb_socio', 'actividad_economica') THEN
     tmp_v210_ddl('ALTER TABLE tb_socio ADD (actividad_economica VARCHAR2(100))');
-    -- Actividad principal declarada en la solicitud más reciente del socio (dato existente, no inventado)
-    EXECUTE IMMEDIATE q'[
-      UPDATE tb_socio so SET actividad_economica = (
-        SELECT SUBSTR(MAX(a.actividad_empresa) KEEP (DENSE_RANK LAST ORDER BY s.fecha_solicitud), 1, 100)
-          FROM tb_solicitud_credito s JOIN tb_actividad_economica a ON a.id_solicitud = s.id_solicitud AND a.orden = 1
-         WHERE s.id_socio = so.id_socio)]';
   END IF;
+  -- Actividad principal declarada en la solicitud más reciente del socio (dato existente, no inventado)
+  EXECUTE IMMEDIATE q'[
+    UPDATE tb_socio so SET actividad_economica = (
+      SELECT SUBSTR(MAX(a.actividad_empresa) KEEP (DENSE_RANK LAST ORDER BY s.fecha_solicitud), 1, 100)
+        FROM tb_solicitud_credito s JOIN tb_actividad_economica a ON a.id_solicitud = s.id_solicitud AND a.orden = 1
+       WHERE s.id_socio = so.id_socio)
+     WHERE so.actividad_economica IS NULL]';
 END;
 /
 
 -- ---------------------------------------------------------------------
 --  2. tb_usuario y tb_solicitud_credito (roles, estado BLOQUEADA, tipo de operación)
 -- ---------------------------------------------------------------------
+DECLARE
+  n NUMBER;
+  PROCEDURE ampliar (p_tabla VARCHAR2, p_nombre VARCHAR2, p_valor VARCHAR2, p_definicion VARCHAR2) IS
+  BEGIN
+    IF NOT tmp_v210_chk(p_nombre, p_valor) THEN
+      SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = UPPER(p_nombre);
+      IF n = 1 THEN tmp_v210_ddl('ALTER TABLE ' || p_tabla || ' DROP CONSTRAINT ' || p_nombre); END IF;
+      tmp_v210_ddl('ALTER TABLE ' || p_tabla || ' ADD CONSTRAINT ' || p_nombre || ' CHECK (' || p_definicion || ')');
+    END IF;
+  END;
 BEGIN
-  IF NOT tmp_v210_chk('ck_usuario_rol', 'CUMPLIMIENTO') THEN
-    tmp_v210_ddl('ALTER TABLE tb_usuario DROP CONSTRAINT ck_usuario_rol');
-    tmp_v210_ddl(q'[ALTER TABLE tb_usuario ADD CONSTRAINT ck_usuario_rol CHECK (rol IN ('SOCIO','ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','JEFE_AGENCIA','CUMPLIMIENTO','CARTERA','COBRANZA','ADMIN'))]');
-  END IF;
-  IF NOT tmp_v210_chk('ck_sol_estado', 'BLOQUEADA') THEN
-    tmp_v210_ddl('ALTER TABLE tb_solicitud_credito DROP CONSTRAINT ck_sol_estado');
-    tmp_v210_ddl(q'[ALTER TABLE tb_solicitud_credito ADD CONSTRAINT ck_sol_estado CHECK (estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','RECHAZADA','DESEMBOLSADA','DESISTIDA','ANULADA'))]');
-  END IF;
+  ampliar('tb_usuario', 'ck_usuario_rol', 'CUMPLIMIENTO', q'[rol IN ('SOCIO','ASESOR','ANALISTA','RIESGO','COMITE','OPERACIONES','JEFE_AGENCIA','CUMPLIMIENTO','CARTERA','COBRANZA','ADMIN')]');
+  ampliar('tb_solicitud_credito', 'ck_sol_estado', 'BLOQUEADA', q'[estado IN ('EN_PROCESO','BLOQUEADA','EN_COMITE','APROBADA','RECHAZADA','DESEMBOLSADA','DESISTIDA','ANULADA')]');
   IF NOT tmp_v210_col('tb_solicitud_credito', 'tipo_operacion') THEN
     tmp_v210_ddl(q'[ALTER TABLE tb_solicitud_credito ADD (tipo_operacion VARCHAR2(20) DEFAULT 'NUEVA' NOT NULL CONSTRAINT ck_sol_tipo_op CHECK (tipo_operacion IN ('NUEVA','NOVACION','REFINANCIAMIENTO','REESTRUCTURACION')), id_credito_origen NUMBER)]');
-    tmp_v210_ddl('ALTER TABLE tb_solicitud_credito ADD CONSTRAINT fk_solicitud_credito_origen FOREIGN KEY (id_credito_origen) REFERENCES tb_credito');
   END IF;
+  SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'FK_SOLICITUD_CREDITO_ORIGEN';
+  IF n = 0 THEN tmp_v210_ddl('ALTER TABLE tb_solicitud_credito ADD CONSTRAINT fk_solicitud_credito_origen FOREIGN KEY (id_credito_origen) REFERENCES tb_credito'); END IF;
 END;
 /
 
@@ -124,10 +135,17 @@ END;
 --  3. tb_evaluacion
 -- ---------------------------------------------------------------------
 DECLARE
-  v_tipo VARCHAR2(30);
+  n NUMBER;
+  PROCEDURE regla (p_nombre VARCHAR2, p_definicion VARCHAR2) IS
+  BEGIN
+    SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = UPPER(p_nombre);
+    IF n = 0 THEN tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD CONSTRAINT ' || p_nombre || ' CHECK (' || p_definicion || ')'); END IF;
+  END;
 BEGIN
   IF NOT tmp_v210_col('tb_evaluacion', 'pd_maestra') THEN
     tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD (pd_interna NUMBER(6,5), pd_buro NUMBER(6,5), pd_maestra NUMBER(6,5), tasa_raroc NUMBER(5,2))');
+  END IF;
+  IF tmp_v210_col('tb_evaluacion', 'probabilidad_default') THEN
     -- Se copian los valores ya calculados y guardados en el JSON detalle (KISS GLM v15 o Nanocrédito v2)
     EXECUTE IMMEDIATE q'[
       UPDATE tb_evaluacion SET
@@ -135,32 +153,38 @@ BEGIN
         pd_interna = ROUND(COALESCE(JSON_VALUE(detalle, '$.riesgo.pdInterna' RETURNING NUMBER),
                                     JSON_VALUE(detalle, '$.riesgo.pdNivel' RETURNING NUMBER)), 5),
         pd_buro    = ROUND(JSON_VALUE(detalle, '$.riesgo.pdBuro' RETURNING NUMBER), 5),
-        tasa_raroc = ROUND(100 * JSON_VALUE(detalle, '$.pricing.tasaAplicable' RETURNING NUMBER), 2)]';
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion MODIFY (pd_maestra NOT NULL)');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP CONSTRAINT ck_eval_pd');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP COLUMN probabilidad_default');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD CONSTRAINT ck_eval_pd CHECK (pd_maestra BETWEEN 0 AND 1)');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD CONSTRAINT ck_eval_pdi CHECK (pd_interna BETWEEN 0 AND 1)');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD CONSTRAINT ck_eval_pdb CHECK (pd_buro BETWEEN 0 AND 1)');
+        tasa_raroc = ROUND(100 * JSON_VALUE(detalle, '$.pricing.tasaAplicable' RETURNING NUMBER), 2)
+       WHERE pd_maestra IS NULL]';
+    SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_EVALUACION' AND column_name = 'PD_MAESTRA' AND nullable = 'Y';
+    IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_evaluacion MODIFY (pd_maestra NOT NULL)'); END IF;
+    SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_EVAL_PD';
+    IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP CONSTRAINT ck_eval_pd'); END IF;
+    tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP COLUMN probabilidad_default CASCADE CONSTRAINTS');
   END IF;
+  regla('ck_eval_pd', 'pd_maestra BETWEEN 0 AND 1');
+  regla('ck_eval_pdi', 'pd_interna BETWEEN 0 AND 1');
+  regla('ck_eval_pdb', 'pd_buro BETWEEN 0 AND 1');
   IF NOT tmp_v210_col('tb_evaluacion', 'score_num') THEN
     tmp_v210_ddl('ALTER TABLE tb_evaluacion RENAME COLUMN score TO score_num');
   END IF;
-  IF NOT tmp_v210_col('tb_evaluacion', 'categoria') AND tmp_v210_col('tb_evaluacion', 'categoria_riesgo') THEN
+  IF tmp_v210_col('tb_evaluacion', 'categoria_riesgo') THEN
     tmp_v210_ddl('ALTER TABLE tb_evaluacion RENAME COLUMN categoria_riesgo TO categoria');
   END IF;
   -- CHAR(1) → VARCHAR2(2): Oracle no cambia el tipo de una columna con datos (ORA-01439); se copia por columna temporal
-  SELECT data_type INTO v_tipo FROM user_tab_cols WHERE table_name = 'TB_EVALUACION' AND column_name = 'CATEGORIA';
-  IF v_tipo = 'CHAR' THEN
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_EVALUACION' AND column_name = 'CATEGORIA' AND data_type = 'CHAR';
+  IF n = 1 THEN
     IF NOT tmp_v210_col('tb_evaluacion', 'categoria_v210') THEN
       tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD (categoria_v210 VARCHAR2(2))');
     END IF;
-    tmp_v210_ddl('UPDATE tb_evaluacion SET categoria_v210 = TRIM(categoria)');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP COLUMN categoria');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion RENAME COLUMN categoria_v210 TO categoria');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion MODIFY (categoria NOT NULL)');
-    tmp_v210_ddl('ALTER TABLE tb_evaluacion ADD CONSTRAINT ck_eval_categoria CHECK (categoria IN (''A'',''B'',''C'',''D'',''E''))');
+    EXECUTE IMMEDIATE 'UPDATE tb_evaluacion SET categoria_v210 = TRIM(categoria)';
+    tmp_v210_ddl('ALTER TABLE tb_evaluacion DROP COLUMN categoria CASCADE CONSTRAINTS');
   END IF;
+  IF tmp_v210_col('tb_evaluacion', 'categoria_v210') THEN
+    tmp_v210_ddl('ALTER TABLE tb_evaluacion RENAME COLUMN categoria_v210 TO categoria');
+  END IF;
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_EVALUACION' AND column_name = 'CATEGORIA' AND nullable = 'Y';
+  IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_evaluacion MODIFY (categoria NOT NULL)'); END IF;
+  regla('ck_eval_categoria', q'[categoria IN ('A','B','C','D','E')]');
   IF NOT tmp_v210_col('tb_evaluacion', 'factores_json') THEN
     tmp_v210_ddl('ALTER TABLE tb_evaluacion RENAME COLUMN factores TO factores_json');
   END IF;
@@ -188,9 +212,19 @@ END;
 -- ---------------------------------------------------------------------
 --  5. tb_decision
 -- ---------------------------------------------------------------------
+DECLARE
+  n NUMBER;
+  PROCEDURE regla (p_nombre VARCHAR2, p_definicion VARCHAR2) IS
+  BEGIN
+    SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = UPPER(p_nombre);
+    IF n = 0 THEN tmp_v210_ddl('ALTER TABLE tb_decision ADD CONSTRAINT ' || p_nombre || ' ' || p_definicion); END IF;
+  END;
 BEGIN
   IF NOT tmp_v210_col('tb_decision', 'id_evaluacion') THEN
     tmp_v210_ddl('ALTER TABLE tb_decision ADD (id_evaluacion NUMBER, monto_aprobado NUMBER(12,2), plazo NUMBER(3), usuario_dec VARCHAR2(120))');
+  END IF;
+  -- La columna «dictamen» sigue hasta el último renombrado: mientras exista, la carga puede estar pendiente
+  IF tmp_v210_col('tb_decision', 'dictamen') THEN
     EXECUTE IMMEDIATE q'[
       UPDATE tb_decision d SET
         id_evaluacion = (SELECT ev.id_evaluacion FROM tb_evaluacion ev WHERE ev.id_solicitud = d.id_solicitud),
@@ -199,23 +233,28 @@ BEGIN
         monto_aprobado = CASE WHEN d.dictamen = 'APROBADO'
                               THEN (SELECT c.monto_aprobado FROM tb_condicion_credito c WHERE c.id_solicitud = d.id_solicitud) END,
         plazo          = CASE WHEN d.dictamen = 'APROBADO'
-                              THEN (SELECT c.plazo_meses FROM tb_condicion_credito c WHERE c.id_solicitud = d.id_solicitud) END]';
-    tmp_v210_ddl('ALTER TABLE tb_decision ADD CONSTRAINT fk_decision_evaluacion FOREIGN KEY (id_evaluacion) REFERENCES tb_evaluacion ON DELETE CASCADE');
-    tmp_v210_ddl('ALTER TABLE tb_decision ADD CONSTRAINT ck_dec_monto CHECK (monto_aprobado IS NULL OR monto_aprobado > 0)');
-    tmp_v210_ddl('ALTER TABLE tb_decision ADD CONSTRAINT ck_dec_plazo CHECK (plazo IS NULL OR plazo BETWEEN 1 AND 240)');
-    tmp_v210_ddl('CREATE INDEX ix_decision_eval ON tb_decision (id_evaluacion)');
+                              THEN (SELECT c.plazo_meses FROM tb_condicion_credito c WHERE c.id_solicitud = d.id_solicitud) END
+       WHERE d.id_evaluacion IS NULL]';
   END IF;
-  IF NOT tmp_v210_col('tb_decision', 'veredicto_maestro') THEN
+  regla('fk_decision_evaluacion', 'FOREIGN KEY (id_evaluacion) REFERENCES tb_evaluacion ON DELETE CASCADE');
+  regla('ck_dec_monto', 'CHECK (monto_aprobado IS NULL OR monto_aprobado > 0)');
+  regla('ck_dec_plazo', 'CHECK (plazo IS NULL OR plazo BETWEEN 1 AND 240)');
+  SELECT COUNT(*) INTO n FROM user_indexes WHERE index_name = 'IX_DECISION_EVAL';
+  IF n = 0 THEN tmp_v210_ddl('CREATE INDEX ix_decision_eval ON tb_decision (id_evaluacion)'); END IF;
+  IF tmp_v210_col('tb_decision', 'dictamen') THEN
     tmp_v210_ddl('ALTER TABLE tb_decision RENAME COLUMN dictamen TO veredicto_maestro');
-    tmp_v210_ddl('ALTER TABLE tb_decision MODIFY (veredicto_maestro VARCHAR2(30))');
-    tmp_v210_ddl('ALTER TABLE tb_decision RENAME CONSTRAINT ck_dec_dictamen TO ck_dec_veredicto');
   END IF;
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_DECISION' AND column_name = 'VEREDICTO_MAESTRO' AND char_length < 30;
+  IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_decision MODIFY (veredicto_maestro VARCHAR2(30))'); END IF;
+  SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_DEC_DICTAMEN';
+  IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_decision RENAME CONSTRAINT ck_dec_dictamen TO ck_dec_veredicto'); END IF;
   IF NOT tmp_v210_col('tb_decision', 'acta_comite') THEN
     tmp_v210_ddl('ALTER TABLE tb_decision RENAME COLUMN acta TO acta_comite');
-    tmp_v210_ddl('ALTER TABLE tb_decision MODIFY (acta_comite VARCHAR2(120))');
-    -- Decisiones históricas de comité sin acta: la regla rige desde ahora (NOVALIDATE), no se inventan actas
-    tmp_v210_ddl(q'[ALTER TABLE tb_decision ADD CONSTRAINT ck_dec_acta CHECK (instancia <> 'COMITE' OR acta_comite IS NOT NULL) ENABLE NOVALIDATE]');
   END IF;
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_DECISION' AND column_name = 'ACTA_COMITE' AND char_length < 120;
+  IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_decision MODIFY (acta_comite VARCHAR2(120))'); END IF;
+  -- Decisiones históricas de comité sin acta: la regla rige desde ahora (NOVALIDATE), no se inventan actas
+  regla('ck_dec_acta', q'[CHECK (instancia <> 'COMITE' OR acta_comite IS NOT NULL) ENABLE NOVALIDATE]');
 END;
 /
 
@@ -238,6 +277,8 @@ END;
 -- ---------------------------------------------------------------------
 --  6. Formalización, crédito, producto, subetapa y alertas
 -- ---------------------------------------------------------------------
+DECLARE
+  n NUMBER;
 BEGIN
   IF NOT tmp_v210_col('tb_condicion_credito', 'legalizado_por') THEN
     tmp_v210_ddl('ALTER TABLE tb_condicion_credito ADD (pendientes_garantia VARCHAR2(400), monto_esperado NUMBER(12,2), legalizado_por NUMBER CONSTRAINT fk_condicion_legaliza REFERENCES tb_usuario, fecha_legalizacion TIMESTAMP)');
@@ -254,7 +295,8 @@ BEGIN
     tmp_v210_ddl('ALTER TABLE tb_subetapa ADD (ultima_ejecucion DATE, ejecutado_por VARCHAR2(120))');
   END IF;
   IF NOT tmp_v210_chk('ck_alerta_tipo', 'MORA_CRITICA') THEN
-    tmp_v210_ddl('ALTER TABLE tb_alerta_cartera DROP CONSTRAINT ck_alerta_tipo');
+    SELECT COUNT(*) INTO n FROM user_constraints WHERE constraint_name = 'CK_ALERTA_TIPO';
+    IF n = 1 THEN tmp_v210_ddl('ALTER TABLE tb_alerta_cartera DROP CONSTRAINT ck_alerta_tipo'); END IF;
     tmp_v210_ddl(q'[ALTER TABLE tb_alerta_cartera ADD CONSTRAINT ck_alerta_tipo CHECK (tipo IN ('MORA_TEMPRANA','MORA_ALTA','MORA_CRITICA','DETERIORO_SCORE','VENCIMIENTO_PROXIMO'))]');
   END IF;
 END;

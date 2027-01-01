@@ -1,7 +1,37 @@
 ---
 - name: Recargar el listener
   ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl reload"
+  environment:
+    ORACLE_HOME: "{{ oracle_home }}"
   become: true
   become_user: "{{ oracle_endurecimiento_usuario }}"
   changed_when: true
   when: oracle_endurecimiento_recargar_listener | default(true) | bool
+
+# «reload» no aplica un cambio de direcciones: hay que detener y arrancar (en ventana de mantenimiento)
+- name: Detener el listener
+  ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl stop"
+  environment:
+    ORACLE_HOME: "{{ oracle_home }}"
+  become: true
+  become_user: "{{ oracle_endurecimiento_usuario }}"
+  changed_when: true
+  failed_when: false
+  listen: Reiniciar el listener
+  when: oracle_endurecimiento_recargar_listener | bool
+
+- name: Arrancar el listener
+  ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl start"
+  environment:
+    ORACLE_HOME: "{{ oracle_home }}"
+  become: true
+  become_user: "{{ oracle_endurecimiento_usuario }}"
+  changed_when: true
+  listen: Reiniciar el listener
+  when: oracle_endurecimiento_recargar_listener | bool
+
+- name: Recargar firewalld
+  ansible.builtin.command: firewall-cmd --reload
+  become: true
+  changed_when: true
+  when: oracle_endurecimiento_recargar_firewall | bool

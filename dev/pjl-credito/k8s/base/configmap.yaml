@@ -8,7 +8,8 @@ data:
   PJL_ENTORNO: produccion
   # La pone cada overlay. «.invalid» no resuelve en ningún DNS: sin ese valor core-api no arranca.
   PJL_DB_URL: jdbc:oracle:thin:@tcps://reemplazar.invalid:2484/REEMPLAZAR
-  PJL_DB_USER: SCORE_PJL
+  # Usuario con permisos mínimos (database/07_usuario_aplicacion.sql). El dueño del esquema no se usa desde el clúster
+  PJL_DB_USER: PJL_APP
   PJL_SCORING_ML_URL: http://scoring-ml:8000
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
   PJL_BIOMETRIA_RP_ID: socio.pjl-credito.coop
@@ -27,6 +28,10 @@ data:
   PJL_ACCESO_MAX_FALLOS_IP: "30"
   # Segundo factor al pagar y al aceptar una oferta. Vacío: obligatorio en producción y opcional en los demás entornos
   PJL_SEGUNDO_FACTOR_OBLIGATORIO: ""
+  # Antivirus de los documentos: ClamAV en el mismo pod (solo 127.0.0.1). En producción core-api no arranca sin él; operar
+  # sin revisarlos es una decisión del dueño del sistema: PJL_ANTIVIRUS_OPCIONAL "true"
+  PJL_ANTIVIRUS_HOST: ""
+  PJL_ANTIVIRUS_OPCIONAL: "false"
   # Solicitudes activas a la vez por socio (valor inicial, no institucional)
   PJL_SOLICITUDES_MAX_ACTIVAS: "3"
   # [Objetivo] Adaptadores reales tras el ESB / API Manager de la cooperativa (contratos institucionales pendientes).

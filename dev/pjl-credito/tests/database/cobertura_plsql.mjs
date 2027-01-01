@@ -13,6 +13,7 @@ const val = '2026-12-29_validaciones_datos_y_cobranza';
 const ope = '2026-12-30_operaciones_core_y_sesion';
 const car = '2026-12-31_cartera_avisos_y_decision';
 const acc = '2027-01-01_accesos_y_datos_personales';
+const ver = '2027-01-02_permisos_y_version';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -36,6 +37,9 @@ const specs = [
   ['PJL_COV_ACC_MIG', acc],
   ['PJL_COV_ACC_REV', acc + '_rollback'],
   ['PJL_COV_ACC_VAL', acc + '_validacion'],
+  ['PJL_COV_VER_MIG', ver],
+  ['PJL_COV_VER_REV', ver + '_rollback'],
+  ['PJL_COV_VER_VAL', ver + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -62,7 +66,7 @@ export function describeBlocks(prefix, path, source) {
   while (cursor < lines.length) {
     const start = lines.findIndex((line, i) => i >= cursor && /^DECLARE\s*$/i.test(line.trim()));
     if (start < 0) {
-      if (lines.slice(cursor).some(l => l.trim() && !/^--/.test(l.trim()) &&
+      if (lines.slice(cursor).some(l => l.trim() && !/^--/.test(l.trim()) && !/^@/.test(l.trim()) &&
           !/^PROMPT\b/i.test(l.trim()) && !/^EXIT$/i.test(l.trim()))) {
         throw new Error(`Bloque PL/SQL no reconocido: ${path}`);
       }
@@ -303,6 +307,12 @@ COMMIT;`));
     for (const name of ['PJL_COV_ACC_REV', 'PJL_COV_ACC_MIG', 'PJL_COV_ACC_VAL']) {
       console.log(sql(profiled(byName.get(name))));
     }
+    // Migración 2027-01-02: ida, vuelta y validación sobre el esquema ya migrado. La reversión retira los permisos de PJL_APP
+    // y el bloque perfilado no incluye el guion que los concede.
+    console.log(sql(profiled(byName.get('PJL_COV_VER_REV'))));
+    console.log(sql(profiled(byName.get('PJL_COV_VER_MIG'))));
+    console.log(sql('@07_permisos_aplicacion.sql'));
+    console.log(sql(profiled(byName.get('PJL_COV_VER_VAL'))));
     const names = units.map(u => "'" + u.name + "'").join(',');
     const raw = sql(`SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767
 SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0))

@@ -51,6 +51,27 @@ function salidas(core, valores) {
   for (const [k, v] of Object.entries(valores)) core.setOutput(k, String(v));
 }
 
+// Migraciones que la versión en main tiene y la elegida no: el esquema ya
+// aplicado puede no servirle a ese código. Se listan carpetas (y no la
+// comparación de commits, que GitHub recorta a 300 archivos).
+async function migracionesCruzadas({ github, owner, repo, base, head }) {
+  const listar = async (path, ref) => {
+    try {
+      return (await github.rest.repos.getContent({ owner, repo, path, ref })).data;
+    } catch (e) {
+      if (e.status === 404) return [];
+      throw e;
+    }
+  };
+  const cruzadas = [];
+  for (const producto of (await listar('dev', head)).filter((e) => e.type === 'dir')) {
+    const carpeta = `${producto.path}/database/migraciones`;
+    const previas = new Set((await listar(carpeta, base)).map((e) => e.name));
+    for (const { name } of await listar(carpeta, head)) if (!previas.has(name)) cruzadas.push(`${carpeta}/${name}`);
+  }
+  return cruzadas;
+}
+
 async function validar({ github, context, core, entrada }) {
   const { owner, repo } = context.repo;
   // Desde main corre la versión revisada de los scripts; otra rama podría
@@ -76,6 +97,12 @@ async function validar({ github, context, core, entrada }) {
   if (actual === tag) {
     core.notice(`${tag} ya es la versión vigente.`);
     lineas.push('- Ya es la versión vigente: solo se reconstruyen artefactos faltantes o se abre el revert si se pidió.');
+  }
+  const cruzadas = await migracionesCruzadas({ github, owner, repo, base: tag, head: context.sha });
+  if (cruzadas.length) {
+    core.warning(`Hay ${cruzadas.length} archivo(s) de migración posteriores a ${tag}: revisa la compatibilidad de la base antes de volver.`);
+    lineas.push('', `### Migraciones posteriores a ${tag}`, 'El rollback no toca la base ni borra estos archivos:', '');
+    lineas.push(...cruzadas.map((ruta) => `- \`${ruta}\``));
   }
   await core.summary.addRaw(`${lineas.join('\n')}\n`).write();
 }

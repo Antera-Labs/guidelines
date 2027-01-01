@@ -312,6 +312,15 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/k8s:/w:ro" ghcr.io/yannh/kubeconform:v0.6.7 \
             -strict -summary -kubernetes-version 1.33.0 /w
 
+      - name: Guiones de respaldo y cifrado, registros de nginx y Compose del release
+        run: |
+          [[ -f tests/iac/respaldo_test.sh ]] || exit 0
+          find iac -name '*.sh' -print0 | xargs -0 shellcheck -x -P SCRIPTDIR
+          bash tests/iac/respaldo_test.sh
+          bash tests/iac/cifrado_test.sh
+          python3 tests/iac/validar_registros_nginx.py
+          python3 tests/iac/validar_release.py
+
       # Arquitectura objetivo [Objetivo] preparada en iac/: se valida sin aprovisionar nada ni generar costos.
       - name: BPMN, diagramas del SAD y API Manager sincronizados con el código
         run: |
@@ -511,6 +520,22 @@ jobs:
           red="$(docker inspect -f '{{range $n, $_ := .NetworkSettings.Networks}}{{$n}}{{end}}' "$(docker compose ps -q core-api)")"
           bash tests/dast/ejecutar_zap.sh "$red" http://core-api:8080 http://localhost:8080 "$RUNNER_TEMP/zap.json"
 
+      # Al final y con core-api detenido: recrean PJL_APP y repiten las migraciones sobre la base del job. La base antigua
+      # sale de la primera versión del esquema, que el checkout superficial no trae.
+      - name: Permisos de PJL_APP y migración de una base antigua
+        if: matrix.prod.compose != '' && hashFiles(format('{0}/tests/database/usuario_aplicacion_test.sh', matrix.prod.dir)) != ''
+        env:
+          PJL_DB_DESECHABLE: "SI"
+        run: |
+          docker compose stop core-api
+          oracle="$(docker compose ps -q oracle)"
+          clave="$(docker compose exec -T oracle printenv APP_USER_PASSWORD)"
+          echo "::add-mask::$clave"
+          export PJL_E2E_ORACLE_CONEXION="SCORE_PJL/$clave@//localhost:1521/FREEPDB1"
+          bash tests/database/usuario_aplicacion_test.sh "$oracle"
+          git fetch -q --depth=1 origin d1298d2e18d6f1b0c0deaadf9bb630a1a27a7197
+          bash tests/database/migrar_base_antigua_test.sh "$oracle"
+
       - name: Registros de core-api
         if: failure() && matrix.prod.compose != ''
         run: docker compose --profile waf logs --no-color core-api scoring-ml waf | tail -n 300
@@ -567,11 +592,17 @@ jobs:
           fail-on-severity: high
           comment-summary-in-pr: never
 
+  # Trivy sobre todo el producto: también Gradle y los locks de Python, que la
+  # revisión de dependencias no cubre.
+  dependencias:
+    name: "2 · Dependencias"
+    uses: ./.github/workflows/dependencias.yml
+
   # Check requerido: falla si algún job falló o se canceló. Los omitidos
   # (proyecto sin cambios) cuentan como OK.
   ci-ok:
     if: always()
-    needs: [detect, ui, servicio, python, producto, integracion, pipeline, seguridad]
+    needs: [detect, ui, servicio, python, producto, integracion, pipeline, seguridad, dependencias]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -597,6 +628,7 @@ jobs:
     permissions:
       contents: write # tag, Release y artefactos adjuntos
       pull-requests: read # PR fusionado, sus etiquetas
+      checks: read # ci-ok del commit
       packages: write # imágenes en GHCR
       id-token: write # firma de procedencia (attestations)
       attestations: write

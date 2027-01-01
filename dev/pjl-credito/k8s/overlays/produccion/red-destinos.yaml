@@ -1,0 +1,52 @@
+# Salida de core-api hacia cada sistema institucional: un CIDR y un puerto por destino, sin salida general.
+# REEMPLAZAR cada REEMPLAZAR_CIDR_* por la IP o CIDR que entregue TI (y el puerto, si es otro). Sin reemplazarlo, la
+# API de Kubernetes rechaza la política y core-api no sale hacia ese destino; antes de aplicar:
+#   python3 -I tests/iac/validar_k8s.py --despliegue k8s/overlays/produccion
+# Si la cooperativa no usa un destino (p. ej. IdP desactivado), elimine su política.
+# ESB: core bancario, buró, SB/SEPS, Registro Civil y eventos (PJL_CORE_URL, PJL_EXTERNOS_URL, PJL_MENSAJERIA_URL)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-esb
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: REEMPLAZAR_CIDR_ESB } }]
+      ports: [{ protocol: TCP, port: 443 }]
+---
+# Correo saliente (PJL_SMTP_HOST, PJL_SMTP_PORT)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-smtp
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: REEMPLAZAR_CIDR_SMTP } }]
+      ports: [{ protocol: TCP, port: 587 }]
+---
+# Identity Server (PJL_IDP_JWK_SET_URI)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-idp
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: REEMPLAZAR_CIDR_IDP } }]
+      ports: [{ protocol: TCP, port: 443 }]
+---
+# Nube privada (PJL_NUBE_URL), si no se llega a ella a través del ESB
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: core-api-nube-privada
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: core-api } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: REEMPLAZAR_CIDR_NUBE } }]
+      ports: [{ protocol: TCP, port: 443 }]

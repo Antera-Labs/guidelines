@@ -145,7 +145,7 @@ class EvaluacionAsincronaTest {
             e.destroy()
         }
         String yml = new File('src/main/resources/application.yml').getText('UTF-8')
-        assertTrue(yml.contains('connection-timeout: 5000'))
+        assertTrue(yml.contains('connection-timeout: 4000'))
     }
 
     @Test

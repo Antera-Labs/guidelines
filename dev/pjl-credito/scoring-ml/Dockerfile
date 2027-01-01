@@ -8,7 +8,9 @@ RUN python -m venv /opt/venv
 # Lock con hashes (requirements.txt → requirements.lock, ver devops/README.md § Dependencias de Python):
 # versiones resueltas fijas y solo wheels, sin ejecutar setup.py de terceros.
 COPY requirements.lock .
-RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock
+# pip sale del entorno al terminar: el servicio no instala paquetes en ejecución.
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.lock \
+    && pip uninstall --yes pip
 COPY pjl_scoring ./pjl_scoring
 COPY entrenamiento ./entrenamiento
 # Modelo de respaldo, entrenado con una cartera sintética: el real se monta en /app/modelos.
@@ -20,6 +22,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/opt/venv/bin:$PATH \
     PJL_MODELO_DIR=/app/modelos PJL_MODELO_BASE=/app/modelos-base
 # Parches de seguridad de Debian publicados después de la imagen base (el release la escanea con Trivy).
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/* \
+    && /usr/local/bin/python -m pip uninstall --yes --root-user-action=ignore pip \
     && useradd --system --uid 10001 pjl && mkdir -p /app/modelos && chown pjl /app/modelos
 COPY --from=construccion /opt/venv /opt/venv
 COPY --from=construccion /app/modelos-base /app/modelos-base

@@ -1,0 +1,11 @@
+# REEMPLAZAR: cada cuánto se respalda, sin superar el RPO aprobado (p. ej. la sintaxis de «systemd-analyze calendar»).
+# Sin reemplazarlo, systemd rechaza la unidad.
+[Unit]
+Description=Frecuencia del respaldo de PJL Crédito
+
+[Timer]
+OnCalendar=REEMPLAZAR
+Persistent=true
+
+[Install]
+WantedBy=timers.target
