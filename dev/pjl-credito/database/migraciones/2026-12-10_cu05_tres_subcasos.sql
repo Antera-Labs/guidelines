@@ -15,27 +15,34 @@
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 SET DEFINE OFF
 
-UPDATE tb_etapa SET descripcion = 'Validación del expediente, instrumentación y firma, desembolso y legalización.' WHERE id_etapa = 5;
+DECLARE
+  n NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM tb_subetapa WHERE id_subetapa = '5.3';
+  IF n = 0 THEN
+    UPDATE tb_etapa SET descripcion = 'Validación del expediente, instrumentación y firma, desembolso y legalización.' WHERE id_etapa = 5;
 
-UPDATE tb_subetapa SET orden = orden + 1 WHERE id_etapa = 6;
-INSERT INTO tb_subetapa VALUES ('5.3', 5, 'Desembolsar y legalizar crédito',
-  'Acreditación en cuenta; verificación del crédito desembolsado; legalización y carga de pagarés', 'N', 16);
-UPDATE tb_subetapa SET nombre = 'Validar expediente',
-  capacidades = 'Verificación de aprobación (fábrica / comité); revisión de la ficha del socio; control de situación económica y declaraciones (PEPS)'
- WHERE id_subetapa = '5.1';
-UPDATE tb_subetapa SET nombre = 'Instrumentar y firmar operación',
-  capacidades = 'Registro de la operación; contrato, pagaré, garantías y tabla de amortización; firma del socio'
- WHERE id_subetapa = '5.2';
-UPDATE tb_subetapa SET capacidades = 'Verificación de cédula y datos contra el Registro Civil; consulta en listas restrictivas (PLA/FT)' WHERE id_subetapa = '1.2';
-UPDATE tb_subetapa SET capacidades = 'PD con XGBoost o GLM v15; PD maestra con el buró; puntaje crediticio' WHERE id_subetapa = '3.3';
+    UPDATE tb_subetapa SET orden = orden + 1 WHERE id_etapa = 6;
+    INSERT INTO tb_subetapa (id_subetapa, id_etapa, nombre, capacidades, automatica, orden) VALUES ('5.3', 5, 'Desembolsar y legalizar crédito',
+      'Acreditación en cuenta; verificación del crédito desembolsado; legalización y carga de pagarés', 'N', 16);
+    UPDATE tb_subetapa SET nombre = 'Validar expediente',
+      capacidades = 'Verificación de aprobación (fábrica / comité); revisión de la ficha del socio; control de situación económica y declaraciones (PEPS)'
+     WHERE id_subetapa = '5.1';
+    UPDATE tb_subetapa SET nombre = 'Instrumentar y firmar operación',
+      capacidades = 'Registro de la operación; contrato, pagaré, garantías y tabla de amortización; firma del socio'
+     WHERE id_subetapa = '5.2';
+    UPDATE tb_subetapa SET capacidades = 'Verificación de cédula y datos contra el Registro Civil; consulta en listas restrictivas (PLA/FT)' WHERE id_subetapa = '1.2';
+    UPDATE tb_subetapa SET capacidades = 'PD con XGBoost o GLM v15; PD maestra con el buró; puntaje crediticio' WHERE id_subetapa = '3.3';
 
--- Los desembolsos ya registrados pasan de la 5.2 a la 5.3. Las solicitudes con todo
--- firmado que esperan el desembolso quedan en la 5.2 (instrumentada y firmada).
-UPDATE tb_historial_solicitud SET id_subetapa = '5.3' WHERE id_subetapa = '5.2' AND evento = 'Desembolso acreditado';
-UPDATE tb_solicitud_credito s SET id_subetapa = '5.2'
- WHERE s.estado = 'APROBADA' AND s.id_subetapa = '5.1'
-   AND EXISTS (SELECT 1 FROM tb_condicion_credito c
-                WHERE c.id_solicitud = s.id_solicitud
-                  AND c.contrato_firmado = 'S' AND c.pagare_firmado = 'S' AND c.garantias_constituidas = 'S');
-
-COMMIT;
+    -- Los desembolsos ya registrados pasan de la 5.2 a la 5.3. Las solicitudes con todo
+    -- firmado que esperan el desembolso quedan en la 5.2 (instrumentada y firmada).
+    UPDATE tb_historial_solicitud SET id_subetapa = '5.3' WHERE id_subetapa = '5.2' AND evento = 'Desembolso acreditado';
+    UPDATE tb_solicitud_credito s SET id_subetapa = '5.2'
+     WHERE s.estado = 'APROBADA' AND s.id_subetapa = '5.1'
+       AND EXISTS (SELECT 1 FROM tb_condicion_credito c
+                    WHERE c.id_solicitud = s.id_solicitud
+                      AND c.contrato_firmado = 'S' AND c.pagare_firmado = 'S' AND c.garantias_constituidas = 'S');
+    COMMIT;
+  END IF;
+END;
+/

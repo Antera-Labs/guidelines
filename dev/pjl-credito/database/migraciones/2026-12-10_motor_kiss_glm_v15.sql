@@ -11,9 +11,16 @@
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 SET DEFINE OFF
 
-ALTER TABLE tb_evaluacion ADD (detalle CLOB CONSTRAINT ck_eval_detalle CHECK (detalle IS JSON));
+DECLARE
+  n NUMBER;
+BEGIN
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'TB_EVALUACION' AND column_name = 'DETALLE';
+  IF n = 0 THEN EXECUTE IMMEDIATE 'ALTER TABLE tb_evaluacion ADD (detalle CLOB CONSTRAINT ck_eval_detalle CHECK (detalle IS JSON))'; END IF;
+END;
+/
 
 INSERT INTO tb_producto_credito (id_producto, codigo, segmento, subsegmento, nombre, rango_ventas, monto_minimo, monto_maximo, plazo_maximo_meses, tasa_sin_ahorro, tasa_con_ahorro, porcentaje_ahorro, tasa_ahorro, porcentaje_aportacion, tasa_con_aportacion, requiere_ahorro, descripcion)
-  VALUES (25, '625', 'MICROCREDITO', 'Nanocrédito digital', 'Nanocrédito Digital', NULL, 50, 520, 6, 25.12, NULL, NULL, NULL, NULL, NULL, 'N', 'Crédito 100 % digital desde la app, con cupo escalonado según tu puntaje.');
+  SELECT 25, '625', 'MICROCREDITO', 'Nanocrédito digital', 'Nanocrédito Digital', NULL, 50, 520, 6, 25.12, NULL, NULL, NULL, NULL, NULL, 'N', 'Crédito 100 % digital desde la app, con cupo escalonado según tu puntaje.' FROM dual
+   WHERE NOT EXISTS (SELECT 1 FROM tb_producto_credito WHERE id_producto = 25);
 
 COMMIT;

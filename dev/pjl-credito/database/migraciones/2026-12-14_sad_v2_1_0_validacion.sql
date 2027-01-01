@@ -1,12 +1,13 @@
 -- =====================================================================
 --  Validación posterior a 2026-12-14_sad_v2_1_0.sql (y de una instalación nueva).
---  Falla (ORA-20900) si el esquema no cumple el SAD vigente §10: 30 tablas, 12 vistas V_*,
+--  Falla (ORA-20900) si el esquema no cumple el SAD vigente §10: 29 tablas (30 con WebAuthn, ADR 0009), 12 vistas V_*,
 --  3 listas LST_*, PKG_CREDITO válido, columnas del diccionario e integridad referencial.
 -- =====================================================================
 WHENEVER SQLERROR EXIT SQL.SQLCODE
 SET SERVEROUTPUT ON
 DECLARE
   n NUMBER;
+  adr9 NUMBER;
   PROCEDURE exige (p_ok BOOLEAN, p_msg VARCHAR2) IS
   BEGIN
     IF NOT p_ok THEN RAISE_APPLICATION_ERROR(-20900, 'Validación SAD v2.1.0: ' || p_msg); END IF;
@@ -20,7 +21,9 @@ DECLARE
   END;
 BEGIN
   SELECT COUNT(*) INTO n FROM user_tables WHERE table_name LIKE 'TB\_%' ESCAPE '\';
-  exige(n = 30, '30 tablas tb_* (hay ' || n || ')');
+  -- Las del ADR 0009 llegan con 2026-12-26: solo se exigen si esa migración ya está en la base
+  SELECT COUNT(*) INTO adr9 FROM user_tables WHERE table_name = 'TB_CREDENCIAL_WEBAUTHN';
+  exige(n = 29 + adr9, 'tablas tb_* esperadas: ' || (29 + adr9) || ' (hay ' || n || ')');
   SELECT COUNT(*) INTO n FROM user_views WHERE view_name LIKE 'V\_%' ESCAPE '\';
   exige(n = 12, '12 vistas V_* (hay ' || n || ')');
   SELECT COUNT(*) INTO n FROM user_views WHERE view_name IN ('LST_SOCIOS','LST_CARTERA_ACTIVA','LST_MORA_4M');
@@ -67,6 +70,7 @@ BEGIN
   exige(n = 0, 'PD maestra 60/40 en evaluaciones híbridas y legado compatible');
   SELECT COUNT(*) INTO n FROM tb_producto_credito WHERE id_producto = 25 AND JSON_EXISTS(parametros_json, '$.niveles[2]');
   exige(n = 1, 'Producto 25 parametrizado en Oracle (Oro/Plata/Bronce)');
+  IF adr9 = 1 THEN
   SELECT COUNT(*) INTO n FROM user_tables WHERE table_name IN ('TB_CREDENCIAL_WEBAUTHN','INT_RETO_WEBAUTHN');
   exige(n = 2, 'ADR 0009: tablas de credencial y reto WebAuthn');
   exige(col('tb_consentimiento_lopdp','verificado_biometria') AND col('tb_consentimiento_lopdp','metodo_verificacion')
@@ -79,7 +83,7 @@ BEGIN
   SELECT COUNT(*) INTO n FROM tb_subetapa WHERE id_subetapa = '1.2'
      AND capacidades = 'Verificación de cédula, datos civiles y código dactilar (filtro knock-out) contra Registro Civil; consulta en listas restrictivas (PLA/FT)';
   exige(n = 1, 'ADR 0009: catálogo KYC alineado');
+  END IF;
 END;
 /
 PROMPT Validación SAD v2.1.0: OK
-EXIT

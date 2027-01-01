@@ -219,6 +219,7 @@ END;~';
     'Este texto es provisional hasta que la cooperativa apruebe el definitivo.' AS c FROM dual)
    WHERE NOT EXISTS (SELECT 1 FROM lop_texto WHERE tipo = 'AVISO' AND version = '2026.2')~';
   COMMIT;
+  DBMS_UTILITY.COMPILE_SCHEMA(schema => USER, compile_all => FALSE);   -- el DDL invalida las vistas y el paquete que dependen
 END;
 /
 PROMPT Migración 2027-01-01 aplicada: accesos y datos personales. Ejecute 03_pkg_credito.sql, 04_vistas.sql y la validación.
