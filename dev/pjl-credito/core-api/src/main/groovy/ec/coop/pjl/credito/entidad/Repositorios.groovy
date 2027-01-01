@@ -2,9 +2,26 @@ package ec.coop.pjl.credito.entidad
 
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.comun.UsuarioActual
+import ec.coop.pjl.seguridad.Cedula
 import groovy.transform.CompileStatic
 import org.springframework.dao.PessimisticLockingFailureException
 import org.springframework.stereotype.Repository
+
+/** En un listado la cédula va enmascarada y la cuenta no va: completas, solo en el detalle, cuya lectura queda registrada. */
+@CompileStatic
+final class Listado {
+
+    private Listado() {}
+
+    static List<Map> sinIdentificadores(List<Map<String, Object>> filas) {
+        filas.collect { Map<String, Object> f ->
+            Map<String, Object> copia = new LinkedHashMap<>(f)
+            copia.remove('cuentaAcreditacion')
+            if (copia.cedula) copia.cedula = Cedula.enmascarar(copia.cedula as String)
+            copia as Map
+        }
+    }
+}
 
 /** Lecturas del Value Stream: siempre desde vistas V_*. */
 @Repository
@@ -28,16 +45,16 @@ class SolicitudRepositorio {
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
         int limite = Math.min((f.limite ?: 200) as Integer, 500)
-        bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
+        Listado.sinIdentificadores(bd.lista("""SELECT * FROM v_bandeja_solicitudes WHERE ${where.join(' AND ')}
                     ORDER BY CASE estado WHEN 'EN_COMITE' THEN 0 WHEN 'EN_PROCESO' THEN 1 WHEN 'APROBADA' THEN 2 WHEN 'ACREDITANDO' THEN 2 ELSE 3 END,
                              fecha_etapa ASC
-                    FETCH FIRST ${limite} ROWS ONLY""", p)
+                    FETCH FIRST ${limite} ROWS ONLY""", p))
     }
 
     Map expediente(Long id) {
         def e = bd.uno('SELECT * FROM v_expediente_solicitud WHERE id_solicitud = :id', [id: id])
         if (!e || !Alcance.incluyeAgencia(e.agencia)) throw ErrorNegocio.noEncontrado('La solicitud')
-        e
+        DetalleListas.delExpediente(e)
     }
 
     Map cabecera(Long id) {
@@ -67,8 +84,9 @@ class SolicitudRepositorio {
     }
 
     List<Map> lineaTiempo(Long id, boolean soloSocio) {
-        bd.lista("""SELECT * FROM v_linea_tiempo WHERE id_solicitud = :id ${soloSocio ? "AND visible_socio = 'S'" : ''}
+        List<Map<String, Object>> eventos = bd.lista("""SELECT * FROM v_linea_tiempo WHERE id_solicitud = :id ${soloSocio ? "AND visible_socio = 'S'" : ''}
                     ORDER BY fecha, id_historial""", [id: id])
+        DetalleListas.loLeeQuienConsulta() ? eventos as List<Map> : eventos.collect { DetalleListas.sinListas(it) as Map }
     }
 
     Map situacion(Long id) { bd.uno('SELECT * FROM tb_situacion_financiera WHERE id_solicitud = :id', [id: id]) }
@@ -133,7 +151,7 @@ class CarteraRepositorio {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'
             p.q = '%' + (f.q as String).toUpperCase().trim() + '%'
         }
-        bd.lista("SELECT * FROM ${fuente} c WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p)
+        Listado.sinIdentificadores(bd.lista("SELECT * FROM ${fuente} c WHERE ${where.join(' AND ')} ORDER BY dias_mora DESC, saldo_capital DESC FETCH FIRST 300 ROWS ONLY", p))
     }
 
     /** LST_MORA_4M: deudores con más de 90 días de mora y su domicilio, para la visita del gestor (CU-6.2). */
@@ -164,7 +182,18 @@ class CarteraRepositorio {
 
     List<Map> tabla(Long id) { bd.lista('SELECT * FROM v_tabla_amortizacion WHERE id_credito = :id ORDER BY numero', [id: id]) }
 
-    List<Map> pagos(Long id) { bd.lista('SELECT * FROM tb_pago WHERE id_credito = :id ORDER BY fecha_pago DESC', [id: id]) }
+    /** Sin la clave de idempotencia: con ella se pediría el mismo pago. */
+    List<Map> pagos(Long id) {
+        bd.lista('''SELECT id_pago, id_credito, fecha_pago, monto, canal, referencia, comprobante, aplicado_capital, aplicado_interes, aplicado_mora, registrado_por
+                      FROM tb_pago WHERE id_credito = :id ORDER BY fecha_pago DESC''', [id: id])
+    }
+
+    /** Referencia y monto de lo que la app ya pidió cobrar en el crédito: pagos registrados y débitos, también los rechazados. */
+    List<Map> cobrosApp(Long id) {
+        bd.lista('''SELECT referencia, monto FROM tb_pago WHERE id_credito = :id AND canal = 'MOVIL'
+                    UNION
+                    SELECT SUBSTR(clave_idempotencia, 5) AS referencia, monto FROM int_operacion_core WHERE id_credito = :id AND tipo = 'DEBITO' ''', [id: id])
+    }
 
     Map pago(Long idCredito, String referencia) {
         bd.uno('SELECT * FROM tb_pago WHERE id_credito = :id AND referencia = :referencia', [id: idCredito, referencia: referencia])
@@ -247,12 +276,12 @@ class CatalogoRepositorio {
                            SELECT g.id_credito FROM tb_gestion_cobranza g WHERE g.id_usuario = :alcanceGestor AND g.estado = 'ASIGNADA'))
                   SELECT
                     (SELECT COUNT(*) FROM sol WHERE estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')) AS solicitudes_activas,
-                    (SELECT COUNT(*) FROM sol WHERE fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -1)) AS solicitudes_30d,
+                    (SELECT COUNT(*) FROM sol WHERE fecha_solicitud >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -1)) AS solicitudes_30d,
                     (SELECT COUNT(*) FROM sol WHERE estado = 'EN_COMITE') AS en_comite,
                     (SELECT ROUND(100 * SUM(CASE WHEN dictamen = 'APROBADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)
-                       FROM sol WHERE dictamen IS NOT NULL AND fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS tasa_aprobacion_pct,
+                       FROM sol WHERE dictamen IS NOT NULL AND fecha_solicitud >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -6)) AS tasa_aprobacion_pct,
                     (SELECT ROUND(AVG(CAST(fecha_cierre AS DATE) - CAST(fecha_solicitud AS DATE)), 2)
-                       FROM sol WHERE estado = 'DESEMBOLSADA' AND fecha_cierre >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS dias_colocacion_promedio,
+                       FROM sol WHERE estado = 'DESEMBOLSADA' AND fecha_cierre >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -6)) AS dias_colocacion_promedio,
                     (SELECT ROUND(100 * SUM(CASE WHEN d.instancia = 'MATRIZ_AUTOMATICA' AND d.veredicto_maestro <> 'SUJETO_VERIFICACION' THEN 1 ELSE 0 END)
                                   / NULLIF(COUNT(DISTINCT d.id_solicitud), 0), 1)
                        FROM tb_decision d JOIN sol ON sol.id_solicitud = d.id_solicitud) AS dictamen_automatico_pct,
@@ -284,7 +313,7 @@ class CatalogoRepositorio {
                            CASE WHEN e.id_etapa = 6 THEN (SELECT NVL(SUM(saldo_capital), 0) FROM cre) ELSE NVL(SUM(s.monto_solicitado), 0) END AS monto,
                            CASE WHEN e.id_etapa = 6 THEN (SELECT COUNT(*) FROM cre WHERE dias_mora > 0)
                                 ELSE SUM(CASE WHEN s.estado = 'EN_COMITE' THEN 1 ELSE 0 END) END AS atencion,
-                           ROUND(AVG((CAST(LOCALTIMESTAMP AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24), 1) AS horas_promedio
+                           ROUND(AVG((CAST((SELECT pkg_credito.ahora FROM dual) AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24), 1) AS horas_promedio
                       FROM tb_etapa e LEFT JOIN sol s ON s.id_etapa = e.id_etapa
                      GROUP BY e.id_etapa, e.nombre, e.caso_uso ORDER BY e.id_etapa''', Alcance.valores())
     }
@@ -365,7 +394,7 @@ class SocioRepositorio {
     /** ¿Tiene una autorización sin revocar y dentro de su plazo, con cualquier versión del texto? */
     boolean autorizacionVigente(Long idSocio) {
         bd.uno('''SELECT 1 AS si FROM tb_consentimiento_lopdp WHERE id_socio = :id AND revocado = 'N' AND reemplazado = 'N'
-                     AND vigente_hasta >= TRUNC(SYSDATE)''', [id: idSocio]) != null
+                     AND vigente_hasta >= pkg_credito.hoy''', [id: idSocio]) != null
     }
 
     /** Agencia del usuario del personal, leída de su cuenta. */
@@ -377,7 +406,7 @@ class SocioRepositorio {
     Map consentimientoVigente(Long idSocio, String versionTexto = VERSION_CONSENTIMIENTO) {
         bd.uno('''SELECT * FROM tb_consentimiento_lopdp
                    WHERE id_socio = :id AND revocado = 'N' AND reemplazado = 'N'
-                     AND vigente_hasta >= TRUNC(SYSDATE) AND version_texto = :v
+                     AND vigente_hasta >= pkg_credito.hoy AND version_texto = :v
                    ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''',
                 [id: idSocio, v: versionTexto ?: VERSION_CONSENTIMIENTO])
     }

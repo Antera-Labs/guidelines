@@ -66,7 +66,7 @@ class DerechosTitularServicio {
                                             'resultado', 'respuesta', 'fecha_respuesta'].collect { "p.${it}" }.join(', ')
 
     private static final String BANDEJA = """SELECT ${COLUMNAS}, so.nombres_completos AS socio, so.agencia,
-               CASE WHEN p.estado = 'RECIBIDO' THEN p.fecha_limite - TRUNC(SYSDATE) END AS dias_restantes
+               CASE WHEN p.estado = 'RECIBIDO' THEN p.fecha_limite - (SELECT pkg_credito.hoy FROM dual) END AS dias_restantes
           FROM lop_pedido p JOIN tb_socio so ON so.id_socio = p.id_socio"""
 
     final Bd bd
@@ -312,7 +312,7 @@ class DerechosTitularServicio {
             return 0
         }
         List<Map> vencidos = bd.lista("""SELECT s.id_solicitud FROM tb_solicitud_credito s
-                                          WHERE NVL(s.fecha_cierre, s.fecha_etapa) < ADD_MONTHS(TRUNC(SYSDATE), -:m) AND ${ELIMINABLE}
+                                          WHERE NVL(s.fecha_cierre, s.fecha_etapa) < ADD_MONTHS((SELECT pkg_credito.hoy FROM dual), -:m) AND ${ELIMINABLE}
                                           ORDER BY s.id_solicitud FETCH FIRST 500 ROWS ONLY""".toString(), [m: politica.meses])
         vencidos.count { Map f ->
             Long id = f.idSolicitud as Long

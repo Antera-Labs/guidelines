@@ -59,6 +59,10 @@ class PagoUnicoTest {
 
         @Override
         List<Map<String, Object>> lista(String sql, Map p = [:]) {
+            if (sql.contains('UNION')) {
+                return pagos.findAll { it.idCredito == p.id && it.canal == 'MOVIL' }.collect { [referencia: it.referencia, monto: it.monto] } +
+                        operaciones.filas.findAll { it.idCredito == p.id && it.tipo == 'DEBITO' }.collect { [referencia: (it.claveIdempotencia as String).substring(4), monto: it.monto] }
+            }
             if (OperacionesCoreFalsas.es(sql)) return operaciones.lista(sql, p)
             if (sql.contains('AS ahora')) return [[ahora: ahora]]
             if (sql.contains('FOR UPDATE')) {
@@ -90,7 +94,7 @@ class PagoUnicoTest {
             if (rechazoAlRegistrar) throw new DataIntegrityViolationException('pago', rechazoAlRegistrar)
             if (registroCaido) throw new IllegalStateException('Se perdió la conexión con Oracle')
             orden << 'registro'
-            pagos << [idPago: pagos.size() + 1L, idCredito: entrada[0], monto: entrada[1], referencia: entrada[3].toString()]
+            pagos << [idPago: pagos.size() + 1L, idCredito: entrada[0], monto: entrada[1], canal: entrada[2], referencia: entrada[3].toString()]
             [(0): pagos.size() as Long]
         }
     }
@@ -206,7 +210,7 @@ class PagoUnicoTest {
         assertEquals(422, pagar(OTRA)[0])
         core.sinSaldo = false
         core.respuestaPerdida = true
-        assertEquals(502, pagar(OTRA, 50)[0])
+        assertEquals(502, pagar('a1b2c3d4-e5f6-4789-8012-3456789abcde', 50)[0])
         assertEquals(['CONFIRMADA', 'RECHAZADA', 'POR_CONFIRMAR'], bd.operaciones.filas*.estado)
         assertEquals(1, bd.pagos.size())
     }
@@ -389,14 +393,47 @@ class PagoUnicoTest {
     }
 
     @Test
-    void otraClaveOtroMontoUOtroCreditoSonPagosDistintos() {
+    void otraClaveUOtroCreditoSonPagosDistintos() {
         String base = pagar(CLAVE)[1].referencia
-        [pagar(OTRA), pagar(CLAVE, 50), pagar(CLAVE, 112, 6L)].each { List r ->
+        [pagar(OTRA), pagar(CLAVE, 112, 6L)].each { List r ->
             assertEquals(200, r[0])
             assertNotEquals(base, r[1].referencia)
         }
-        assertEquals([4, 4], [core.cobros.size(), bd.pagos.size()])
+        assertEquals([3, 3], [core.cobros.size(), bd.pagos.size()])
         assertEquals(base, pagar(CLAVE, '112.000')[1].referencia, 'el monto se compara en centavos')
+    }
+
+    @Test
+    void laMismaClaveConOtroMontoNoCobraNada() {
+        List reutilizada = [422, 'CLAVE_REUTILIZADA']
+        pagar(CLAVE)
+        int pedidos = factor.pedidos.size()
+        assertEquals(reutilizada, pagar(CLAVE, 50).with { [it[0], it[1].codigo] }, 'ya registrada')
+        assertEquals([pedidos, 1, 1], [factor.pedidos.size(), core.cobros.size(), bd.pagos.size()], 'ni siquiera pide el segundo factor')
+
+        core.respuestaPerdida = true
+        assertEquals(502, pagar(OTRA)[0])
+        core.respuestaPerdida = false
+        assertEquals(reutilizada, pagar(OTRA, 50).with { [it[0], it[1].codigo] }, 'por confirmar')
+        assertEquals(200, pagar(OTRA)[0], 'con su monto se termina')
+    }
+
+    @Test
+    void laClaveDeUnDebitoRechazadoTampocoSirveParaOtroMonto() {
+        core.sinSaldo = true
+        assertEquals(422, pagar(CLAVE)[0])
+        core.sinSaldo = false
+        assertEquals([422, 'CLAVE_REUTILIZADA'], pagar(CLAVE, 50).with { [it[0], it[1].codigo] })
+        assertEquals([[:], []], [core.cobros, bd.pagos])
+        assertEquals(200, pagar(CLAVE)[0])
+    }
+
+    /** Las dos peticiones pasaron la primera comprobación antes de que la otra dejara su débito. */
+    @Test
+    void siElOtroMontoEntroALaVezSeDetectaConElCreditoBloqueado() {
+        factor.alExigir = { factor.alExigir = null; pagar(CLAVE) }
+        assertEquals([422, 'CLAVE_REUTILIZADA'], pagar(CLAVE, 50).with { [it[0], it[1].codigo] })
+        assertEquals([112.00G], core.cobros.values().toList())
     }
 
     @Test

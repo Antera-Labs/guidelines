@@ -219,6 +219,7 @@ CREATE TABLE tb_solicitud_credito (
   croquis_negocio_lat   NUMBER(9,6),
   croquis_negocio_lng   NUMBER(9,6),
   observaciones         VARCHAR2(1000),
+  aviso_terceros        TIMESTAMP,      -- cuándo declaró el socio que avisó a su cónyuge, garantes y referencias; NULL: sin constancia
   fecha_solicitud       TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
   fecha_etapa           TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
   fecha_cierre          TIMESTAMP,
@@ -686,7 +687,8 @@ CREATE TABLE tb_auditoria (
   id_entidad            VARCHAR2(40),
   detalle               VARCHAR2(1000),
   ip_origen             VARCHAR2(45),
-  fecha                 TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL
+  fecha                 TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
+  id_correlacion        VARCHAR2(64)    -- petición que originó el registro: la misma de los logs y las trazas
 );
 
 -- ---------------------------------------------------------------------
@@ -709,6 +711,7 @@ CREATE INDEX ix_alerta_credito      ON tb_alerta_cartera (id_credito, atendida);
 CREATE INDEX ix_gestion_credito     ON tb_gestion_cobranza (id_credito);
 CREATE INDEX ix_historial_sol       ON tb_historial_solicitud (id_solicitud, fecha);
 CREATE INDEX ix_auditoria_fecha     ON tb_auditoria (fecha);
+CREATE INDEX ix_auditoria_entidad   ON tb_auditoria (entidad, id_entidad, accion, fecha);
 CREATE INDEX ix_usuario_socio       ON tb_usuario (id_socio);
 
 -- Operación de origen de una novación / refinanciamiento / reestructuración (CU-05)
@@ -802,12 +805,19 @@ CREATE TABLE par_valor (
   aprobado_por        VARCHAR2(40),
   fecha_aprobacion    TIMESTAMP,
   motivo              VARCHAR2(400),
+  -- El retiro también lleva dos personas. Pendiente: VIGENTE con retiro_propuesto_por y sin retiro_resuelto_por
+  retiro_propuesto_por   VARCHAR2(40),
+  fecha_retiro_propuesto TIMESTAMP,
+  motivo_retiro          VARCHAR2(200),
+  retiro_resuelto_por    VARCHAR2(40),
   CONSTRAINT uk_par_valor UNIQUE (codigo, id_producto, version),
   CONSTRAINT ck_par_valor_respaldo CHECK (origen <> 'OFICIAL' OR documento_respaldo IS NOT NULL),
   CONSTRAINT ck_par_valor_vigencia CHECK (vigente_hasta IS NULL OR vigente_hasta >= vigente_desde),
   -- Doble control: quien aprueba no es quien propone; nada entra en vigencia sin aprobación
   CONSTRAINT ck_par_valor_4ojos CHECK (aprobado_por IS NULL OR aprobado_por <> propuesto_por),
-  CONSTRAINT ck_par_valor_aprob CHECK (estado NOT IN ('VIGENTE','RETIRADO') OR aprobado_por IS NOT NULL)
+  CONSTRAINT ck_par_valor_aprob CHECK (estado NOT IN ('VIGENTE','RETIRADO') OR aprobado_por IS NOT NULL),
+  CONSTRAINT ck_par_valor_retiro_4ojos CHECK (retiro_resuelto_por IS NULL OR (retiro_propuesto_por IS NOT NULL AND retiro_resuelto_por <> retiro_propuesto_por)),
+  CONSTRAINT ck_par_valor_retiro_estado CHECK (retiro_propuesto_por IS NULL OR estado IN ('VIGENTE','RETIRADO'))
 );
 CREATE INDEX ix_par_valor_vigente ON par_valor (codigo, estado, vigente_desde);
 
@@ -838,17 +848,26 @@ BEGIN
   IF INSERTING THEN
     v_usuario := SUBSTR(:NEW.propuesto_por, 1, 40);
     v_accion := 'PARAMETRO_PROPUESTO';
+  ELSIF :NEW.retiro_propuesto_por IS NOT NULL AND :NEW.retiro_resuelto_por IS NULL AND :NEW.estado = 'VIGENTE'
+        AND (:OLD.retiro_propuesto_por IS NULL OR :OLD.retiro_resuelto_por IS NOT NULL) THEN
+    v_usuario := :NEW.retiro_propuesto_por;
+    v_accion := 'PARAMETRO_RETIRO_PROPUESTO';
+  ELSIF :NEW.retiro_resuelto_por IS NOT NULL AND :OLD.retiro_resuelto_por IS NULL THEN
+    v_usuario := :NEW.retiro_resuelto_por;
+    v_accion := CASE WHEN :NEW.estado = 'RETIRADO' THEN 'PARAMETRO_RETIRADO' ELSE 'PARAMETRO_RETIRO_RECHAZADO' END;
   ELSE
     v_usuario := SUBSTR(NVL(:NEW.aprobado_por, :NEW.propuesto_por), 1, 40);
     v_accion := 'PARAMETRO_' || :NEW.estado;
   END IF;
-  INSERT INTO tb_auditoria (usuario, accion, entidad, id_entidad, detalle, ip_origen)
+  -- PKG_CREDITO.MARCAR_ORIGEN deja la IP de la persona y su petición; con SQL directo queda la del cliente de la base
+  INSERT INTO tb_auditoria (usuario, accion, entidad, id_entidad, detalle, ip_origen, id_correlacion)
   VALUES (v_usuario, v_accion, 'PAR_VALOR', TO_CHAR(:NEW.id_valor),
           SUBSTR(:NEW.codigo || ' v' || :NEW.version || ' = ' || TO_CHAR(:NEW.valor, 'TM9', 'NLS_NUMERIC_CHARACTERS=''.,''') ||
                  ' (' || :NEW.origen || ', producto ' || NVL(TO_CHAR(:NEW.id_producto), 'todos') || ', desde ' ||
                  TO_CHAR(:NEW.vigente_desde, 'YYYY-MM-DD') || NVL2(:NEW.vigente_hasta, ' hasta ' || TO_CHAR(:NEW.vigente_hasta, 'YYYY-MM-DD'), '') ||
                  ') ' || :NEW.motivo, 1, 1000),
-          SYS_CONTEXT('USERENV', 'IP_ADDRESS'));
+          SUBSTR(NVL(SYS_CONTEXT('USERENV', 'CLIENT_IDENTIFIER'), SYS_CONTEXT('USERENV', 'IP_ADDRESS')), 1, 45),
+          SYS_CONTEXT('USERENV', 'CLIENT_INFO'));
 END;
 /
 
@@ -1011,6 +1030,7 @@ CREATE UNIQUE INDEX uk_usuario_sub_idp ON tb_usuario (sub_idp);
 CREATE UNIQUE INDEX uk_usuario_alias ON tb_usuario (LOWER(alias));
 CREATE UNIQUE INDEX uk_pago_clave ON tb_pago (clave_idempotencia);
 CREATE UNIQUE INDEX uk_pago_comprobante ON tb_pago (comprobante);
+CREATE UNIQUE INDEX uk_pago_referencia ON tb_pago (CASE WHEN referencia IS NOT NULL THEN id_credito END, referencia);
 CREATE UNIQUE INDEX uk_consent_vigente ON tb_consentimiento_lopdp (CASE WHEN revocado = 'N' AND reemplazado = 'N' THEN id_socio END);
 CREATE OR REPLACE TRIGGER trg_lop_pedido
 BEFORE INSERT OR UPDATE OR DELETE ON lop_pedido FOR EACH ROW
@@ -1031,11 +1051,13 @@ BEGIN
   END IF;
   v_usuario := CASE WHEN INSERTING THEN :NEW.registrado_por ELSE NVL(:NEW.respondido_por, 'sistema') END;
   -- Sin cédula ni texto libre: tb_auditoria no se puede corregir después
-  INSERT INTO tb_auditoria (usuario, accion, entidad, id_entidad, detalle, ip_origen)
+  -- PKG_CREDITO.MARCAR_ORIGEN deja la IP de la persona y su petición; con SQL directo queda la del cliente de la base
+  INSERT INTO tb_auditoria (usuario, accion, entidad, id_entidad, detalle, ip_origen, id_correlacion)
   VALUES (v_usuario,
           'PEDIDO_TITULAR_' || :NEW.estado, 'LOP_PEDIDO', TO_CHAR(:NEW.id_pedido),
           :NEW.tipo || NVL2(:NEW.id_solicitud, ' de la solicitud ' || :NEW.id_solicitud, '') || NVL2(:NEW.resultado, ': ' || :NEW.resultado, ''),
-          SYS_CONTEXT('USERENV', 'IP_ADDRESS'));
+          SUBSTR(NVL(SYS_CONTEXT('USERENV', 'CLIENT_IDENTIFIER'), SYS_CONTEXT('USERENV', 'IP_ADDRESS')), 1, 45),
+          SYS_CONTEXT('USERENV', 'CLIENT_INFO'));
 END;
 /
 CREATE OR REPLACE TRIGGER trg_lop_supresion

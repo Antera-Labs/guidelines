@@ -22,6 +22,13 @@ CREATE OR REPLACE PACKAGE pkg_credito AS
   FUNCTION cuota_francesa (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER) RETURN NUMBER DETERMINISTIC;
   FUNCTION categoria_por_mora (p_dias NUMBER) RETURN VARCHAR2 DETERMINISTIC;
 
+  -- Única fuente de la hora y del día del crédito: hora de Ecuador, sin depender de la zona del servidor ni de la sesión.
+  FUNCTION ahora RETURN TIMESTAMP;
+  FUNCTION hoy RETURN DATE;
+
+  -- IP de la persona y petición que atiende esta sesión, para lo que auditan los disparadores. Con NULL se borran.
+  PROCEDURE marcar_origen (p_ip IN VARCHAR2, p_correlacion IN VARCHAR2);
+
   PROCEDURE avanzar_etapa (
     p_id_solicitud  IN NUMBER,
     p_id_subetapa   IN VARCHAR2,
@@ -93,6 +100,22 @@ END pkg_credito;
 
 CREATE OR REPLACE PACKAGE BODY pkg_credito AS
 
+  FUNCTION ahora RETURN TIMESTAMP IS
+  BEGIN
+    RETURN CAST(SYSTIMESTAMP AT TIME ZONE 'America/Guayaquil' AS TIMESTAMP);
+  END ahora;
+
+  FUNCTION hoy RETURN DATE IS
+  BEGIN
+    RETURN TRUNC(CAST(ahora AS DATE));
+  END hoy;
+
+  PROCEDURE marcar_origen (p_ip IN VARCHAR2, p_correlacion IN VARCHAR2) IS
+  BEGIN
+    DBMS_SESSION.SET_IDENTIFIER(SUBSTR(p_ip, 1, 45));
+    DBMS_APPLICATION_INFO.SET_CLIENT_INFO(SUBSTR(p_correlacion, 1, 64));
+  END marcar_origen;
+
   -- -------------------------------------------------------------------
   FUNCTION cuota_francesa (p_monto NUMBER, p_tasa_anual NUMBER, p_plazo NUMBER) RETURN NUMBER DETERMINISTIC IS
     v_i NUMBER := p_tasa_anual / 100 / 12;
@@ -125,7 +148,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
 
   FUNCTION mora_pendiente (p_capital_pendiente NUMBER, p_tasa NUMBER, p_venc DATE, p_mora_generada NUMBER,
                            p_mora_pagada NUMBER, p_mora_hasta DATE, p_fecha DATE DEFAULT NULL) RETURN NUMBER IS
-    v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
+    v_fecha DATE := NVL(TRUNC(p_fecha), hoy);
   BEGIN
     IF p_mora_hasta IS NULL THEN
       RETURN GREATEST(0, mora_cuota(p_capital_pendiente, p_tasa, p_venc, v_fecha) - p_mora_pagada);
@@ -148,7 +171,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_etapa_actual tb_solicitud_credito.id_etapa%TYPE;
     v_sub_actual   tb_solicitud_credito.id_subetapa%TYPE;
     v_estado       tb_solicitud_credito.estado%TYPE;
-    v_fecha        TIMESTAMP := NVL(p_fecha, LOCALTIMESTAMP);
+    v_fecha        TIMESTAMP := NVL(p_fecha, ahora);
   BEGIN
     SELECT id_etapa INTO v_etapa_nueva FROM tb_subetapa WHERE id_subetapa = p_id_subetapa;
     SELECT id_etapa, id_subetapa, estado INTO v_etapa_actual, v_sub_actual, v_estado
@@ -334,9 +357,9 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_tasa_desg    NUMBER;
     v_desgravamen  NUMBER;
     v_neto         NUMBER;
-    v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
+    v_fecha DATE := NVL(TRUNC(p_fecha), hoy);
     -- En línea se usa la hora real; en cargas históricas (p_fecha informada) las 10:00 de ese día
-    v_momento TIMESTAMP := CASE WHEN p_fecha IS NULL THEN LOCALTIMESTAMP ELSE CAST(TRUNC(p_fecha) AS TIMESTAMP) + INTERVAL '10' HOUR END;
+    v_momento TIMESTAMP := CASE WHEN p_fecha IS NULL THEN ahora ELSE CAST(TRUNC(p_fecha) AS TIMESTAMP) + INTERVAL '10' HOUR END;
   BEGIN
     SELECT * INTO v_sol FROM tb_solicitud_credito WHERE id_solicitud = p_id_solicitud FOR UPDATE;
     IF v_sol.estado = 'SUSPENDIDA' THEN
@@ -435,10 +458,10 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     IF v_legal IS NOT NULL THEN
       RAISE_APPLICATION_ERROR(e_duplicado, 'El pagaré ya fue legalizado.');
     END IF;
-    UPDATE tb_condicion_credito SET legalizado_por = p_id_usuario, fecha_legalizacion = LOCALTIMESTAMP
+    UPDATE tb_condicion_credito SET legalizado_por = p_id_usuario, fecha_legalizacion = ahora
      WHERE id_solicitud = p_id_solicitud;
     avanzar_etapa(p_id_solicitud, '5.3', 'Pagaré legalizado',
-                  'El jefe de agencia legalizó el pagaré y lo cargó al sistema.', p_actor, 'N', LOCALTIMESTAMP);
+                  'El jefe de agencia legalizó el pagaré y lo cargó al sistema.', p_actor, 'N', ahora);
   EXCEPTION
     WHEN NO_DATA_FOUND THEN
       RAISE_APPLICATION_ERROR(e_credito_inexistente, 'La solicitud no tiene condiciones registradas.');
@@ -447,7 +470,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   -- -------------------------------------------------------------------
   FUNCTION parametro_fila (p_codigo VARCHAR2, p_id_producto NUMBER, p_fecha DATE, p_admite_sintetico VARCHAR2) RETURN par_valor%ROWTYPE IS
     v par_valor%ROWTYPE;
-    v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
+    v_fecha DATE := NVL(TRUNC(p_fecha), hoy);
   BEGIN
     SELECT * INTO v FROM (
       SELECT * FROM par_valor
@@ -477,7 +500,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   FUNCTION total_adeudado (p_id_credito NUMBER, p_fecha DATE DEFAULT NULL) RETURN NUMBER IS
     v_total NUMBER := 0;
     v_tasa  NUMBER;
-    v_fecha DATE := TRUNC(NVL(p_fecha, SYSDATE));
+    v_fecha DATE := NVL(TRUNC(p_fecha), hoy);
   BEGIN
     SELECT tasa_nominal INTO v_tasa FROM tb_credito WHERE id_credito = p_id_credito;
     FOR c IN (SELECT * FROM tb_cuota WHERE id_credito = p_id_credito AND estado <> 'PAGADA') LOOP
@@ -521,7 +544,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     v_cr tb_credito%ROWTYPE;
   BEGIN
     SELECT * INTO v_cr FROM tb_credito WHERE id_credito = p_id_credito FOR UPDATE;
-    comprobar_pago(v_cr, p_monto, CAST(LOCALTIMESTAMP AS DATE), p_referencia);
+    comprobar_pago(v_cr, p_monto, CAST(ahora AS DATE), p_referencia);
   EXCEPTION WHEN NO_DATA_FOUND THEN
     RAISE_APPLICATION_ERROR(e_credito_inexistente, 'El crédito ' || p_id_credito || ' no existe.');
   END validar_pago;
@@ -558,7 +581,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
     p_fecha         IN  TIMESTAMP DEFAULT NULL)
   IS
     v_cr        tb_credito%ROWTYPE;
-    v_fecha     TIMESTAMP := NVL(p_fecha, LOCALTIMESTAMP);
+    v_fecha     TIMESTAMP := NVL(p_fecha, ahora);
     v_resto     NUMBER := p_monto;
     v_cap_tot   NUMBER := 0;
     v_int_tot   NUMBER := 0;
@@ -654,7 +677,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   --  6.1 Monitoreo: mora, categoría, score de comportamiento y alertas
   -- -------------------------------------------------------------------
   PROCEDURE actualizar_cartera (p_fecha IN DATE DEFAULT NULL) IS
-    v_fecha   DATE := TRUNC(NVL(p_fecha, SYSDATE));
+    v_fecha   DATE := NVL(TRUNC(p_fecha), hoy);
     v_dias    NUMBER;
     v_atrasos NUMBER;
     v_score   NUMBER;
@@ -699,7 +722,7 @@ CREATE OR REPLACE PACKAGE BODY pkg_credito AS
   --  6.3 Provisiones: pérdida esperada = PD x LGD x EAD
   -- -------------------------------------------------------------------
   PROCEDURE calcular_provisiones (p_periodo IN VARCHAR2 DEFAULT NULL) IS
-    v_periodo VARCHAR2(7) := NVL(p_periodo, TO_CHAR(SYSDATE, 'YYYY-MM'));
+    v_periodo VARCHAR2(7) := NVL(p_periodo, TO_CHAR(hoy, 'YYYY-MM'));
   BEGIN
     DELETE FROM tb_provision WHERE periodo = v_periodo;
 

@@ -1,23 +1,30 @@
 package ec.coop.pjl.credito.entidad
 
 import ec.coop.pjl.credito.comun.Filas
+import ec.coop.pjl.credito.comun.UsuarioActual
 import groovy.transform.CompileStatic
+import org.slf4j.MDC
 import org.springframework.jdbc.core.CallableStatementCallback
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate
 import org.springframework.jdbc.support.GeneratedKeyHolder
 import org.springframework.stereotype.Component
+import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.sql.CallableStatement
 import java.sql.Timestamp
 import java.sql.Types
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.regex.Pattern
 
 /** Acceso mínimo a Oracle: lecturas como mapas, inserciones con clave generada y llamadas PL/SQL. */
 @Component
 @CompileStatic
 class Bd {
+
+    /** Tablas cuyos cambios audita un disparador: la base necesita saber quién los pidió. */
+    private static final Pattern CON_DISPARADOR = ~/(?i)\b(?:UPDATE|INTO)\s+(?:par_valor|lop_pedido)\b/
 
     final NamedParameterJdbcTemplate jdbc
 
@@ -37,19 +44,31 @@ class Bd {
         fila ? fila.values().first() : null
     }
 
-    int ejecutar(String sql, Map params = [:]) { jdbc.update(sql, fuente(params)) }
+    int ejecutar(String sql, Map params = [:]) {
+        boolean marcado = marcarOrigen(sql)
+        try {
+            jdbc.update(sql, fuente(params))
+        } finally {
+            if (marcado) limpiarOrigen()
+        }
+    }
 
     /** INSERT genérico a partir de un mapa columna → valor; devuelve la identidad generada. */
     Long insertar(String tabla, Map<String, Object> fila, String columnaId = null) {
         def cols = fila.keySet().toList()
         String sql = "INSERT INTO ${tabla} (${cols.join(', ')}) VALUES (${cols.collect { ':' + it }.join(', ')})"
-        if (!columnaId) {
-            jdbc.update(sql, fuente(fila))
-            return null
+        boolean marcado = marcarOrigen(sql)
+        try {
+            if (!columnaId) {
+                jdbc.update(sql, fuente(fila))
+                return null
+            }
+            def kh = new GeneratedKeyHolder()
+            jdbc.update(sql, fuente(fila), kh, [columnaId] as String[])
+            (kh.keyList ? (kh.keyList[0].values().first() as Number) : kh.key)?.longValue()
+        } finally {
+            if (marcado) limpiarOrigen()
         }
-        def kh = new GeneratedKeyHolder()
-        jdbc.update(sql, fuente(fila), kh, [columnaId] as String[])
-        (kh.keyList ? (kh.keyList[0].values().first() as Number) : kh.key)?.longValue()
     }
 
     /** Ejecuta un procedimiento: {call nombre(?, ?, …)}; los parámetros OUT se indican con Types. */
@@ -84,7 +103,24 @@ class Bd {
 
     void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) {
         insertar('tb_auditoria', [usuario: usuario?.take(40), accion: accion, entidad: entidad, id_entidad: id?.toString(),
-                                   detalle: detalle?.take(1000), ip_origen: ip?.take(45)])
+                                   detalle: detalle?.take(1000), ip_origen: ip?.take(45), id_correlacion: correlacion()])
+    }
+
+    /** Identificador de la petición en curso, el mismo de los logs; fuera de una petición, el de la traza. */
+    private static String correlacion() { (MDC.get('correlacion') ?: MDC.get('traceId'))?.take(64) ?: null }
+
+    /**
+     * Deja en la sesión de Oracle la IP de la persona y su petición mientras corre una sentencia que audita un disparador, y las
+     * borra al terminar. Solo dentro de una transacción: sin ella, cada sentencia puede usar otra conexión del pool.
+     */
+    private boolean marcarOrigen(String sql) {
+        if (!CON_DISPARADOR.matcher(sql).find() || !TransactionSynchronizationManager.actualTransactionActive) return false
+        llamar('pkg_credito.marcar_origen', [UsuarioActual.ip()?.take(45), correlacion()])
+        true
+    }
+
+    private void limpiarOrigen() {
+        llamar('pkg_credito.marcar_origen', [null, null])
     }
 
     private static MapSqlParameterSource fuente(Map params) {

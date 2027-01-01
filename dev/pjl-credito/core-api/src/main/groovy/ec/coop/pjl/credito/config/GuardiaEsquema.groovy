@@ -17,7 +17,7 @@ import org.springframework.stereotype.Component
 class GuardiaEsquema {
 
     /** La última de database/migraciones. */
-    static final String MIGRACION = '2027-01-02_permisos_y_version'
+    static final String MIGRACION = '2027-01-03_endurecimiento'
 
     private static final String FALTA = 'Falta en la base la migración ' + MIGRACION + ': ejecute database/migraciones/migrar.sql.'
     private static final String SIN_COMPROBAR = 'No se pudo comprobar la versión del esquema: la base no responde o le falta la migración ' + MIGRACION + '.'

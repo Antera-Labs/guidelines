@@ -14,6 +14,7 @@ const ope = '2026-12-30_operaciones_core_y_sesion';
 const car = '2026-12-31_cartera_avisos_y_decision';
 const acc = '2027-01-01_accesos_y_datos_personales';
 const ver = '2027-01-02_permisos_y_version';
+const fin = '2027-01-03_endurecimiento';
 const specs = [
   ['PJL_COV_BIO_MIG', bio],
   ['PJL_COV_BIO_REV', bio + '_rollback'],
@@ -40,6 +41,9 @@ const specs = [
   ['PJL_COV_VER_MIG', ver],
   ['PJL_COV_VER_REV', ver + '_rollback'],
   ['PJL_COV_VER_VAL', ver + '_validacion'],
+  ['PJL_COV_END_MIG', fin],
+  ['PJL_COV_END_REV', fin + '_rollback'],
+  ['PJL_COV_END_VAL', fin + '_validacion'],
 ];
 
 export function describeBlock(name, path, source) {
@@ -313,6 +317,10 @@ COMMIT;`));
     console.log(sql(profiled(byName.get('PJL_COV_VER_MIG'))));
     console.log(sql('@07_permisos_aplicacion.sql'));
     console.log(sql(profiled(byName.get('PJL_COV_VER_VAL'))));
+    // Migración 2027-01-03: ida, vuelta y validación sobre el esquema ya migrado.
+    for (const name of ['PJL_COV_END_REV', 'PJL_COV_END_MIG', 'PJL_COV_END_VAL']) {
+      console.log(sql(profiled(byName.get(name))));
+    }
     const names = units.map(u => "'" + u.name + "'").join(',');
     const raw = sql(`SET HEADING OFF FEEDBACK OFF PAGESIZE 0 LINESIZE 32767
 SELECT 'COV|' || u.unit_name || '|' || d.line# || '|' || SUM(NVL(d.total_occur,0))

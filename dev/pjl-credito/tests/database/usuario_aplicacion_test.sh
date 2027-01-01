@@ -61,8 +61,28 @@ DECLARE n NUMBER; BEGIN
 END;
 /
 ROLLBACK;"
+permitido 'la hora y el día del crédito son los de Ecuador con cualquier zona de sesión' "$app" "ALTER SESSION SET TIME_ZONE = '+14:00';
+DECLARE v TIMESTAMP := CAST(SYSTIMESTAMP AT TIME ZONE 'America/Guayaquil' AS TIMESTAMP); BEGIN
+  IF ABS(CAST(pkg_credito.ahora AS DATE) - CAST(v AS DATE)) > 1 / 1440 OR pkg_credito.hoy <> TRUNC(CAST(pkg_credito.ahora AS DATE)) THEN
+    RAISE_APPLICATION_ERROR(-20999, 'la hora depende de la sesión');
+  END IF;
+END;
+/"
+permitido 'lo que auditan los disparadores lleva la IP y la petición de quien lo pidió' "$app" "EXEC pkg_credito.marcar_origen('203.0.113.7', 'peticion-de-prueba')
+INSERT INTO lop_pedido (id_socio, tipo, id_solicitud, motivo, fecha_limite, registrado_por)
+  SELECT id_socio, 'IMPUGNACION', id_solicitud, 'prueba', pkg_credito.hoy + 15, 'prueba_app' FROM tb_solicitud_credito s
+   WHERE NOT EXISTS (SELECT 1 FROM lop_pedido p WHERE p.id_solicitud = s.id_solicitud) FETCH FIRST 1 ROWS ONLY;
+EXEC pkg_credito.marcar_origen(NULL, NULL)
+DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM tb_auditoria WHERE usuario = 'prueba_app' AND ip_origen = '203.0.113.7' AND id_correlacion = 'peticion-de-prueba';
+  IF n <> 1 OR SYS_CONTEXT('USERENV', 'CLIENT_IDENTIFIER') IS NOT NULL OR SYS_CONTEXT('USERENV', 'CLIENT_INFO') IS NOT NULL THEN
+    RAISE_APPLICATION_ERROR(-20999, 'origen de la auditoría: ' || n);
+  END IF;
+END;
+/
+ROLLBACK;"
 permitido 'lee la versión del esquema' "$app" "DECLARE n NUMBER; BEGIN
-  SELECT COUNT(*) INTO n FROM ver_esquema WHERE migracion = '2027-01-02_permisos_y_version';
+  SELECT COUNT(*) INTO n FROM ver_esquema WHERE migracion = '2027-01-03_endurecimiento';
   IF n <> 1 THEN RAISE_APPLICATION_ERROR(-20999, 'versión no registrada'); END IF;
 END;
 /"
@@ -70,6 +90,7 @@ permitido 'ejecuta PKG_CREDITO (con derechos del dueño) y bloquea filas' "$app"
 EXEC pkg_credito.actualizar_cartera
 EXEC pkg_credito.generar_reporte_diario(TRUNC(SYSDATE) - 1)
 SELECT id_usuario FROM tb_usuario WHERE ROWNUM = 1 FOR UPDATE;
+LOCK TABLE cob_recaudo IN SHARE ROW EXCLUSIVE MODE;
 SELECT id_subetapa FROM tb_subetapa WHERE ROWNUM = 1 FOR UPDATE SKIP LOCKED;
 ROLLBACK;"
 

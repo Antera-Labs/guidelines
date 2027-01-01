@@ -110,6 +110,12 @@ del clave
 ok("CIFRADO|USERS|YES" in f2 and "ORA-" not in f2, "Fase 2: keystore, clave maestra, auto-login local y USERS cifrado en línea",
    f2.strip().splitlines()[-1][:160] if f2.strip() else "")
 ok(veredicto() == "TDE_ACTIVO", "tde-verificacion.sql → TDE_ACTIVO")
+sysdba("ALTER SESSION SET CONTAINER = FREEPDB1;\n"
+       "CREATE TABLESPACE zz_sin_cifrar DATAFILE '/opt/oracle/oradata/zz_sin_cifrar.dbf' SIZE 5M ENCRYPTION DECRYPT;\n"
+       "ALTER USER SCORE_PJL QUOTA UNLIMITED ON zz_sin_cifrar;\n"
+       "CREATE TABLE SCORE_PJL.zz_fuera (n NUMBER) SEGMENT CREATION IMMEDIATE TABLESPACE zz_sin_cifrar;")
+ok(veredicto() == "TDE_NO_ACTIVO", "Una tabla en un tablespace sin cifrar basta para TDE_NO_ACTIVO")
+sysdba("ALTER SESSION SET CONTAINER = FREEPDB1;\nDROP TABLE SCORE_PJL.zz_fuera PURGE;\nDROP TABLESPACE zz_sin_cifrar INCLUDING CONTENTS AND DATAFILES;")
 ok(marcador_en_disco(marca) is False, "Con TDE el marcador ya no aparece en el datafile (cifrado en reposo AES256)", datafile())
 ok(filas_score() == socios, "SCORE_PJL sigue legible por SQL con el keystore abierto", f"tb_socio={socios}")
 
