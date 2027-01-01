@@ -80,6 +80,7 @@ class DecisionVigenteTest {
         final List<String> detalles = []
         final List<String> auditorias = []
         final List<String> llamadas = []
+        final List<String> detallesAuditoria = []
 
         BdDecision() { super(null) }
 
@@ -137,6 +138,8 @@ class DecisionVigenteTest {
             }
             escrituras << [sql, p]
             if (sql.contains('DELETE FROM tb_consulta_externa')) consultas = []
+            def delSocio = sql =~ /UPDATE tb_socio SET estado = '(\w+)'/
+            if (delSocio && p.previo == socio.estado) socio = socio + [estado: delSocio[0][1]]
             if (sql.contains("estado = 'EN_PROCESO'")) solicitud = solicitud + [estado: 'EN_PROCESO']
             if (sql.contains("estado = 'BLOQUEADA'")) solicitud = solicitud + [estado: 'BLOQUEADA']
             if (sql.contains("estado = 'RECHAZADA'")) solicitud = solicitud + [estado: 'RECHAZADA']
@@ -171,7 +174,10 @@ class DecisionVigenteTest {
         }
 
         @Override
-        void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { auditorias << accion }
+        void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) {
+            auditorias << accion
+            if (detalle) detallesAuditoria << detalle
+        }
 
         @Override
         Map<Integer, Object> llamar(String procedimiento, List entrada, List<Integer> salidas = []) {
@@ -212,6 +218,7 @@ class DecisionVigenteTest {
     SolicitudServicio servicio
     List<Long> desembolsados = []
     List<Map> cuentas = []
+    String estadoCore = 'ACTIVO'
 
     @BeforeEach
     void armar() {
@@ -223,7 +230,7 @@ class DecisionVigenteTest {
                 new ScoringMlCliente(''), null, new TxSinOp(), new ParametroServicio(bd, entorno), entorno)
         def core = new CoreBancarioCliente('http://127.0.0.1:1', new PoliticaIntegracion(100, 100, 0, 0)) {
             @Override
-            Map socio(String cedula) { [estado: 'ACTIVO', antiguedadMeses: 60, cuentas: cuentas, historial: [:]] }
+            Map socio(String cedula) { [estado: estadoCore, antiguedadMeses: 60, cuentas: cuentas, historial: [:]] }
         }
         servicio = new SolicitudServicio(bd, repo, socios, catalogo, evaluaciones, core, externos, null, null, { Object evento -> } as org.springframework.context.ApplicationEventPublisher,
                 { it.run() } as java.util.concurrent.Executor)
@@ -305,6 +312,29 @@ class DecisionVigenteTest {
         assertEquals([], externos.consultadas)
     }
 
+    // ------------------------------------------------------------------ estado del socio en el core
+    @Test
+    void unSocioInactivoNoAceptaNiRecibeUnaOfertaHastaQueElCoreLoReactive() {
+        bd.socio += [estado: 'INACTIVO']
+        estadoCore = 'INACTIVO'
+        [{ servicio.aceptarOferta(ID, 7L, 1) }, { servicio.definirCondiciones(ID, [:]) }].each { Closure c ->
+            def e = assertThrows(ErrorNegocio, c)
+            assertEquals(409, e.estado.value())
+            assertTrue(e.message.contains('inactivo'), e.message)
+        }
+        estadoCore = 'ACTIVO'
+        servicio.aceptarOferta(ID, 7L, 1)
+        assertEquals('ACTIVO', bd.socio.estado)
+        assertTrue(bd.eventos.contains('Oferta aceptada por el socio'))
+    }
+
+    @Test
+    void unSocioBloqueadoNoSeReactivaPorElCore() {
+        bd.socio += [estado: 'BLOQUEADO']
+        assertEquals(409, estado { servicio.aceptarOferta(ID, 7L, 1) })
+        assertEquals('BLOQUEADO', bd.socio.estado)
+    }
+
     // ------------------------------------------------------------------ fuentes que no informan
     @Test
     void laCentralSinDatosQuedaNoInformadaYNoSeApruebaSola() {
@@ -371,10 +401,13 @@ class DecisionVigenteTest {
         externos.rc.fechaNacimiento = '1986-05-10'
         autenticar('jefe.uno', 'JEFE_AGENCIA', 13L)
         rechazo { servicio.corregirFechaNacimiento(ID, [motivo: 'corto']) }
-        servicio.corregirFechaNacimiento(ID, [motivo: 'Se digitó mal el año en el alta', fechaNacimiento: '1900-01-01'])
+        servicio.corregirFechaNacimiento(ID, [motivo: 'En la cédula 1145525752 consta 10/05/1986 y no 1985-05-10', fechaNacimiento: '1900-01-01'])
         def cambio = bd.escrituras.find { (it[0] as String).contains('fecha_nacimiento = :f') }
         assertEquals(LocalDate.of(1986, 5, 10), cambio[1].f)
         assertTrue(bd.auditorias.contains('CORREGIR_FECHA_NACIMIENTO'))
+        String rastro = bd.detallesAuditoria.last()
+        assertTrue(rastro.contains('fechaNacimiento') && rastro.contains('En la cédula'), rastro)
+        ['1986', '1985', '10/05', '05-10', CEDULA].each { assertFalse(rastro.contains(it), "la bitácora nombra el campo, no su valor: ${rastro}") }
         bd.kycAprobados = 1
         assertEquals(409, estado { servicio.corregirFechaNacimiento(ID, [motivo: 'Otra corrección posterior']) })
         externos.rc = [:]
@@ -617,6 +650,38 @@ class DecisionVigenteTest {
             assertTrue(rechazo { servicio.crear(formulario(caso), 'AGENCIA') }.contains(campo), campo)
         }
         assertEquals([], bd.escrituras)
+    }
+
+    @Test
+    void unCampoConUnObjetoOUnaListaSeRechazaConSuNombre() {
+        Map actividad = [condicion: 'EMPLEADO_PUBLICO', tiempoTrabajoMeses: 48]
+        [
+            destino    : [destino: [a: 1]], observaciones: [observaciones: ['x']], cedula: [cedula: [CEDULA]],
+            empresa    : [actividades: [actividad + [empresa: [a: 1]]]], barrio: [socio: [barrio: ['x']]],
+            apellidos  : [conyuge: [nombres: 'Ana', apellidos: [a: 1]]], descripcion: [bienes: [[tipo: 'CASA', descripcion: [1], valorComercial: 1]]],
+            nombre     : [referencias: [[tipo: 'PERSONAL', nombre: [a: 1]]]], sueldo: [situacion: [sueldo: [1]]],
+            casaLat    : [croquis: [casaLat: [1]]], esPep: [declaraciones: [esPep: [a: 1]]],
+        ].each { String campo, Map caso ->
+            String mensaje = rechazo { servicio.crear(formulario(caso), 'AGENCIA') }
+            assertTrue(mensaje.contains(campo), "${campo}: ${mensaje}")
+        }
+        assertEquals([], bd.escrituras)
+    }
+
+    @Test
+    void laGarantiaDeLaOfertaEsUnaDeLasAdmitidas() {
+        ['OTRA', '', 'x' * 30, [a: 1]].each { Object tipo ->
+            assertTrue(rechazo { servicio.definirCondiciones(ID, [tipoGarantia: tipo]) }.contains('garantía'), "${tipo}")
+        }
+        assertEquals([], bd.escrituras)
+    }
+
+    @Test
+    void lasGarantiasConstituidasSeDeclaranConUnBooleano() {
+        autenticar('operaciones.uno', 'OPERACIONES', 15L)
+        ['false', 'N', 1].each { Object v ->
+            assertTrue(rechazo { servicio.formalizar(ID, [version: 1, garantiasConstituidas: v]) }.contains('garantiasConstituidas'), "${v}")
+        }
     }
 
     @Test

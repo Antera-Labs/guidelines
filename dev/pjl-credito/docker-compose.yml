@@ -36,7 +36,7 @@ x-limites: &limites
 services:
   oracle:
     logging: *registros
-    image: gvenzl/oracle-free:23-slim-faststart
+    image: gvenzl/oracle-free:23-slim-faststart@sha256:cebd977833411a42170777d8e9ccf616a028a2bb137ae96498354ab6c7510268
     environment:
       ORACLE_PASSWORD: ${ORACLE_PASSWORD:-PjlSys2026}
       APP_USER: SCORE_PJL
@@ -48,7 +48,8 @@ services:
       TZ: America/Guayaquil
       # Personas ficticias y cuentas de demostración, solo en el primer arranque. Con otro valor, la base queda sin cuentas.
       PJL_DATOS_PRUEBA: ${PJL_DATOS_PRUEBA:-si}
-    ports: ["1521:1521"]
+    # Solo desde el equipo: las claves por defecto son públicas
+    ports: ["127.0.0.1:1521:1521"]
     volumes:
       - ./database:/opt/pjl/sql:ro,z
       - ./database/init:/container-entrypoint-initdb.d:ro,z
@@ -62,8 +63,8 @@ services:
 
   correo:
     logging: *registros
-    image: axllent/mailpit:v1.21
-    ports: ["8025:8025", "1025:1025"]
+    image: axllent/mailpit:v1.21@sha256:81370195cd4a0eab9604d17c2617a7525b0486f9365555253b6c5376c6350f1a
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
     restart: unless-stopped
 
   scoring-ml:
@@ -74,6 +75,8 @@ services:
       PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
       # Secreto compartido con core-api: opcional aquí, obligatorio en producción
       PJL_SCORING_ML_SECRETO: ${PJL_SCORING_ML_SECRETO:-}
+      # Huella de los metadatos del modelo aprobado: sin ella, ningún modelo se declara apto para producción
+      PJL_MODELO_HUELLA: ${PJL_MODELO_HUELLA:-}
     volumes:
       # Modelo entrenado con la cartera real (no se versiona): si falta, se usa el modelo base de la imagen.
       - ./scoring-ml/modelos:/app/modelos:ro
@@ -104,7 +107,7 @@ services:
       PJL_IDP_CLAIM_ROL: ${PJL_IDP_CLAIM_ROL:-rol}
       PJL_IDP_EXIGIR_MFA: ${PJL_IDP_EXIGIR_MFA:-true}
       PJL_IDP_MAPA_GRUPOS: ${PJL_IDP_MAPA_GRUPOS:-}
-      PJL_CORS: http://localhost:8081,http://localhost:8082,http://trx.localhost:8088,http://socio.localhost:8088
+      PJL_CORS: http://localhost:8081,http://localhost:8082,http://trx.localhost:8088,http://socio.localhost:8088,https://trx.localhost:8443,https://socio.localhost:8443
       # Integraciones: simuladores de desarrollo/UAT. En producción, las URL reales (adaptadores ESB).
       PJL_CORE_URL: http://localhost:8080/sim/core
       PJL_EXTERNOS_URL: http://localhost:8080/sim/externos
@@ -176,7 +179,7 @@ services:
   # Reverse Proxy (equivalente local del Ingress pjl-ingress): enrutamiento por host, sin colisiones.
   gateway:
     logging: *registros
-    image: nginxinc/nginx-unprivileged:1.31-alpine
+    image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
     ports: ["8088:8080"]
     networks: { default: { ipv4_address: 172.29.10.10 } }
     environment: *limites
@@ -189,7 +192,7 @@ services:
   gateway-tls:
     logging: *registros
     profiles: ["tls"]
-    image: nginxinc/nginx-unprivileged:1.31-alpine
+    image: nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
     ports: ["8443:8443"]
     networks: { default: { ipv4_address: 172.29.10.11 } }
     environment: *limites
@@ -211,7 +214,7 @@ services:
       BLOCKING_PARANOIA: "1"
       ANOMALY_INBOUND: "5"
       ANOMALY_OUTBOUND: "4"
-      ALLOWED_METHODS: GET HEAD POST PUT PATCH OPTIONS
+      ALLOWED_METHODS: GET HEAD POST PUT PATCH DELETE OPTIONS
       MODSEC_REQ_BODY_LIMIT: "12582912"
       MODSEC_AUDIT_LOG_FORMAT: JSON
       # Sin cabeceras (B, F) ni cuerpos (I, E): llevarían el JWT, claves y datos del socio al log
@@ -227,7 +230,7 @@ services:
   redis:
     logging: *registros
     profiles: ["cache"]
-    image: redis:7.4-alpine
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     command: ["redis-server", "--save", "", "--appendonly", "no", "--protected-mode", "yes"]
     expose: ["6379"]
 
@@ -236,7 +239,7 @@ services:
   otel-collector:
     logging: *registros
     profiles: ["observabilidad"]
-    image: otel/opentelemetry-collector-contrib:0.139.0
+    image: otel/opentelemetry-collector-contrib:0.139.0@sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./iac/observabilidad/otel-collector.yaml:/etc/otelcol/config.yaml:ro,z
@@ -248,7 +251,7 @@ services:
   loki:
     logging: *registros
     profiles: ["observabilidad"]
-    image: grafana/loki:3.5.8
+    image: grafana/loki:3.5.8@sha256:00981fd9455db8589c3aa6d06744af3138c4b2c32fdec62101e92c7a704b2642
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
       - ./iac/observabilidad/loki.yaml:/etc/loki/loki.yaml:ro,z
@@ -258,7 +261,7 @@ services:
   prometheus:
     logging: *registros
     profiles: ["observabilidad"]
-    image: prom/prometheus:v3.7.3
+    image: prom/prometheus:v3.7.3@sha256:49214755b6153f90a597adcbff0252cc61069f8ab69ce8411285cd4a560e8038
     volumes:
       - ./iac/observabilidad/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro,z
       - ./iac/observabilidad/prometheus/reglas-asr.yml:/etc/prometheus/reglas-asr.yml:ro,z
@@ -271,7 +274,7 @@ services:
   alertmanager:
     logging: *registros
     profiles: ["observabilidad"]
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
     entrypoint: ["/bin/sh", "/opt/pjl/arrancar.sh"]
     environment:
       PJL_ENTORNO: ${PJL_ENTORNO:-desarrollo}
@@ -289,7 +292,7 @@ services:
   grafana:
     logging: *registros
     profiles: ["observabilidad"]
-    image: grafana/grafana:12.2.1
+    image: grafana/grafana:12.2.1@sha256:35c41e0fd0295f5d0ee5db7e780cf33506abfaf47686196f825364889dee878b
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -308,6 +311,8 @@ networks:
     ipam:
       config:
         - subnet: 172.29.10.0/24
+          # El resto de contenedores recibe IP de aquí: ninguno puede tomar la de un proxy de confianza
+          ip_range: 172.29.10.128/25
 
 volumes:
   oracle-datos:

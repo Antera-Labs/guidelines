@@ -137,7 +137,7 @@ const FILTROS_ESTADO = [
           } @else {
             <div class="panel-cuerpo carga">
               @for (i of [1, 2, 3, 4, 5, 6]; track i) {
-                <div class="esqueleto" style="height: 44px"></div>
+                <div class="esqueleto" [style.height.px]="44"></div>
               }
             </div>
           }

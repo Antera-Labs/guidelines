@@ -97,7 +97,7 @@ describe('sesión sin uso', () => {
     expect(p.veces('POST /auth/salir')).toBe(0);
   });
 
-  it('guarda la solicitud abierta antes de cerrar y la recupera al volver', async () => {
+  it('al cerrarse no deja en el navegador la solicitud que estaba abierta', async () => {
     conSesion();
     const p = await Pantalla.abrir('/solicitudes/nueva', null, {
       ...BASE,
@@ -105,12 +105,16 @@ describe('sesión sin uso', () => {
     });
     await p.llenar('cedula', '1100000007');
     p.uno('[name=cedula]').dispatchEvent(new Event('input', { bubbles: true }));
-    pasan(INACTIVIDAD_MIN * MIN);
+    await p.reposo(900);
+    expect(sessionStorage.getItem('pjl.web.borradores.asesor')).toContain('1100000007');
+    pasan((INACTIVIDAD_MIN - 0.5) * MIN);
+    await volver(p);
+    expect(p.uno('[role=alertdialog]').textContent).toContain('se borrará');
+    pasan(MIN);
     await volver(p);
     await vi.waitFor(() => expect(p.url).toBe('/ingreso?inactiva=1'), 3000);
-    const guardados = JSON.parse(sessionStorage.getItem('pjl.web.borradores.asesor') ?? '[]');
-    expect(JSON.stringify(guardados)).toContain('1100000007');
-    expect(sessionStorage.getItem('pjl.web.borradores.anonimo')).toBeNull();
+    await p.reposo(1000);
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('1100000007');
   });
 
   it('renueva el token solo si la persona trabajó', async () => {

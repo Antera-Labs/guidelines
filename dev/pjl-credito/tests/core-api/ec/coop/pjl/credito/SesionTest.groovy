@@ -113,7 +113,7 @@ class SesionTest {
         @org.springframework.context.annotation.Bean SesionServicio sesion(JwtEncoder jwt, Bd bd) { new SesionServicio(jwt, bd, 15L, 8L) }
 
         @org.springframework.context.annotation.Bean AccesosDenegados accesosDenegados(Bd bd) {
-            new AccesosDenegados(new AuditoriaSeguridad(bd, null), new BloqueoAcceso(bd, 15, 30))
+            new AccesosDenegados(new AuditoriaSeguridad(bd, null))
         }
     }
 
@@ -263,5 +263,14 @@ class SesionTest {
         assertNotNull(ingresar().ingresoAnterior)
         BD.cuenta.ultimoAcceso = LocalDateTime.now().minusHours(9)
         assertNull(ingresar().ingresoAnterior)
+    }
+
+    @Test
+    void elIngresoAnteriorSigueLaDuracionMaximaConfigurada() {
+        ctx.getBean(AutenticacionServicio).maximoHoras = 2
+        BD.cuenta.ultimoAcceso = LocalDateTime.now().minusHours(3)
+        assertNull(ingresar().ingresoAnterior)
+        BD.cuenta.ultimoAcceso = LocalDateTime.now().minusHours(1)
+        assertNotNull(ingresar().ingresoAnterior)
     }
 }

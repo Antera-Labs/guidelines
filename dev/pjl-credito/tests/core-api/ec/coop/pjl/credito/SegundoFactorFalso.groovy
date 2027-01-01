@@ -10,12 +10,15 @@ import org.springframework.mock.env.MockEnvironment
 class SegundoFactorFalso extends SegundoFactorServicio {
     final List<List> pedidos = []
     boolean rechaza
+    /** Lo que ocurre mientras la persona confirma. */
+    Closure alExigir
 
     SegundoFactorFalso() { super(null, null, new Entorno(new MockEnvironment()), '') }
 
     @Override
     void exigir(Long idSocio, String operacion, Long referencia, BigDecimal monto, Map segundoFactor) {
         pedidos << [idSocio, operacion, referencia, monto, segundoFactor]
+        alExigir?.call()
         if (rechaza) throw new ErrorNegocio(HttpStatus.FORBIDDEN, 'SEGUNDO_FACTOR_REQUERIDO', 'Confirma la operación.')
     }
 }

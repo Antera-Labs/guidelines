@@ -34,6 +34,7 @@ class RecaudoServicio {
         String recibo = CarteraServicio.comprobanteValido(comprobante)
         separacion.exigirSinInteresEnCredito(idCredito)
         operaciones.enTransaccion {
+            cartera.comprobantesDeUnoEnUno()
             repo.bloquear(idCredito)
             cartera.exigirComprobanteLibre(recibo)
             // Las mismas comprobaciones del pago: crédito vigente y monto que no supera lo adeudado
@@ -78,7 +79,8 @@ class RecaudoServicio {
         if (idCredito == null) throw ErrorNegocio.noEncontrado('El recaudo')
         separacion.exigirSinInteresEnCredito(idCredito)
         operaciones.enTransaccion {
-            repo.bloquear(idCredito)                  // primero el crédito, como en los pagos
+            cartera.comprobantesDeUnoEnUno()
+            repo.bloquear(idCredito)                  // el crédito antes que el recaudo, como en los pagos
             Map r = bd.uno('SELECT id_recaudo, id_credito, monto, comprobante, estado, propuesto_por FROM cob_recaudo WHERE id_recaudo = :id FOR UPDATE', [id: id])
             if (r.estado != 'PROPUESTO') throw ErrorNegocio.conflicto("El recaudo ya fue ${(r.estado as String).toLowerCase()}.")
             if ((r.propuestoPor as Long) == quien) throw SeparacionFunciones.mismaPersona('Otra persona debe resolver el recaudo que propusiste.')

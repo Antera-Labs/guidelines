@@ -179,7 +179,7 @@ class IdpCuentaTest {
     void sinAudienciaElServicioNoArranca() {
         ['', '  ', null].each { String aud ->
             def e = assertThrows(IllegalStateException) {
-                new SeguridadConfig().jwtDecoder(CORE, 'https://idp.test/certs', EMISOR, aud, 'rol', true, '', bd)
+                new SeguridadConfig().jwtDecoder(CORE, 'https://idp.test/certs', EMISOR, aud, 'rol', true, '', bd, '')
             }
             assertTrue(e.message.contains('PJL_IDP_AUDIENCIA'), e.message)
         }

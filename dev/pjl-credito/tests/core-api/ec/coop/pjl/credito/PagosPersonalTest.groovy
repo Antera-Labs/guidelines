@@ -38,6 +38,7 @@ class PagosPersonalTest {
         List<Map> pagos = []
         List<Map> recaudos = []
         List<Map> auditorias = []
+        int turnos
         String cedulaPropia
         /** Otro pago con el mismo comprobante se confirma justo antes que este. */
         boolean carrera
@@ -72,6 +73,7 @@ class PagosPersonalTest {
 
         @Override
         int ejecutar(String sql, Map p = [:]) {
+            if (sql.startsWith('LOCK TABLE cob_recaudo')) turnos++
             if (sql.contains('UPDATE tb_pago')) {
                 if (carrera) throw new DuplicateKeyException("ORA-00001: ${restriccion}")
                 pagos = pagos.collect { it.idPago == p.id ? it + [comprobante: p.comprobante, claveIdempotencia: p.clave] : it }
@@ -148,9 +150,22 @@ class PagosPersonalTest {
         assertEquals(primero[1].subMap(['idPago', 'referencia', 'comprobante']), segundo[1].subMap(['idPago', 'referencia', 'comprobante']))
         assertEquals([[1L, 'VENTANILLA', 'A-100', CLAVE]], bd.pagos.collect { [it.idPago, it.canal, it.comprobante, it.claveIdempotencia] })
         // La misma clave no sirve para otro pago
-        [[monto: 30], [comprobante: 'A-101']].each { assertEquals([409, 'ESTADO_INVALIDO'], corto(pagar(it))) }
+        assertEquals([422, 'CLAVE_REUTILIZADA'], corto(pagar([monto: 30])))
+        assertEquals([409, 'ESTADO_INVALIDO'], corto(pagar([comprobante: 'A-101'])))
         assertEquals(409, pagar([:], 6L)[0])
         assertEquals(1, bd.pagos.size())
+    }
+
+    @Test
+    void ventanillaYRecaudoReservanElTurnoAntesDeMirarElComprobante() {
+        pagar()
+        assertEquals(1, bd.turnos)
+        cobranza()
+        enviar('/cartera/5/recaudos', [monto: 40, comprobante: 'R-1'])
+        assertEquals(2, bd.turnos)
+        operaciones()
+        enviar('/recaudos/1/confirmacion')
+        assertEquals(3, bd.turnos)
     }
 
     @Test

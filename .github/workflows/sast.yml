@@ -41,7 +41,7 @@ jobs:
       lenguajes: ${{ steps.lenguajes.outputs.lista }}
       servicios: ${{ steps.detect.outputs.servicios }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -78,7 +78,7 @@ jobs:
       matrix:
         lenguaje: ${{ fromJSON(needs.detect.outputs.lenguajes) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
@@ -104,7 +104,7 @@ jobs:
       matrix:
         svc: ${{ fromJSON(needs.detect.outputs.servicios) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
@@ -112,7 +112,7 @@ jobs:
         with:
           working_directory: ${{ matrix.svc.producto }}
           install_args: java
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         if: ${{ !matrix.svc.mise }}
         with:
           distribution: temurin

@@ -12,7 +12,6 @@ import {
   Rol,
   Sesion,
 } from './nucleo/api';
-import { Borradores } from './nucleo/borradores';
 import { Avisos } from './nucleo/formato';
 import { Icono } from './ui/icono';
 
@@ -554,7 +553,6 @@ export class Shell {
   protected readonly sesion = inject(Sesion);
   protected readonly avisos = inject(Avisos);
   private readonly router = inject(Router);
-  private readonly borradores = inject(Borradores);
   private readonly api = inject(Api);
   protected readonly abierto = signal(false);
   protected readonly colapsado = signal(leerPlegado());
@@ -597,7 +595,6 @@ export class Shell {
 
   protected salir(): void {
     this.api.salir();
-    this.borradores.limpiar();
     this.sesion.cerrar();
     void this.router.navigate(['/ingreso']);
   }

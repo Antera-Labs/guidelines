@@ -27,6 +27,9 @@ export interface SegundoFactor {
   idReto: string;
   asercion: Record<string, unknown>;
 }
+export interface ClaveActual {
+  clave: string;
+}
 export interface CambioClave {
   claveActual: string;
   claveNueva: string;
@@ -114,8 +117,8 @@ export interface Fallo {
   dictamen: "APROBADO" | "RECHAZADO";
   motivo: string;
   acta: string;
-  votosFavor?: number;
-  votosContra?: number;
+  votosFavor: number;
+  votosContra: number;
   montoAprobado?: number;
   plazo?: number;
 }
@@ -241,7 +244,7 @@ export const OPERACIONES = {
   "POST /auth/recuperar/restablecer": "Guarda la clave nueva",
   "POST /auth/recuperar/desbloquear": "Quita el bloqueo del ingreso con el enlace del aviso",
   "GET /auth/biometria/credenciales": "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)",
-  "DELETE /auth/biometria/credenciales/{id}": "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)",
+  "DELETE /auth/biometria/credenciales/{id}": "Da de baja una credencial WebAuthn/FIDO2 propia del socio, que confirma su clave actual",
   "POST /auth/biometria/registro/opciones": "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local",
   "POST /auth/biometria/registro/verificar": "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)",
   "POST /auth/biometria/verificar/opciones": "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP",
@@ -304,9 +307,9 @@ export const OPERACIONES = {
   "POST /mensajes-salida/{id}/reenvio": "Devuelve a la cola un mensaje FALLIDO, con motivo auditado",
   "GET /parametros": "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial",
   "POST /parametros/{codigo}/versiones": "Propone una versión (sin efecto hasta su aprobación)",
-  "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza una versión; quien propone no aprueba (doble control)",
-  "PUT /parametros/versiones/{id}/retiro": "Retira una versión vigente (queda en el historial)",
-  "GET /movil/inicio": "Inicio del socio",
+  "PUT /parametros/versiones/{id}/aprobacion": "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás",
+  "PUT /parametros/versiones/{id}/retiro": "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro",
+  "GET /movil/inicio": "Inicio del socio; si los avisos fallan, responde igual con avisosDisponibles en false",
   "GET /movil/solicitudes": "Solicitudes del socio",
   "GET /movil/solicitudes/{id}": "Detalle de una solicitud propia",
   "POST /movil/solicitudes": "CU-1.1 Solicitud desde la app, con la firma LOPDP",

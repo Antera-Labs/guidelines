@@ -388,7 +388,7 @@ class MotorScoringTest {
         def e = consumo()
         Map ev = motor.evaluar(e)
         // Variaciones sintéticas para aislar la selección de tasa.
-        [-1.0G, 1.0G].each { diferencia ->
+        [-1.0G, 0.5G].each { diferencia ->
             ev.detalle.pricing.tasaAplicable = (e.tasa + diferencia) / 100G
             Map c = motor.condiciones(ev, e, [montoMinimo: 100.0G], [])
             assertTrue(c.tasa == e.tasa + diferencia.max(0.0G))

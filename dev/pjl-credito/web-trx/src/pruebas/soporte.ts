@@ -7,11 +7,24 @@ import {
 } from '@angular/common/http';
 import { Location } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import {
+  Router,
+  provideRouter,
+  withComponentInputBinding,
+  withNavigationErrorHandler,
+} from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 import { App } from '../app/app';
 import { routes } from '../app/app.routes';
 import { Rol, interceptorAutenticacion } from '../app/nucleo/api';
+import { recargarSiFaltaFragmento } from '../app/nucleo/recarga';
+
+/** La CSP no admite el atributo `style` escrito como texto: en las plantillas se usa `[style.propiedad]` o una clase. */
+const ponerAtributo = Element.prototype.setAttribute;
+Element.prototype.setAttribute = function (nombre, valor) {
+  if (nombre === 'style') throw new Error(`Estilo en línea que la CSP bloquea: ${valor}`);
+  ponerAtributo.call(this, nombre, valor);
+};
 
 /** Respuesta del backend de prueba: un valor, una función de la petición o un `fallo(estado, detalle)`. */
 type Respuesta = unknown;
@@ -53,7 +66,11 @@ export class Pantalla {
     Element.prototype.scrollIntoView = () => undefined;
     TestBed.configureTestingModule({
       providers: [
-        provideRouter(routes, withComponentInputBinding()),
+        provideRouter(
+          routes,
+          withComponentInputBinding(),
+          withNavigationErrorHandler(recargarSiFaltaFragmento),
+        ),
         provideHttpClient(withInterceptors([interceptorAutenticacion, p.red])),
       ],
     });

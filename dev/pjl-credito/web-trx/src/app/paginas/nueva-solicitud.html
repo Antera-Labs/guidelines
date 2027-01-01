@@ -31,8 +31,8 @@
             Solicitudes sin terminar <span class="cuenta">{{ otros().length }}</span>
           </h2>
           <p class="muted">
-            Se guardan solas mientras trabajas, en esta pestaña del navegador. Se borran al cerrar
-            sesión.
+            Se guardan solas mientras trabajas, en esta pestaña del navegador. Se borran al cerrarse
+            tu sesión, también si vence.
           </p>
         </div>
       </div>
@@ -1072,7 +1072,7 @@
               } @else {
                 <div
                   class="esqueleto"
-                  style="height: 96px"
+                  [style.height.px]="96"
                   role="status"
                   aria-label="Cargando el texto"
                 ></div>

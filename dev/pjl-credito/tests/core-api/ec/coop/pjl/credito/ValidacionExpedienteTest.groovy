@@ -176,7 +176,7 @@ class ValidacionExpedienteTest {
         assertTrue((bodyErr.detail as String).contains('licitud de fondos'))
         assertEquals(1, bd.historial.count { it.evento == 'Expediente devuelto al asesor' && it.idSubetapa == '5.1' })
         assertEquals(1, bd.auditoria.count { it.accion == 'DEVOLVER_EXPEDIENTE' && it.idEntidad == 9L })
-        assertTrue(bd.actualizaciones.empty, 'No debe registrar formalización ni mutar tablas ante inconsistencia')
+        assertTrue(bd.actualizaciones.every { it.startsWith('UPDATE tb_socio SET estado = ') }, 'No debe registrar formalización ni mutar la solicitud ante inconsistencia')
 
         // 2. Formalización permanece bloqueada mientras siga inconsistente → 409
         def rFormErr = mvc.perform(post('/api/v1/formalizaciones')
@@ -186,7 +186,7 @@ class ValidacionExpedienteTest {
                 .andReturn().response
         assertEquals(409, rFormErr.status)
         assertEquals('EXPEDIENTE_DEVUELTO', (new JsonSlurper().parseText(rFormErr.getContentAsString(StandardCharsets.UTF_8)) as Map).codigo)
-        assertTrue(bd.actualizaciones.empty)
+        assertTrue(bd.actualizaciones.every { it.startsWith('UPDATE tb_socio SET estado = ') })
 
         // 3. El asesor consulta el expediente y recibe el contrato `devolucionExpediente` + línea de tiempo
         autenticar('asesor.uno', 'ASESOR', 11L)

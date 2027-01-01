@@ -180,7 +180,7 @@ class FiltrosPoliticaTest {
     void cadaFiltroDuroDeMotorScoringTieneResultadoCumpleYNoCumple() {
         Map pasa = motor.evaluar(kissBase())
         assertTrue(pasa.superaFiltros as boolean)
-        assertEquals([edad: true, capacidad: true, mora: true, sobreendeudamiento: true, listas: true], pasa.filtros)
+        assertEquals([edad: true, capacidad: true, mora: true, sobreendeudamiento: true, listas: true, socioActivo: true], pasa.filtros)
         assertEquals('APROBADO', pasa.dictamen)
 
         // Edad < 18 y edad + plazo > 75
@@ -297,6 +297,16 @@ class FiltrosPoliticaTest {
         assertEquals('RECHAZADA', bd.estado)
         assertTrue(bd.fechaCierreRegistrada)
         assertFalse(bd.subetapasAvanzadas.contains('4.2'), 'Un rechazo por filtro no debe pasar a comité (4.2)')
+    }
+
+    @Test
+    void unSocioInactivoSeNiegaPorPoliticaTambienConPolizaOSinBuro() {
+        [[:], [garantia: 'A17', valorGarantia: 10000.0G, monto: 5000.0G], [scoreBuro: null, pdBuro: null]].each { Map caso ->
+            Map r = motor.evaluar(kissBase(caso + [socioActivo: false]))
+            assertEquals(['RECHAZADO', 'NEGADO POR POLÍTICA'], [r.dictamen, (r.detalle as Map).veredicto], "${caso}")
+            assertTrue((r.motivo as String).contains('socio inactivo'), r.motivo as String)
+            assertFalse(r.superaFiltros as boolean)
+        }
     }
 
     @Test

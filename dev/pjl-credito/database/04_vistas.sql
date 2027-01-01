@@ -46,8 +46,8 @@ SELECT s.id_solicitud,
        s.fecha_solicitud,
        s.fecha_etapa,
        s.fecha_cierre,
-       ROUND((CAST(LOCALTIMESTAMP AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24, 1)  AS horas_en_etapa,
-       ROUND(CAST(NVL(s.fecha_cierre, LOCALTIMESTAMP) AS DATE) - CAST(s.fecha_solicitud AS DATE), 2) AS dias_totales,
+       ROUND((CAST((SELECT pkg_credito.ahora FROM dual) AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24, 1)  AS horas_en_etapa,
+       ROUND(CAST(NVL(s.fecha_cierre, (SELECT pkg_credito.ahora FROM dual)) AS DATE) - CAST(s.fecha_solicitud AS DATE), 2) AS dias_totales,
        CASE WHEN s.id_consentimiento IS NOT NULL THEN 'S' ELSE 'N' END AS tiene_consentimiento
   FROM tb_solicitud_credito s
   JOIN tb_socio so            ON so.id_socio = s.id_socio
@@ -62,7 +62,7 @@ SELECT s.id_solicitud,
 CREATE OR REPLACE VIEW v_expediente_solicitud AS
 SELECT b.*,
        so.apellido_paterno, so.apellido_materno, so.nombres, so.fecha_nacimiento,
-       TRUNC(MONTHS_BETWEEN(SYSDATE, so.fecha_nacimiento) / 12) AS edad,
+       TRUNC(MONTHS_BETWEEN((SELECT pkg_credito.hoy FROM dual), so.fecha_nacimiento) / 12) AS edad,
        so.sexo, so.estado_civil, so.nacionalidad, so.cargas_familiares, so.separacion_bienes,
        so.instruccion, so.profesion, so.tipo_vivienda, so.tiempo_residencia_meses,
        so.calle_principal, so.calle_transversal, so.numero_casa, so.referencia_ubicacion,
@@ -128,7 +128,7 @@ SELECT e.id_etapa,
        CASE WHEN e.id_etapa = 6
             THEN (SELECT COUNT(*) FROM tb_credito c WHERE c.dias_mora > 0 AND c.estado <> 'CANCELADO')
             ELSE SUM(CASE WHEN s.estado = 'EN_COMITE' THEN 1 ELSE 0 END) END AS atencion,
-       ROUND(AVG((CAST(LOCALTIMESTAMP AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24), 1) AS horas_promedio
+       ROUND(AVG((CAST((SELECT pkg_credito.ahora FROM dual) AS DATE) - CAST(s.fecha_etapa AS DATE)) * 24), 1) AS horas_promedio
   FROM tb_etapa e
   LEFT JOIN tb_solicitud_credito s
          ON s.id_etapa = e.id_etapa
@@ -139,12 +139,12 @@ SELECT e.id_etapa,
 CREATE OR REPLACE VIEW v_indicadores AS
 SELECT
   (SELECT COUNT(*) FROM tb_solicitud_credito WHERE estado IN ('EN_PROCESO','EN_COMITE','APROBADA','ACREDITANDO')) AS solicitudes_activas,
-  (SELECT COUNT(*) FROM tb_solicitud_credito WHERE fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -1)) AS solicitudes_30d,
+  (SELECT COUNT(*) FROM tb_solicitud_credito WHERE fecha_solicitud >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -1)) AS solicitudes_30d,
   (SELECT COUNT(*) FROM tb_solicitud_credito WHERE estado = 'EN_COMITE') AS en_comite,
   (SELECT ROUND(100 * SUM(CASE WHEN dictamen = 'APROBADO' THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0), 1)
-     FROM tb_solicitud_credito WHERE dictamen IS NOT NULL AND fecha_solicitud >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS tasa_aprobacion_pct,
+     FROM tb_solicitud_credito WHERE dictamen IS NOT NULL AND fecha_solicitud >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -6)) AS tasa_aprobacion_pct,
   (SELECT ROUND(AVG(CAST(s.fecha_cierre AS DATE) - CAST(s.fecha_solicitud AS DATE)), 2)
-     FROM tb_solicitud_credito s WHERE s.estado = 'DESEMBOLSADA' AND s.fecha_cierre >= ADD_MONTHS(LOCALTIMESTAMP, -6)) AS dias_colocacion_promedio,
+     FROM tb_solicitud_credito s WHERE s.estado = 'DESEMBOLSADA' AND s.fecha_cierre >= ADD_MONTHS((SELECT pkg_credito.ahora FROM dual), -6)) AS dias_colocacion_promedio,
   (SELECT ROUND(100 * SUM(CASE WHEN d.instancia = 'MATRIZ_AUTOMATICA' AND d.veredicto_maestro <> 'SUJETO_VERIFICACION' THEN 1 ELSE 0 END)
                 / NULLIF(COUNT(DISTINCT d.id_solicitud), 0), 1)
      FROM tb_decision d) AS dictamen_automatico_pct,
@@ -196,7 +196,7 @@ CREATE OR REPLACE VIEW v_tabla_amortizacion AS
 SELECT t.id_cuota, t.id_credito, t.numero, t.fecha_vencimiento, t.capital, t.interes, t.valor_cuota, t.saldo_capital,
        t.capital_pagado, t.interes_pagado, t.mora_pagada, t.estado, t.fecha_pago, t.mora_pendiente,
        (t.capital - t.capital_pagado) + (t.interes - t.interes_pagado) + t.mora_pendiente AS pendiente,
-       CASE WHEN t.estado = 'VENCIDA' THEN TRUNC(SYSDATE) - t.fecha_vencimiento ELSE 0 END AS dias_atraso
+       CASE WHEN t.estado = 'VENCIDA' THEN (SELECT pkg_credito.hoy FROM dual) - t.fecha_vencimiento ELSE 0 END AS dias_atraso
   FROM (SELECT q.*, CASE WHEN q.estado = 'PAGADA' THEN 0
                          ELSE pkg_credito.mora_pendiente(q.capital - q.capital_pagado, c.tasa_nominal, q.fecha_vencimiento,
                                                          q.mora_generada, q.mora_pagada, q.mora_hasta) END AS mora_pendiente
@@ -239,7 +239,7 @@ SELECT so.id_socio, so.numero_socio, so.identificacion AS cedula,
                           WHERE cl.id_socio = so.id_socio
                             AND cl.version_texto = '2026.2'
                             AND cl.revocado = 'N' AND cl.reemplazado = 'N'
-                            AND cl.vigente_hasta >= TRUNC(SYSDATE))
+                            AND cl.vigente_hasta >= (SELECT pkg_credito.hoy FROM dual))
             THEN 'S' ELSE 'N' END AS consentimiento_vigente,
        (SELECT COUNT(*) FROM tb_credito c WHERE c.id_socio = so.id_socio AND c.estado <> 'CANCELADO') AS creditos_activos
   FROM tb_socio so;

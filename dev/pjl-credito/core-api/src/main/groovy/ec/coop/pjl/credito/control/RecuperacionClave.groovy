@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Recuperación de clave del personal (Web Trx).
  * - La respuesta a «pedir enlace» es siempre la misma: no revela si una cuenta existe.
  * - El token (256 bits) viaja solo en el correo; la base guarda su SHA-256, vence y se usa una vez.
- * - El correo se envía en un hilo aparte, para que el tiempo de respuesta tampoco delate la cuenta.
+ * - El correo se envía en un hilo aparte y las sentencias son las mismas exista o no la cuenta: el tiempo tampoco la delata.
  * - Cada paso queda en la bitácora, también abrir el enlace y los intentos con uno vencido o usado.
  * También avisa de una cuenta bloqueada por intentos fallidos. El socio, que no recupera su clave en línea, recibe ahí un
  * enlace de un solo uso que quita el bloqueo sin cambiar la clave: así un tercero no lo deja esperando.
@@ -49,6 +49,7 @@ class RecuperacionClaveServicio {
     final int minutos
     /** Tope por IP de los enlaces rechazados, con su propia cuenta: no cierra el ingreso. */
     @Autowired(required = false) BloqueoAcceso bloqueo
+    @Autowired(required = false) HuellaUsuario huellas = new HuellaUsuario()
     private static final String ENLACE = 'enlace|'
     private final SecureRandom azar = new SecureRandom()
     private final Map<String, List<Long>> pedidosPorIp = new ConcurrentHashMap<>()
@@ -71,28 +72,32 @@ class RecuperacionClaveServicio {
         boolean conTope = bloqueo == null || bloqueo.distingueIp()
         if (conTope && (!permitirIp(ip) || pedidosDe(ip) >= MAX_POR_IP)) {
             // Una fila por ventana, aunque siga pidiendo
-            if (bloqueo == null || bloqueo.primeraVez('RECUPERAR_CLAVE_LIMITE_IP', ip)) bd.auditar(u, 'RECUPERAR_CLAVE_LIMITE_IP', 'USUARIO', null, null, ip)
+            if (bloqueo == null || bloqueo.primeraVez('RECUPERAR_CLAVE_LIMITE_IP', ip)) bd.auditar(huellas.de(u), 'RECUPERAR_CLAVE_LIMITE_IP', 'USUARIO', null, null, ip)
             return
         }
         Map fila = bd.uno('''SELECT id_usuario, usuario, nombre_completo, correo, rol FROM tb_usuario
                               WHERE LOWER(usuario) = :u AND activo = 'S' ''', [u: u])
-        if (!fila || fila.rol == 'SOCIO' || !fila.correo) {
-            bd.auditar(u, 'RECUPERAR_CLAVE_SIN_CUENTA', 'USUARIO', fila?.idUsuario, fila ? 'Sin correo registrado' : null, ip)
-            return
-        }
-        Long id = fila.idUsuario as Long
+        boolean recuperable = fila && fila.rol != 'SOCIO' && fila.correo
+        Long id = recuperable ? fila.idUsuario as Long : BloqueoAcceso.NADIE
         // Los pedidos simultáneos de una cuenta van en fila: sin esto contarían a la vez y pasarían del límite
         bloquearCuenta(id)
         int recientes = (bd.valor('''SELECT COUNT(*) FROM tb_recuperacion_clave
                                        WHERE id_usuario = :id AND fecha_solicitud > LOCALTIMESTAMP - NUMTODSINTERVAL(15, 'MINUTE')''', [id: id]) ?: 0) as int
-        if (recientes >= MAX_POR_USUARIO) {
+        boolean emite = recuperable && recientes < MAX_POR_USUARIO
+        Long destinatario = emite ? id : BloqueoAcceso.NADIE
+        // Un enlace nuevo anula los anteriores que no se usaron.
+        bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: destinatario])
+        String token = nuevoToken()
+        guardarToken(destinatario, token, minutos, ip)
+        if (!recuperable) {
+            bd.auditar(fila ? fila.usuario as String : huellas.de(u), 'RECUPERAR_CLAVE_SIN_CUENTA', 'USUARIO', fila?.idUsuario,
+                    fila ? 'Sin correo registrado' : null, ip)
+            return
+        }
+        if (!emite) {
             bd.auditar(fila.usuario as String, 'RECUPERAR_CLAVE_LIMITE', 'USUARIO', id, null, ip)
             return
         }
-        // Un enlace nuevo anula los anteriores que no se usaron.
-        bd.ejecutar('UPDATE tb_recuperacion_clave SET usado = LOCALTIMESTAMP WHERE id_usuario = :id AND usado IS NULL', [id: id])
-        String token = nuevoToken()
-        guardarToken(id, token, minutos, ip)
         bd.auditar(fila.usuario as String, 'RECUPERAR_CLAVE_SOLICITUD', 'USUARIO', id, "Enlace enviado a ${enmascarar(fila.correo as String)}".toString(), ip)
         String enlace = "${webUrl}/restablecer#token=${token}"
         String nombre = fila.nombreCompleto as String, destino = fila.correo as String
@@ -233,7 +238,7 @@ class RecuperacionClaveServicio {
     // ------------------------------------------------------------------ apoyo
     private void guardarToken(Long id, String token, int vigencia, String ip) {
         bd.ejecutar('''INSERT INTO tb_recuperacion_clave (id_usuario, hash_token, expira, ip_origen)
-                       VALUES (:id, :h, LOCALTIMESTAMP + NUMTODSINTERVAL(:m, 'MINUTE'), :ip)''',
+                       SELECT id_usuario, :h, LOCALTIMESTAMP + NUMTODSINTERVAL(:m, 'MINUTE'), :ip FROM tb_usuario WHERE id_usuario = :id''',
                 [id: id, h: sha256(token), m: vigencia, ip: ip?.take(45)])
     }
 

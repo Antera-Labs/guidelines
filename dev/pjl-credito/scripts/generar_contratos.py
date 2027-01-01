@@ -27,13 +27,14 @@ EXTRA = {
     ("post", "/movil/solicitudes/{id}/aceptacion"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a esta oferta", "409": "La oferta cambió, ya se aceptó o no está lista"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},
+    ("delete", "/auth/biometria/credenciales/{id}"): {"401": "Sin sesión, o NO_AUTORIZADO: la clave actual no es correcta (cuenta para el bloqueo del ingreso)", "404": "No es una credencial activa del socio", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (solicitud BLOQUEADA) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                         "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("put", "/decisiones/{id}/condiciones"): {"422": "El monto supera el aprobado o la cuota supera la capacidad de pago (indica el monto máximo). Se conserva la oferta anterior"},
-    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
+    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "REVISION_CUMPLIMIENTO (resultado EN_REVISION, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
                                               "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)", "409": "Solicitud equivalente en trámite o MAXIMO_SOLICITUDES"},
     ("post", "/movil/solicitudes/{id}/documentos"): {"422": "ARCHIVO_NO_VALIDO (el contenido no corresponde al formato o no pasó el antivirus) o TIPO_NO_PERMITIDO (lo carga la cooperativa)",
@@ -54,7 +55,8 @@ EXTRA = {
     ("post", "/desembolsos"): {"409": "Desistida, no aprobada, desembolso duplicado, MISMA_PERSONA (creó, falló o fijó condiciones), CONFLICTO_INTERES o PENDIENTE_REGISTRO (acreditado; falta registrarlo)"},
     ("put", "/decisiones/{id}/comite/fallo"): {"409": "Estado no admite la acción, MISMA_PERSONA (creó la solicitud) o CONFLICTO_INTERES"},
     ("put", "/desembolsos/{id}/legalizacion"): {"409": "MISMA_PERSONA (hizo el desembolso) o CONFLICTO_INTERES"},
-    ("post", "/cartera/{id}/pagos"): {"409": "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES"},
+    ("post", "/cartera/{id}/pagos"): {"409": "COMPROBANTE_REPETIDO, clave usada en otro pago o CONFLICTO_INTERES",
+                                      "422": "CLAVE_REUTILIZADA: la clave ya se usó con otro monto"},
     ("post", "/cartera/{id}/recaudos"): {"409": "COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
     ("post", "/recaudos/{id}/confirmacion"): {"409": "Ya resuelto, MISMA_PERSONA, COMPROBANTE_REPETIDO o CONFLICTO_INTERES"},
     ("post", "/recaudos/{id}/rechazo"): {"409": "Ya resuelto, MISMA_PERSONA o CONFLICTO_INTERES"},
@@ -62,14 +64,15 @@ EXTRA = {
     ("post", "/movil/contacto"): {"429": "Demasiados pedidos en 24 horas"},
     ("post", "/socios/{id}/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
     ("post", "/movil/contacto/confirmacion"): {"422": "CODIGO_INVALIDO: equivocado (5 intentos) o vencido (15 minutos)"},
-    ("post", "/movil/creditos/{id}/pagos"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago", "409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
+    ("post", "/movil/creditos/{id}/pagos"): {"422": "CLAVE_REUTILIZADA (la clave ya pidió otro monto: no se cobra nada) o regla de negocio",
+                                             "403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a este pago", "409": "Otro pago del crédito está en curso (se repite con la misma clave), PAGO_POR_CONFIRMAR (hay otro cobro sin confirmar), PAGO_RESUELTO (no hay nada que confirmar) o PENDIENTE_REGISTRO (cobrado; falta registrarlo)",
                                              "502": "El core no respondió: se repite con la misma clave"},
 }
 # Cabeceras propias de una operación
 CABECERAS = {
     ("post", "/movil/creditos/{id}/pagos"): [{
         "name": "Idempotency-Key", "in": "header", "required": True, "schema": {"type": "string", "pattern": "^[A-Za-z0-9-]{16,64}$"},
-        "description": "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez."}],
+        "description": "Clave única del pago. Un reintento con la misma clave y el mismo monto devuelve el pago ya hecho, sin cobrarlo otra vez; con otro monto responde 422."}],
 }
 
 
@@ -89,7 +92,7 @@ e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", 
 e("post", "/auth/recuperar/restablecer", "Autenticación", "Guarda la clave nueva", "público", "Objeto")
 e("post", "/auth/recuperar/desbloquear", "Autenticación", "Quita el bloqueo del ingreso con el enlace del aviso", "público", "Objeto")
 e("get", "/auth/biometria/credenciales", "Autenticación", "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)", "SOCIO")
-e("delete", "/auth/biometria/credenciales/{id}", "Autenticación", "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)", "SOCIO", None, "204")
+e("delete", "/auth/biometria/credenciales/{id}", "Autenticación", "Da de baja una credencial WebAuthn/FIDO2 propia del socio, que confirma su clave actual", "SOCIO", "ClaveActual", "204")
 e("post", "/auth/biometria/registro/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local", "SOCIO", "Objeto")
 e("post", "/auth/biometria/registro/verificar", "Autenticación", "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)", "SOCIO", "Objeto", "201")
 e("post", "/auth/biometria/verificar/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP", "público", "Objeto")
@@ -161,11 +164,11 @@ e("post", "/mensajes-salida/{id}/reenvio", "Operación", "Devuelve a la cola un 
 # Parámetros institucionales versionados (10 §A): doble control, vigencia y auditoría
 e("get", "/parametros", "Parámetros institucionales", "Definiciones, valor vigente, origen (OFICIAL / SINTETICO_UAT) e historial", "RIESGO, ANALISTA, COMITE, OPERACIONES, ADMIN")
 e("post", "/parametros/{codigo}/versiones", "Parámetros institucionales", "Propone una versión (sin efecto hasta su aprobación)", "RIESGO, ADMIN", "ParametroVersion", "201")
-e("put", "/parametros/versiones/{id}/aprobacion", "Parámetros institucionales", "Aprueba o rechaza una versión; quien propone no aprueba (doble control)", "ADMIN", "ParametroDecision")
-e("put", "/parametros/versiones/{id}/retiro", "Parámetros institucionales", "Retira una versión vigente (queda en el historial)", "ADMIN", "Derivacion")
+e("put", "/parametros/versiones/{id}/aprobacion", "Parámetros institucionales", "Aprueba o rechaza un alta o un retiro propuestos; quien propone no aprueba (doble control) y nada rige hacia atrás", "ADMIN", "ParametroDecision")
+e("put", "/parametros/versiones/{id}/retiro", "Parámetros institucionales", "Propone retirar una versión vigente, que sigue rigiendo hasta que otra persona apruebe el retiro", "RIESGO, ADMIN", "Derivacion")
 # Canal móvil
 for m, r, s, c, cod in [
-    ("get", "/movil/inicio", "Inicio del socio", None, "200"),
+    ("get", "/movil/inicio", "Inicio del socio; si los avisos fallan, responde igual con avisosDisponibles en false", None, "200"),
     ("get", "/movil/solicitudes", "Solicitudes del socio", None, "200"),
     ("get", "/movil/solicitudes/{id}", "Detalle de una solicitud propia", None, "200"),
     ("post", "/movil/solicitudes", "CU-1.1 Solicitud desde la app, con la firma LOPDP", "Objeto", "201"),
@@ -206,6 +209,7 @@ ESQUEMAS = {
     "SegundoFactor": {"type": "object", "required": ["idReto", "asercion"], "properties": {
         "idReto": {"type": "string"}, "asercion": {"type": "object", "required": ["credentialId", "clientDataJSON", "authenticatorData", "signature"], "properties": {
             "credentialId": {"type": "string"}, "clientDataJSON": {"type": "string"}, "authenticatorData": {"type": "string"}, "signature": {"type": "string"}}}}},
+    "ClaveActual": {"type": "object", "required": ["clave"], "properties": {"clave": {"type": "string", "format": "password", "description": "Clave actual del socio"}}},
     "CambioClave": {"type": "object", "required": ["claveActual", "claveNueva"], "properties": {
         "claveActual": {"type": "string", "format": "password"}, "claveNueva": {"type": "string", "format": "password", "minLength": 10}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {
@@ -245,9 +249,10 @@ ESQUEMAS = {
         "motivo": {"type": "string", "minLength": 10, "maxLength": 1000}, "respaldo": {"type": "string", "minLength": 5, "maxLength": 120}}},
     "RespuestaPedido": {"type": "object", "required": ["resultado", "respuesta"], "properties": {
         "resultado": {"type": "string", "enum": ["ACEPTADO", "NEGADO"]}, "respuesta": {"type": "string", "minLength": 10, "maxLength": 1000}}},
-    "Fallo": {"type": "object", "required": ["dictamen", "motivo", "acta"], "properties": {
+    "Fallo": {"type": "object", "required": ["dictamen", "motivo", "acta", "votosFavor", "votosContra"], "properties": {
         "dictamen": {"type": "string", "enum": ["APROBADO", "RECHAZADO"]}, "motivo": {"type": "string", "minLength": 10},
-        "acta": {"type": "string", "maxLength": 120}, "votosFavor": {"type": "integer"}, "votosContra": {"type": "integer"},
+        "acta": {"type": "string", "maxLength": 120}, "votosFavor": {"type": "integer", "minimum": 0, "maximum": 99},
+        "votosContra": {"type": "integer", "minimum": 0, "maximum": 99, "description": "La mayoría de los votos debe corresponder al dictamen; un empate no decide"},
         "montoAprobado": {"type": "number"}, "plazo": {"type": "integer"}}},
     "Condiciones": {"type": "object", "properties": {
         "montoAprobado": {"type": "number"}, "plazoMeses": {"type": "integer"},

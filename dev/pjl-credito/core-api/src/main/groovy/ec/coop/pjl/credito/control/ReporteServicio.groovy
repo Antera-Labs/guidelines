@@ -61,9 +61,9 @@ class ReporteServicio {
                    JSON_VALUE(e.detalle, '$.pricing.lgd' RETURNING NUMBER)   AS lgd,
                    CASE WHEN JSON_VALUE(e.detalle, '$.puntaje.mujerCabezaHogar') = 'true' THEN 'S' ELSE 'N' END AS cabeza_hogar,
                    CASE WHEN EXISTS (SELECT 1 FROM tb_cuota q WHERE q.id_credito = c.id_credito
-                                        AND TRUNC(CAST(NVL(q.fecha_pago, SYSDATE) AS DATE)) - q.fecha_vencimiento > 90) THEN 1 ELSE 0 END AS mora
+                                        AND TRUNC(CAST(NVL(q.fecha_pago, (SELECT pkg_credito.hoy FROM dual)) AS DATE)) - q.fecha_vencimiento > 90) THEN 1 ELSE 0 END AS mora
               FROM tb_credito c JOIN tb_evaluacion e ON e.id_solicitud = c.id_solicitud
-             WHERE c.id_producto = :p AND (c.estado = 'CANCELADO' OR c.fecha_vencimiento < TRUNC(SYSDATE))
+             WHERE c.id_producto = :p AND (c.estado = 'CANCELADO' OR c.fecha_vencimiento < (SELECT pkg_credito.hoy FROM dual))
                AND JSON_VALUE(e.detalle, '$.puntaje.total' RETURNING NUMBER) IS NOT NULL
                AND e.modelo <> :sinPd''', [p: producto.idProducto, sinPd: MotorNanocredito.MODELO_SIN_PD])
         BacktestingNano.calcular(ops, producto)

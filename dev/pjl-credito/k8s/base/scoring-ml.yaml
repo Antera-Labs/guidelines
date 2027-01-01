@@ -42,6 +42,8 @@ spec:
               valueFrom: { configMapKeyRef: { name: core-api-config, key: PJL_ENTORNO } }
             - name: PJL_SCORING_ML_SECRETO
               valueFrom: { secretKeyRef: { name: pjl-credito-secretos, key: PJL_SCORING_ML_SECRETO } }
+            - name: PJL_MODELO_HUELLA
+              valueFrom: { configMapKeyRef: { name: core-api-config, key: PJL_MODELO_HUELLA } }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

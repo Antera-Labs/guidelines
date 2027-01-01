@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.dao.DuplicateKeyException
 import org.springframework.http.HttpStatus
 import org.springframework.security.crypto.password.PasswordEncoder
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.stereotype.Service
@@ -32,6 +33,7 @@ import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.Executor
 
 /**
  * LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. Cada firma nombra el texto publicado
@@ -212,7 +214,7 @@ class CarteraServicio {
      * o retoma el débito con la misma Idempotency-Key. Mientras haya un débito sin confirmar no se pide otro (409). Si la app
      * perdió la clave, lo termina con soloConfirmar: retoma el débito abierto por ese monto y nunca pide uno nuevo.
      *
-     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no.
+     * Un débito nuevo exige antes el segundo factor del socio; terminar uno ya pedido, no. La clave vale para un solo monto.
      */
     Map pagar(Long idCredito, BigDecimal monto, String canal, Long idSocioPropietario = null, String clave = null,
               boolean soloConfirmar = false, Map confirmacion = null) {
@@ -225,13 +227,15 @@ class CarteraServicio {
         String referencia = referenciaApp(idCredito, monto, clave)
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return previo
+        // Terminar un débito ya pedido nunca cobra otro monto: el que se retoma es el que quedó abierto
+        if (!soloConfirmar) exigirMismoMonto(idCredito, monto, clave, referencia)
         // Un débito ya pedido se termina con su propia cuenta, aunque el core no responda consultas. Se decide bajo bloqueo
         String cuenta = null
         if (!soloConfirmar && !operaciones.debitoAbierto(idCredito)) {
             segundoFactor.exigir(cr.idSocio as Long, SegundoFactorServicio.PAGO, idCredito, monto, confirmacion)
             cuenta = cuentaAhorros(cr.idSocio as Long)
         }
-        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, referencia, cuenta, soloConfirmar) }
+        Map paso = operaciones.enTransaccion { prepararDebito(idCredito, monto, clave, cuenta, soloConfirmar) }
         paso.registrado ?: debitarYRegistrar(idCredito, cr.idSocio as Long, paso)
     }
 
@@ -245,7 +249,10 @@ class CarteraServicio {
         if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('Falta la clave del pago (clave). Actualiza la página e intenta de nuevo.')
         repo.credito(idCredito)
         separacion.exigirSinInteresEnCredito(idCredito)
-        operaciones.enTransaccion { registrarConComprobante(idCredito, valor, recibo, clave) }
+        operaciones.enTransaccion {
+            comprobantesDeUnoEnUno()
+            registrarConComprobante(idCredito, valor, recibo, clave)
+        }
     }
 
     /**
@@ -257,7 +264,8 @@ class CarteraServicio {
         repo.bloquear(idCredito)
         Map previo = bd.uno('SELECT id_pago, id_credito, monto, referencia, comprobante FROM tb_pago WHERE clave_idempotencia = :clave', [clave: clave])
         if (previo) {
-            boolean mismo = (previo.idCredito as Long) == idCredito && (previo.monto as BigDecimal).compareTo(monto) == 0 && previo.comprobante == comprobante
+            boolean mismo = (previo.idCredito as Long) == idCredito && previo.comprobante == comprobante
+            if ((previo.monto as BigDecimal).compareTo(monto) != 0) throw claveReutilizada()
             if (!mismo) throw claveRepetida()
             return [idPago: previo.idPago, referencia: previo.referencia, monto: monto, comprobante: comprobante, credito: repo.credito(idCredito)]
         }
@@ -273,6 +281,12 @@ class CarteraServicio {
         pago + [comprobante: comprobante]
     }
 
+    /**
+     * Ventanilla y recaudo miran la tabla del otro para saber si un comprobante está libre: se atienden de uno en uno hasta el fin
+     * de la transacción. Va antes de cualquier otro bloqueo para no cruzarse con quien ya tiene el crédito.
+     */
+    void comprobantesDeUnoEnUno() { bd.ejecutar('LOCK TABLE cob_recaudo IN SHARE ROW EXCLUSIVE MODE') }
+
     /** Un comprobante respalda un solo pago, sea de ventanilla o de un recaudo que no se rechazó. */
     void exigirComprobanteLibre(String comprobante, Long idRecaudo = null) {
         Map usado = bd.uno('''SELECT 1 AS ok FROM tb_pago WHERE comprobante = :comprobante
@@ -280,6 +294,19 @@ class CarteraServicio {
                               SELECT 1 FROM cob_recaudo WHERE comprobante = :comprobante AND estado <> 'RECHAZADO' AND id_recaudo <> :propio''',
                 [comprobante: comprobante, propio: idRecaudo ?: 0L])
         if (usado) throw comprobanteRepetido()
+    }
+
+    private static ErrorNegocio claveReutilizada() {
+        new ErrorNegocio(HttpStatus.UNPROCESSABLE_ENTITY, 'CLAVE_REUTILIZADA', 'La clave de este pago ya se usó con otro monto. Revisa tus pagos y empieza uno nuevo.')
+    }
+
+    /** La clave que envió la app ya pidió otro monto en este crédito: no es un reintento, así que no se cobra nada. */
+    private void exigirMismoMonto(Long idCredito, BigDecimal monto, String clave, String referencia) {
+        boolean reutilizada = repo.cobrosApp(idCredito).any { Map c ->
+            BigDecimal anterior = (c.monto as BigDecimal).setScale(2, RoundingMode.HALF_UP)
+            c.referencia != referencia && anterior.compareTo(monto) != 0 && referenciaApp(idCredito, anterior, clave) == c.referencia
+        }
+        if (reutilizada) throw claveReutilizada()
     }
 
     private static ErrorNegocio claveRepetida() {
@@ -322,10 +349,12 @@ class CarteraServicio {
     }
 
     /** Paso 1: con el crédito bloqueado, comprueba que el pago se podrá registrar y deja pedido el débito. */
-    private Map prepararDebito(Long idCredito, BigDecimal monto, String referencia, String cuenta, boolean soloConfirmar) {
+    private Map prepararDebito(Long idCredito, BigDecimal monto, String claveApp, String cuenta, boolean soloConfirmar) {
+        String referencia = referenciaApp(idCredito, monto, claveApp)
         repo.bloquear(idCredito)                  // dos envíos del mismo pago no corren a la vez
         Map previo = pagoRegistrado(idCredito, referencia, monto)
         if (previo) return [registrado: previo]
+        if (!soloConfirmar) exigirMismoMonto(idCredito, monto, claveApp, referencia)
         Map abierto = operaciones.debitoAbierto(idCredito)
         String clave = "DEB-${referencia}"
         if (abierto) {
@@ -400,7 +429,7 @@ class CarteraServicio {
         [idPago: idPago, referencia: referencia, monto: monto, credito: credito]
     }
 
-    /** Misma clave, crédito y monto → misma referencia. Con otro monto es otro pago: lo cobrado y lo registrado siempre coinciden. */
+    /** Misma clave, crédito y monto → misma referencia. El monto forma parte de ella: lo cobrado y lo registrado siempre coinciden. */
     private static String referenciaApp(Long idCredito, BigDecimal monto, String clave) {
         if (!(clave ==~ /[A-Za-z0-9-]{16,64}/)) throw ErrorNegocio.regla('No pudimos identificar tu pago. Actualiza la app e intenta de nuevo.')
         byte[] huella = MessageDigest.getInstance('SHA-256').digest("${idCredito}|${monto.toPlainString()}|${clave}".getBytes('UTF-8'))
@@ -560,6 +589,15 @@ class AutenticacionServicio {
     final long minutos
     /** Se compara cuando no hay cuenta, para que la respuesta no sea inmediata y la delate. */
     private final String hashFicticio
+    /** Un hash heredado (PBKDF2) tarda distinto que uno BCrypt: en cada rechazo se calcula uno de cada clase, sea cual sea el de la cuenta. */
+    PasswordEncoder heredado = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8()
+    private static final String HASH_HEREDADO = '00' * 48
+    /** El aviso de bloqueo sale después de responder: solo ocurre si la cuenta existe. */
+    Executor segundoPlano = { Runnable r -> Thread.ofVirtual().name('aviso-bloqueo').start(r) } as Executor
+    @Autowired(required = false) HuellaUsuario huellas = new HuellaUsuario()
+    /** Duración máxima de la sesión, la misma que aplica SesionServicio. */
+    @Value('${pjl.jwt.maximo-horas:8}')
+    long maximoHoras = 8
     /** La clave se renueva al menos una vez al año. */
     @Value('${pjl.acceso.clave-dias:365}')
     long claveDias = 365
@@ -578,17 +616,25 @@ class AutenticacionServicio {
     }
 
     Map login(String usuario, String clave, String app) {
-        if (!(app in APLICACIONES)) throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'SOLICITUD_INVALIDA', 'La aplicación debe ser web o movil.')
+        if (!(app in APLICACIONES)) throw new ErrorNegocio(HttpStatus.BAD_REQUEST, 'DATO_NO_VALIDO', 'La aplicación debe ser web o movil.')
         String ip = UsuarioActual.ip()
-        bloqueo.exigirIp(ip, usuario)
+        bloqueo.exigirIp(ip, huellas.de(usuario))
         // Sin clave no se busca la cuenta (la respuesta no puede delatarla) ni se gasta un intento
         if (!clave) rechazar(null, false, usuario, app, ip)
-        Map u = usuario ? socios.paraIngreso(usuario.trim()) : null
+        Map u = SesionServicio.cuentaDeIngreso(bd, socios, usuario?.trim() ?: '-', app == 'movil')
         // También con la cuenta bloqueada se compara su propio hash: tarda lo mismo que cualquier fallo y se descarta
         boolean coincide = encoder.matches(clave, u ? u.claveHash as String : hashFicticio)
-        if (!u || !coincide) rechazar(u, u && bloqueo.registrarFallo(u.idUsuario as Long), usuario, app, ip)
-        if (!bloqueo.aceptar(u.idUsuario as Long)) rechazar(u, false, usuario, app, ip)
+        if (!u || !coincide) {
+            boolean bloqueada = bloqueo.registrarFallo(u ? u.idUsuario as Long : BloqueoAcceso.NADIE)
+            compararConElOtro(clave, u)
+            rechazar(u, u && bloqueada, usuario, app, ip)
+        }
+        if (!bloqueo.aceptar(u.idUsuario as Long)) {
+            compararConElOtro(clave, u)
+            rechazar(u, false, usuario, app, ip)
+        }
         boolean esSocio = u.rol == 'SOCIO'
+        if (esSocio != (app == 'movil')) bd.auditar(u.usuario as String, 'LOGIN_APP_EQUIVOCADA', 'USUARIO', u.idUsuario, app, ip)
         if (app == 'movil' && !esSocio) throw ErrorNegocio.prohibido('La app móvil es solo para socios. Usa la Web Trx.')
         if (app == 'web' && esSocio) throw ErrorNegocio.prohibido('La Web Trx es para el personal de la cooperativa. Usa la app del socio.')
         if (!esSocio && idpUri?.trim()) exigirEmergencia(u, ip)
@@ -603,9 +649,13 @@ class AutenticacionServicio {
         SesionServicio.anotarIngreso(bd, u)
         bd.auditar(u.usuario as String, 'LOGIN', 'USUARIO', u.idUsuario, app, UsuarioActual.ip())
         LocalDateTime vence = SesionServicio.claveVence(u.claveCambiada, claveDias)
-        [token: token, expiraEn: minutos * 60, ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso),
+        [token: token, expiraEn: minutos * 60, ingresoAnterior: SesionServicio.ingresoAnterior(u.ultimoAcceso, maximoHoras),
          debeCambiarClave: vence != null && !vence.isAfter(LocalDateTime.now()),
          usuario: [usuario: esSocio ? Cedula.enmascarar(u.usuario as String) : u.usuario, nombre: u.nombreCompleto, rol: u.rol, agencia: u.agencia, idSocio: u.idSocio]]
+    }
+
+    private void compararConElOtro(String clave, Map u) {
+        if (u && encoder.upgradeEncoding(u.claveHash as String)) encoder.matches(clave, hashFicticio) else heredado.matches(clave, HASH_HEREDADO)
     }
 
     /** Con el proveedor de identidad activo, la clave local queda para las cuentas de emergencia, y cada uso se registra. */
@@ -681,6 +731,7 @@ class AutenticacionServicio {
             throw aliasEnUso()
         }
         bd.auditar(u.usuario as String, 'CAMBIAR_ALIAS', 'USUARIO', u.idUsuario, null, ip)
+        if (u.idSocio) new AvisoServicio(bd).registrar(u.idSocio as Long, AvisoServicio.CONTACTO, AvisoServicio.REALIZADO, "ALIAS-${UUID.randomUUID()}".toString())
         [alias: nuevo]
     }
 
@@ -719,8 +770,17 @@ class AutenticacionServicio {
     private void rechazar(Map u, boolean recienBloqueada, String usuario, String app, String ip) {
         bloqueo.falloDesde(ip)
         metricas?.ingresoFallido(app)
-        bd.auditar(usuario?.take(40) ?: '-', 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
-        if (recienBloqueada) avisarBloqueo(u, ip)
+        // Lo escrito solo se guarda si es una cuenta: puede ser una clave puesta en el campo equivocado
+        bd.auditar(u ? u.usuario as String : huellas.de(usuario), 'LOGIN_FALLIDO', 'USUARIO', u?.idUsuario, app, ip)
+        if (recienBloqueada) {
+            segundoPlano.execute {
+                try {
+                    avisarBloqueo(u, ip)
+                } catch (RuntimeException e) {
+                    log.error('No se pudo avisar del bloqueo de una cuenta ({})', e.class.simpleName)
+                }
+            }
+        }
         throw new ErrorNegocio(HttpStatus.UNAUTHORIZED, 'CREDENCIALES',
                 "Usuario o clave incorrectos. Tras ${BloqueoAcceso.MAX_INTENTOS} intentos fallidos, el acceso se bloquea ${bloqueo.minutos} minutos.".toString())
     }

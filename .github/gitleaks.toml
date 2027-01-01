@@ -1,0 +1,13 @@
+# Reglas de gitleaks para el CI y tests/ci/reproducir_ci_local.sh: las de la herramienta, sin los falsos positivos conocidos.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "La huella de una imagen en una evidencia y una clave inventada de una prueba"
+condition = "AND"
+paths = [
+  '''docs/compliance/evidencias/k8s-kind-2026-12-21\.log$''',
+  '''tests/core-api/ec/coop/pjl/credito/BloqueoAccesoTest\.groovy$''',
+]
+regexTarget = "line"
+regexes = ['''^core-api sha256:[0-9a-f]{64}''', '''r\.restablecer\(token, 'Otra-clave-2026'\)''']

@@ -66,6 +66,7 @@ class DatosInternosTest {
         final List<String> auditorias = []
         boolean documentosValidados = false
         boolean socioInactivado = false
+        String estadoSocio = 'ACTIVO'
 
         BdDatosInternos() { super(null) }
 
@@ -82,7 +83,7 @@ class DatosInternosTest {
                 return resultadoKyc ? [[idSolicitud: ID_SOLICITUD, resultado: resultadoKyc, codigoDactilarValidado: 'S']] : []
             }
             if (sql.contains('FROM tb_socio')) {
-                return [[idSocio: 7L, cedula: CEDULA, estado: 'ACTIVO', agencia: 'Loja Centro']]
+                return [[idSocio: 7L, cedula: CEDULA, estado: estadoSocio, agencia: 'Loja Centro']]
             }
             if (sql.contains('FROM tb_documento')) {
                 return tiposDocumento.collect { String t ->
@@ -111,6 +112,8 @@ class DatosInternosTest {
             if (sql.contains("UPDATE tb_socio SET estado = 'INACTIVO'")) {
                 socioInactivado = true
             }
+            def cambio = sql =~ /UPDATE tb_socio SET estado = '(\w+)'/
+            if (cambio && p.previo == estadoSocio) estadoSocio = cambio[0][1]
             1
         }
 
@@ -347,6 +350,23 @@ class DatosInternosTest {
         ))
         def (int eContrato, Map cContrato) = consultar('ANALISTA')
         assertEquals([502, 'INTEGRACION'], [eContrato, cContrato.codigo])
+    }
+
+    @Test
+    void elEstadoDelSocioSigueAlCoreEnAmbosSentidosYRespetaUnBloqueo() {
+        def consultarCon = { String local, String delCore ->
+            bd.subetapa = '1.3'
+            bd.estadoSocio = local
+            bd.auditorias.clear()
+            cuerpoCore = JsonOutput.toJson(respuestaCoreValida(estado: delCore))
+            assertEquals(200, consultar('ANALISTA')[0])
+            [bd.estadoSocio, bd.auditorias.contains('SINCRONIZAR_ESTADO_SOCIO')]
+        }
+        assertEquals(['ACTIVO', true], consultarCon('INACTIVO', 'ACTIVO'))
+        assertEquals(['INACTIVO', true], consultarCon('ACTIVO', 'INACTIVO'))
+        assertEquals(['ACTIVO', false], consultarCon('ACTIVO', 'ACTIVO'))
+        assertEquals(['INACTIVO', false], consultarCon('INACTIVO', 'INACTIVO'))
+        ['ACTIVO', 'INACTIVO'].each { assertEquals(['BLOQUEADO', false], consultarCon('BLOQUEADO', it)) }
     }
 
     /** Un core que omite el comportamiento de un socio con créditos no lo convierte en un socio sin historial. */

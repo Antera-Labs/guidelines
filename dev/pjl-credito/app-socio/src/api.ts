@@ -154,7 +154,7 @@ export async function api<T>(
     if (envio) envios--;
   }
   if (!r.ok) {
-    let detalle: { detail?: string; codigo?: string } | null = null;
+    let detalle: { detail?: string; mensaje?: string; codigo?: string } | null = null;
     try {
       detalle = await r.json();
     } catch {
@@ -172,6 +172,7 @@ export async function api<T>(
     }
     throw new ErrorApi(
       detalle?.detail ??
+        detalle?.mensaje ??
         (r.status === 429
           ? demasiados(r.headers.get('Retry-After'))
           : `El servidor respondió ${r.status}.`),
@@ -286,6 +287,8 @@ export interface Inicio {
   solicitudes: SolicitudResumen[];
   consentimiento: Autorizacion | null;
   avisos: Aviso[];
+  /** `false` si el servidor no pudo leer los avisos: la lista vacía no significa que no haya. */
+  avisosDisponibles?: boolean;
 }
 export interface Producto {
   id: number;

@@ -1,6 +1,6 @@
 -- =====================================================================
 --  Reversión de una migración, desde database/ y como el dueño del esquema:
---    @migraciones/revertir.sql 2027-01-02_permisos_y_version
+--    @migraciones/revertir.sql 2027-01-03_endurecimiento
 --  Ejecuta su _rollback.sql y, solo si termina bien, la quita de VER_ESQUEMA para que migrar.sql pueda reponerla.
 --  Revierta de la más reciente a la más antigua.
 -- =====================================================================

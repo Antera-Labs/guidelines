@@ -46,18 +46,24 @@ export function Simulador() {
 
   useEffect(() => {
     if (!p) return;
+    let vigente = true; // una respuesta que llega tarde no reemplaza a la de los datos actuales
     const t = setTimeout(() => {
       api<Simulacion>('/info/simulacion', { cuerpo: { idProducto: id, monto, plazoMeses: plazo } })
         .then((r) => {
+          if (!vigente) return;
           setSim(r);
           setError(null);
         })
         .catch((e) => {
+          if (!vigente) return;
           setSim(null);
           setError(mensaje(e));
         });
     }, 200);
-    return () => clearTimeout(t);
+    return () => {
+      vigente = false;
+      clearTimeout(t);
+    };
   }, [p, id, monto, plazo]);
 
   return (
@@ -416,6 +422,8 @@ export function Perfil() {
         {confirmarLopdpBio.isError && <ErrorCaja texto={mensaje(confirmarLopdpBio.error)} />}
         {permisos.isPending ? (
           <Esqueleto alto={64} n={1} />
+        ) : permisos.isError ? (
+          <ErrorCaja texto={mensaje(permisos.error)} reintentar={() => permisos.refetch()} />
         ) : permisos.data?.length ? (
           <ul className="lista tarjeta">
             {permisos.data.map((c) => (

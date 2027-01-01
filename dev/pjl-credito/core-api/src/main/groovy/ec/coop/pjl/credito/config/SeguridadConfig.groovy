@@ -1,9 +1,16 @@
 package ec.coop.pjl.credito.config
 
+import com.nimbusds.jose.JWSAlgorithm
 import com.nimbusds.jose.jwk.JWKSet
 import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
+import com.nimbusds.jose.proc.JWSVerificationKeySelector
+import com.nimbusds.jose.proc.SecurityContext
+import com.nimbusds.jwt.JWTClaimsSet
+import com.nimbusds.jwt.proc.DefaultJWTProcessor
+import com.nimbusds.jwt.proc.JWTClaimsSetVerifier
 import ec.coop.pjl.credito.control.AccesosDenegados
+import ec.coop.pjl.credito.control.TokenPropio
 import ec.coop.pjl.credito.control.VigenciaSesion
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.seguridad.ClavesRsa
@@ -24,7 +31,6 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.crypto.factory.PasswordEncoderFactories
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm
 import org.springframework.security.oauth2.jwt.Jwt
 import org.springframework.security.oauth2.jwt.JwtDecoder
 import org.springframework.security.oauth2.jwt.JwtEncoder
@@ -39,10 +45,15 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.CorsConfigurationSource
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource
 
+import java.nio.charset.StandardCharsets
+import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.SignatureException
 import java.security.interfaces.RSAPrivateKey
 import java.security.interfaces.RSAPublicKey
+import java.security.spec.X509EncodedKeySpec
 
 /**
  * Seguridad: JWT RS256 (SAD §12.1) comparado con la cuenta en cada petición (VigenciaSesion), roles por claim "rol", CORS para las dos apps.
@@ -68,7 +79,7 @@ class SeguridadConfig {
     @Bean
     KeyPair clavesJwt(@Value('${pjl.jwt.clave-privada:}') String privada, @Value('${pjl.jwt.clave-publica:}') String publica, Environment env) {
         if (privada?.trim() && publica?.trim()) {
-            return ClavesRsa.cargar(privada, publica)
+            return comprobar(ClavesRsa.cargar(privada, publica))
         }
         if (!env.matchesProfiles('simulador')) {
             throw new IllegalStateException('Faltan PJL_JWT_CLAVE_PRIVADA y PJL_JWT_CLAVE_PUBLICA (RSA, 2048 bits o más).')
@@ -79,10 +90,45 @@ class SeguridadConfig {
         gen.generateKeyPair()
     }
 
+    /** Con una pública de otro par nadie podría ingresar y las sondas dirían que todo está bien: se firma y se verifica una muestra. */
+    private static KeyPair comprobar(KeyPair par) {
+        byte[] muestra = 'pjl-core-api'.getBytes(StandardCharsets.UTF_8)
+        def s = Signature.getInstance('SHA256withRSA')
+        s.initSign(par.private)
+        s.update(muestra)
+        byte[] firma = s.sign()
+        s.initVerify(par.public)
+        s.update(muestra)
+        boolean pareja
+        try { pareja = s.verify(firma) } catch (SignatureException ignored) { pareja = false }
+        if (!pareja) throw new IllegalStateException('PJL_JWT_CLAVE_PRIVADA y PJL_JWT_CLAVE_PUBLICA no son del mismo par.')
+        par
+    }
+
+    /** Cada clave se identifica por su huella (kid): al rotarla, quien valida sabe cuál usar. */
     @Bean
     JwtEncoder jwtEncoder(KeyPair claves) {
-        def jwk = new RSAKey.Builder((RSAPublicKey) claves.public).privateKey((RSAPrivateKey) claves.private).keyID('pjl-core-api').build()
+        def jwk = new RSAKey.Builder((RSAPublicKey) claves.public).privateKey((RSAPrivateKey) claves.private).keyIDFromThumbprint().build()
         new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)))
+    }
+
+    /**
+     * Verifica la firma con la clave vigente y, durante una rotación, también con la otra pública aceptada. Lo que dice el token
+     * lo revisan los validadores de Spring.
+     */
+    private static NimbusJwtDecoder decodificadorLocal(RSAPublicKey vigente, String otra) {
+        List<RSAPublicKey> publicas = [vigente]
+        if (otra?.trim()) {
+            def k = (RSAPublicKey) KeyFactory.getInstance('RSA').generatePublic(new X509EncodedKeySpec(ClavesRsa.der(otra)))
+            if (k.modulus.bitLength() < ClavesRsa.BITS_MINIMOS) throw new IllegalStateException('PJL_JWT_CLAVE_PUBLICA_ANTERIOR debe tener 2048 bits o más.')
+            if (k != vigente) publicas << k
+            log.warn('JWT: se acepta también PJL_JWT_CLAVE_PUBLICA_ANTERIOR. Quítela al terminar la rotación.')
+        }
+        def jwks = new JWKSet(publicas.collect { new RSAKey.Builder(it).keyIDFromThumbprint().build() })
+        def procesador = new DefaultJWTProcessor<SecurityContext>()
+        procesador.setJWSKeySelector(new JWSVerificationKeySelector<SecurityContext>(JWSAlgorithm.RS256, new ImmutableJWKSet<SecurityContext>(jwks)))
+        procesador.setJWTClaimsSetVerifier({ JWTClaimsSet c, SecurityContext x -> } as JWTClaimsSetVerifier<SecurityContext>)
+        new NimbusJwtDecoder(procesador)
     }
 
     /**
@@ -97,9 +143,10 @@ class SeguridadConfig {
                           @Value('${pjl.seguridad.idp.claim-rol:rol}') String claimRol,
                           @Value('${pjl.seguridad.idp.exigir-mfa:true}') boolean exigirMfa,
                           @Value('${pjl.seguridad.idp.mapa-grupos:}') String mapaGrupos,
-                          Bd bd) {
-        def local = NimbusJwtDecoder.withPublicKey((RSAPublicKey) claves.public).signatureAlgorithm(SignatureAlgorithm.RS256).build()
-        local.jwtValidator = new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefault(), new VigenciaSesion(bd))
+                          Bd bd,
+                          @Value('${pjl.jwt.clave-publica-anterior:}') String publicaAnterior) {
+        def local = decodificadorLocal((RSAPublicKey) claves.public, publicaAnterior)
+        local.jwtValidator = new DelegatingOAuth2TokenValidator<Jwt>(JwtValidators.createDefault(), new TokenPropio(), new VigenciaSesion(bd))
         if (!jwkSetUri?.trim()) return new DecodificadorJwt(local)
         if (!emisor?.trim()) throw new IllegalStateException('pjl.seguridad.idp.emisor es obligatorio con jwk-set-uri')
         if (!audiencia?.trim()) throw new IllegalStateException('PJL_IDP_AUDIENCIA (pjl.seguridad.idp.audiencia) es obligatoria con jwk-set-uri')

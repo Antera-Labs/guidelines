@@ -170,6 +170,11 @@ def test_conocimiento_refleja_la_pd_hibrida_60_40():
     assert "60 %" in pasaje["texto"] and "40 %" in pasaje["texto"]
 
 
+@pytest.fixture(autouse=True)
+def sin_modelo_aprobado(monkeypatch):
+    monkeypatch.setenv("PJL_MODELO_HUELLA", "")  # cada prueba parte sin aprobación, y al terminar se restaura
+
+
 def con_metadatos(origen, destino, **cambios):
     """Copia del modelo con todo lo que exige la aprobación, salvo lo que se cambie."""
     copia = shutil.copytree(origen, destino)
@@ -177,6 +182,7 @@ def con_metadatos(origen, destino, **cambios):
         "apto_produccion": True, "acta_aprobacion": "ACTA-PRUEBA", "criterios_cumplidos": dict.fromkeys(CRITERIOS_VALIDACION, True),
         "sha256_modelo": huella((copia / "pd_xgb.json").read_bytes())} | cambios
     (copia / "metadatos.json").write_text(json.dumps(meta), encoding="utf-8")
+    os.environ["PJL_MODELO_HUELLA"] = huella((copia / "metadatos.json").read_bytes())
     return copia
 
 
@@ -206,6 +212,22 @@ def test_cambiar_el_archivo_anula_la_aprobacion(dir_modelo, tmp_path):
     otro.get_booster().save_model(str(copia / "pd_xgb.json"))
     m = ModeloPD(copia)
     assert not m.apto_produccion and m.impedimentos == ["el archivo no es el que se validó"]
+
+
+def test_cambiar_los_metadatos_anula_la_aprobacion(dir_modelo, tmp_path, monkeypatch):
+    copia = con_metadatos(dir_modelo, tmp_path / "m")
+    meta = json.loads((copia / "metadatos.json").read_text(encoding="utf-8"))
+    (copia / "metadatos.json").write_text(json.dumps(meta | {"acta_aprobacion": "OTRA"}), encoding="utf-8")
+    assert ModeloPD(copia).impedimentos == ["sus metadatos no son los aprobados (PJL_MODELO_HUELLA)"]
+    monkeypatch.setenv("PJL_MODELO_HUELLA", "")
+    assert len(ModeloPD(copia).impedimentos) == 1
+
+
+def test_un_dato_no_valido_no_muestra_el_error_interno(dir_modelo, monkeypatch):
+    api = _api(monkeypatch, dir_modelo)
+    monkeypatch.setattr(api.modelo, "predecir", lambda _: (_ for _ in ()).throw(ValueError("detalle interno")))
+    r = TestClient(api.app).post("/v1/pd", json=SOLICITUD)
+    assert r.status_code == 422 and "interno" not in r.text
 
 
 def test_la_api_informa_la_aprobacion_efectiva(dir_modelo, tmp_path, monkeypatch):

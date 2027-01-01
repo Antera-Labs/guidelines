@@ -18,10 +18,9 @@ server:
 spring:
   application:
     name: pjl-core-api
-  profiles:
-    # "simulador" expone /sim/** (core bancario, buró y nube privada simulados) para desarrollo.
-    # En producción: SPRING_PROFILES_ACTIVE=produccion y las URL reales de integración.
-    default: simulador
+  # Sin perfil por defecto: SPRING_PROFILES_ACTIVE es obligatoria (GuardiaEntorno).
+  # "simulador" expone /sim/** (core bancario, buró y nube privada simulados) para desarrollo.
+  # En producción: SPRING_PROFILES_ACTIVE=produccion y las URL reales de integración.
   datasource:
     url: ${PJL_DB_URL:jdbc:oracle:thin:@//localhost:1521/FREEPDB1}
     username: ${PJL_DB_USER:SCORE_PJL}
@@ -71,13 +70,16 @@ spring:
       mail.smtp.writetimeout: 8000
 
 pjl:
-  # desarrollo | uat | produccion. Con «produccion» el perfil simulador se niega a arrancar (GuardiaSimulador).
+  # desarrollo | uat | uat-local | produccion; con otro valor no arranca. Con «produccion» el perfil simulador se niega a arrancar (GuardiaSimulador).
   entorno: ${PJL_ENTORNO:desarrollo}
   jwt:
     # RS256 (SAD §12.1): PEM, DER en Base64 o ruta de archivo. Sin claves solo arranca con el perfil
     # simulador, que genera un par temporal.
     clave-privada: ${PJL_JWT_CLAVE_PRIVADA:}
     clave-publica: ${PJL_JWT_CLAVE_PUBLICA:}
+    # Solo durante una rotación: otra pública cuyos tokens también se aceptan. Con varias réplicas, primero se despliega aquí la
+    # pública nueva; después se cambia el par y se deja aquí la anterior; se quita cuando vence el último token (PJL_JWT_MINUTOS).
+    clave-publica-anterior: ${PJL_JWT_CLAVE_PUBLICA_ANTERIOR:}
     # Vida del token. Las apps lo renuevan (POST /auth/renovar) solo mientras la persona las usa, hasta maximo-horas
     # desde el ingreso; después hay que volver a ingresar.
     minutos: ${PJL_JWT_MINUTOS:15}

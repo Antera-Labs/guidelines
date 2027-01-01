@@ -114,6 +114,16 @@ COMMIT;
 INSERT INTO par_definicion SELECT 'CONSERVACION_SIN_CREDITO_MESES', 'Meses que se conserva el expediente de una solicitud cerrada sin crédito antes de eliminar sus datos personales',
   'meses desde el cierre', 1, 600, 'GLOBAL', 'N', 'No se elimina ningún dato, ni por plazo ni por pedido del titular.', 'Legal'
   FROM dual WHERE NOT EXISTS (SELECT 1 FROM par_definicion WHERE codigo = 'CONSERVACION_SIN_CREDITO_MESES');
+-- La huella es SHA-256 en UTF-8, la misma que calcula quien firma: con otro juego de caracteres no coincidiría
+DECLARE
+  v_juego VARCHAR2(64);
+BEGIN
+  SELECT value INTO v_juego FROM nls_database_parameters WHERE parameter = 'NLS_CHARACTERSET';
+  IF v_juego <> 'AL32UTF8' THEN
+    RAISE_APPLICATION_ERROR(-20960, 'La base usa ' || v_juego || ' y el sistema necesita AL32UTF8.');
+  END IF;
+END;
+/
 INSERT INTO lop_texto (tipo, version, contenido, huella)
   SELECT 'AUTORIZACION', '2026.2', c, LOWER(RAWTOHEX(STANDARD_HASH(c, 'SHA256'))) FROM (SELECT 'Autorizo de manera expresa a la Cooperativa de Ahorro y Crédito «Padre Julián Lorente Ltda.» para que consulte mi información en la central de riesgo y en el buró de crédito, mientras esta autorización esté vigente, con el fin de evaluar mis solicitudes y dar seguimiento a mis créditos.' || CHR(10) || CHR(10) ||
     'En cumplimiento de la Ley Orgánica de Protección de Datos Personales, autorizo el tratamiento de mis datos de identidad, contacto, actividad económica, crediticios y transaccionales. La evaluación usa un cálculo automático; puedo pedir que una persona revise el resultado.' || CHR(10) || CHR(10) ||
@@ -149,5 +159,6 @@ INSERT INTO ver_esquema (migracion) VALUES ('2026-12-30_operaciones_core_y_sesio
 INSERT INTO ver_esquema (migracion) VALUES ('2026-12-31_cartera_avisos_y_decision');
 INSERT INTO ver_esquema (migracion) VALUES ('2027-01-01_accesos_y_datos_personales');
 INSERT INTO ver_esquema (migracion) VALUES ('2027-01-02_permisos_y_version');
+INSERT INTO ver_esquema (migracion) VALUES ('2027-01-03_endurecimiento');
 
 COMMIT;

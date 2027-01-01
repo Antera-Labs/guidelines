@@ -6,9 +6,14 @@ import ch.qos.logback.core.Appender
 import ch.qos.logback.core.OutputStreamAppender
 import ch.qos.logback.core.encoder.Encoder
 import ch.qos.logback.core.encoder.EncoderBase
+import ch.qos.logback.core.spi.AppenderAttachable
 import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import groovy.transform.CompileStatic
 import org.slf4j.LoggerFactory
+import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent
+import org.springframework.boot.context.logging.LoggingApplicationListener
+import org.springframework.context.ApplicationListener
+import org.springframework.core.Ordered
 import org.springframework.stereotype.Component
 
 import java.nio.charset.StandardCharsets
@@ -47,7 +52,9 @@ class EnmascaradorLogs {
         r.toString()
     }
 
-    EnmascaradorLogs() {
+    EnmascaradorLogs() { instalar() }
+
+    static void instalar() {
         Object contexto = LoggerFactory.ILoggerFactory
         if (!(contexto instanceof LoggerContext)) return
         ((LoggerContext) contexto).loggerList.each { logger ->
@@ -55,7 +62,19 @@ class EnmascaradorLogs {
         }
     }
 
+    /** Desde que existe el registro, antes del primer mensaje del arranque (META-INF/spring.factories). */
+    static class DesdeElArranque implements ApplicationListener<ApplicationEnvironmentPreparedEvent>, Ordered {
+        final int order = LoggingApplicationListener.DEFAULT_ORDER + 1
+
+        @Override
+        void onApplicationEvent(ApplicationEnvironmentPreparedEvent evento) { instalar() }
+    }
+
     static void proteger(Appender<ILoggingEvent> appender) {
+        // Un appender que reparte a otros (asíncrono, por ejemplo) no escribe: se protege a los que contiene
+        if (appender instanceof AppenderAttachable) {
+            ((AppenderAttachable<ILoggingEvent>) appender).iteratorForAppenders().each { Appender<ILoggingEvent> a -> proteger(a) }
+        }
         if (!(appender instanceof OutputStreamAppender)) return
         OutputStreamAppender<ILoggingEvent> salida = (OutputStreamAppender<ILoggingEvent>) appender
         if (salida.encoder instanceof SinDatos) return

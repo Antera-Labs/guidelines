@@ -157,7 +157,7 @@ const ESTADOS: { valor: RecaudoRegistrado['estado']; texto: string }[] = [
             <div class="vacio"><strong>No hay recaudos en este estado</strong></div>
           }
         } @else {
-          <div class="esqueleto" style="height: 120px" role="status" aria-label="Cargando"></div>
+          <div class="esqueleto" [style.height.px]="120" role="status" aria-label="Cargando"></div>
         }
       </section>
     </div>

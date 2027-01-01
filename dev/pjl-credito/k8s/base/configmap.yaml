@@ -11,6 +11,8 @@ data:
   # Usuario con permisos mínimos (database/07_usuario_aplicacion.sql). El dueño del esquema no se usa desde el clúster
   PJL_DB_USER: PJL_APP
   PJL_SCORING_ML_URL: http://scoring-ml:8000
+  # SHA-256 de metadatos.json del modelo aprobado por Riesgos. Vacía: ningún modelo decide en producción
+  PJL_MODELO_HUELLA: ""
   PJL_CORS: https://trx.pjl-credito.coop,https://socio.pjl-credito.coop
   PJL_BIOMETRIA_RP_ID: socio.pjl-credito.coop
   PJL_BIOMETRIA_ORIGENES: https://socio.pjl-credito.coop
@@ -42,6 +44,7 @@ data:
   PJL_SMTP_PORT: "587"
   PJL_SMTP_TLS: "true"
   PJL_SMTP_AUTH: "true"
+  PJL_CORREO_REMITENTE: "PJL Crédito <no-responder@pjl-credito.coop>"
   # [Objetivo] Bandeja de salida CloudEvents al ESB institucional: desactivada hasta que exista y se confirme su contrato.
   PJL_MENSAJERIA_HABILITADA: "false"
   PJL_MENSAJERIA_URL: https://esb.pjl-credito.coop/eventos

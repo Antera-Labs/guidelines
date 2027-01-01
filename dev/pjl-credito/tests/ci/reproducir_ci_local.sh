@@ -109,7 +109,7 @@ sast() {
 }
 # Secretos en el árbol de trabajo (sin imprimir el valor hallado).
 secretos() {
-  docker run --rm -v "$W/$P:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.0 dir /repo --redact --no-banner --max-target-megabytes 5 2>&1 | tail -40
+  docker run --rm -v "$W:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.0 dir /repo --config /repo/.github/gitleaks.toml --redact --no-banner --max-target-megabytes 5 2>&1 | tail -40
   return "${PIPESTATUS[0]}"
 }
 # Equivalente local del job «imagen» de build.yml: mismo umbral, sin exclusiones.

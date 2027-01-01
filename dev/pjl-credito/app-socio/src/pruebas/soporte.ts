@@ -13,6 +13,7 @@ class Fallo {
     readonly detalle?: string,
     readonly codigo?: string,
     readonly cabeceras?: Record<string, string>,
+    readonly cuerpo?: object,
   ) {}
 }
 /** Respuesta de error del servidor; con estado 0, la red no responde. */
@@ -22,6 +23,9 @@ export const fallo = (
   codigo?: string,
   cabeceras?: Record<string, string>,
 ) => new Fallo(estado, detalle, codigo, cabeceras);
+/** Error con un cuerpo propio, distinto del habitual `{detail, codigo}`. */
+export const falloCon = (estado: number, cuerpo: object) =>
+  new Fallo(estado, undefined, undefined, undefined, cuerpo);
 
 const raices: Root[] = [];
 vi.mock('react-dom/client', async (original) => {
@@ -41,6 +45,13 @@ export async function cerrarApps(): Promise<void> {
   raices.splice(0).forEach((raiz) => raiz.unmount());
   await new Promise((r) => setTimeout(r)); // React termina de limpiar en la siguiente vuelta
 }
+
+/** La CSP no admite el atributo `style` escrito como texto. React asigna cada propiedad por separado, y eso sí se admite. */
+const ponerAtributo = Element.prototype.setAttribute;
+Element.prototype.setAttribute = function (nombre, valor) {
+  if (nombre === 'style') throw new Error(`Estilo en línea que la CSP bloquea: ${valor}`);
+  ponerAtributo.call(this, nombre, valor);
+};
 
 /** Arranca la app real (main.tsx: rutas, caché y avisos) en una dirección y sustituye solo la red. */
 export class App {
@@ -87,6 +98,7 @@ export class App {
     const valor = await (typeof r === 'function' ? r() : r);
     if (!(valor instanceof Fallo)) return Response.json(valor ?? {});
     if (valor.estado === 0) throw new TypeError('Failed to fetch');
+    if (valor.cuerpo) return Response.json(valor.cuerpo, { status: valor.estado });
     return valor.detalle
       ? Response.json({ detail: valor.detalle, codigo: valor.codigo }, { status: valor.estado })
       : new Response('', { status: valor.estado, headers: valor.cabeceras });

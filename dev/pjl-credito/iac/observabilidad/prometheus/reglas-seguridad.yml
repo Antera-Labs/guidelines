@@ -45,6 +45,20 @@ groups:
           ) > 300
         labels: { severidad: alta }
         annotations: { resumen: "Lectura masiva de datos ({{ $labels.tipo }}) en 10 min" }
+      # Vencimiento de los certificados públicos: 30, 15 y 7 días antes. Necesita un blackbox-exporter que consulte los dominios
+      # por https (módulo http_2xx); en el perfil local no hay ninguno y la regla no tiene datos.
+      - alert: PjlCertificadoPorVencer
+        expr: min by (instance) (probe_ssl_earliest_cert_expiry) - time() < 30 * 86400
+        labels: { severidad: media }
+        annotations: { resumen: "El certificado de {{ $labels.instance }} vence en menos de 30 días" }
+      - alert: PjlCertificadoPorVencerPronto
+        expr: min by (instance) (probe_ssl_earliest_cert_expiry) - time() < 15 * 86400
+        labels: { severidad: alta }
+        annotations: { resumen: "El certificado de {{ $labels.instance }} vence en menos de 15 días" }
+      - alert: PjlCertificadoCritico
+        expr: min by (instance) (probe_ssl_earliest_cert_expiry) - time() < 7 * 86400
+        labels: { severidad: critica }
+        annotations: { resumen: "El certificado de {{ $labels.instance }} vence en menos de 7 días" }
       # El pool se queda sin conexiones cuando la base no responde. Si cae core-api entero avisa PjlCoreApiCaido.
       - alert: PjlBaseNoDisponible
         expr: max by (instance) (hikaricp_connections{job="core-api"}) == 0

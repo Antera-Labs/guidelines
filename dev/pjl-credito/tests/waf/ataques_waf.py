@@ -74,6 +74,8 @@ for nombre, m, ruta, cuerpo, cab in ataques:
     ok(st == 403, f"Bloqueado: {nombre}", str(st))
 
 ok(pedir(w, "DELETE", "/api/v1/solicitudes/1") == 405, "Método fuera del contrato (DELETE) → 405")
+ok(pedir(w, "DELETE", "/api/v1/biometria/credenciales/1/../../solicitudes/1") in (403, 405), "DELETE con una ruta disfrazada → bloqueado")
+ok(pedir(w, "DELETE", "/api/v1/biometria/credenciales/999999") == 401, "Legítimo: la baja de una credencial biométrica llega a core-api (401 sin sesión)")
 ok(pedir(w, "TRACE", "/api/v1/info/productos") in (403, 405), "TRACE bloqueado")
 grande = b'{"x":"' + b"a" * (13 * 1024 * 1024) + b'"}'
 ok(pedir(w, "POST", "/api/v1/info/simulacion", grande) in (413, 403), "Cuerpo de 13 MB rechazado")

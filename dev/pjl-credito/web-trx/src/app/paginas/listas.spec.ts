@@ -1,4 +1,6 @@
+import { HttpErrorResponse, HttpResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Sesion } from '../nucleo/api';
 import { Pantalla, fallo, solicitud } from '../../pruebas/soporte';
@@ -434,4 +436,79 @@ describe('comité de crédito', () => {
     // La matriz no decide por la categoría del score ni por un tope de cuota/ingreso del 40 %
     expect(p.texto).not.toMatch(/categoría C o D|40 %/);
   });
+});
+
+describe('respuestas fuera de orden', () => {
+  /** Respuesta que la prueba entrega cuando quiere. */
+  function retenida(cuerpo: unknown) {
+    const llegada = new Subject<HttpResponse<unknown>>();
+    return {
+      llegada,
+      soltar: () => {
+        llegada.next(new HttpResponse({ status: 200, body: cuerpo }));
+        llegada.complete();
+      },
+    };
+  }
+  const credito = (idCredito: number, socio: string) => ({
+    idCredito,
+    socio,
+    numeroOperacion: `OP-${idCredito}`,
+    saldoCapital: 100,
+    diasMora: 0,
+  });
+
+  it('la cartera muestra el último filtro pedido', async () => {
+    const lenta = retenida([credito(1, 'Socio del filtro anterior')]);
+    const p = await Pantalla.abrir('/cartera', 'CARTERA', { 'GET /cartera': lenta.llegada });
+    p.respuestas['GET /cartera'] = [credito(2, 'Socio del filtro actual')];
+    await p.ir('/cartera?fase=JUDICIAL');
+    expect(p.texto).toContain('Socio del filtro actual');
+    lenta.soltar();
+    await p.reposo();
+    expect(p.texto).toContain('Socio del filtro actual');
+    expect(p.texto).not.toContain('Socio del filtro anterior');
+  });
+
+  it('un error que llega tarde tampoco tapa la cartera actual', async () => {
+    const lenta = new Subject<HttpResponse<unknown>>();
+    const p = await Pantalla.abrir('/cartera', 'CARTERA', { 'GET /cartera': lenta });
+    p.respuestas['GET /cartera'] = [credito(2, 'Socio del filtro actual')];
+    await p.ir('/cartera?fase=JUDICIAL');
+    lenta.error(new HttpErrorResponse({ status: 503 }));
+    await p.reposo();
+    expect(p.texto).not.toContain('El servidor respondió 503.');
+  });
+
+  it('las provisiones muestran el último período pedido', async () => {
+    const mes = (periodo: string, ead: number) => ({
+      periodo,
+      periodos: ['2026-12', '2026-11', '2026-10'],
+      categorias: [{ categoria: 'A', creditos: 1, ead, perdidaEsperada: 1 }],
+      total: { creditos: 1, ead, perdidaEsperada: 1 },
+    });
+    const p = await Pantalla.abrir('/provisiones', 'CARTERA', {
+      'GET /provisiones': mes('2026-12', 1000),
+      'GET /reportes/diarios': [],
+      'GET /reportes/nanocredito/backtesting': fallo(500),
+    });
+    const lenta = retenida(mes('2026-11', 1111));
+    p.respuestas['GET /provisiones'] = lenta.llegada;
+    await p.llenar('periodo', '2026-11');
+    p.respuestas['GET /provisiones'] = mes('2026-10', 2222);
+    await p.llenar('periodo', '2026-10');
+    lenta.soltar();
+    await p.reposo();
+    expect(p.texto).toContain('$2,222.00');
+    expect(p.texto).not.toContain('$1,111.00');
+  });
+});
+
+it('la bandeja muestra la cédula enmascarada tal como la entrega el servidor', async () => {
+  const p = await Pantalla.abrir('/solicitudes', 'ANALISTA', {
+    'GET /solicitudes': [solicitud(1, { cedula: '******0007' })],
+  });
+  expect(p.uno('.c-socio').textContent).toContain('0007');
+  await p.clic('tr.fila-link');
+  expect(p.url).toBe('/solicitudes/1'); // se abre por su número, no por la cédula
 });

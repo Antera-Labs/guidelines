@@ -1,7 +1,7 @@
 # ---- Motor ML Scoring & RAG (Python · XGBoost · scikit-learn) — SAD v2.1.0 §2 y §4.3
 # Multi-etapa: la etapa de construcción instala dependencias y entrena el modelo de respaldo;
 # la de ejecución solo lleva el entorno virtual, el código y los artefactos, y corre sin root.
-FROM python:3.12-slim AS construccion
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS construccion
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 VIRTUAL_ENV=/opt/venv PATH=/opt/venv/bin:$PATH
 RUN python -m venv /opt/venv
@@ -16,7 +16,7 @@ COPY entrenamiento ./entrenamiento
 # Modelo de respaldo, entrenado con una cartera sintética: el real se monta en /app/modelos.
 RUN python -m entrenamiento.entrenar --sintetico 20000 --salida /app/modelos-base
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH=/opt/venv/bin:$PATH \
     PJL_MODELO_DIR=/app/modelos PJL_MODELO_BASE=/app/modelos-base

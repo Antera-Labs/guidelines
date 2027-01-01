@@ -46,13 +46,13 @@ jobs:
       artefactos: ${{ steps.validar.outputs.artefactos }}
       vigente: ${{ steps.validar.outputs.vigente }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: devops/scripts
           persist-credentials: false
       - name: Validar la versión
         id: validar
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           VERSION: ${{ inputs.version }}
         with:
@@ -85,13 +85,13 @@ jobs:
       version: ${{ steps.reactivar.outputs.version }}
       sha: ${{ steps.reactivar.outputs.sha }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: devops/scripts
           persist-credentials: false
       - name: Marcar como versión vigente
         id: reactivar
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TAG: ${{ needs.validar.outputs.tag }}
           ANTERIOR: ${{ needs.validar.outputs.vigente }}
@@ -121,7 +121,7 @@ jobs:
     permissions:
       contents: write # subir la rama hotfix/rollback-…
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           fetch-depth: 0

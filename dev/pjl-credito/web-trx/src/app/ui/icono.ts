@@ -101,7 +101,7 @@ const ICONOS: Record<string, Nodo[]> = {
 @Component({
   selector: 'pjl-icono',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: 'display:inline-flex;flex:none', 'aria-hidden': 'true' },
+  host: { '[style.display]': "'inline-flex'", '[style.flex]': "'none'", 'aria-hidden': 'true' },
   template: `
     <svg
       xmlns="http://www.w3.org/2000/svg"

@@ -211,6 +211,60 @@ paso "46. Permisos y versión: migración repetida, validación y registro de la
 @migraciones/2027-01-02_permisos_y_version.sql
 @migraciones/2027-01-02_permisos_y_version_validacion.sql
 @migraciones/_anotar.sql 2027-01-02_permisos_y_version" 0
+paso "46a. Endurecimiento: reversión repetida; conserva la bitácora y la validación falla" "@migraciones/revertir.sql 2027-01-03_endurecimiento
+@migraciones/2027-01-03_endurecimiento_rollback.sql
+@migraciones/2027-01-03_endurecimiento_validacion.sql" $((20962 % 256))
+paso "46b. Endurecimiento: con una referencia de pago repetida la migración se detiene sin cambiar nada" "CREATE TABLE tmp_pago AS SELECT MAX(id_pago) AS id_pago FROM tb_pago;
+INSERT INTO tb_pago (id_credito, monto, canal, referencia, registrado_por)
+  SELECT id_credito, monto, canal, NVL(referencia, 'REPETIDA'), 'prueba' FROM tb_pago WHERE id_pago = (SELECT id_pago FROM tmp_pago);
+UPDATE tb_pago SET referencia = NVL(referencia, 'REPETIDA') WHERE id_pago = (SELECT id_pago FROM tmp_pago);
+COMMIT;
+@migraciones/2027-01-03_endurecimiento.sql" $((20960 % 256))
+paso "46c. Endurecimiento: corregida la referencia, migra, repite, valida y registra la versión" "WHENEVER SQLERROR EXIT SQL.SQLCODE
+DECLARE n NUMBER; BEGIN
+  SELECT COUNT(*) INTO n FROM user_tab_columns WHERE table_name = 'PAR_VALOR' AND column_name LIKE '%RETIRO%';
+  IF n <> 0 THEN RAISE_APPLICATION_ERROR(-20919, 'la migración detenida cambió el esquema'); END IF;
+END;
+/
+DELETE FROM tb_pago WHERE registrado_por = 'prueba';
+DROP TABLE tmp_pago PURGE;
+@migraciones/2027-01-03_endurecimiento.sql
+@migraciones/2027-01-03_endurecimiento.sql
+@migraciones/2027-01-03_endurecimiento_validacion.sql
+@migraciones/_anotar.sql 2027-01-03_endurecimiento" 0
+paso "46d. Endurecimiento: la base no admite dos pagos del crédito con la misma referencia" "WHENEVER SQLERROR EXIT 7
+INSERT INTO tb_pago (id_credito, monto, canal, referencia, registrado_por)
+  SELECT id_credito, monto, canal, referencia, 'prueba' FROM tb_pago WHERE referencia IS NOT NULL FETCH FIRST 1 ROWS ONLY;" 7
+paso "46e. Endurecimiento: el retiro de un parámetro lo resuelve otra persona y queda auditado" "WHENEVER SQLERROR EXIT SQL.SQLCODE
+DECLARE
+  v NUMBER; n NUMBER;
+BEGIN
+  INSERT INTO par_valor (codigo, version, valor, origen, vigente_desde, propuesto_por)
+    SELECT codigo, 900, minimo, 'SINTETICO_UAT', DATE '2020-01-01', 'retiro.uno' FROM par_definicion WHERE codigo = 'VIGENCIA_CONSULTAS_DIAS' ;
+  SELECT id_valor INTO v FROM par_valor WHERE propuesto_por = 'retiro.uno';
+  UPDATE par_valor SET estado = 'VIGENTE', aprobado_por = 'retiro.dos' WHERE id_valor = v;
+  UPDATE par_valor SET retiro_propuesto_por = 'retiro.uno' WHERE id_valor = v;
+  BEGIN
+    UPDATE par_valor SET retiro_resuelto_por = 'retiro.uno', estado = 'RETIRADO' WHERE id_valor = v;
+    RAISE_APPLICATION_ERROR(-20919, 'la misma persona propuso y resolvió');
+  EXCEPTION WHEN OTHERS THEN IF SQLCODE <> -2290 THEN RAISE; END IF;
+  END;
+  UPDATE par_valor SET retiro_resuelto_por = 'retiro.dos', estado = 'RETIRADO' WHERE id_valor = v;
+  SELECT COUNT(DISTINCT accion) INTO n FROM tb_auditoria WHERE entidad = 'PAR_VALOR' AND id_entidad = TO_CHAR(v)
+     AND accion || usuario IN ('PARAMETRO_RETIRO_PROPUESTOretiro.uno', 'PARAMETRO_RETIRADOretiro.dos');
+  IF n <> 2 THEN RAISE_APPLICATION_ERROR(-20919, 'auditoría del retiro: ' || n); END IF;
+  ROLLBACK;
+END;
+/" 0
+paso "46f. Endurecimiento: con una constancia de aviso la reversión se detiene" "UPDATE tb_solicitud_credito SET aviso_terceros = LOCALTIMESTAMP WHERE id_solicitud = (SELECT MIN(id_solicitud) FROM tb_solicitud_credito);
+COMMIT;
+@migraciones/2027-01-03_endurecimiento_rollback.sql" $((20961 % 256))
+paso "46g. Endurecimiento: reanuda una migración cortada" "UPDATE tb_solicitud_credito SET aviso_terceros = NULL;
+COMMIT;
+DROP INDEX uk_pago_referencia;
+ALTER TABLE par_valor DROP CONSTRAINT ck_par_valor_retiro_estado;
+@migraciones/2027-01-03_endurecimiento.sql
+@migraciones/2027-01-03_endurecimiento_validacion.sql" 0
 paso "47. Toda migración está en migrar.sql y en 02_catalogos.sql" "SELECT COUNT(*) registradas FROM ver_esquema;" 0
 for f in database/migraciones/20*.sql; do
   m=$(basename "$f" .sql); case "$m" in *_rollback|*_validacion|*_inspeccion) continue ;; esac

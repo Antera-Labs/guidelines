@@ -1,0 +1,2 @@
+# El enmascarado de los logs empieza con el arranque, antes de que existan los componentes
+org.springframework.context.ApplicationListener=ec.coop.pjl.credito.config.EnmascaradorLogs$DesdeElArranque

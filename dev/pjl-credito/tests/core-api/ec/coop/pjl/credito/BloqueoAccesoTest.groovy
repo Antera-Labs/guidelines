@@ -11,8 +11,11 @@ import com.nimbusds.jose.jwk.RSAKey
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet
 import ec.coop.pjl.credito.comun.ErrorNegocio
 import ec.coop.pjl.credito.config.ManejoErrores
+import ec.coop.pjl.credito.control.AccesosDenegados
+import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.AutenticacionServicio
 import ec.coop.pjl.credito.control.BloqueoAcceso
+import ec.coop.pjl.credito.control.HuellaUsuario
 import ec.coop.pjl.credito.control.RecuperacionClaveServicio
 import ec.coop.pjl.credito.entidad.Bd
 import ec.coop.pjl.credito.entidad.SocioRepositorio
@@ -46,6 +49,9 @@ class BloqueoAccesoTest {
         boolean bloqueada = false
         final List<String> bitacora = Collections.synchronizedList([])
         List<Map> enlaces = []
+        /** Sentencias en orden, sin sus datos. */
+        final List<String> sentencias = Collections.synchronizedList([])
+        final List<String> anotados = Collections.synchronizedList([])
 
         BdFalsa() { super(null) }
 
@@ -58,12 +64,15 @@ class BloqueoAccesoTest {
 
         @Override
         Map uno(String sql, Map p = [:]) {
+            sentencias << sql
             def e = enlaces.find { it.h == p.h && !it.usado }
             e ? [idRecuperacion: e.h, idUsuario: 7L, usuario: 'ana'] : null
         }
 
         @Override
         synchronized int ejecutar(String sql, Map p = [:]) {
+            sentencias << sql
+            if (p.id == BloqueoAcceso.NADIE) return 0
             if (sql.contains('INSERT INTO tb_recuperacion_clave')) { enlaces << [h: p.h, usado: false]; return 1 }
             if (sql.contains('SET usado')) { enlaces.find { it.h == (p.id ?: p.h) }.usado = true; return 1 }
             if (sql.contains('= :maximo + 1')) {
@@ -85,12 +94,13 @@ class BloqueoAccesoTest {
         }
 
         @Override
-        void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { bitacora << accion }
+        void auditar(String usuario, String accion, String entidad, Object id, String detalle, String ip) { bitacora << accion; anotados << usuario }
     }
 
     final BdFalsa bd = new BdFalsa()
     final List<String> correos = []
     final List<String> comparados = Collections.synchronizedList([])
+    final List<String> heredados = Collections.synchronizedList([])
     Closure alComparar = { }
     String rol = 'ASESOR'
 
@@ -100,7 +110,7 @@ class BloqueoAccesoTest {
         def jwt = new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(new RSAKey.Builder((RSAPublicKey) par.public).privateKey((RSAPrivateKey) par.private).build())))
         def socios = new SocioRepositorio(bd) {
             @Override
-            Map usuario(String u) { u == 'ana' ? [idUsuario: 7L, usuario: 'ana', claveHash: 'h:correcta', rol: rol, nombreCompleto: 'Ana', correo: 'ana@pjl-credito.test'] : null }
+            Map usuario(String u) { bd.sentencias << 'usuario'; u == 'ana' ? [idUsuario: 7L, usuario: 'ana', claveHash: 'h:correcta', rol: rol, nombreCompleto: 'Ana', correo: 'ana@pjl-credito.test'] : null }
         }
         def encoder = new PasswordEncoder() {
             String encode(CharSequence c) { "h:${c}" }
@@ -110,7 +120,13 @@ class BloqueoAccesoTest {
             @Override
             boolean avisarBloqueo(Map u, String destino, int m, String ip) { correos << destino }
         }
-        new AutenticacionServicio(socios, encoder, jwt, bd, new BloqueoAcceso(bd, 15, maxFallosIp), avisos, 480L)
+        def s = new AutenticacionServicio(socios, encoder, jwt, bd, new BloqueoAcceso(bd, 15, maxFallosIp), avisos, 480L)
+        s.heredado = new PasswordEncoder() {
+            String encode(CharSequence c) { null }
+            boolean matches(CharSequence c, String h) { heredados << h; false }
+        }
+        s.segundoPlano = { Runnable r -> r.run() }
+        s
     }
 
     static ErrorNegocio falla(AutenticacionServicio s, String usuario, String clave) {
@@ -161,6 +177,75 @@ class BloqueoAccesoTest {
         assertEquals(1, errores*.codigo.toSet().size())
         assertEquals(errores.size(), comparados.size(), 'siempre se compara un hash')
         assertEquals(['h:correcta'] * 4, comparados.drop(1), 'bloqueada o no, la cuenta compara su propio hash: tarda lo mismo')
+    }
+
+    @Test
+    void elRechazoHaceElMismoTrabajoExistaONoLaCuenta() {
+        def s = servicio()
+        def trabajo = { String usuario, String clave ->
+            bd.sentencias.clear(); comparados.clear(); heredados.clear()
+            falla(s, usuario, clave)
+            [bd.sentencias.collect { it }, comparados.size(), heredados.size()]
+        }
+        def inexistente = trabajo('nadie', 'mala')
+        assertEquals([1, 1], inexistente.drop(1), 'un hash de cada clase')
+        3.times { assertEquals(inexistente, trabajo('ana', 'mala'), 'con cuenta, también al bloquearla') }
+        assertEquals(inexistente, trabajo('ana', 'mala'), 'ya bloqueada')
+        assertEquals(inexistente[0].size(), trabajo('ana', 'correcta')[0].size(), 'bloqueada y con la clave correcta')
+        bd.bloqueada = false
+        comparados.clear(); heredados.clear()
+        s.login('ana', 'correcta', 'web')
+        assertEquals([1, 0], [comparados.size(), heredados.size()], 'el ingreso correcto no paga el trabajo de más')
+    }
+
+    @Test
+    void elAvisoDeBloqueoNoRetrasaLaRespuesta() {
+        def s = servicio()
+        List<Runnable> pendientes = []
+        s.segundoPlano = { Runnable r -> pendientes << r }
+        3.times { falla(s, 'ana', 'mala') }
+        assertEquals([[], 1], [correos, pendientes.size()])
+        pendientes[0].run()
+        assertEquals([1, 1], [correos.size(), bd.bitacora.count('LOGIN_BLOQUEADO')])
+    }
+
+    /** Hay quien escribe su clave en el campo del usuario, y una cédula se adivina probando si la huella no lleva un secreto. */
+    @Test
+    void laBitacoraNoGuardaLoEscritoSiLaCuentaNoExiste() {
+        def s = servicio(2)
+        ['MiClave.2026', ' miclave.2026'].each { falla(s, it, 'x') }
+        falla(s, 'MiClave.2026', 'x')   // tope de la IP
+        def r = conCorreo()
+        r.huellas = s.huellas
+        r.solicitar('MiClave.2026')
+        assertEquals(['LOGIN_FALLIDO', 'LOGIN_FALLIDO', 'LOGIN_LIMITE_IP', 'RECUPERAR_CLAVE_SIN_CUENTA'], bd.bitacora)
+        assertEquals(1, bd.anotados.toSet().size(), 'lo mismo escrito deja la misma huella')
+        assertTrue(bd.anotados[0] ==~ /desconocido:[0-9a-f]{8}/, bd.anotados[0])
+        assertEquals(s.huellas.de('1100000007'), s.huellas.de('1100000007'))
+        assertFalse(s.huellas.de('1100000007') == new HuellaUsuario().de('1100000007'), 'sin la clave no se puede recalcular')
+        def par = DecodificadorJwtTest.par()
+        assertEquals(new HuellaUsuario(par).de('x'), new HuellaUsuario(par).de('x'), 'igual en todas las réplicas')
+        assertEquals('-', s.huellas.de('  '))
+    }
+
+    @Test
+    void laClaveCorrectaEnLaAppEquivocadaQuedaRegistrada() {
+        def s = servicio()
+        assertEquals(403, assertThrows(ErrorNegocio) { s.login('ana', 'correcta', 'movil') }.estado.value())
+        assertEquals(['LOGIN_APP_EQUIVOCADA'], bd.bitacora)
+        assertEquals(['ana'], bd.anotados)
+    }
+
+    @Test
+    void losAccesosDenegadosNoGastanElRegistroDeLosTopes() {
+        def s = servicio(1)
+        def accesos = new AccesosDenegados(new AuditoriaSeguridad(bd, s.bloqueo))
+        (BloqueoAcceso.MAX_IPS.intdiv(AccesosDenegados.MAX_FILAS) + 10).times { n ->
+            AccesosDenegados.MAX_FILAS.times { accesos.registrar("u${n}", 'GET', '/x', '10.0.0.1') }
+        }
+        assertTrue(accesos.@anotados.tamano <= BloqueoAcceso.MAX_IPS)
+        2.times { falla(s, 'nadie', 'x') }
+        assertEquals(1, bd.bitacora.count('LOGIN_LIMITE_IP'))
     }
 
     @Test

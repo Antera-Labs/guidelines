@@ -49,14 +49,14 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: devops/scripts
           persist-credentials: false
 
       - name: Publicar versión
         id: release
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TZ_EQUIPO: ${{ vars.TZ_EQUIPO || 'America/Guayaquil' }}
           # Con la clave, las notas enlazan a las versiones en SonarQube Cloud.
@@ -89,13 +89,13 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: devops/scripts
           persist-credentials: false
 
       - name: Resumir lo acumulado
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           TZ_EQUIPO: ${{ vars.TZ_EQUIPO || 'America/Guayaquil' }}
         with:

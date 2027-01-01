@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse, HttpInterceptorFn, HttpParams } from '@angular/common/http';
-import { Injectable, inject, signal, computed } from '@angular/core';
+import { Injectable, OnDestroy, inject, signal, computed } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import type { RolPersonal } from './contratos';
 import { catchError, finalize, firstValueFrom, throwError } from 'rxjs';
@@ -8,6 +8,7 @@ import { catchError, finalize, firstValueFrom, throwError } from 'rxjs';
 @Injectable({ providedIn: 'root' })
 export class Api {
   private readonly http = inject(HttpClient);
+  private readonly sesion = inject(Sesion);
   private readonly base = '/api/v1';
 
   get<T>(
@@ -32,8 +33,12 @@ export class Api {
     return firstValueFrom(this.http.patch<T>(this.base + ruta, cuerpo));
   }
 
-  /** Cierra la sesión en el servidor. Va antes de borrar el token; sin red, el token vence solo. */
+  /**
+   * Cierra la sesión en el servidor, que termina todas las de la cuenta: las demás pestañas se enteran aquí mismo.
+   * Va antes de borrar el token; sin red, el token vence solo.
+   */
   salir(): void {
+    this.sesion.avisarSalida();
     this.post('/auth/salir').catch(() => undefined);
   }
 
@@ -91,8 +96,10 @@ export function mensajeError(e: unknown): string {
   return 'Ocurrió un error inesperado.';
 }
 
-const detalleDe = (e: HttpErrorResponse): string | null =>
-  e.error && typeof e.error === 'object' && 'detail' in e.error ? String(e.error.detail) : null;
+const detalleDe = (e: HttpErrorResponse): string | null => {
+  const texto = e.error && typeof e.error === 'object' ? (e.error.detail ?? e.error.mensaje) : null;
+  return texto == null ? null : String(texto);
+};
 
 /** Código de negocio del error, para reaccionar a un caso concreto. */
 export const codigoError = (e: unknown): string | null =>
@@ -115,6 +122,10 @@ export interface Usuario {
 
 const CLAVE = 'pjl.web.sesion';
 const USO = 'pjl.web.actividad';
+/** Cada usuario guarda los suyos con esta clave y su nombre (ver `borradores.ts`). */
+export const BORRADORES = 'pjl.web.borradores.';
+/** Canal entre pestañas: lleva el usuario que cerró su sesión. */
+const SALIDAS = 'pjl.web.sesion';
 
 interface EstadoSesion {
   token: string;
@@ -129,7 +140,7 @@ interface EstadoSesion {
 }
 
 @Injectable({ providedIn: 'root' })
-export class Sesion {
+export class Sesion implements OnDestroy {
   private readonly estado = signal<EstadoSesion | null>(leer());
   readonly actual = this.estado.asReadonly();
   readonly usuario = computed(() => this.estado()?.usuario ?? null);
@@ -146,8 +157,31 @@ export class Sesion {
   private usoGuardado = 0;
   /** Envíos (todo menos consultas) que aún no responden. */
   envios = 0;
-  /** Lo que una pantalla guarda antes de que la sesión se cierre sola. */
-  readonly alVencer = new Set<() => void>();
+  /** Lo que hay que olvidar de la memoria cuando la sesión se cierra, sea cual sea el motivo. */
+  readonly alCerrar = new Set<() => void>();
+  private readonly salidas =
+    typeof BroadcastChannel === 'function' ? new BroadcastChannel(SALIDAS) : null;
+
+  constructor() {
+    if (!this.estado()) borrarBorradores(); // los que dejó una sesión que venció con la página cerrada
+  }
+
+  ngOnDestroy(): void {
+    this.salidas?.close();
+  }
+
+  avisarSalida(): void {
+    const usuario = this.usuario()?.usuario;
+    if (usuario) this.salidas?.postMessage(usuario);
+  }
+
+  /** Avisa cuando esta misma cuenta cierra su sesión en otra pestaña. */
+  alSalirEnOtra(hacer: () => void): void {
+    if (!this.salidas) return;
+    this.salidas.onmessage = (e) => {
+      if (e.data === this.usuario()?.usuario) hacer();
+    };
+  }
 
   iniciar(
     token: string,
@@ -191,12 +225,6 @@ export class Sesion {
     }
   }
 
-  /** La sesión se cierra sola (sin uso o rechazada por el servidor): antes se guarda lo que estaba a medias. */
-  vencer(): void {
-    this.alVencer.forEach((guardar) => guardar());
-    this.cerrar();
-  }
-
   private escribir(s: EstadoSesion): void {
     this.estado.set(s);
     try {
@@ -206,8 +234,11 @@ export class Sesion {
     }
   }
 
+  /** Único punto por el que termina una sesión: al salir, al vencer o porque el servidor la rechazó. */
   cerrar(): void {
     this.estado.set(null);
+    this.alCerrar.forEach((olvidar) => olvidar());
+    borrarBorradores();
     this.busquedas.clear();
     try {
       sessionStorage.removeItem(CLAVE);
@@ -230,6 +261,17 @@ export class Sesion {
 
   es(rol: Rol): boolean {
     return this.usuario()?.rol === rol;
+  }
+}
+
+/** Las solicitudes sin terminar llevan datos personales de socios: no quedan en el navegador sin una sesión abierta. */
+function borrarBorradores(): void {
+  try {
+    Object.keys(sessionStorage)
+      .filter((k) => k.startsWith(BORRADORES))
+      .forEach((k) => sessionStorage.removeItem(k));
+  } catch {
+    /* sin almacenamiento */
   }
 }
 
@@ -266,7 +308,7 @@ export const interceptorAutenticacion: HttpInterceptorFn = (req, next) => {
     }),
     catchError((e: HttpErrorResponse) => {
       if (e.status === 401 && !/\/auth\/(login|salir)$/.test(req.url)) {
-        sesion.vencer();
+        sesion.cerrar();
         void router.navigate(['/ingreso'], { queryParams: { vencida: 1 } });
       }
       if (e.status === 403) {

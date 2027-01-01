@@ -84,11 +84,13 @@ class BiometriaWebAuthnTest {
         List<Map<String, Object>> creds = []
         List<Map<String, Object>> retos = []
         List<Map<String, Object>> auditoria = []
+        List<String> sentencias = []
         Map<String, Object> estadoUsuario = [intentosFallidos: 0, bloqueadoHasta: null, versionOferta: 1]
 
         Bd bdFake = new Bd(null) {
             @Override
             List<Map<String, Object>> lista(String sql, Map params = [:]) {
+                sentencias << sql
                 creds.findAll { it.idSocio == params.s && it.activa == 'S' }
             }
 
@@ -118,8 +120,11 @@ class BiometriaWebAuthnTest {
 
             @Override
             int ejecutar(String sql, Map params = [:]) {
+                sentencias << sql
+                if (params.s == BloqueoAcceso.NADIE) return 0
                 if (sql.startsWith('INSERT INTO int_reto_webauthn')) {
-                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, operacion: params.o, expira: params.exp, usado: null]
+                    retos << [challenge: params.ch, idSocio: params.s, proposito: params.p, operacion: params.o,
+                              expira: LocalDateTime.now().plusSeconds(params.seg as long), usado: null]
                     return 1
                 }
                 if (sql.startsWith('UPDATE int_reto_webauthn')) {
@@ -156,6 +161,7 @@ class BiometriaWebAuthnTest {
                     estadoUsuario.intentosFallidos = (params.maximo as int) + 1
                     return 1
                 }
+                if (sql.contains('UPDATE tb_consentimiento_lopdp')) return params.c == 10L ? 1 : 0
                 if (sql.contains('SET activa = \'N\'')) {
                     def c = creds.find { it.idCredencial == params.id && it.idSocio == params.s && it.activa == 'S' }
                     if (!c) return 0
@@ -209,7 +215,7 @@ class BiometriaWebAuthnTest {
         AuditoriaSeguridad audSeg = new AuditoriaSeguridad(bdFake, bloqueo)
         BiometriaWebAuthnServicio svc = new BiometriaWebAuthnServicio(
                 bdFake, sociosFake, encoderPrueba(), pwdEnc, audSeg, 480L, RP_ID, 'PJL', ORIGEN)
-        [svc: svc, bd: bdFake, socios: sociosFake, creds: creds, retos: retos, auditoria: auditoria, estadoUsuario: estadoUsuario]
+        [svc: svc, bd: bdFake, socios: sociosFake, creds: creds, retos: retos, auditoria: auditoria, estadoUsuario: estadoUsuario, sentencias: sentencias]
     }
 
     @Test
@@ -312,7 +318,7 @@ class BiometriaWebAuthnTest {
         assertEquals(HttpStatus.CONFLICT, errDup.estado)
 
         // Punto 1 (OWASP A01): otro socio NO puede dar de baja la credencial del socio 1 (404)
-        ErrorNegocio errBajaAjena = assertThrows(ErrorNegocio) { svc.revocarCredencial(2L, 1L) }
+        ErrorNegocio errBajaAjena = assertThrows(ErrorNegocio) { svc.revocarCredencial(2L, 1L, 'Pjl.2026') }
         assertEquals(HttpStatus.NOT_FOUND, errBajaAjena.estado)
 
         // Anti-enumeración: /verificar/opciones devuelve allowCredentials vacío
@@ -384,8 +390,90 @@ class BiometriaWebAuthnTest {
 
         // Baja propia de dispositivo funciona
         estadoUsuario.bloqueadoHasta = null
-        svc.revocarCredencial(1L, 1L)
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ErrorNegocio) { svc.revocarCredencial(1L, 1L, null) }.estado)
+        assertEquals(HttpStatus.UNAUTHORIZED, assertThrows(ErrorNegocio) { svc.revocarCredencial(1L, 1L, 'Mala.123') }.estado)
+        assertEquals(1, svc.listarCredenciales(1L).size(), 'sin la clave no se da de baja')
+        assertEquals(2, auditoria.count { it.detalle == 'BAJA_CLAVE_INVALIDA' })
+        svc.revocarCredencial(1L, 1L, 'Pjl.2026')
         assertTrue(svc.listarCredenciales(1L).empty)
+    }
+
+    private static Map datosRegistro(BiometriaWebAuthnServicio svc, KeyPair kp, Map cambios) {
+        String cd = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: svc.opcionesRegistro(1L).challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8))
+        [clave: 'Pjl.2026', credentialId: 'cred-1', clavePublica: b64Url(kp.public.encoded), clientDataJSON: cd,
+         metodoBiometrico: 'WEBAUTHN_PLATAFORMA', dispositivo: 'Navegador con sensor local'] + cambios
+    }
+
+    private static KeyPair parEc() {
+        KeyPairGenerator g = KeyPairGenerator.getInstance('EC')
+        g.initialize(new ECGenParameterSpec('secp256r1'))
+        g.generateKeyPair()
+    }
+
+    @Test
+    void elRegistroSoloAceptaValoresConocidos() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        KeyPair kp = parEc()
+        [[metodoBiometrico: '<b>HUELLA CERTIFICADA</b>'], [metodoBiometrico: 'OTRO'], [dispositivo: '<img src=x>'], [dispositivo: 'x' * 500],
+         [credentialId: '<b>'], [credentialId: 'a' * 256], [algoritmo: 'HS256']].each { Map cambio ->
+            ErrorNegocio e = assertThrows(ErrorNegocio, { svc.registrarCredencial(1L, datosRegistro(svc, kp, cambio)) }, "${cambio}")
+            assertEquals(422, e.estado.value())
+        }
+        assertEquals([], env.creds)
+        ['iOS (Face ID / Touch ID)', 'Huawei (HMS Biometría)', 'Xiaomi/Poco (HyperOS/MIUI)', 'Android (BiometricPrompt)', 'Navegador con sensor local', null]
+                .eachWithIndex { String d, int i -> svc.registrarCredencial(1L, datosRegistro(svc, kp, [dispositivo: d, credentialId: "cred-${i}".toString()])) }
+        assertEquals(6, (env.creds as List).size())
+    }
+
+    @Test
+    void elOrigenRechazadoSeAnotaSinCaracteresExtranos() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        String cd = b64Url(JsonOutput.toJson([type: 'webauthn.create', challenge: 'x', origin: 'https://<b>x</b>\n']).getBytes(StandardCharsets.UTF_8))
+        assertThrows(ErrorNegocio) { svc.registrarCredencial(1L, datosRegistro(svc, parEc(), [clientDataJSON: cd])) }
+        assertEquals('ORIGEN_NO_PERMITIDO(https://?b?x?/b??)', (env.auditoria as List<Map>).last().detalle)
+    }
+
+    @Test
+    void pedirElRetoCuestaLoMismoTengaONoBiometriaLaCuenta() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        List<String> sentencias = env.sentencias as List<String>
+        svc.registrarCredencial(1L, datosRegistro(svc, parEc(), [:]))
+        def trabajo = { -> sentencias.clear(); svc.opcionesVerificacion('1145525752', 'LOGIN', null); sentencias.collect { it } }
+        def conBiometria = trabajo()
+        int retos = (env.retos as List).size()
+        (env.creds as List<Map>)[0].activa = 'N'
+        assertEquals(conBiometria, trabajo())
+        assertEquals(retos, (env.retos as List).size(), 'sin biometría no se guarda un reto')
+        assertEquals(conBiometria.size(), { sentencias.clear(); svc.opcionesVerificacion(null, 'LOGIN', null); sentencias.size() }())
+    }
+
+    /** El vencimiento lo pone Oracle, el mismo reloj que lo comprueba. */
+    @Test
+    void elRetoVenceConElRelojDeLaBase() {
+        Map env = entornoPrueba()
+        (env.svc as BiometriaWebAuthnServicio).opcionesRegistro(1L)
+        assertTrue((env.sentencias as List<String>).any { it.contains('INTO int_reto_webauthn') && it.contains('LOCALTIMESTAMP + NUMTODSINTERVAL(:seg') })
+    }
+
+    @Test
+    void unaAutorizacionAjenaONoVigenteNoSeDaPorConfirmada() {
+        Map env = entornoPrueba()
+        BiometriaWebAuthnServicio svc = env.svc as BiometriaWebAuthnServicio
+        KeyPair kp = parEc()
+        svc.registrarCredencial(1L, datosRegistro(svc, kp, [:]))
+        def confirmar = { Long id, int cuenta ->
+            Map ops = svc.opcionesVerificacion(null, 'CONSENTIMIENTO_LOPDP', 1L)
+            byte[] cd = JsonOutput.toJson([type: 'webauthn.get', challenge: ops.challenge, origin: ORIGEN]).getBytes(StandardCharsets.UTF_8)
+            byte[] ad = authDataCon(RP_ID, 0x05, cuenta)
+            svc.validarVerificacion([credentialId: 'cred-1', clientDataJSON: b64Url(cd), authenticatorData: b64Url(ad),
+                                     signature: b64Url(firmarAsercion(kp, ad, cd)), proposito: 'CONSENTIMIENTO_LOPDP', idConsentimiento: id], 1L)
+        }
+        assertEquals(10L, confirmar(10L, 1).idConsentimiento)
+        assertEquals(HttpStatus.NOT_FOUND, assertThrows(ErrorNegocio) { confirmar(99L, 2) }.estado)
+        assertFalse((env.auditoria as List<Map>).any { it.detalle?.toString()?.contains('99') })
     }
 
     @Test
