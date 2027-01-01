@@ -19,18 +19,19 @@ class GuardiaEsquema {
     /** La última de database/migraciones. */
     static final String MIGRACION = '2027-01-02_permisos_y_version'
 
+    private static final String FALTA = 'Falta en la base la migración ' + MIGRACION + ': ejecute database/migraciones/migrar.sql.'
+    private static final String SIN_COMPROBAR = 'No se pudo comprobar la versión del esquema: la base no responde o le falta la migración ' + MIGRACION + '.'
+
     GuardiaEsquema(Entorno entorno, Bd bd) {
-        String problema = null
-        DataAccessException causa = null
         try {
             Number aplicada = bd.valor('SELECT COUNT(*) AS aplicada FROM ver_esquema WHERE migracion = :m', [m: MIGRACION]) as Number
-            if (!aplicada) problema = "Falta la migración ${MIGRACION} en la base: ejecute database/migraciones/migrar.sql."
+            if (aplicada) return
         } catch (DataAccessException e) {
-            causa = e
-            problema = "No se pudo comprobar la versión del esquema: la base no responde o le falta la migración ${MIGRACION}."
+            if (entorno.produccion) throw new IllegalStateException(SIN_COMPROBAR, e)
+            log.warn('No se pudo comprobar la versión del esquema: la base no responde o le falta una migración.')
+            return
         }
-        if (problema == null) return
-        if (entorno.produccion) throw new IllegalStateException("${problema} core-api no arranca en producción.".toString(), causa)
-        log.warn(problema)
+        if (entorno.produccion) throw new IllegalStateException(FALTA)
+        log.warn('Al esquema le falta la última migración: ejecute database/migraciones/migrar.sql.')
     }
 }
