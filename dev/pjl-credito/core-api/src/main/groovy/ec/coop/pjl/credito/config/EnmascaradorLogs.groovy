@@ -24,8 +24,8 @@ import java.util.regex.Pattern
 @CompileStatic
 class EnmascaradorLogs {
 
-    /** Los identificadores de traza son hexadecimales largos: se dejan como están. */
-    private static final Pattern IDENTIFICACION = ~/([0-9a-fA-F]{16,})|(?<!\d)(\d{13}|\d{10})(?!\d)/
+    /** Los identificadores de traza son hexadecimales largos, con alguna letra: se dejan como están. Un número largo es una cuenta o tarjeta. */
+    private static final Pattern IDENTIFICACION = ~/((?=\d*[a-fA-F])[0-9a-fA-F]{16,})|(?<!\d)(\d{16,}|\d{13}|\d{10})(?!\d)/
     private static final List<List> VALORES = [
         [~/\b([A-Z][A-Z0-9_$#]+):'(?:[^'\r\n]|'(?![),]))*'(?=[),])/, '$1:\'***\''],
         [~/(from String |For input string: |Unrecognized token |String value |Text )(\\?["'])[^\r\n]*?\2/, '$1$2***$2'],

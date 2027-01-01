@@ -18,24 +18,25 @@ rechaza() {
 }
 ausente() { local n=$1; if [ -e "$2" ]; then falla "$n"; else ok "$n"; fi; }
 
-mkdir -p "$T/expediente/12/a b" "$T/keystore/tde" "$T/copias"
+mkdir -p "$T/expediente/12/a b" "$T/keystore/tde" "$T/volcado/x" "$T/copias"
 printf 'contrato de prueba\n' >"$T/expediente/12/a b/contrato ñ.pdf"
 head -c 200000 /dev/urandom >"$T/expediente/12/foto.jpg"
 head -c 4000 /dev/urandom >"$T/keystore/tde/ewallet.p12"
+head -c 4000 /dev/urandom >"$T/volcado/x/volcado.dmp"
 head -c 48 /dev/urandom | base64 >"$T/clave"
 head -c 48 /dev/urandom | base64 >"$T/otra-clave"
 echo corta >"$T/clave-corta"
 
 export PJL_RESPALDO_DESTINO="$T/copias" PJL_RESPALDO_CLAVE_ARCHIVO="$T/clave" PJL_RPO_HORAS=24 PJL_RTO_HORAS=4
-export PJL_RESPALDO_COMPONENTES="expediente keystore" PJL_EXPEDIENTE_DIR="$T/expediente" PJL_KEYSTORE_DIR="$T/keystore"
+export PJL_RESPALDO_COMPONENTES="expediente oracle" PJL_EXPEDIENTE_DIR="$T/expediente" PJL_KEYSTORE_DIR="$T/keystore" PJL_ORACLE_VOLCADO_DIR="$T/volcado"
 
 for v in PJL_RPO_HORAS PJL_RTO_HORAS PJL_RESPALDO_CLAVE_ARCHIVO PJL_RESPALDO_DESTINO PJL_RESPALDO_COMPONENTES; do
   rechaza "sin $v no respalda" env -u "$v" bash "$R/respaldar.sh"
 done
 rechaza "una clave corta se rechaza" env PJL_RESPALDO_CLAVE_ARCHIVO="$T/clave-corta" bash "$R/respaldar.sh"
-cp "$T/clave" "$T/keystore/clave"
-rechaza "la clave no puede ir dentro de lo respaldado" env PJL_RESPALDO_CLAVE_ARCHIVO="$T/keystore/clave" bash "$R/respaldar.sh"
-rm -f "${T:?}/keystore/clave"
+cp "$T/clave" "$T/volcado/clave"
+rechaza "la clave no puede ir dentro de lo respaldado" env PJL_RESPALDO_CLAVE_ARCHIVO="$T/volcado/clave" bash "$R/respaldar.sh"
+rm -f "${T:?}/volcado/clave"
 rechaza "comprobar el RPO sin ninguna copia falla" bash "$R/respaldar.sh" --comprobar-rpo
 
 pasa "respalda" bash "$R/respaldar.sh"
@@ -44,20 +45,32 @@ pasa "comprobar el RPO con una copia reciente" bash "$R/respaldar.sh" --comproba
 if [ -n "$copia" ] && ! grep -rq 'contrato de prueba' "$copia"; then ok "la copia no contiene texto en claro"; else falla "la copia no contiene texto en claro"; fi
 pasa "restaura" bash "$R/restaurar.sh" "$copia" "$T/restaurado"
 pasa "el expediente restaurado es idéntico" diff -r "$T/expediente" "$T/restaurado/expediente"
-pasa "el keystore restaurado es idéntico" diff -r "$T/keystore" "$T/restaurado/keystore"
+pasa "el volcado restaurado es idéntico" diff -r "$T/volcado" "$T/restaurado/oracle"
+rechaza "el keystore no se mezcla con los datos" env PJL_RESPALDO_COMPONENTES="oracle keystore" bash "$R/respaldar.sh"
+mkdir "$T/copias-keystore"
+pasa "el keystore se respalda aparte" env PJL_RESPALDO_COMPONENTES=keystore PJL_RESPALDO_DESTINO="$T/copias-keystore" PJL_RESPALDO_CLAVE_ARCHIVO="$T/otra-clave" bash "$R/respaldar.sh"
+pasa "y se restaura" env PJL_RESPALDO_CLAVE_ARCHIVO="$T/otra-clave" bash "$R/restaurar.sh" "$(find "$T/copias-keystore" -mindepth 1 -maxdepth 1 -name 'pjl-*')" "$T/llaves"
+pasa "el keystore restaurado es idéntico" diff -r "$T/keystore" "$T/llaves/keystore"
+# El expediente en uso: entra un archivo nuevo mientras se copia (el cifrado arranca con la copia a medias)
+mkdir "$T/copias-vivo" "$T/vivo"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --symmetric "*) echo nuevo >"%s/vivo/nuevo-$$" ;; esac\nexec %s "$@"\n' "$T" "$(command -v gpg)" >"$T/vivo-gpg"
+mkdir "$T/bin-vivo" && mv "$T/vivo-gpg" "$T/bin-vivo/gpg" && chmod +x "$T/bin-vivo/gpg"
+for n in 1 2 3; do head -c 300000 /dev/urandom >"$T/vivo/doc$n"; done
+pasa "respalda con el expediente en uso" env PATH="$T/bin-vivo:$PATH" PJL_RESPALDO_COMPONENTES=expediente PJL_EXPEDIENTE_DIR="$T/vivo" PJL_RESPALDO_DESTINO="$T/copias-vivo" bash "$R/respaldar.sh"
+pasa "y esa copia se restaura" bash "$R/restaurar.sh" "$(find "$T/copias-vivo" -mindepth 1 -maxdepth 1 -name 'pjl-*')" "$T/vivo-restaurado"
 rechaza "no restaura sobre una carpeta con contenido" bash "$R/restaurar.sh" "$copia" "$T/restaurado"
 rechaza "con la clave equivocada falla" env PJL_RESPALDO_CLAVE_ARCHIVO="$T/otra-clave" bash "$R/restaurar.sh" "$copia" "$T/mal1"
 ausente "y no deja nada restaurado" "$T/mal1/expediente"
 
-cp -r "$copia" "$T/alterada"
-f="$T/alterada/keystore.tar.gpg"
+cp -R "$copia" "$T/alterada"
+f="$T/alterada/oracle.tar.gpg"
 printf 'XXXX' | dd of="$f" bs=1 seek=$(($(wc -c <"$f") / 2)) conv=notrunc 2>/dev/null
 rechaza "un archivo alterado falla" bash "$R/restaurar.sh" "$T/alterada" "$T/mal2"
 ausente "y tampoco deja lo que ya había restaurado" "$T/mal2/expediente"
-cp -r "$copia" "$T/falsa"
+cp -R "$copia" "$T/falsa"
 printf 'componente expediente 0\n' | gpg --batch --quiet --store >"$T/falsa/manifiesto.gpg" 2>/dev/null
 rechaza "un manifiesto sin cifrar, puesto por un tercero, se rechaza" bash "$R/restaurar.sh" "$T/falsa" "$T/mal3"
-cp -r "$copia" "$T/incompleta" && rm -f "${T:?}/incompleta/keystore.tar.gpg"
+cp -R "$copia" "$T/incompleta" && rm -f "${T:?}/incompleta/oracle.tar.gpg"
 rechaza "una copia incompleta falla" bash "$R/restaurar.sh" "$T/incompleta" "$T/mal4"
 
 # Oracle: expdp, impdp y sqlplus sustituidos; se comprueba la orquestación y la comparación de conteos

@@ -139,6 +139,13 @@ def test_las_rutas_v1_exigen_el_secreto_compartido(dir_modelo, monkeypatch):
     assert c.get("/salud/ready").status_code == 200
 
 
+def test_el_secreto_es_ascii_y_produccion_no_publica_la_documentacion(dir_modelo, monkeypatch):
+    with pytest.raises(RuntimeError, match="ASCII"):
+        _api(monkeypatch, dir_modelo, PJL_SCORING_ML_SECRETO="contraseña")
+    c = TestClient(_api(monkeypatch, dir_modelo, PJL_ENTORNO="produccion", PJL_SCORING_ML_SECRETO="secreto-de-prueba").app)
+    assert [c.get(r).status_code for r in ("/docs", "/redoc", "/openapi.json")] == [404] * 3
+
+
 def test_en_produccion_no_arranca_sin_secreto(dir_modelo, monkeypatch):
     monkeypatch.delenv("PJL_SCORING_ML_SECRETO", raising=False)
     for entorno in ("produccion", "PRODUCTION"):

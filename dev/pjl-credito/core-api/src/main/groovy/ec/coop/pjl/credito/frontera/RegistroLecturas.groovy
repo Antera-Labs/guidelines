@@ -3,6 +3,7 @@ package ec.coop.pjl.credito.frontera
 import ec.coop.pjl.credito.comun.UsuarioActual
 import ec.coop.pjl.credito.control.AuditoriaSeguridad
 import ec.coop.pjl.credito.control.MetricasSeguridad
+import ec.coop.pjl.credito.integracion.AuditoriaIntegracion
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.core.MethodParameter
 import org.springframework.http.MediaType
@@ -57,8 +58,10 @@ class RegistroLecturas implements ResponseBodyAdvice<Object> {
             Map variables = ((ServletServerHttpRequest) peticion).servletRequest.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE) as Map
             // La ficha se pide por cédula: en la bitácora va el id del socio
             Object id = lectura.entidad() == 'SOCIO' ? cuerpo.ficha?.idSocio : variables?.id
+            // Un socio que solo está en el core aún no tiene id: se anota su cédula recortada
+            String titular = lectura.entidad() == 'SOCIO' && !id ? "; sin ficha, cédula ${AuditoriaIntegracion.enmascarar(variables?.cedula as String)}" : ''
             // Sin constancia no se entrega el dato: si no se puede auditar, la lectura falla (la bitácora está en la misma base)
-            auditoria.auditar(UsuarioActual.usuario(), lectura.accion(), lectura.entidad(), id, "filas=${filas}".toString(), UsuarioActual.ip())
+            auditoria.auditar(UsuarioActual.usuario(), lectura.accion(), lectura.entidad(), id, "filas=${filas}${titular}".toString(), UsuarioActual.ip())
         }
         metricas?.lectura(lectura.tipo())
         cuerpo

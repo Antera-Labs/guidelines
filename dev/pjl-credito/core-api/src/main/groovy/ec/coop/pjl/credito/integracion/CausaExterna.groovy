@@ -5,6 +5,7 @@ import ec.coop.pjl.credito.config.ManejoErrores
 import groovy.transform.CompileStatic
 import org.springframework.web.client.HttpClientErrorException
 import org.springframework.web.client.HttpServerErrorException
+import org.springframework.web.client.RestClientResponseException
 
 /**
  * La causa de una falla de integración tal como puede viajar y registrarse: el mensaje original lleva la dirección llamada (con
@@ -23,6 +24,8 @@ class CausaExterna extends RuntimeException {
             limpia = new HttpClientErrorException(((HttpClientErrorException) original).statusCode)
         } else if (original instanceof HttpServerErrorException) {
             limpia = new HttpServerErrorException(((HttpServerErrorException) original).statusCode)
+        } else if (original instanceof RestClientResponseException) {
+            limpia = new CausaExterna("${original.class.name}: HTTP ${((RestClientResponseException) original).statusCode.value()}".toString(), null)
         } else {
             String mensaje = AuditoriaIntegracion.enmascarar(EnmascaradorLogs.limpiar(ManejoErrores.recortar(original.message)))
             limpia = new CausaExterna("${original.class.name}: ${mensaje}".toString(), de(original.cause, profundidad + 1))

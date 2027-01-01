@@ -25,6 +25,8 @@ def privilegios():
         for lista in re.findall(r'TABLAS_EXPEDIENTE\s*=\s*\[(.*?)\]', texto, re.S):
             pedidos.update((t.upper(), 'DELETE') for t in re.findall(r"'(\w+)'", lista))
         pedidos.update((t.upper(), 'LECTURA') for t in re.findall(rf'\b(?:FROM|JOIN)\s+({PREFIJOS})', texto, re.I))
+        # Vistas cuyo nombre se elige antes de armar la consulta
+        pedidos.update((t.upper(), 'LECTURA') for t in re.findall(r"'((?:v|lst)_\w+)'", texto))
         pedidos.update(('PKG_CREDITO', 'EXECUTE') for _ in re.findall(r'\bpkg_credito\.\w+', texto))
     return sorted(pedidos)
 

@@ -35,6 +35,9 @@ caso "la consulta a la base falla" 1 SQL_RC=1
 caso "sin TCPS (la consola HTTPS no cuenta)" 1 PUNTOS=
 caso "TCP en claro abierto a la red" 1 "PUNTOS=tcps:10.0.0.5:2484 tcp:10.0.0.5:1521"
 caso "la aplicación se conecta sin TCPS" 1 'PJL_DB_URL=jdbc:oracle:thin:@//db:1521/PJL'
+caso "un destino de respaldo sin TCPS" 1 'PJL_DB_URL=jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=a)(PORT=2484))(ADDRESS=(PROTOCOL=TCP)(HOST=b)(PORT=1521)))'
+caso "TCPS sin comprobar el nombre del servidor" 1 'PJL_DB_URL=jdbc:oracle:thin:@tcps://db:2484/PJL?ssl_server_dn_match=false'
+caso "descriptor con TCPS" 0 'PJL_DB_URL=jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL = TCPS)(HOST=a)(PORT=2484)))'
 caso "sin la URL de la aplicación" 1 PJL_DB_URL=
 caso "sin la PDB" 1 PJL_ORACLE_PDB=
 echo

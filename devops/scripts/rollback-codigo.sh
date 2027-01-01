@@ -11,7 +11,8 @@
 #            defecto el pipeline, la documentación (la raíz y la de cada
 #            producto) y las migraciones: el rollback es del código, no de las
 #            reglas que lo verifican, de los entregables ni del historial de la
-#            base (cada migración conserva su reversión). Además, GITHUB_TOKEN
+#            base (cada migración conserva su reversión; 07_*.sql, los
+#            permisos que las migraciones ejecutan). Además, GITHUB_TOKEN
 #            no puede escribir en .github/workflows.
 #   GENERADOS  pathspecs que SÍ se restauran aunque estén excluidos: se generan
 #            desde el código y el CI exige que coincidan con él.
@@ -21,7 +22,7 @@ set -euo pipefail
 TAG="${TAG:?Falta TAG}"
 MOTIVO="${MOTIVO:-sin motivo indicado}"
 # dev/*/docs/* es un pathspec de git (el * cruza carpetas), no un glob de bash.
-EXCLUIR="${EXCLUIR:-.github devops docs dev/*/docs/* dev/*/database/migraciones/*}"
+EXCLUIR="${EXCLUIR:-.github devops docs dev/*/docs/* dev/*/database/migraciones/* dev/*/database/07_*.sql}"
 GENERADOS="${GENERADOS:-dev/*/docs/openapi-v1.yaml docs/V9/diagramas/*.puml}"
 SALIDA="${GITHUB_OUTPUT:-/dev/stdout}"
 # Todo corre desde la raíz del repo: git restore usa rutas relativas y node

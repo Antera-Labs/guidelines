@@ -41,6 +41,8 @@ while IFS= read -r -d '' archivo; do
     anotado="${archivo//'%'/%25}"
     anotado="${anotado//$'\r'/%0D}"
     anotado="${anotado//$'\n'/%0A}"
+    anotado="${anotado//:/%3A}"
+    anotado="${anotado//,/%2C}"
     echo "::error file=$anotado::No se versiona: $razon. Quítalo con git rm --cached y, si tenía secretos, rótalos."
     encontrados=$((encontrados + 1))
   fi

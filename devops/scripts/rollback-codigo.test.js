@@ -27,6 +27,7 @@ test('revertir restaura el contrato y los diagramas, y conserva las migraciones'
     'dev/p/docs/openapi-v1.yaml': 'v2\n',
     'dev/p/docs/notas.txt': 'v2\n',
     'docs/V9/diagramas/dc-01.puml': 'v2\n',
+    'dev/p/database/07_permisos.sql': 'grant\n',
     [`${MIGRACIONES}/2027-01-01_x.sql`]: 'alter\n',
     [`${MIGRACIONES}/2027-01-01_x_rollback.sql`]: 'revert\n',
   });
@@ -44,6 +45,7 @@ test('revertir restaura el contrato y los diagramas, y conserva las migraciones'
   assert.equal(leer('dev/p/docs/openapi-v1.yaml'), 'v1\n');
   assert.equal(leer('docs/V9/diagramas/dc-01.puml'), 'v1\n');
   assert.equal(leer('dev/p/docs/notas.txt'), 'v2\n');
+  assert.equal(leer('dev/p/database/07_permisos.sql'), 'grant\n');
   assert.equal(leer(`${MIGRACIONES}/2027-01-01_x.sql`), 'alter\n');
   assert.equal(leer(`${MIGRACIONES}/2027-01-01_x_rollback.sql`), 'revert\n');
 });

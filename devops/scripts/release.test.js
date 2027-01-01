@@ -113,8 +113,8 @@ test('staging: resume lo acumulado y la próxima versión sin publicar nada', as
 });
 
 test('con ci-ok en rojo, sin terminar o ausente: no publica ni reconstruye', async () => {
-  const ci = (conclusion, status = 'completed', slug = 'github-actions') => ({ name: 'ci-ok', status, conclusion, app: { slug } });
-  const casos = [[ci('failure')], [ci(null, 'in_progress')], [], [ci('success', 'completed', 'otra-app')], [ci('success'), ci('failure')]];
+  const ci = (conclusion, status = 'completed', slug = 'github-actions', id = 1) => ({ id, name: 'ci-ok', status, conclusion, app: { slug } });
+  const casos = [[ci('failure')], [ci(null, 'in_progress')], [], [ci('success', 'completed', 'otra-app')], [ci('failure', 'completed', 'github-actions', 2), ci('success')], [ci('success'), ci(null, 'in_progress', 'github-actions', 2)]];
   for (const checks of casos) {
     const estado = { ...promocion(), checks: { m1: checks } };
     const github = crearGithub(estado);
@@ -124,6 +124,12 @@ test('con ci-ok en rojo, sin terminar o ausente: no publica ni reconstruye', asy
     estado.tags.push({ name: 'v1.1.0', sha: 'm1' });
     await assert.rejects(publicar({ github, context: contexto('m1'), core, ahora: AHORA, env: {} }), /ci-ok/);
   }
+});
+
+test('un CI relanzado en verde publica aunque el anterior fallara', async () => {
+  const ci = (id, conclusion) => ({ id, name: 'ci-ok', status: 'completed', conclusion, app: { slug: 'github-actions' } });
+  const { github } = await correr(publicar, { ...promocion(), checks: { m1: [ci(1, 'failure'), ci(2, 'success')] } }, contexto('m1'));
+  assert.equal(github.escrituras('createRelease').length, 1);
 });
 
 test('un commit que no desciende de la última versión no se publica', async () => {

@@ -267,13 +267,16 @@ hilos = [threading.Thread(target=golpe, args=(cuentas[i % len(cuentas)],)) for i
 PY
 carga_api=$!
 pod_prueba carga-ml core-api
-k exec carga-ml -- python -c "
-import json,threading,time,urllib.request
+secreto_ml=$(k get secret pjl-credito-secretos -o jsonpath='{.data.PJL_SCORING_ML_SECRETO}' | base64 -d)
+# El secreto entra por la entrada estándar: no queda en los argumentos del proceso
+printf '%s' "$secreto_ml" | k exec -i carga-ml -- python -c "
+import json,sys,threading,time,urllib.request
+s=sys.stdin.read()
 fin=time.time()+240
 b=json.dumps({'edad':40,'monto':5000,'plazoMeses':24,'cuota':255.0,'segmento':'MICROCREDITO','estadoCivil':'CASADO','garantia':'A11','dependencia':'INDEPENDIENTE','provincia':'LOJA'}).encode()
 def g():
     while time.time()<fin:
-        try: urllib.request.urlopen(urllib.request.Request('http://scoring-ml:8000/v1/pd',data=b,headers={'Content-Type':'application/json'}),timeout=10).read()
+        try: urllib.request.urlopen(urllib.request.Request('http://scoring-ml:8000/v1/pd',data=b,headers={'Content-Type':'application/json','X-PJL-Secreto':s}),timeout=10).read()
         except Exception: pass
 [threading.Thread(target=g).start() for _ in range(16)]
 " >/dev/null 2>&1 &

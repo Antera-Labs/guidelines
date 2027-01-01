@@ -39,6 +39,10 @@ umask 077
     valida PJL_ALERTAS_SMTP "${PJL_ALERTAS_SMTP:-}" '[A-Za-z0-9.-]+:[0-9]+'
     tls=${PJL_ALERTAS_SMTP_TLS:-true}
     valida PJL_ALERTAS_SMTP_TLS "$tls" 'true|false'
+    case $tls:$entorno in
+      true:*|false:desarrollo|false:uat|false:uat-local) ;;
+      *) error "PJL_ALERTAS_SMTP_TLS=false solo se admite en desarrollo y UAT" ;;
+    esac
     printf "global:\n  smtp_smarthost: '%s'\n  smtp_from: '%s'\n  smtp_require_tls: %s\n" \
       "$PJL_ALERTAS_SMTP" "$PJL_ALERTAS_REMITENTE" "$tls"
     if [ -n "${PJL_ALERTAS_SMTP_USUARIO:-}" ]; then

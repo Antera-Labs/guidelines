@@ -28,13 +28,16 @@ from .modelo import ModeloPD
 from .rag import BaseConocimiento
 
 SECRETO = os.getenv("PJL_SCORING_ML_SECRETO", "").strip()
-if not SECRETO and os.getenv("PJL_ENTORNO", "").strip().lower() in ("produccion", "prod", "production"):
+PRODUCCION = os.getenv("PJL_ENTORNO", "").strip().lower() in ("produccion", "prod", "production")
+if not SECRETO.isascii():
+    raise RuntimeError("PJL_SCORING_ML_SECRETO solo admite caracteres ASCII: viaja en una cabecera HTTP.")
+if not SECRETO and PRODUCCION:
     raise RuntimeError("Falta PJL_SCORING_ML_SECRETO: en producción scoring-ml no arranca sin el secreto compartido con core-api.")
 
 
 def exigir_secreto(x_pjl_secreto: str | None = Header(default=None)) -> None:
     # Comparación en tiempo constante: la respuesta no deja adivinar el secreto
-    if SECRETO and not hmac.compare_digest((x_pjl_secreto or "").encode("latin-1"), SECRETO.encode("utf-8")):
+    if SECRETO and not hmac.compare_digest((x_pjl_secreto or "").encode("latin-1"), SECRETO.encode("ascii")):
         raise HTTPException(status_code=401, detail="No autorizado")
 
 
@@ -45,7 +48,8 @@ modelo = ModeloPD(os.getenv("PJL_MODELO_DIR", RAIZ / "modelos"), os.getenv("PJL_
 conocimiento = BaseConocimiento(os.getenv("PJL_CONOCIMIENTO_DIR", RAIZ / "conocimiento"))
 
 app = FastAPI(title="PJL Crédito · scoring-ml", version="1.0.0",
-              description="PD con XGBoost entrenado con la cartera histórica y explicabilidad con RAG.")
+              description="PD con XGBoost entrenado con la cartera histórica y explicabilidad con RAG.",
+              **(dict(docs_url=None, redoc_url=None, openapi_url=None) if PRODUCCION else {}))
 
 
 class SolicitudPD(BaseModel):

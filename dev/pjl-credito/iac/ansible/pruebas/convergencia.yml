@@ -37,6 +37,7 @@
             otra="{{ prueba_escucha_en }}"
             echo "  (DESCRIPTION=(ADDRESS=(PROTOCOL=$(echo "$protocolo" | tr A-Z a-z))(HOST=${otra:-$host})(PORT=$puerto)))"
           done
+          echo "  (DESCRIPTION=(ADDRESS=(PROTOCOL=tcps)(HOST=db)(PORT=5500))(Presentation=HTTP)(Session=RAW))"
           echo "The command completed successfully"
   roles:
     - role: oracle_endurecimiento

@@ -80,6 +80,7 @@ for entorno, correcto, que in [
         ({"PJL_ENTORNO": "produccion", **CORREO}, True, "con destinatario por correo, amtool acepta la configuración"),
         ({"PJL_ENTORNO": "produccion", **CORREO, "PJL_ALERTAS_CORREO": "x@y.invalid'\nreceivers: []"}, False,
          "un destinatario con caracteres ajenos se rechaza"),
+        ({"PJL_ENTORNO": "produccion", **CORREO, "PJL_ALERTAS_SMTP_TLS": "false"}, False, "el correo sin TLS se rechaza en producción"),
         ({"PJL_ENTORNO": "produccion", "PJL_ALERTAS_WEBHOOK_ARCHIVO": "/no/existe"}, False, "un secreto ilegible se rechaza")]:
     r = alertmanager(entorno)
     ok((r.returncode == 0) == correcto, que, (r.stdout + r.stderr).strip().splitlines()[-1][:120])

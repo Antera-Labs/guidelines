@@ -21,6 +21,9 @@ class GuardiaTransporte {
         'pjl.integraciones.externos-url': 'PJL_EXTERNOS_URL',
         'pjl.integraciones.nube-url'    : 'PJL_NUBE_URL',
         'pjl.mensajeria.url'            : 'PJL_MENSAJERIA_URL',
+        // Los enlaces de recuperación y desbloqueo que se envían por correo
+        'pjl.recuperacion.web-url'      : 'PJL_WEB_URL',
+        'pjl.recuperacion.app-url'      : 'PJL_APP_URL',
     ]
 
     GuardiaTransporte(Entorno entorno, Environment env, List<JavaMailSender> correos) {
@@ -39,7 +42,7 @@ class GuardiaTransporte {
         if (fallos) throw new IllegalStateException("core-api no arranca en producción: ${fallos.join('; ')}.".toString())
         correos.findAll { it instanceof JavaMailSenderImpl }.each { JavaMailSender correo ->
             Properties p = ((JavaMailSenderImpl) correo).javaMailProperties
-            ['mail.smtp.starttls.enable', 'mail.smtp.starttls.required', 'mail.smtp.ssl.checkserveridentity'].each { p.put(it, 'true') }
+            ['mail.smtp.starttls.enable', 'mail.smtp.starttls.required', 'mail.smtp.ssl.checkserveridentity', 'mail.smtps.ssl.checkserveridentity'].each { p.put(it, 'true') }
         }
     }
 
@@ -52,15 +55,16 @@ class GuardiaTransporte {
         }
     }
 
-    /** TCPS, o una base en la propia máquina. Un alias de tnsnames no se puede comprobar y se rechaza. */
+    /** TCPS hacia todos los destinos y comprobando el nombre del servidor, o una base en la propia máquina. Un alias de tnsnames no se puede comprobar y se rechaza. */
     static boolean baseCifrada(String url) {
         String destino = url.replaceAll(/\s/, '')
-        destino = destino.substring(destino.indexOf('@') + 1)
+        destino = destino.substring(destino.lastIndexOf('@') + 1)
+        if (destino =~ /(?i)ssl_server_dn_match=(false|no|off)/) return false
         if (destino.startsWith('(')) {
             List<String> protocolos = valores(destino, 'protocol'), hosts = valores(destino, 'host')
             return (protocolos && protocolos.every { it ==~ /(?i)tcps/ }) || (hosts && hosts.every { propiaMaquina(it) })
         }
-        if (destino ==~ /(?i)tcps:.*/) return true
+        if (destino ==~ /(?i)tcps:.*/) return !(destino =~ /(?i)[,;]tcp:/)
         String resto = destino.replaceFirst(/(?i)^tcp:/, '').replaceFirst(/^\/\//, '')
         propiaMaquina(resto.startsWith('[') ? resto.substring(0, resto.indexOf(']') + 1) : resto.split('[:/?]')[0])
     }

@@ -49,12 +49,15 @@ class TransporteSeguroTest {
                 assertTrue(e.message.contains(variable) && !e.message.contains('interno'), e.message)
             }
         }
+        assertThrows(IllegalStateException) { guardia('produccion', ['pjl.recuperacion.web-url': 'http://trx.test']) }
+        assertThrows(IllegalStateException) { guardia('produccion', ['pjl.recuperacion.app-url': 'http://socio.test']) }
         assertNotNull(guardia('uat', ['pjl.integraciones.core-url': 'http://buro.interno']))
     }
 
     @Test
     void oracleSinTcpsOScoringSinSecretoTampoco() {
         ['jdbc:oracle:thin:@//oracle:1521/FREEPDB1', 'jdbc:oracle:thin:@oracle:1521:XE', 'jdbc:oracle:thin:@alias',
+         'jdbc:oracle:thin:u/x@tcps:y@//base:1521/X', 'jdbc:oracle:thin:@tcps://a:2484,tcp://b:1521/X', 'jdbc:oracle:thin:@tcps://a:2484/X?ssl_server_dn_match=false',
          'jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCPS)(HOST=a)(PORT=2484))(ADDRESS=(PROTOCOL=TCP)(HOST=b)(PORT=1521)))(CONNECT_DATA=(SERVICE_NAME=X)))',
         ].each { String url -> assertFalse(GuardiaTransporte.baseCifrada(url), url) }
         ['jdbc:oracle:thin:@tcps://base:2484/X', 'jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=a)(PORT=2484))(CONNECT_DATA=(SERVICE_NAME=X)))',

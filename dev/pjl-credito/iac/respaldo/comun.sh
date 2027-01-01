@@ -20,7 +20,6 @@ clave() {
   local primera=""
   IFS= read -r primera <"$PJL_RESPALDO_CLAVE_ARCHIVO" || true
   ((${#primera} >= 32)) || error "la clave necesita 32 caracteres o más en su primera línea (openssl rand -base64 48)"
-  CLAVE_GPG=$primera
 }
 
 # gpg usa una carpeta propia y temporal: funciona con el sistema de archivos de solo lectura y no toca la del usuario
@@ -33,7 +32,7 @@ preparar() {
 }
 limpiar() { :; }
 
-gpg_pjl() { gpg --batch --no-tty --quiet --pinentry-mode loopback --passphrase-fd 3 "$@" 3<<<"$CLAVE_GPG"; }
+gpg_pjl() { gpg --batch --no-tty --quiet --pinentry-mode loopback --passphrase-file "$PJL_RESPALDO_CLAVE_ARCHIVO" "$@"; }
 cifrar() { gpg_pjl --symmetric --cipher-algo AES256 --output "$1"; }
 # Solo vale lo que venía cifrado con esta clave y sin cambios: gpg también «descifra» sin error un mensaje sin cifrar
 descifrar() {
@@ -45,4 +44,4 @@ descifrar() {
   done
 }
 
-huellas() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum); }
+huellas() { (cd "$1" && find . -type f -print0 | xargs -0 -r sha256sum | LC_ALL=C sort); }

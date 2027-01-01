@@ -95,12 +95,21 @@ def pendientes(yaml: str) -> list[str]:
     return hallados
 
 
+def sin_antivirus(yaml: str) -> list[str]:
+    """En producción core-api no arranca sin ClamAV, salvo renuncia explícita."""
+    if valor(yaml, "PJL_ENTORNO").lower() in PRODUCTIVOS and not valor(yaml, "PJL_ANTIVIRUS_HOST") \
+            and valor(yaml, "PJL_ANTIVIRUS_OPCIONAL").lower() != "true":
+        return ["PJL_ANTIVIRUS_HOST vacío: agregue ClamAV al pod de core-api o acepte operar sin él (PJL_ANTIVIRUS_OPCIONAL)"]
+    return []
+
+
 def comprobar_red(ruta: str, yaml: str) -> None:
     salidas = salidas_por_cidr(yaml)
     comprobar(f"{ruta}: sin salida general a Internet", "0.0.0.0/0" not in yaml and "::/0" not in yaml)
     comprobar(f"{ruta}: un CIDR y un puerto por destino", all(len(c) == 1 and len(p) == 1 for _, c, p in salidas))
     comprobar(f"{ruta}: declara Oracle, ESB, SMTP, IdP y nube privada",
               {n for n, _, _ in salidas} >= {f"core-api-{d}" for d in ("base-institucional", "esb", "smtp", "idp", "nube-privada")})
+    comprobar(f"{ruta}: sin antivirus ni renuncia no pasa la validación de despliegue", bool(sin_antivirus(yaml)))
     comprobar(f"{ruta}: los destinos sin reemplazar no pasan la validación de despliegue", bool(pendientes(yaml)))
 
 
@@ -115,6 +124,7 @@ def comprobar_gateway(yaml: str) -> None:
     comprobar(f"{GATEWAY}: HSTS en todas las reglas con servicio",
               yaml.count("max-age=31536000; includeSubDomains") == yaml.count("backendRefs:") == 4)
     comprobar(f"{GATEWAY}: /api/ llega a core-api", yaml.count("value: /api\n") == 2)
+    comprobar(f"{GATEWAY}: los controles de borde se confirman antes de desplegar", "controles-de-borde: REEMPLAZAR" in yaml)
     comprobar(f"{GATEWAY}: el controlador y su namespace los pone quien despliega",
               any("gatewayClassName: reemplazar" in d for d in documentos(yaml)) and bool(pendientes(yaml)))
 
@@ -127,7 +137,7 @@ def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     if a.despliegue:
         yaml = renderizar(a.despliegue)
-        faltan = ["no se renderiza"] if yaml is None else pendientes(yaml)
+        faltan = ["no se renderiza"] if yaml is None else pendientes(yaml) + sin_antivirus(yaml)
         for f in faltan:
             print(f"[FALLA] pendiente: {f}")
         print("Listo para aplicar" if not faltan else f"{len(faltan)} valores sin completar")

@@ -34,7 +34,9 @@ function calidadUrl(env) {
 async function exigirCiEnVerde({ github, owner, repo, sha }) {
   const { data } = await github.rest.checks.listForRef({ owner, repo, ref: sha, check_name: 'ci-ok', per_page: 100 });
   const corridas = data.check_runs.filter((c) => c.app && c.app.slug === 'github-actions');
-  if (!corridas.length || corridas.some((c) => c.status !== 'completed' || c.conclusion !== 'success')) {
+  // Cuenta la última: un CI relanzado deja también la corrida anterior, que falló.
+  const ultima = corridas.reduce((a, b) => (!a || b.id > a.id ? b : a), null);
+  if (!ultima || ultima.status !== 'completed' || ultima.conclusion !== 'success') {
     throw new Error(`ci-ok no está en verde en ${sha.slice(0, 7)}: no se publica. Corrige o relanza el CI de ese commit.`);
   }
 }

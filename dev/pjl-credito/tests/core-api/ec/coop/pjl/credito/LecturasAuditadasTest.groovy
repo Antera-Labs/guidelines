@@ -115,6 +115,13 @@ class LecturasAuditadasTest {
     }
 
     @Test
+    void unSocioQueSoloEstaEnElCoreQuedaIdentificadoSinSuCedula() {
+        AlcancePersonalTest.entrar('ANALISTA', 'Catamayo', 30L)
+        def fila = resumen(unica('/core/socios/1100000007'))
+        assertEquals(['CONSULTA_SOCIO', 'SOCIO', null, 'filas=1; sin ficha, cédula 11******07'], fila[1..4])
+    }
+
+    @Test
     void loQueNoSeEntregaNoSeAnotaComoLectura() {
         assertEquals(404, pedir('/solicitudes/999'))
         assertEquals(200, pedir('/panel'), 'un panel sin nombres de socios no es una lectura de sus datos')

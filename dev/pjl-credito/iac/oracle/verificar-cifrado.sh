@@ -47,10 +47,13 @@ else
   falla "lsnrctl status falló: TCPS sin comprobar"
 fi
 
-if [[ "${PJL_DB_URL:-}" == jdbc:oracle:thin:@tcps://* || "${PJL_DB_URL:-}" =~ ^jdbc:oracle:thin:@\(.*[Pp][Rr][Oo][Tt][Oo][Cc][Oo][Ll]\ *=\ *[Tt][Cc][Pp][Ss] ]]; then
+# TCPS en todos los destinos y con el nombre del servidor comprobado (como GuardiaTransporte en core-api)
+url=$(tr -d '[:space:]' <<<"${PJL_DB_URL:-}" | tr '[:upper:]' '[:lower:]')
+if [[ $url == jdbc:oracle:thin:@tcps://* || $url =~ ^jdbc:oracle:thin:@\(.*protocol=tcps\) ]] &&
+  ! grep -Eq 'protocol=tcp\)|[,;]tcp:|ssl_server_dn_match=(false|no|off)' <<<"$url"; then
   ok "core-api se conecta por TCPS"
 else
-  falla "PJL_DB_URL no usa TCPS"
+  falla "PJL_DB_URL no usa TCPS en todos sus destinos o no comprueba el nombre del servidor"
 fi
 
 if ((fallas > 0)); then echo "CIFRADO NO ACTIVO: $fallas comprobaciones fallidas"; exit 1; fi

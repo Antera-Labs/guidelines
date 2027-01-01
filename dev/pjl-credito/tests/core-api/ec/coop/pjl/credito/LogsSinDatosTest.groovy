@@ -55,6 +55,11 @@ class LogsSinDatosTest {
     }
 
     @Test
+    void unNumeroLargoNoPasaPorIdentificadorDeTraza() {
+        ['1234567890123456', '12345678901234567890'].each { assertTrue(!EnmascaradorLogs.limpiar("cuenta ${it}").contains(it)) }
+    }
+
+    @Test
     void conservaLoQueNoEsUnDato() {
         String traza = '05c4e1ed1234567890b1a2c3d4e5f6cf'
         assertEquals("[${traza}] solicitud 15, año 2026, ñandú\n".toString().replace('\n', System.lineSeparator()),

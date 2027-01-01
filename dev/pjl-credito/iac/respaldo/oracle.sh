@@ -6,7 +6,7 @@
 #   PJL_ORACLE_DIRECTORIO   objeto DIRECTORY de Oracle para Data Pump
 #   PJL_ORACLE_VOLCADO_DIR  la carpeta del sistema a la que apunta ese objeto
 #   PJL_ORACLE_ESQUEMA      por defecto SCORE_PJL
-# y las variables de respaldar.sh (PJL_RESPALDO_COMPONENTES_EXTRA añade «expediente» o «keystore» a la misma copia).
+# y las variables de respaldar.sh (PJL_RESPALDO_COMPONENTES_EXTRA=expediente lo añade a la misma copia).
 # El volcado en claro se borra al terminar.
 # Uso: oracle.sh respaldar
 #      oracle.sh restaurar <carpeta «oracle» que dejó restaurar.sh>   (sobre una base con el esquema vacío)
@@ -17,6 +17,7 @@ source "$(dirname "$0")/comun.sh"
 objetivos
 requiere PJL_ORACLE_ALIAS PJL_ORACLE_DIRECTORIO PJL_ORACLE_VOLCADO_DIR
 esquema=${PJL_ORACLE_ESQUEMA:-SCORE_PJL}
+esquema=${esquema^^}
 for v in "$PJL_ORACLE_ALIAS" "$PJL_ORACLE_DIRECTORIO" "$esquema"; do
   [[ $v =~ ^[A-Za-z0-9_.]+$ ]] || error "alias, directorio y esquema: solo letras, números, punto y guion bajo"
 done
@@ -57,14 +58,18 @@ umask 077
 etiqueta=pjl-$(date -u +%Y%m%dT%H%M%SZ)-$$
 case "${1:-}" in
   respaldar)
-    etapa=$(mktemp -d)
+    # En el mismo disco que el volcado: no se copia en claro a /tmp
+    etapa=$(mktemp -d -p "$PJL_ORACLE_VOLCADO_DIR")
     trap 'rm -rf "${etapa:?}" "${PJL_ORACLE_VOLCADO_DIR:?}/${etiqueta:?}.dmp" "${PJL_ORACLE_VOLCADO_DIR:?}/${etiqueta:?}.log"' EXIT
     scn=$(echo "SELECT 'SCN|' || TIMESTAMP_TO_SCN(SYSTIMESTAMP) FROM dual;" | sql | sed -n 's/^SCN|\([0-9]*\).*/\1/p')
     [[ $scn =~ ^[0-9]+$ ]] || error "no se pudo leer el SCN de la base"
     conteos "$scn" >"$etapa/conteos.txt" || error "no se pudieron contar las tablas de $esquema"
     expdp "userid=/@$PJL_ORACLE_ALIAS" "schemas=$esquema" "directory=$PJL_ORACLE_DIRECTORIO" "dumpfile=$etiqueta.dmp" \
-      "logfile=$etiqueta.log" "flashback_scn=$scn" || error "expdp falló (log $etiqueta.log)"
-    cp "$PJL_ORACLE_VOLCADO_DIR/$etiqueta.dmp" "$etapa/volcado.dmp"
+      "logfile=$etiqueta.log" "flashback_scn=$scn" || {
+      tail -20 "$PJL_ORACLE_VOLCADO_DIR/$etiqueta.log" >&2 || true
+      error "expdp falló"
+    }
+    mv "$PJL_ORACLE_VOLCADO_DIR/$etiqueta.dmp" "$etapa/volcado.dmp"
     PJL_RESPALDO_COMPONENTES="oracle ${PJL_RESPALDO_COMPONENTES_EXTRA:-}" PJL_ORACLE_VOLCADO_DIR=$etapa \
       bash "$(dirname "$0")/respaldar.sh"
     ;;

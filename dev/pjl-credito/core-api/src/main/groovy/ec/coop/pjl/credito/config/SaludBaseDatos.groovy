@@ -17,7 +17,8 @@ import javax.sql.DataSource
 
 /**
  * La base para la sonda de disponibilidad (grupo readiness; la de vida no la mira). Responde en un plazo fijo aunque la conexión
- * se quede colgada: la consulta va en otro hilo y no se la espera más.
+ * se quede colgada: la consulta va en otro hilo y no se la espera más. Hay una sola en curso: las sondas simultáneas comparten su
+ * resultado, así que una ráfaga no abre más hilos ni toma más conexiones.
  */
 @CompileStatic
 @Component('baseDatos')
@@ -26,8 +27,9 @@ class SaludBaseDatos implements HealthIndicator {
     static final long ESPERA_MS = 3000
 
     private final DataSource fuente
-    // Hilos de plataforma: el controlador de Oracle bloquea dentro de «synchronized» y un hilo virtual retendría a su portador
-    private final ExecutorService hilos = Executors.newCachedThreadPool({ Runnable r ->
+    private Future<Boolean> enCurso
+    // Hilo de plataforma: el controlador de Oracle bloquea dentro de «synchronized» y un hilo virtual retendría a su portador
+    private final ExecutorService hilos = Executors.newSingleThreadExecutor({ Runnable r ->
         Thread t = new Thread(r, 'salud-base')
         t.daemon = true
         t
@@ -37,22 +39,26 @@ class SaludBaseDatos implements HealthIndicator {
 
     @Override
     Health health() {
-        Future<Boolean> consulta = hilos.submit({
-            Connection c = fuente.connection
-            try {
-                c.isValid(2)
-            } finally {
-                c.close()
-            }
-        } as Callable<Boolean>)
         try {
-            return consulta.get(ESPERA_MS, TimeUnit.MILLISECONDS) ? Health.up().build() : Health.down().build()
+            return consulta().get(ESPERA_MS, TimeUnit.MILLISECONDS) ? Health.up().build() : Health.down().build()
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt()
-        } catch (Exception ignored) {       // sin el detalle: la sonda es pública
-            consulta.cancel(true)
-        }
+        } catch (Exception ignored) { }     // sin el detalle: la sonda es pública
         Health.down().build()
+    }
+
+    private synchronized Future<Boolean> consulta() {
+        if (enCurso == null || enCurso.done) {
+            enCurso = hilos.submit({
+                Connection c = fuente.connection
+                try {
+                    c.isValid(2)
+                } finally {
+                    c.close()
+                }
+            } as Callable<Boolean>)
+        }
+        enCurso
     }
 
     @PreDestroy

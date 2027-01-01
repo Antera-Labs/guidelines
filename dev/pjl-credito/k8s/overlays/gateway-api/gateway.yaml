@@ -3,6 +3,10 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
   name: pjl-gateway
+  annotations:
+    # REEMPLAZAR por quién comprobó, y cuándo, los controles que enumera kustomization.yaml (TLS 1.3, tamaño del cuerpo,
+    # ritmo por IP y registro de acceso): la validación de despliegue no pasa antes
+    pjl-credito.coop/controles-de-borde: REEMPLAZAR
 spec:
   gatewayClassName: reemplazar
   listeners:

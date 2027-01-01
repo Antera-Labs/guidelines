@@ -216,6 +216,8 @@ class SolicitudServicio {
         exigirAntiguedadPosible(f, fechaLocal(socio.fechaNacimiento))
         Long idSocio = socio.idSocio as Long
         socios.bloquear(idSocio)
+        // Con la fila ya bloqueada: otra solicitud pudo actualizarla mientras tanto
+        if (ficha) ficha = socios.porCedula(cedula)
         // Solo los nombres: la bitácora no copia los datos
         List<String> cambiados = ficha && actualizaFicha ? camposCambiados(ficha, (f.socio ?: [:]) as Map, actividadPrincipal) : []
         rechazarEquivalente(idSocio, producto, monto, plazo)

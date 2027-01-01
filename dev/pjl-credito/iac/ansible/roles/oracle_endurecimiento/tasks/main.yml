@@ -31,6 +31,7 @@
       SQLNET.CRYPTO_CHECKSUM_TYPES_SERVER = ({{ oracle_endurecimiento_net_integridad }})
       {% if oracle_endurecimiento_puerto_tcps | string | length > 0 %}
       SSL_CLIENT_AUTHENTICATION = FALSE
+      SSL_VERSION = 1.2 or 1.3
       WALLET_LOCATION = (SOURCE = (METHOD = FILE)(METHOD_DATA = (DIRECTORY = {{ oracle_endurecimiento_tcps_wallet }})))
       {% endif %}
     owner: "{{ oracle_endurecimiento_usuario }}"
@@ -70,6 +71,10 @@
   when: oracle_endurecimiento_gestionar_firewall | bool
   notify: Recargar firewalld
 
+# La zona nueva entra en vigor antes de retirar las reglas viejas: el clúster no pierde la conexión
+- name: Aplicar la zona y los reinicios pendientes
+  ansible.builtin.meta: flush_handlers
+
 # Aperturas anteriores que dejarían el listener al alcance de cualquier red: en la zona por defecto
 - name: Firewall · sin el puerto del listener abierto en la zona por defecto
   ansible.posix.firewalld:
@@ -87,9 +92,6 @@
     immediate: true
     state: disabled
   when: oracle_endurecimiento_gestionar_firewall | bool and oracle_endurecimiento_recargar_firewall | bool
-
-- name: Aplicar los reinicios pendientes antes de comprobar
-  ansible.builtin.meta: flush_handlers
 
 - name: Estado del listener
   ansible.builtin.command: "{{ oracle_home }}/bin/lsnrctl status"
@@ -109,7 +111,7 @@
     quiet: true
   vars:
     anunciados: >-
-      {{ oracle_endurecimiento_estado.stdout.split('Listening Endpoints Summary') | last
+      {{ oracle_endurecimiento_estado.stdout.split('Listening Endpoints Summary') | last | regex_replace('(?im)^.*Presentation=HTTP.*$', '')
          | regex_findall('[(]PROTOCOL=(?:tcps|tcp|TCPS|TCP)[)][(]HOST=[^)]*[)][(]PORT=[0-9]+[)]') | map('lower') | unique | list }}
     esperados: >-
       {{ (['(protocol=tcp)(host=' ~ oracle_endurecimiento_ip_escucha ~ ')(port=' ~ oracle_endurecimiento_puerto ~ ')']
