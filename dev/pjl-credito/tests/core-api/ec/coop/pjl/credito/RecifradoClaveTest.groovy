@@ -37,6 +37,9 @@ class RecifradoClaveTest {
         BdFalsa() { super(null) }
 
         @Override
+        List<Map<String, Object>> lista(String sql, Map p = [:]) { [] }
+
+        @Override
         int ejecutar(String sql, Map p = [:]) {
             if (sql.contains('= :maximo + 1')) return 0   // un solo fallo no bloquea la cuenta
             if (!sql.contains('SET clave_hash')) return 1

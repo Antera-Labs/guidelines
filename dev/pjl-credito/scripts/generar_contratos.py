@@ -27,6 +27,7 @@ EXTRA = {
     ("post", "/movil/solicitudes/{id}/aceptacion"): {"403": "SEGUNDO_FACTOR_REQUERIDO: falta la confirmación biométrica o no corresponde a esta oferta", "409": "La oferta cambió, ya se aceptó o no está lista"},
     ("post", "/auth/renovar"): {"401": "Sin sesión, sesión cerrada o duración máxima cumplida (SESION_MAXIMA)", "409": "La sesión es del proveedor de identidad"},
     ("post", "/auth/clave"): {"409": "La cuenta la administra el proveedor de identidad", "422": "Clave actual equivocada (cuenta para el bloqueo del ingreso) o clave nueva que no cumple las reglas", "429": "Demasiados fallos desde la misma IP"},
+    ("delete", "/auth/biometria/credenciales/{id}"): {"401": "Sin sesión, o NO_AUTORIZADO: la clave actual no es correcta (cuenta para el bloqueo del ingreso)", "404": "No es una credencial activa del socio", "429": "Demasiados fallos desde la misma IP"},
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
@@ -89,7 +90,7 @@ e("post", "/auth/recuperar/verificar", "Autenticación", "Comprueba el enlace", 
 e("post", "/auth/recuperar/restablecer", "Autenticación", "Guarda la clave nueva", "público", "Objeto")
 e("post", "/auth/recuperar/desbloquear", "Autenticación", "Quita el bloqueo del ingreso con el enlace del aviso", "público", "Objeto")
 e("get", "/auth/biometria/credenciales", "Autenticación", "Lista las credenciales WebAuthn/FIDO2 del socio (sin plantillas biométricas, ADR 0009)", "SOCIO")
-e("delete", "/auth/biometria/credenciales/{id}", "Autenticación", "Da de baja una credencial WebAuthn/FIDO2 propia del socio (OWASP A01)", "SOCIO", None, "204")
+e("delete", "/auth/biometria/credenciales/{id}", "Autenticación", "Da de baja una credencial WebAuthn/FIDO2 propia del socio, que confirma su clave actual", "SOCIO", "ClaveActual", "204")
 e("post", "/auth/biometria/registro/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 persistido en Oracle para enrolar biometría local", "SOCIO", "Objeto")
 e("post", "/auth/biometria/registro/verificar", "Autenticación", "Registra la clave pública SPKI del dispositivo en tb_credencial_webauthn (Art. 25 LOPDP)", "SOCIO", "Objeto", "201")
 e("post", "/auth/biometria/verificar/opciones", "Autenticación", "Genera challenge WebAuthn/FIDO2 para login biométrico o confirmación LOPDP", "público", "Objeto")
@@ -206,6 +207,7 @@ ESQUEMAS = {
     "SegundoFactor": {"type": "object", "required": ["idReto", "asercion"], "properties": {
         "idReto": {"type": "string"}, "asercion": {"type": "object", "required": ["credentialId", "clientDataJSON", "authenticatorData", "signature"], "properties": {
             "credentialId": {"type": "string"}, "clientDataJSON": {"type": "string"}, "authenticatorData": {"type": "string"}, "signature": {"type": "string"}}}}},
+    "ClaveActual": {"type": "object", "required": ["clave"], "properties": {"clave": {"type": "string", "format": "password", "description": "Clave actual del socio"}}},
     "CambioClave": {"type": "object", "required": ["claveActual", "claveNueva"], "properties": {
         "claveActual": {"type": "string", "format": "password"}, "claveNueva": {"type": "string", "format": "password", "minLength": 10}}},
     "Solicitud": {"type": "object", "required": ["cedula", "idProducto", "monto", "plazoMeses", "destino"], "properties": {

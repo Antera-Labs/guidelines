@@ -30,7 +30,7 @@ class BaseColgadaTest {
                 while (true) ABIERTAS << base.accept()
             } catch (IOException ignored) { }
         }
-        app = new SpringApplicationBuilder(CoreApiApplication).logStartupInfo(false).run('--server.port=0', '--pjl.programador.activo=false',
+        app = new SpringApplicationBuilder(CoreApiApplication).logStartupInfo(false).run('--server.port=0', '--spring.profiles.active=simulador', '--pjl.programador.activo=false',
                 "--spring.datasource.url=jdbc:oracle:thin:@//127.0.0.1:${base.localPort}/COLGADA".toString(), '--pjl.avisos.intervalo-ms=600000')
         // Se mide con la aplicación ya en marcha: las sondas se repiten y el arranque del servlet no cuenta
         pedir('/actuator/health/liveness')

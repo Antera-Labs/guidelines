@@ -69,6 +69,11 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+// La aplicación no supone ningún perfil (GuardiaEntorno): el de desarrollo lo pone esta tarea, que solo sirve para desarrollar.
+tasks.named('bootRun') {
+    environment 'SPRING_PROFILES_ACTIVE', System.getenv('SPRING_PROFILES_ACTIVE') ?: 'simulador'
+}
+
 // Cobertura de las pruebas: ./gradlew jacocoTestReport → build/reports/jacoco/test/ (HTML y XML).
 // La CI la publica como artefacto y en el resumen del run (Sonar no analiza Groovy).
 tasks.named('jacocoTestReport') {

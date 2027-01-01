@@ -85,8 +85,8 @@ class LimitesPeticionTest {
             String largo = '7' * 600_000
             m.datos(new DataIntegrityViolationException(largo, new IllegalStateException(largo)))
             m.integracion(new ErrorIntegracion('core', largo))
-            assertTrue((m.argumento(new IllegalArgumentException(largo)).detail).length() <= 501)
-            assertEquals(2, registro.list.size())
+            assertTrue(!m.malFormado(new IllegalArgumentException(largo)).detail.contains('777'))
+            assertEquals(3, registro.list.size())
             registro.list.each {
                 assertTrue(it.formattedMessage.length() < 700, "${it.formattedMessage.length()}")
                 assertEquals(null, it.throwableProxy, 'La traza repetiría el mensaje completo')

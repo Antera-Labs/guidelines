@@ -25,6 +25,8 @@ import java.util.concurrent.atomic.AtomicLong
 class BloqueoAcceso {
 
     static final int MAX_INTENTOS = 3
+    /** Una cuenta que no existe: con ella se ejecutan las mismas sentencias, sin tocar ninguna fila. */
+    static final Long NADIE = -1L
     static final int MAX_IPS = 50_000
     static final long VENTANA_MS = 15 * 60 * 1000L
     static final long LIMPIEZA_MS = 60 * 1000L
@@ -38,7 +40,7 @@ class BloqueoAcceso {
     private final AtomicLong ultimaLimpieza = new AtomicLong()
     private final Map<String, List<Long>> fallosPorIp = new ConcurrentHashMap<>()
     /** Cuándo se registró que una IP llegó al tope: una sola fila de bitácora por ventana. */
-    private final Map<String, Long> limitesRegistrados = new ConcurrentHashMap<>()
+    private final AnotacionUnica limitesRegistrados = new AnotacionUnica()
 
     BloqueoAcceso(Bd bd, @Value('${pjl.acceso.bloqueo-minutos:15}') int minutos,
                   @Value('${pjl.acceso.max-fallos-ip:30}') int maxFallosIp) {
@@ -51,22 +53,27 @@ class BloqueoAcceso {
 
     /** Clave correcta: pone la cuenta en cero y deja entrar; false si está bloqueada. */
     boolean aceptar(Long idUsuario) {
-        bd.ejecutar('''UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL
+        boolean aceptada = bd.ejecutar('''UPDATE tb_usuario SET intentos_fallidos = 0, bloqueado_hasta = NULL
                         WHERE id_usuario = :id AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= LOCALTIMESTAMP)''', [id: idUsuario]) == 1
+        if (!aceptada) marcarBloqueo(NADIE)   // bloqueada, acertar la clave cuesta lo mismo que fallarla
+        aceptada
     }
 
     /**
      * Clave incorrecta: la cuenta; true si con este fallo quedó bloqueada (solo para una de las peticiones simultáneas).
      * Se cuenta DESPUÉS de comparar, en una sola sentencia: con muchas peticiones a la vez, Oracle las pone en fila, y desde el
      * tercer fallo ninguna entra, acierte o no. Así solo valen tres intentos, sin esperas ni bloqueos a medias si el proceso cae.
+     * Son siempre dos sentencias, exista o no la cuenta (NADIE) y esté o no bloqueada: el tiempo de la respuesta no lo dice.
      */
     boolean registrarFallo(Long idUsuario) {
-        boolean bloqueada = bd.ejecutar('''UPDATE tb_usuario
+        boolean contado = bd.ejecutar('''UPDATE tb_usuario
                           SET intentos_fallidos = CASE WHEN bloqueado_hasta IS NULL THEN intentos_fallidos + 1 ELSE 1 END,
                               bloqueado_hasta = CASE WHEN bloqueado_hasta IS NULL AND intentos_fallidos + 1 >= :maximo
                                                      THEN LOCALTIMESTAMP + NUMTODSINTERVAL(:minutos, 'MINUTE') END
                         WHERE id_usuario = :id AND (bloqueado_hasta IS NULL OR bloqueado_hasta <= LOCALTIMESTAMP)''',
-                [id: idUsuario, maximo: MAX_INTENTOS, minutos: minutos]) == 1 && marcarBloqueo(idUsuario)
+                [id: idUsuario, maximo: MAX_INTENTOS, minutos: minutos]) == 1
+        // Solo marca quien contó el fallo: así el aviso sale una vez
+        boolean bloqueada = marcarBloqueo(contado ? idUsuario : NADIE)
         if (bloqueada) metricas?.bloqueo()
         bloqueada
     }
@@ -112,19 +119,7 @@ class BloqueoAcceso {
     }
 
     /** true una sola vez por acción, IP y ventana. */
-    boolean primeraVez(String accion, String ip) {
-        long ahora = System.currentTimeMillis()
-        String clave = "${accion}|${ip ?: '-'}".toString()
-        if (limitesRegistrados.size() >= MAX_IPS) limitesRegistrados.values().removeIf { Long t -> t < ahora - VENTANA_MS }
-        if (limitesRegistrados.size() >= MAX_IPS && !limitesRegistrados.containsKey(clave)) return false
-        boolean primera = false
-        limitesRegistrados.compute(clave) { String k, Long t ->
-            if (t != null && t >= ahora - VENTANA_MS) return t
-            primera = true
-            ahora
-        }
-        primera
-    }
+    boolean primeraVez(String accion, String ip) { limitesRegistrados.primeraVez("${accion}|${ip ?: '-'}".toString()) }
 
     void falloDesde(String ip) {
         if (maxFallosIp <= 0 || !distingueIp()) return

@@ -28,6 +28,7 @@ class IngresoAliasTest {
                 [idUsuario: 3L, usuario: '1100000007', rol: 'SOCIO', idSocio: 4L, nombreCompleto: 'Rosa', claveHash: 'h:clave', emergencia: false, alias: null],
                 [idUsuario: 4L, usuario: '1100000015', rol: 'SOCIO', idSocio: 5L, nombreCompleto: 'Juan', claveHash: 'h:clave', emergencia: false, alias: 'juan.vega']]
         final List<String> bitacora = []
+        final List avisos = []
         int fallos = 0
         boolean carrera = false
 
@@ -50,6 +51,8 @@ class IngresoAliasTest {
 
         @Override
         int ejecutar(String sql, Map p = [:]) {
+            if (sql.contains('INTO int_aviso')) avisos << [p.s, p.t, p.r]
+            if (p.id == BloqueoAcceso.NADIE) return 0
             if (sql.contains('SET alias = :a')) {
                 if (carrera) throw new DuplicateKeyException('UK_USUARIO_ALIAS')
                 cuentas.find { it.idUsuario == p.id }.alias = p.a
@@ -112,6 +115,15 @@ class IngresoAliasTest {
         assertNotNull(servicio.login('rosa-24', 'clave', 'movil').token)
         assertEquals(401, rechazo { servicio.login('1100000007', 'clave', 'movil') }[0])
         assertTrue(bd.bitacora.contains('1100000007 CAMBIAR_ALIAS'))
+        assertEquals([4L, 'CONTACTO', 'REALIZADO'], bd.avisos[0], 'el titular se entera de un cambio que no hizo')
+    }
+
+    /** Un nombre del personal creado después puede coincidir con el alias de un socio: cada canal entra con su cuenta. */
+    @Test
+    void siUnUsuarioDelPersonalCoincideConUnAliasCadaCanalEntraConLaSuya() {
+        bd.cuentas << [idUsuario: 5L, usuario: 'juan.vega', rol: 'ASESOR', nombreCompleto: 'Juan V.', claveHash: 'h:otra', emergencia: false]
+        assertEquals('SOCIO', servicio.login('juan.vega', 'clave', 'movil').usuario.rol)
+        assertEquals('ASESOR', servicio.login('juan.vega', 'otra', 'web').usuario.rol)
     }
 
     @Test

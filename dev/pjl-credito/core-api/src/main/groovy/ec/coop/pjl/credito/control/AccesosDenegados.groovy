@@ -14,18 +14,18 @@ class AccesosDenegados {
     static final int MAX_FILAS = 10
 
     final AuditoriaSeguridad auditoria
-    final BloqueoAcceso bloqueo
+    /** Aparte del registro de los topes por IP: llenar uno no apaga el otro. */
+    private final AnotacionUnica anotados = new AnotacionUnica()
     @Autowired(required = false) MetricasSeguridad metricas
 
-    AccesosDenegados(AuditoriaSeguridad auditoria, BloqueoAcceso bloqueo) {
+    AccesosDenegados(AuditoriaSeguridad auditoria) {
         this.auditoria = auditoria
-        this.bloqueo = bloqueo
     }
 
     void registrar(String usuario, String metodo, String ruta, String ip) {
         metricas?.accesoDenegado()
         try {
-            if ((1..MAX_FILAS).any { bloqueo.primeraVez("ACCESO_DENEGADO#${it}|${usuario}".toString(), ip) }) {
+            if ((1..MAX_FILAS).any { anotados.primeraVez("${it}|${usuario}|${ip}".toString()) }) {
                 auditoria.auditar(usuario.take(40), 'ACCESO_DENEGADO', 'RUTA', null,
                         AuditoriaIntegracion.enmascarar("${metodo} ${ruta}".toString()).take(200), ip)
             }
