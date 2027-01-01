@@ -127,4 +127,27 @@ INSERT INTO lop_texto (tipo, version, contenido, huella)
     'Tus derechos: acceder a tus datos, corregirlos, eliminarlos, oponerte a su uso, recibir una copia y revocar tu autorización. Pídelo desde tu perfil en la app o en cualquier agencia; respondemos en un plazo de 15 días.' || CHR(10) || CHR(10) ||
     'Este texto es provisional hasta que la cooperativa apruebe el definitivo.' AS c FROM dual)
    WHERE NOT EXISTS (SELECT 1 FROM lop_texto WHERE tipo = 'AVISO' AND version = '2026.2');
+-- Una base nueva ya trae lo de todas las migraciones (migraciones/migrar.sql no las repite)
+INSERT INTO ver_esquema (migracion) VALUES ('2026-11-15_recuperacion_clave');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-10_alineacion_sad_v7');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-10_motor_kiss_glm_v15');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-10_cu05_tres_subcasos');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-14_sad_v2_1_0');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-14_parametros_y_bandeja');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-15_auditoria_solo_insercion');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-15_bandeja_utc');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-15_campos_obligatorios');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-15_garantia_respaldada');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-15_reporte_diario');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-16_pd_no_determinada');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-19_bloqueo_acceso');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-26_biometria_webauthn_dactilar');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-28_comportamiento_no_informado');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-28_sin_hash_dactilar');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-29_validaciones_datos_y_cobranza');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-30_operaciones_core_y_sesion');
+INSERT INTO ver_esquema (migracion) VALUES ('2026-12-31_cartera_avisos_y_decision');
+INSERT INTO ver_esquema (migracion) VALUES ('2027-01-01_accesos_y_datos_personales');
+INSERT INTO ver_esquema (migracion) VALUES ('2027-01-02_permisos_y_version');
+
 COMMIT;

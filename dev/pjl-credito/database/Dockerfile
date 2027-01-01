@@ -8,7 +8,7 @@ FROM gvenzl/oracle-free:23-slim-faststart
 USER root
 RUN microdnf -y update --nodocs && microdnf clean all && rm -rf /var/cache/yum /var/cache/dnf
 USER oracle
-COPY --chown=oracle:oinstall 01_esquema.sql 02_catalogos.sql 03_pkg_credito.sql 04_vistas.sql 05_datos_prueba.sql /opt/pjl/sql/
+COPY --chown=oracle:oinstall 01_esquema.sql 02_catalogos.sql 03_pkg_credito.sql 04_vistas.sql 05_datos_prueba.sql 06_primer_admin.sql 07_*.sql 08_*.sql /opt/pjl/sql/
 COPY --chown=oracle:oinstall migraciones/ /opt/pjl/sql/migraciones/
 COPY --chown=oracle:oinstall init/10_cargar_esquema.sql /container-entrypoint-initdb.d/
 EXPOSE 1521

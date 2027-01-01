@@ -852,6 +852,23 @@ BEGIN
 END;
 /
 
+-- Versión del esquema: una fila por migración aplicada. core-api la consulta al arrancar (migraciones/migrar.sql).
+CREATE TABLE ver_esquema (
+  migracion     VARCHAR2(80)  CONSTRAINT pk_ver_esquema PRIMARY KEY,
+  aplicada      TIMESTAMP     DEFAULT LOCALTIMESTAMP NOT NULL,
+  aplicada_por  VARCHAR2(128) DEFAULT USER NOT NULL
+);
+
+-- La fecha de la auditoría la fija la base para quien no es el dueño del esquema (core-api usa PJL_APP)
+CREATE OR REPLACE TRIGGER trg_auditoria_fecha
+BEFORE INSERT ON tb_auditoria FOR EACH ROW
+BEGIN
+  IF USER <> $$PLSQL_UNIT_OWNER THEN
+    :NEW.fecha := CAST(SYSTIMESTAMP AT TIME ZONE 'America/Guayaquil' AS TIMESTAMP);
+  END IF;
+END;
+/
+
 -- Auditoría de solo inserción (LOPDP, SAD «logs inmutables»): ni core-api ni el SQL directo con el usuario del esquema
 -- modifican, borran ni vacían tb_auditoria. El almacenamiento inmutable institucional (WORM, retención legal y
 -- separación de privilegios del DBA) es [Objetivo]. Errores en el rango 207xx (ManejoErrores → 422).
