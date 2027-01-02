@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  OnInit,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Api, Sesion, mensajeError } from '../nucleo/api';
@@ -290,7 +298,7 @@ function sector(v: Mapa): string {
     }
   `,
 })
-export class Visitas {
+export class Visitas implements OnInit {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   protected readonly esGestor = inject(Sesion).es('COBRANZA');
@@ -308,7 +316,7 @@ export class Visitas {
   protected readonly paginaNum = computed(() => this.pagina6().actual);
   protected readonly visibles = computed(() => this.pagina6().visibles);
 
-  constructor() {
+  ngOnInit(): void {
     void this.cargar();
   }
 
