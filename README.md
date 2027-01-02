@@ -123,14 +123,14 @@ La arquitectura del sistema sigue un enfoque **modular, multicapa y desacoplado*
 
 El proyecto cuenta con un **Documento de Arquitectura de Software (SAD)** estructurado según la norma **ISO/IEC/IEEE 42010:2022** y el **Modelo de 4+1 Vistas de Kruchten**:
 
-📄 **[Consultar el Documento SAD Completo en Markdown](docs/DAS.md)** (versión 1.6.0: el contenido del [SAD v7 en Word](<docs/V7/SAD_Padre_Julian_Lorente_v7.docx>) más su adecuación al prototipo [`dev/pjl-credito`](dev/pjl-credito/), con cada parte marcada como *Implementado* u *Objetivo*). El Word más reciente es el [SAD v11](<docs/V11/SAD_Padre_Julian_Lorente_v11.docx>) (versión 2.2.0, propuesta pendiente de aprobación), y la [wiki](https://github.com/Antera-Labs/guidelines/wiki) sigue su contenido. Las versiones de cada entregable están en [docs/ULTIMAS_VERSIONES.md](docs/ULTIMAS_VERSIONES.md).
+📄 **[Consultar el SAD completo en la Wiki del repositorio](https://github.com/Antera-Labs/guidelines/wiki)** (versión **2.4.0 / SAD v13**, aprobada a nivel de arquitectura y prototipo UAT; pendiente ratificación institucional). El documento Word vigente está en [`docs/sad/SAD_Padre_Julian_Lorente_v13.docx`](docs/sad/SAD_Padre_Julian_Lorente_v13.docx), los diagramas fuente editables en [`docs/diagramas/`](docs/diagramas/), las evidencias por rol en [`docs/roles/`](docs/roles/README.md) y el índice maestro en [`docs/README.md`](docs/README.md).
 
-* **Vista de Casos de Uso**: Definición de actores y requerimientos significativos (ASRs).
+* **Vista de Casos de Uso**: Definición de actores, 6 etapas (CU-01 a CU-06), metodología KISS GLM v15, Nanocrédito Digital v2 y gobierno de modelos ML (ISO/IEC 42001).
 * **Vista Lógica**: Separación en objetos Borde, Control y Entidad (Patrón BCE).
-* **Vista de Procesos**: Diagramas de secuencia SD-00 a SD-06 del flujo de valor y endpoints de la `core-api`.
-* **Vista de Implementación**: System-Monorepo de 7 capas y su correspondencia con las rutas del prototipo.
-* **Vista de Despliegue en Nube Privada**: Topología objetivo en la Nube Privada IaaS de la cooperativa (subred DMZ, subred de aplicación y subred de datos) y topología del prototipo UAT con Docker Compose.
-* **Vista de Datos**: Modelo Entidad-Relación de Oracle, diccionario de las 28 tablas, vistas `V_*` y paquete `PKG_CREDITO`.
+* **Vista de Procesos**: Diagramas de secuencia SD-00 a SD-06 del flujo de valor y 68 operaciones de la `core-api`.
+* **Vista de Implementación**: System-Monorepo de 7 capas, gobernanza DevSecOps por 6 ramas `rol/*` y su correspondencia con [`dev/pjl-credito`](dev/pjl-credito/).
+* **Vista de Despliegue en Nube Privada**: Topología objetivo en la Nube Privada IaaS de la cooperativa (subred DMZ, subred de aplicación y subred de datos) y topología del prototipo UAT en Docker Compose y Kubernetes.
+* **Vista de Datos**: Modelo Entidad-Relación de Oracle `SCORE_PJL` (30 tablas `tb_*` incluyendo `tb_credencial_webauthn` e `int_reto_webauthn`, 12 vistas `V_*` y paquete `PKG_CREDITO`).
 
 ---
 
