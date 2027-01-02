@@ -8,7 +8,7 @@ modelo, scoring y seguridad) se editan a mano en la misma carpeta y aquí solo s
 Uso (desde dev/pjl-credito):
   python3 scripts/generar_diagramas_sad.py              # escribe los .puml generados y comprueba todos
   python3 scripts/generar_diagramas_sad.py --verificar  # no escribe: falla si hay cambios o referencias inexistentes
-Imágenes: plantuml -tpng -o ../img docs/V9/diagramas/*.puml (desde la raíz del repositorio)
+Imágenes: plantuml -tpng -o ../../sad/img docs/diagramas/plantuml/*.puml (desde la raíz del repositorio)
 """
 import argparse
 import re
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[1]
-SALIDA = RAIZ.parents[1] / 'docs' / 'V9' / 'diagramas'
+SALIDA = RAIZ.parents[1] / 'docs' / 'diagramas' / 'plantuml'
 FUENTES = [RAIZ / 'core-api/src/main/groovy', RAIZ / 'shared/core-security/src/main/groovy']
 
 ESTILO = '''skinparam dpi 170

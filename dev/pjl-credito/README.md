@@ -37,7 +37,7 @@ Entra como `pespinosa` en la web o `1145525752` en la app; la clave de todas las
 
 ## Arquitectura (según el boceto de la reunión)
 
-Este prototipo implementa el SAD de Antera Labs ([docs/DAS.md](../../docs/DAS.md)): el **Value Stream** de 6 etapas (CU-01 a CU-06) con el patrón **Borde-Control-Entidad (BCE)** en `core-api` (`frontera` = borde, `control` = control, `entidad` = entidad). Lo que existe aquí y lo que el SAD deja como arquitectura objetivo está en las secciones [8 (implementación)](../../docs/DAS.md#8-vista-de-implementación) y [9 (despliegue)](../../docs/DAS.md#9-vista-de-despliegue) del DAS; la correspondencia capa → ruta está en la [§8.6](../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito) y la topología de este prototipo, en la [§9.4](../../docs/DAS.md#94-topología-del-prototipo-uat).
+Este prototipo implementa el SAD de Antera Labs ([SAD v13 · v2.4.0 en la Wiki](https://github.com/Antera-Labs/guidelines/wiki) y [`docs/sad/`](../../docs/sad/)): el **Value Stream** de 6 etapas (CU-01 a CU-06) con el patrón **Borde-Control-Entidad (BCE)** en `core-api` (`frontera` = borde, `control` = control, `entidad` = entidad). Lo que existe aquí y lo que el SAD deja como arquitectura objetivo está en las secciones [8 (implementación)](https://github.com/Antera-Labs/guidelines/wiki/8-vista-de-implementacion) y [9 (despliegue)](https://github.com/Antera-Labs/guidelines/wiki/9-vista-de-despliegue) de la Wiki.
 
 ```mermaid
 flowchart LR

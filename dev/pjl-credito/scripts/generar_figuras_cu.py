@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Figuras 4.0, 4.1 y 4.3 del SAD v2.2.0 (SVG editables, mismo estilo que el v2.1.0).
 
-  python3 -I scripts/generar_figuras_cu.py     → docs/V9/diagramas/{vista-general,cu-01,cu-03}.svg
+  python3 -I scripts/generar_figuras_cu.py     → docs/diagramas/plantuml/{vista-general,cu-01,cu-03}.svg
 
 Corrigen tres contradicciones entre las figuras y el texto del SAD v2.1.0: la validación biométrica (eliminada en la
 2.0.0), los tres subcasos de CU-03 (son cuatro desde la 2.0.0) y la mora de «~2 meses» de CU-6.2 (el texto dice ~4).
@@ -10,7 +10,7 @@ Las demás figuras de casos de uso (4.2, 4.4, 4.5 y 4.6) coinciden con el texto 
 from html import escape
 from pathlib import Path
 
-SALIDA = Path(__file__).resolve().parents[3] / "docs/V9/diagramas"
+SALIDA = Path(__file__).resolve().parents[3] / "docs/diagramas/plantuml"
 FUENTE = 'font-family="DejaVu Sans"'
 
 

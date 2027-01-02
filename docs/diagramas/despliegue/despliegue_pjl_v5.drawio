@@ -1,0 +1,219 @@
+<mxfile host="app.diagrams.net" modified="2026-12-23T13:50:00.000Z" agent="Antera Labs SAD Generator" version="24.7.17">
+  <diagram id="pjl-deploy-def-v5" name="Figura 9.1 Despliegue físico definitivo (Servicios exactos del SAD)">
+    <mxGraphModel dx="1900" dy="1880" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1860" pageHeight="1840" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- UML Deployment Frame -->
+        <mxCell id="marco" value="&lt;b&gt;deployment&lt;/b&gt; Despliegue físico definitivo · 4 Deployments (2 Worker Nodes HA · namespace pjl-credito) · SAD v2.3.0" style="shape=umlFrame;whiteSpace=wrap;html=1;pointerEvents=0;width=880;height=30;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;fontColor=#1A1A1A;fontSize=12;align=left;spacingLeft=10;" vertex="1" parent="1">
+          <mxGeometry x="18" y="18" width="1824" height="1804" as="geometry" />
+        </mxCell>
+
+        <!-- NIVEL 1: CLIENTES -->
+        <mxCell id="n_cli" value="&lt;b&gt;Clientes: Intranet e Internet&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.04;darkOpacity2=0.08;size=14;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;verticalAlign=top;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="380" y="68" width="1100" height="174" as="geometry" />
+        </mxCell>
+        <mxCell id="c_nav" value="«Component»&lt;br&gt;&lt;b&gt;Navegador del personal&lt;/b&gt;&lt;br&gt;web-trx (Angular 22 SPA)" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_cli">
+          <mxGeometry x="40" y="54" width="450" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="p_nav_out" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_nav">
+          <mxGeometry x="219" y="82" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="c_mov" value="«Component»&lt;br&gt;&lt;b&gt;Teléfono del socio (PWA)&lt;/b&gt;&lt;br&gt;app-socio (React 19 PWA)&lt;br&gt;WebAuthn/FIDO2 (Huella/Rostro)" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_cli">
+          <mxGeometry x="610" y="54" width="450" height="88" as="geometry" />
+        </mxCell>
+        <mxCell id="p_mov_out" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_mov">
+          <mxGeometry x="219" y="82" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- NIVEL 2: SUBRED DMZ -->
+        <mxCell id="n_dmz" value="&lt;b&gt;Subred DMZ: Nube Privada IaaS&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.04;darkOpacity2=0.08;size=14;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;verticalAlign=top;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="180" y="314" width="1500" height="196" as="geometry" />
+        </mxCell>
+        <mxCell id="c_waf" value="«Component» [Preparado]&lt;br&gt;&lt;b&gt;WAF ModSecurity CRS&lt;/b&gt;&lt;br&gt;Reglas OWASP CRS · Filtrado perimetral" style="whiteSpace=wrap;html=1;fillColor=#FFF6DD;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_dmz">
+          <mxGeometry x="30" y="62" width="360" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="c_ing" value="«Component»&lt;br&gt;&lt;b&gt;Ingress NGINX · TLS 1.3&lt;/b&gt;&lt;br&gt;Puerta única · Enruta / y /api/*" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_dmz">
+          <mxGeometry x="480" y="62" width="470" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_in1" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="154" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_in2" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="374" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_out1" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="84" y="88" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_out2" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="234" y="88" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_out3" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="384" y="88" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ing_idp" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ing">
+          <mxGeometry x="464" y="41" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="c_idp" value="«Component» [Objetivo]&lt;br&gt;&lt;b&gt;Identity Server (SSO OIDC / SAML2)&lt;/b&gt;&lt;br&gt;Hoy: JWT RS256 + BCrypt en core-api" style="whiteSpace=wrap;html=1;fillColor=#F1EAF8;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_dmz">
+          <mxGeometry x="1090" y="62" width="380" height="94" as="geometry" />
+        </mxCell>
+        <mxCell id="p_idp_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_idp">
+          <mxGeometry x="-6" y="41" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_idp_out" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_idp">
+          <mxGeometry x="374" y="41" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- NIVEL 3: KUBERNETES -->
+        <mxCell id="n_k8s" value="&lt;b&gt;Subred privada de aplicación: Clúster Kubernetes (namespace pjl-credito · 4 Deployments en 2 Worker Nodes HA)&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.04;darkOpacity2=0.08;size=14;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;verticalAlign=top;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="90" y="582" width="1620" height="568" as="geometry" />
+        </mxCell>
+
+        <!-- Worker Node 1 -->
+        <mxCell id="wn1" value="&lt;b&gt;«executionEnvironment» Worker Node 1 (IaaS)&lt;/b&gt; — Pods Primarios y Servicios Internos (Tabla 6.1 del SAD)" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#FAFCFA;strokeColor=#334155;strokeWidth=1.2;verticalAlign=top;spacingTop=6;fontSize=11.5;" vertex="1" parent="n_k8s">
+          <mxGeometry x="22" y="48" width="1234" height="498" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_web" value="«Pod · Deployment ×2»&lt;br&gt;&lt;b&gt;web-trx (Pod #1 · :80)&lt;/b&gt;&lt;br&gt;Service ClusterIP:80 · Angular 22" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11;" vertex="1" parent="wn1">
+          <mxGeometry x="18" y="38" width="260" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="p_web_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_web">
+          <mxGeometry x="124" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_app" value="«Pod · Deployment ×2»&lt;br&gt;&lt;b&gt;app-socio (Pod #1 · :80)&lt;/b&gt;&lt;br&gt;Service ClusterIP:80 · React 19 PWA" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11;" vertex="1" parent="wn1">
+          <mxGeometry x="304" y="38" width="260" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="p_app_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_app">
+          <mxGeometry x="124" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <mxCell id="a_k8s" value="«Artifact»&lt;br&gt;&lt;b&gt;Recursos Nativos K8s&lt;/b&gt;&lt;br&gt;ConfigMap · Secret (Oracle/JWT)&lt;br&gt;Vault Corporativo [Obj.]&lt;br&gt;6 NetworkPolicies · 4 PDB · PVC" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=10.8;" vertex="1" parent="wn1">
+          <mxGeometry x="18" y="168" width="260" height="214" as="geometry" />
+        </mxCell>
+
+        <mxCell id="c_ml" value="«Pod · Microservicio Python ×2–6 HPA»&lt;br&gt;&lt;b&gt;scoring-ml (Pod #1 · :8000)&lt;/b&gt;&lt;br&gt;FastAPI · Inferencia XGBoost + RAG TF-IDF" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;verticalAlign=top;spacingTop=6;fontSize=10.8;" vertex="1" parent="wn1">
+          <mxGeometry x="304" y="168" width="260" height="214" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ml_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ml">
+          <mxGeometry x="254" y="101" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- core-api Pod with Connected Real SAD Services (No CU-XX) -->
+        <mxCell id="c_core" value="&lt;b&gt;«Pod · Monolito Modular ×2–4 HPA» core-api (Pod #1 · :8080)&lt;/b&gt;&lt;br&gt;Groovy 5 / Spring Boot 4.1 · credit-scoring-core.jar (Servicios reales · Tabla 6.1 SAD)" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.4;verticalAlign=top;spacingTop=8;fontSize=11;" vertex="1" parent="wn1">
+          <mxGeometry x="650" y="38" width="564" height="354" as="geometry" />
+        </mxCell>
+        <mxCell id="s_sol" value="&lt;b&gt;SolicitudServicio · ConsentimientoServicio&lt;/b&gt;&lt;br&gt;Captación · KYC dactilar · Guardrail LOPDP · WebAuthn / JWT RS256" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E3A5F;strokeWidth=1.1;fontSize=10.5;" vertex="1" parent="c_core">
+          <mxGeometry x="18" y="54" width="528" height="54" as="geometry" />
+        </mxCell>
+        <mxCell id="s_eval" value="&lt;b&gt;EvaluacionServicio&lt;/b&gt;&lt;br&gt;Consolidación · Matriz de decisión" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E3A5F;strokeWidth=1.1;fontSize=10.3;" vertex="1" parent="c_core">
+          <mxGeometry x="18" y="138" width="250" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s_mot" value="&lt;b&gt;MotorScoring · MotorNanocredito&lt;/b&gt;&lt;br&gt;KISS GLM v15 · PD 60/40 · ParametroServicio" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E3A5F;strokeWidth=1.1;fontSize=10.3;" vertex="1" parent="c_core">
+          <mxGeometry x="296" y="138" width="250" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s_cont" value="&lt;b&gt;ContabilidadServicio · PKG_CREDITO&lt;/b&gt;&lt;br&gt;Instrumentación · Desembolso · Outbox" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E3A5F;strokeWidth=1.1;fontSize=10.3;" vertex="1" parent="c_core">
+          <mxGeometry x="18" y="236" width="250" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s_cart" value="&lt;b&gt;CarteraServicio · Programador&lt;/b&gt;&lt;br&gt;CandadoProgramador · ReporteServicio · Backtesting" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1E3A5F;strokeWidth=1.1;fontSize=10;" vertex="1" parent="c_core">
+          <mxGeometry x="296" y="236" width="250" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="276" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_ml" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="-6" y="231" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_art" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="54" y="348" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_ext" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="184" y="348" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_ora" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="334" y="348" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_core_coop" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_core">
+          <mxGeometry x="474" y="348" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- Worker Node 2 (Alta Disponibilidad) -->
+        <mxCell id="wn2" value="&lt;b&gt;«executionEnvironment» Worker Node 2 (IaaS)&lt;/b&gt;&lt;br&gt;Alta Disponibilidad (HA / Anti-Affinity · 4 PDB)" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#F8FAFC;strokeColor=#334155;strokeWidth=1.2;verticalAlign=top;spacingTop=6;fontSize=11;" vertex="1" parent="n_k8s">
+          <mxGeometry x="1282" y="48" width="302" height="498" as="geometry" />
+        </mxCell>
+        <mxCell id="r_web" value="«Pod Réplica HA» &lt;b&gt;web-trx (Pod #2 · :80)&lt;/b&gt;" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.1;fontSize=10.8;" vertex="1" parent="wn2">
+          <mxGeometry x="16" y="64" width="270" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="r_app" value="«Pod Réplica HA» &lt;b&gt;app-socio (Pod #2 · :80)&lt;/b&gt;" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.1;fontSize=10.8;" vertex="1" parent="wn2">
+          <mxGeometry x="16" y="152" width="270" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="r_core" value="«Pods Réplica HPA» &lt;b&gt;core-api (Pods #2–4)&lt;/b&gt;&lt;br&gt;Mismos servicios internos · Candado Oracle" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.1;fontSize=10.5;" vertex="1" parent="wn2">
+          <mxGeometry x="16" y="242" width="270" height="92" as="geometry" />
+        </mxCell>
+        <mxCell id="r_ml" value="«Pods Réplica HPA» &lt;b&gt;scoring-ml (Pods #2–6)&lt;/b&gt;&lt;br&gt;XGBoost + RAG TF-IDF · CPU &gt; 70%" style="whiteSpace=wrap;html=1;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.1;fontSize=10.5;" vertex="1" parent="wn2">
+          <mxGeometry x="16" y="356" width="270" height="92" as="geometry" />
+        </mxCell>
+
+        <!-- NIVEL 4 IZQ: SERVICIOS EXTERNOS -->
+        <mxCell id="n_ext" value="&lt;b&gt;Servicios Externos: VPN Site-to-Site · TLS 1.3&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.04;darkOpacity2=0.08;size=14;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;verticalAlign=top;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="90" y="1244" width="680" height="356" as="geometry" />
+        </mxCell>
+        <mxCell id="c_ext" value="«Component»&lt;br&gt;&lt;b&gt;Fuentes Externas (Simuladores en dev/UAT)&lt;/b&gt;&lt;br&gt;Buró AVAL (40% PD) · Central de Riesgos (SB/SEPS)&lt;br&gt;Registro Civil (cédula + código dactilar) · Listas UAFE / PLA-FT" style="whiteSpace=wrap;html=1;fillColor=#F1EAF8;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=12;" vertex="1" parent="n_ext">
+          <mxGeometry x="50" y="86" width="570" height="178" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ext_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ext">
+          <mxGeometry x="279" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- NIVEL 4 DER: SUBRED PRIVADA DE DATOS -->
+        <mxCell id="n_dat" value="&lt;b&gt;Subred privada de datos: Oracle · Core · Reportes Externos&lt;/b&gt;" style="shape=cube;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;darkOpacity=0.04;darkOpacity2=0.08;size=14;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;verticalAlign=top;spacingTop=8;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="840" y="1244" width="870" height="356" as="geometry" />
+        </mxCell>
+        <mxCell id="c_ora" value="«database»&lt;br&gt;&lt;b&gt;Oracle 23 · SCORE_PJL&lt;/b&gt;&lt;br&gt;ExternalName prod · StatefulSet UAT&lt;br&gt;30 tablas tb_* · Vistas V_* · Outbox" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=14;fillColor=#E7F4EA;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11.5;" vertex="1" parent="n_dat">
+          <mxGeometry x="30" y="64" width="370" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ora_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ora">
+          <mxGeometry x="179" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="p_ora_ro" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ora">
+          <mxGeometry x="179" y="124" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="c_bi" value="«Component» [Otros Ambientes]&lt;br&gt;&lt;b&gt;BI y Reportes Externos&lt;/b&gt;&lt;br&gt;Lectura sobre vistas V_* y rep_diario" style="whiteSpace=wrap;html=1;fillColor=#F1EAF8;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11.5;" vertex="1" parent="n_dat">
+          <mxGeometry x="30" y="250" width="370" height="82" as="geometry" />
+        </mxCell>
+        <mxCell id="p_bi_in" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_bi">
+          <mxGeometry x="179" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="c_appcore" value="«Component»&lt;br&gt;&lt;b&gt;App Core (Core Bancario)&lt;/b&gt;&lt;br&gt;APIs de Socios, Cuentas y Cartera&lt;br&gt;Notificaciones de desembolso (Outbox)" style="whiteSpace=wrap;html=1;fillColor=#F1EAF8;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11.5;" vertex="1" parent="n_dat">
+          <mxGeometry x="450" y="78" width="390" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="p_coop_top" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_appcore">
+          <mxGeometry x="189" y="-6" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="c_ldap" value="«Component» [Objetivo]&lt;br&gt;&lt;b&gt;LDAP / Active Directory&lt;/b&gt;&lt;br&gt;Directorio corporativo institucional&lt;br&gt;Autenticación federada de usuarios" style="whiteSpace=wrap;html=1;fillColor=#F1EAF8;strokeColor=#1A1A1A;strokeWidth=1.2;fontSize=11.5;" vertex="1" parent="n_dat">
+          <mxGeometry x="450" y="236" width="390" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p_coop_right" value="" style="whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#1A1A1A;strokeWidth=1.5;" vertex="1" parent="c_ldap">
+          <mxGeometry x="384" y="44" width="12" height="12" as="geometry" />
+        </mxCell>
+
+        <!-- EDGES -->
+        <mxCell id="e_waf" value="" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeColor=#1A1A1A;strokeWidth=1.4;" edge="1" parent="1" source="c_waf" target="c_ing"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_ing_idp" value="OIDC / SAML2 [Objetivo]" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeColor=#1A1A1A;strokeWidth=1.4;fontSize=10.5;" edge="1" parent="1" source="p_ing_idp" target="p_idp_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_nav_ing" value="HTTPS 443" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_nav_out" target="p_ing_in1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_mov_ing" value="HTTPS TLS 1.3 · 443" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_mov_out" target="p_ing_in2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_ing_web" value="HTTP 80 (/)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_ing_out1" target="p_web_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_ing_app" value="HTTP 80 (/)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_ing_out2" target="p_app_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_ing_core" value="REST · /api → :8080" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_ing_out3" target="p_core_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_core_ml" value="REST 8000 (3 s)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_core_ml" target="p_ml_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_core_art" value="«use» configuración, secretos, NetworkPolicies, PDB y PVC" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeColor=#1A1A1A;strokeWidth=1.4;fontSize=11;" edge="1" parent="1" source="p_core_art" target="a_k8s"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_core_ext" value="«protocol» VPN Site-to-Site · HTTPS TLS 1.3 (ServiciosExternosCliente)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_core_ext" target="p_ext_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_core_ora" value="«protocol» JDBC / TLS 1521/2484" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_core_ora" target="p_ora_in"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_core_coop" value="«protocol» REST / SOAP Red Privada (CoreBancarioCliente)" style="edgeStyle=orthogonalEdgeStyle;html=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.5;fontSize=11;" edge="1" parent="1" source="p_core_coop" target="p_coop_top"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_ora_bi" value="«protocol» JDBC Solo Lectura (V_*)" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=open;strokeColor=#1A1A1A;strokeWidth=1.4;fontSize=11;" edge="1" parent="1" source="p_bi_in" target="p_ora_ro"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e_idp_ldap" value="«protocol» LDAPS 636 [Objetivo]" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;endArrow=none;strokeColor=#1A1A1A;strokeWidth=1.4;fontSize=11;" edge="1" parent="1" source="p_idp_out" target="p_coop_right"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
