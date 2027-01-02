@@ -95,7 +95,7 @@ class SolicitudRepositorio {
 
     /** Bloquea la fila para serializar transiciones concurrentes del mismo expediente. */
     Map bloquear(Long id) {
-        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
+        def s = bd.uno('SELECT id_solicitud, id_socio, id_producto, id_etapa, id_subetapa, estado, dictamen, id_consentimiento, monto_solicitado, plazo_meses, tipo_operacion, id_credito_origen FROM tb_solicitud_credito WHERE id_solicitud = :id FOR UPDATE', [id: id])
         if (!s) throw ErrorNegocio.noEncontrado('La solicitud')
         s
     }
@@ -118,6 +118,13 @@ class CarteraRepositorio {
         String fuente = (f.incluirCancelados || f.estado == 'CANCELADO') ? 'v_cartera' : 'lst_cartera_activa'
         if (f.fase) { where << 'fase_cobranza = :fase'; p.fase = f.fase }
         if (f.categoria) { where << 'categoria_riesgo = :cat'; p.cat = f.categoria }
+        String asesor = f.asesor?.toString()?.trim()
+        if (asesor) {
+            where << (fuente == 'lst_cartera_activa'
+                    ? 'UPPER(asesor) LIKE :asesor'
+                    : 'id_solicitud IN (SELECT s.id_solicitud FROM tb_solicitud_credito s JOIN tb_usuario u ON u.id_usuario = s.id_asesor WHERE UPPER(u.nombre_completo) LIKE :asesor)')
+            p.asesor = '%' + asesor.toUpperCase() + '%'
+        }
         if (f.enMora) where << 'dias_mora > 0'
         if (f.q) {
             where << '(UPPER(socio) LIKE :q OR cedula LIKE :q OR numero_operacion LIKE :q)'
@@ -127,7 +134,16 @@ class CarteraRepositorio {
     }
 
     /** LST_MORA_4M: deudores con más de 90 días de mora y su domicilio, para la visita del gestor (CU-6.2). */
-    List<Map> moraCuatroMeses() { bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:]) }
+    List<Map> moraCuatroMeses(Long idGestor = null) {
+        if (idGestor != null) {
+            return bd.lista('''SELECT v.* FROM lst_mora_4m v
+                                WHERE EXISTS (SELECT 1 FROM tb_gestion_cobranza g
+                                               WHERE g.id_credito = v.id_credito AND g.id_usuario = :u
+                                                 AND g.estado = 'ASIGNADA')
+                                ORDER BY v.dias_mora DESC, v.saldo_capital DESC''', [u: idGestor])
+        }
+        bd.lista('SELECT * FROM lst_mora_4m ORDER BY dias_mora DESC, saldo_capital DESC', [:])
+    }
 
     Map credito(Long id) {
         def c = bd.uno('SELECT * FROM v_cartera WHERE id_credito = :id', [id: id])
@@ -230,6 +246,11 @@ class SocioRepositorio {
 
     Map porCedula(String cedula) { bd.uno('SELECT s.*, s.identificacion AS cedula FROM tb_socio s WHERE s.identificacion = :c', [c: cedula]) }
 
+    /** Bloquea la fila del socio para serializar solicitudes y aceptaciones concurrentes. */
+    Map bloquear(Long idSocio) {
+        bd.uno('SELECT id_socio FROM tb_socio WHERE id_socio = :id FOR UPDATE', [id: idSocio])
+    }
+
     Map usuario(String usuario) {
         bd.uno('SELECT * FROM tb_usuario WHERE usuario = :u AND activo = \'S\'', [u: usuario])
     }
@@ -238,15 +259,20 @@ class SocioRepositorio {
         bd.lista("SELECT usuario, nombre_completo, rol, agencia FROM tb_usuario WHERE rol <> 'SOCIO' AND activo = 'S' ORDER BY id_usuario")
     }
 
-    /** Consentimiento LOPDP vigente (no revocado y dentro de su vigencia). */
-    Map consentimientoVigente(Long idSocio) {
+    static final String VERSION_CONSENTIMIENTO = '2026.1'
+
+    /** Consentimiento LOPDP vigente (no revocado, dentro de su vigencia y con la versión de texto exigida). */
+    Map consentimientoVigente(Long idSocio, String versionTexto = VERSION_CONSENTIMIENTO) {
         bd.uno('''SELECT * FROM tb_consentimiento_lopdp
-                   WHERE id_socio = :id AND revocado = 'N' AND vigente_hasta >= TRUNC(SYSDATE)
-                   ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''', [id: idSocio])
+                   WHERE id_socio = :id AND revocado = 'N'
+                     AND vigente_hasta >= TRUNC(SYSDATE) AND version_texto = :v
+                   ORDER BY fecha_otorgamiento DESC FETCH FIRST 1 ROWS ONLY''',
+                [id: idSocio, v: versionTexto ?: VERSION_CONSENTIMIENTO])
     }
 
     List<Map> consentimientos(Long idSocio) {
-        bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta, revocado, fecha_revocacion
+        bd.lista('''SELECT id_consentimiento, tipo, canal, version_texto, fecha_otorgamiento, vigente_hasta,
+                           verificado_biometria, metodo_verificacion, revocado, fecha_revocacion
                       FROM tb_consentimiento_lopdp WHERE id_socio = :id ORDER BY fecha_otorgamiento DESC''', [id: idSocio])
     }
 }

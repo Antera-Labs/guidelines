@@ -245,6 +245,7 @@ class EvaluacionServicio {
         Map di = repo.datosInternos(id) ?: [:]
         List<Map> ext = bd.lista('SELECT * FROM tb_consulta_externa WHERE id_solicitud = :id', [id: id])
         Map buro = ext.find { it.fuente == 'BURO_CREDITO' } ?: [:]
+        Map central = ext.find { it.fuente == 'CENTRAL_RIESGOS_SEPS' } ?: [:]
         Map kyc = repo.kyc(id) ?: [:]
         Map producto = catalogo.producto(s.idProducto as Long)
         boolean esNano = MotorNanocredito.esNanocredito(producto)
@@ -257,12 +258,17 @@ class EvaluacionServicio {
         int imputados = 0
         def n = { Object v -> (v ?: 0) as BigDecimal }
         BigDecimal ingresos = n(sf.totalIngresos)
-        if (ingresos <= 0) { imputados++; ingresos = 460.0G }       // imputación: salario básico unificado de referencia
+        if (ingresos <= 0.0G) { imputados++; ingresos = 0.0G }
         // Gasto familiar declarado sin las cuotas de deudas (las cuotas se restan aparte, como en el módulo v15)
         BigDecimal egresos = sf.totalEgresos != null ? n(sf.totalEgresos) - n(sf.gastosFinancieros) : 0.0G
+        BigDecimal cuotasOtras = cuotasComprometidas(s.idSocio as Long, id)
         Integer tiempo = repo.tiempoTrabajo(id)
         if (!tiempo) { imputados++; tiempo = 12 }
-        def peor = (buro.peorCalificacion as String)?.take(1)
+        List<String> calificaciones = [buro.peorCalificacion, central.peorCalificacion]
+                .findAll { it != null && it.toString().trim() }
+                .collect { it.toString().trim().take(1) }
+        def peor = calificaciones ? calificaciones.max() : null
+        BigDecimal cuotaExterna = [n(buro.cuotaMensualSfn), n(central.cuotaMensualSfn)].max()
         LocalDate nacimiento = SolicitudServicio.fechaLocal(socio.fechaNacimiento)
         int edad = java.time.Period.between(nacimiento, LocalDate.now()).years
         int perfil = perfilLaboral(actividades)
@@ -274,7 +280,7 @@ class EvaluacionServicio {
         boolean nanocredito = MotorNanocredito.esNanocredito(producto)
         Integer moraPropia = bd.valor('SELECT COUNT(*) FROM tb_credito WHERE id_socio = :s AND estado <> \'CANCELADO\' AND dias_mora > 0',
                 [s: s.idSocio]) as Integer
-        boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long) != null
+        boolean consentimiento = socios.consentimientoVigente(s.idSocio as Long, ConsentimientoServicio.VERSION_TEXTO) != null
         def e = new MotorScoring.Entrada(
             monto: s.montoSolicitado as BigDecimal, plazo: s.plazoMeses as Integer,
             tasa: nanocredito ? MotorNanocredito.tasaPara(producto, perfil) : producto.tasaReferencial as BigDecimal,
@@ -283,12 +289,14 @@ class EvaluacionServicio {
             edad: edad, provincia: socio.provincia ?: '',
             ingresos: ingresos, ingresosFormales: n(sf.sueldo) + n(sf.sueldoConyuge) + n(sf.pensionJubilacion),
             ingresosNegocio: n(sf.ingresoVentas) + n(sf.ingresoVentasConyuge) + n(sf.comisiones) + n(sf.otrosIngresos),
-            egresos: egresos, cuotaSfn: (buro.cuotaMensualSfn ?: sf.gastosFinancieros ?: 0) as BigDecimal,
+            egresos: egresos, cuotaSfn: ((cuotaExterna > 0 ? cuotaExterna : (sf.gastosFinancieros ?: 0)) as BigDecimal) + cuotasOtras,
             activos: activos, pasivos: n(sf.totalPasivos), fortaleceActivos: producto.segmento == 'MICROCREDITO',
             garantia: gar.codigo, valorGarantia: gar.valor as BigDecimal, opsCanceladas: (di.creditosCancelados ?: 0) as Integer,
             scoreBuro: puntajeBuro(buro),
-            deudaVencida: n(buro.deudaVencida),
-            moraBuro24m: (buro.maxDiasMora24m ?: 0) as Integer, consultasBuro30d: buro.consultas30d as Integer, demandaJudicial: buro.enDemandaJudicial in ['S', true],
+            deudaVencida: [n(buro.deudaVencida), n(central.deudaVencida)].max(),
+            moraBuro24m: [(buro.maxDiasMora24m ?: 0) as Integer, (central.maxDiasMora24m ?: 0) as Integer].max(),
+            consultasBuro30d: buro.consultas30d as Integer,
+            demandaJudicial: (buro.enDemandaJudicial in ['S', true]) || (central.enDemandaJudicial in ['S', true]),
             moraHistorica: (di.maxDiasMoraHistorico ?: 0) as Integer, antiguedadMeses: (di.antiguedadMeses ?: 0) as Integer,
             tiempoTrabajoMeses: tiempo, ahorro: n(di.saldoAhorros), peorCalificacion: peor,
             listasOk: kyc ? (kyc.listaUafe == 'SATISFACTORIO' && kyc.listaOfac == 'SATISFACTORIO' && kyc.listaOnu == 'SATISFACTORIO') : true,
@@ -317,7 +325,68 @@ class EvaluacionServicio {
 
     /** Motor que corresponde al producto; el KISS GLM v15 pide la PD interna a scoring-ml (respaldo: GLM v15). */
     Map evaluarMotor(MotorScoring.Entrada e, Map producto, boolean explicar) {
-        aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+        Map ev = aplicarParametros(MotorNanocredito.esNanocredito(producto) ? nano.evaluar(e, producto) : evaluarKiss(e, explicar), producto)
+        if (e.ingresos <= 0.0G && ev.dictamen == 'APROBADO') {
+            ev.dictamen = 'SUJETO_VERIFICACION'
+            ev.motivo = "Ingreso mensual no declarado o en cero: requiere verificación manual. ${ev.motivo}".toString()
+        }
+        ev
+    }
+
+    /** Cuotas mensuales vigentes del socio en la cooperativa (créditos activos y ofertas aceptadas pendientes de desembolso). */
+    BigDecimal cuotasComprometidas(Long idSocio, Long excluirSolicitud = null, Long excluirCredito = null) {
+        BigDecimal creditos = (bd.valor('''SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito
+                                            WHERE id_socio = :s AND estado <> 'CANCELADO'
+                                              AND (:exCr IS NULL OR id_credito <> :exCr)''',
+                [s: idSocio, exCr: excluirCredito]) ?: 0.0G) as BigDecimal
+        BigDecimal ofertas = (bd.valor('''SELECT NVL(SUM(c.cuota_mensual), 0) FROM tb_condicion_credito c
+                                           JOIN tb_solicitud_credito s ON s.id_solicitud = c.id_solicitud
+                                          WHERE s.id_socio = :s AND s.estado = 'APROBADA' AND c.aceptada_socio = 'S'
+                                            AND (:ex IS NULL OR s.id_solicitud <> :ex)''',
+                [s: idSocio, ex: excluirSolicitud]) ?: 0.0G) as BigDecimal
+        creditos + ofertas
+    }
+
+    /** Revalida capacidad y cupo conjunto al aceptar una oferta (considera obligaciones ya comprometidas del socio). */
+    void validarCapacidadAlAceptar(Long id, Map s, Map condicion, Long excluirCredito = null) {
+        Map socio = socios.porId(s.idSocio as Long)
+        Map datos = armarEntrada(id, s, socio)
+        MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
+        if (excluirCredito != null) {
+            BigDecimal cuotaExcluida = (bd.valor("SELECT NVL(SUM(cuota_mensual), 0) FROM tb_credito WHERE id_credito = :c AND id_socio = :s AND estado <> 'CANCELADO'",
+                    [c: excluirCredito, s: s.idSocio]) ?: 0.0G) as BigDecimal
+            e.cuotaSfn = (e.cuotaSfn - cuotaExcluida).max(0.0G)
+        }
+        Map producto = datos.producto as Map
+        e.monto = condicion.montoAprobado as BigDecimal
+        e.plazo = (condicion.plazoMeses as Number).intValue()
+        boolean esNano = MotorNanocredito.esNanocredito(producto)
+        if (esNano) {
+            BigDecimal capitalComprometido = ((bd.valor('''SELECT NVL(SUM(c.monto_aprobado), 0) FROM tb_condicion_credito c
+                                                            JOIN tb_solicitud_credito s ON s.id_solicitud = c.id_solicitud
+                                                           WHERE s.id_socio = :s AND s.id_producto = :p AND s.estado = 'APROBADA'
+                                                             AND c.aceptada_socio = 'S' AND s.id_solicitud <> :ex''',
+                    [s: s.idSocio, p: s.idProducto, ex: id]) ?: 0.0G) as BigDecimal) +
+                    ((bd.valor('''SELECT NVL(SUM(saldo_capital), 0) FROM tb_credito
+                                   WHERE id_socio = :s AND id_producto = :p AND estado <> 'CANCELADO'
+                                     AND (:exCr IS NULL OR id_credito <> :exCr)''',
+                            [s: s.idSocio, p: s.idProducto, exCr: excluirCredito]) ?: 0.0G) as BigDecimal)
+            BigDecimal montoMax = producto.montoMaximo as BigDecimal
+            if (montoMax != null && capitalComprometido + e.monto > montoMax) {
+                throw ErrorNegocio.conflicto('El cupo conjunto de Nanocrédito del socio supera el límite permitido.')
+            }
+            Map evNano = nano.evaluar(e, producto)
+            Map filtros = (evNano.filtros ?: [:]) as Map
+            if (!filtros.capacidad || !filtros.sobreendeudamiento) {
+                throw ErrorNegocio.conflicto('Las obligaciones vigentes del socio superan el límite de cuota para aceptar esta oferta.')
+            }
+            return
+        }
+        Map ev = motor.evaluar(e)
+        Map filtros = (ev.filtros ?: [:]) as Map
+        if (!filtros.capacidad || !filtros.sobreendeudamiento) {
+            throw ErrorNegocio.conflicto('Las obligaciones vigentes del socio superan la capacidad de pago para aceptar esta oferta.')
+        }
     }
 
     /**
@@ -347,11 +416,14 @@ class EvaluacionServicio {
             dependencia: e.perfil in [1, 2] ? 'DEPENDIENTE' : 'INDEPENDIENTE', provincia: e.provincia,
         ])
         // Un modelo experimental (cartera sintética o sin validar) no interviene en decisiones de producción: rige el GLM v15
+        String modeloIgnorado = null
         if (respuestaMl && entorno.produccion && respuestaMl.aptoProduccion != true) {
+            modeloIgnorado = respuestaMl.modelo ?: 'sin versión'
             log.warn('El modelo {} no está aprobado para producción: la PD interna sale del GLM v15', respuestaMl.modelo)
             respuestaMl = null
         }
         Map ev = motor.evaluar(e, respuestaMl)
+        if (modeloIgnorado) ((ev.detalle as Map).riesgo as Map).modeloIgnorado = modeloIgnorado
         if (explicar && respuestaMl) {
             Map x = ml.explicacion(ev.dictamen as String, ev.motivo as String, ev.factores as List<Map>)
             if (x) ev.explicacion = x
@@ -399,8 +471,7 @@ class EvaluacionServicio {
         MotorScoring.Entrada e = datos.entrada as MotorScoring.Entrada
         e.monto = monto
         e.plazo = plazo
-        Map c = calcularCondiciones(id, resultado(id), e, s)
-        if (c.monto < monto) throw ErrorNegocio.regla("El monto supera la capacidad de pago. Máximo USD ${c.monto} al plazo indicado.")
+        calcularCondiciones(id, resultado(id), e, s)
     }
 
     private Map calcularCondiciones(Long id, Map ev, MotorScoring.Entrada e, Map s) {
@@ -416,12 +487,14 @@ class EvaluacionServicio {
         if (ajuste.montoAprobado != null) e.monto = new BigDecimal(ajuste.montoAprobado.toString())
         if (ajuste.plazoMeses != null) e.plazo = ajuste.plazoMeses as Integer
         Map c = calcularCondiciones(id, ev, e, s)
+        Number previa = bd.valor('SELECT version FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id]) as Number
+        int version = (previa ? previa.intValue() : 0) + 1
         bd.ejecutar('DELETE FROM tb_condicion_credito WHERE id_solicitud = :id', [id: id])
         bd.insertar('tb_condicion_credito', [
             id_solicitud: id, monto_aprobado: c.monto, plazo_meses: c.plazo, tasa_nominal: c.tasa, tasa_efectiva: c.tea,
             cuota_mensual: c.cuota, tipo_garantia: ajuste?.tipoGarantia ?: c.garantia,
             detalle_garantia: (ajuste?.detalleGarantia as String)?.take(250) ?: c.detalle, encaje_ahorro_pct: c.encaje,
-            definido_por: actor ? null : UsuarioActual.idUsuario(),
+            definido_por: actor ? null : UsuarioActual.idUsuario(), version: version,
         ])
         String justificacion = (ajuste?.justificacion as String)?.trim()
         bd.avanzarEtapa(id, '4.3', 'Condiciones definidas',

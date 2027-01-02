@@ -59,8 +59,19 @@ VISIBLE_JS = """e => { const r = e.getBoundingClientRect();
     const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!t && e.contains(t); }"""
 
 
-def solicitar_desde_la_app(page: Page, base: str, pantalla: str) -> None:
-    """US-07: simula la cuota, completa los 4 pasos, firma la autorización LOPDP y ve su solicitud en la etapa 1."""
+REVOCAR_JS = "async () => { const h = {Authorization: 'Bearer ' + " + TOKEN_JS + """};
+    const url = '/api/v1/movil/consentimientos';
+    for (const c of await (await fetch(url, {headers: h})).json())
+        if (!c.revocado) await fetch(`${url}/${c.idConsentimiento}/revocacion`, {method: 'POST', headers: h}); }"""
+
+
+def solicitar_desde_la_app(page: Page, base: str, pantalla: str, *, vigente: bool) -> None:
+    """US-07: simula la cuota, completa los 4 pasos y ve su solicitud en la etapa 1.
+
+    US-04: firma la autorización LOPDP solo si no tiene una vigente; sin `vigente`, antes revoca las que tenga.
+    """
+    if not vigente:
+        page.evaluate(REVOCAR_JS)
     envios: list[int] = []
     page.on("response", lambda r: envios.append(r.status)
             if r.request.method == "POST" and r.url.endswith("/movil/solicitudes") else None)
@@ -102,22 +113,26 @@ def solicitar_desde_la_app(page: Page, base: str, pantalla: str) -> None:
     avisa(continuar, "Ingresa tu ingreso mensual")
     page.get_by_label("Ganancia o ventas de tu negocio").fill("1800")
     continuar.click()
-    firmar = page.get_by_role("button", name="Firmar y enviar solicitud")
+    firmar = page.get_by_role("button", name="Enviar solicitud" if vigente else "Firmar y enviar solicitud", exact=True)
     firmar.wait_for()
     paso("autorización")
-    avisa(firmar, "necesitamos tu autorización")
-    comprobar(f"app-socio US-07 ({pantalla}): sin firmar la autorización LOPDP no se envía la solicitud", not envios, str(envios))
-    comprobar(f"app-socio US-07 ({pantalla}): cada aviso de dato faltante se ve en la pantalla", not ocultos, "; ".join(ocultos))
-
-    page.get_by_text("Leí y autorizo").click()
+    casilla = page.get_by_text("Leí y autorizo")
+    if vigente:
+        comprobar(f"app-socio US-04 ({pantalla}): muestra la autorización vigente y no pide otra firma",
+                  casilla.count() == 0 and page.get_by_text("verificada con tus credenciales").is_visible())
+    else:
+        avisa(firmar, "necesitamos tu autorización")
+        comprobar(f"app-socio US-07 ({pantalla}): sin firmar la autorización LOPDP no se envía la solicitud", not envios, str(envios))
+        casilla.click()
     avisa(firmar, "declara el origen lícito de tus fondos")
+    comprobar(f"app-socio US-07 ({pantalla}): cada aviso de dato faltante se ve en la pantalla", not ocultos, "; ".join(ocultos))
     comprobar(f"app-socio US-07 ({pantalla}): sin declarar la licitud de los fondos no se envía la solicitud", not envios, str(envios))
     page.get_by_text("Declaro bajo juramento").click()
     firmar.click()
     page.wait_for_url(re.compile(r".*/solicitudes/\d+$"), timeout=20000)
     etapa = page.locator("figure.arco").get_attribute("aria-label") or ""
     paso("seguimiento")
-    comprobar(f"app-socio US-07 ({pantalla}): firma y envía → 201 y ve su solicitud en la etapa 1",
+    comprobar(f"app-socio US-07 ({pantalla}): envía → 201 y ve su solicitud en la etapa 1",
               envios == [201] and etapa.startswith("Etapa 1 de 6"), f"{envios} · {etapa}")
     comprobar(f"app-socio US-07 ({pantalla}): ninguna pantalla se desborda a lo ancho", not desbordes, ", ".join(desbordes))
     desistida = page.evaluate("async id => { const t = " + TOKEN_JS + """;
@@ -204,6 +219,9 @@ def main() -> int:
         page.goto(f"{a.trx}/comite")
         page.wait_for_load_state("networkidle")
         comprobar("web-trx: guarda RBAC — el asesor no entra al comité", "/comite" not in page.url, page.url)
+        page.goto(f"{a.trx}/visitas")
+        page.wait_for_load_state("networkidle")
+        comprobar("web-trx: guarda RBAC — el asesor no entra a las visitas de cobranza", "/visitas" not in page.url, page.url)
 
         page.evaluate("() => { sessionStorage.clear(); localStorage.clear(); }")
         ingresar_trx(page, a.trx, usuarios["CARTERA"], clave)
@@ -237,8 +255,13 @@ def main() -> int:
         pantalla("ANALISTA", "/solicitudes", "Bandeja de solicitudes", "CU-02/03")   # la carga inicial precarga la bandeja
         pantalla("COMITE", "/comite", "Comité de crédito", "CU-04.2")
         propios["/cartera"] = pantalla("CARTERA", "/cartera", "Cartera y cobranza", "CU-06")
+        propios["/visitas"] = pantalla("CARTERA", "/visitas", "Visitas de cobranza", "CU-06.2")
+        filas = page.locator("main tbody tr.fila-link")
+        comprobar("web-trx AL-62: cada visita muestra el domicilio del deudor y más de 90 días de mora",
+                  filas.count() > 0 and all(int(d.split()[0]) > 90 for d in page.locator("main .k-mora").all_inner_texts())
+                  and all(d.strip() for d in page.locator("main .k-dom").all_inner_texts()), f"{filas.count()} en la primera página")
         propios["/tarifario"] = pantalla("ANALISTA", "/tarifario", "Tarifario de crédito", "CU-04.3")
-        comprobar("web-trx: carga diferida — nueva solicitud, cartera y tarifario piden un fragmento JS que el ingreso no cargó",
+        comprobar("web-trx: carga diferida — nueva solicitud, cartera, visitas y tarifario piden un fragmento JS que el ingreso no cargó",
                   all(propios.values()), "; ".join(f"{r}: {len(v)}" for r, v in propios.items()))
 
         # FE-01 / FE-02: CU-05 con OPERACIONES y el detalle completo de la evaluación (5 C's, RAROC, modelo, políticas)
@@ -340,7 +363,7 @@ def main() -> int:
             page.wait_for_load_state("networkidle")
             comprobar("app-socio: seguimiento de su solicitud con etapa y estado", "/solicitudes/" in page.url
                       and re.search(r"[Ee]tapa|[Ee]stado|[Ss]olicitud", page.locator("body").inner_text()) is not None, f"solicitud {sols[0]}")
-        solicitar_desde_la_app(page, a.socio, "teléfono")
+        solicitar_desde_la_app(page, a.socio, "teléfono", vigente=False)
         sesion = page.evaluate("() => JSON.stringify(sessionStorage)")
         for pantalla, ancho, alto in (("tablet", 820, 1180), ("PC", 1366, 768)):
             otra = nav.new_context(ignore_https_errors=a.inseguro, viewport={"width": ancho, "height": alto}, locale="es-EC")
@@ -350,7 +373,7 @@ def main() -> int:
             vigilar(pagina, errores)
             pagina.goto(f"{a.socio}/ingreso")
             pagina.evaluate("s => Object.entries(JSON.parse(s)).forEach(([k, v]) => sessionStorage.setItem(k, v))", sesion)
-            solicitar_desde_la_app(pagina, a.socio, pantalla)
+            solicitar_desde_la_app(pagina, a.socio, pantalla, vigente=True)
             otra.close()
         comprobar("app-socio: originación sin biometría (ninguna petición de cámara o micrófono)", not camara, f"getUserMedia={len(camara)}")
         js = [e for e in errores if "Failed to load resource" not in e]

@@ -1,7 +1,9 @@
 """Modelo de PD con XGBoost: carga, predicción y aporte de cada variable (SHAP nativo de XGBoost)."""
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +13,13 @@ from . import variables as V
 
 ARCHIVO_MODELO = "pd_xgb.json"
 ARCHIVO_METADATOS = "metadatos.json"
+CRITERIOS_VALIDACION = {"auc_minima", "mejora_auc_sobre_glm", "error_calibracion_max", "pendiente_calibracion", "auc_minima_por_grupo"}
+
+log = logging.getLogger("uvicorn.error")
+
+
+def huella(contenido: bytes) -> str:
+    return hashlib.sha256(contenido).hexdigest()
 
 
 class ModeloPD:
@@ -32,6 +41,9 @@ class ModeloPD:
             raise ValueError("El modelo se entrenó con otro vector de variables; vuelve a entrenarlo.")
         cal = self.metadatos.get("calibracion") or {}  # Platt sobre el logit; sin calibración es la identidad
         self.pendiente, self.intercepto = float(cal.get("pendiente", 1.0)), float(cal.get("intercepto", 0.0))
+        self.impedimentos = self._impedimentos()
+        if self.metadatos.get("apto_produccion") is True and self.impedimentos:
+            log.warning("El modelo %s está marcado como apto, pero no se acepta para producción: %s", self.version, "; ".join(self.impedimentos))
 
     @property
     def version(self) -> str:
@@ -40,7 +52,22 @@ class ModeloPD:
     @property
     def apto_produccion(self) -> bool:
         """Solo con la validación aprobada (entrenamiento.validar) y la aprobación de Riesgos registrada en los metadatos."""
-        return self.metadatos.get("apto_produccion") is True
+        return not self.impedimentos
+
+    def _impedimentos(self) -> list[str]:
+        """Lo que falta para decidir en producción. La marca sola no basta: exige criterios, acta y el mismo archivo validado."""
+        m, faltan = self.metadatos, []
+        if m.get("apto_produccion") is not True:
+            faltan.append("sin la marca apto_produccion")
+        criterios = m.get("criterios_cumplidos")
+        if not isinstance(criterios, dict) or not all(criterios.get(c) is True for c in CRITERIOS_VALIDACION):
+            faltan.append("no cumple todos los criterios de validación")
+        acta = m.get("acta_aprobacion")
+        if not isinstance(acta, str) or not acta.strip():
+            faltan.append("sin acta de aprobación")
+        if m.get("sha256_modelo") != huella((self.directorio / ARCHIVO_MODELO).read_bytes()):
+            faltan.append("el archivo no es el que se validó")
+        return faltan
 
     def predecir(self, solicitud: dict) -> dict:
         n = V.normalizar(solicitud)

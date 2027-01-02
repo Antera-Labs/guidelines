@@ -1,0 +1,24 @@
+US-72 · Aprobación del modelo de PD · 2026-12-29
+Rama fix/us-72-modelo-aprobado, sobre rol/seguridad 05fb208. Carteras artificiales: ningún dato de la cooperativa.
+
+== core-api: 232 pruebas, 0 fallos; gradlew test codenarcMain codenarcTest spotbugsMain: BUILD SUCCESSFUL ==
+EquivalenciaExcelTest, modelos en producción:
+  · enProduccionUnModeloNoAprobadoNoInterviene()
+  · elModeloIgnoradoQuedaEnLaEvaluacionYNoCambiaElResultado()
+
+== scoring-ml (pytest en python:3.12-slim, requirements-dev.lock): 44 passed, 60 warnings in 23.26s ==
+Pruebas de la aprobación (la de requisitos corre 14 variantes):
+  · test_un_modelo_con_validacion_acta_y_marca_es_apto
+  · test_si_falta_un_requisito_la_marca_no_basta
+  · test_cambiar_el_archivo_anula_la_aprobacion
+  · test_la_api_informa_la_aprobacion_efectiva
+  · test_el_candidato_se_aprueba_solo_si_cumple_todos_los_criterios
+  · test_validacion_separa_en_el_tiempo_y_por_socio
+  · test_validacion_agrupa_contactos_y_descarta_los_genericos
+  · test_el_glm_de_la_validacion_coincide_con_el_de_la_hoja
+
+== Validadores ==
+generar_contratos.py --verificar: 69 operaciones, 20 esquemas, sin cambios
+generar_diagramas_sad.py --verificar: 24 diagramas, sin cambios
+
+No se repitieron los E2E ni el navegador, ni se probó un despliegue con el perfil de producción.

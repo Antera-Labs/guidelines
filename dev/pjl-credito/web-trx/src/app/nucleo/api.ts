@@ -102,10 +102,13 @@ export class Sesion {
     const s = this.estado();
     return s && s.expira > Date.now() ? s.token : null;
   });
+  /** Lo buscado en cada lista (ver `busqueda.ts`). Se borra al salir y al ingresar: no pasa a otra persona. */
+  readonly busquedas = new Map<string, string>();
 
   iniciar(token: string, usuario: Usuario, expiraEnSeg: number): void {
     const s = { token, usuario, expira: Date.now() + expiraEnSeg * 1000 };
     this.estado.set(s);
+    this.busquedas.clear();
     try {
       sessionStorage.setItem(CLAVE, JSON.stringify(s));
     } catch {
@@ -115,6 +118,7 @@ export class Sesion {
 
   cerrar(): void {
     this.estado.set(null);
+    this.busquedas.clear();
     try {
       sessionStorage.removeItem(CLAVE);
     } catch {
@@ -125,6 +129,11 @@ export class Sesion {
   puede(...roles: Rol[]): boolean {
     const r = this.usuario()?.rol;
     return !!r && (r === 'ADMIN' || roles.includes(r));
+  }
+
+  /** Acciones que la API no abre a ADMIN: separan a quien aprueba de quien fija la oferta. */
+  es(rol: Rol): boolean {
+    return this.usuario()?.rol === rol;
   }
 }
 

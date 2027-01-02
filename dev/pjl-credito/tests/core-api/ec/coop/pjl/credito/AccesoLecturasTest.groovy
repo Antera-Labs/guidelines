@@ -73,6 +73,12 @@ class AccesoLecturasTest {
         }
     }
 
+    /** AL-53 (US-13): quien aprueba en el comité no fija también la oferta. */
+    @Test
+    void soloElAnalistaDefineLasCondiciones() {
+        assertEquals(['ANALISTA'] as Set, rolesDelCodigo()['put /decisiones/{id}/condiciones'])
+    }
+
     @Test
     void elCanalMovilEsSoloDelSocioYLaSesionDeCualquierRol() {
         def r = rolesDelCodigo()

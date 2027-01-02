@@ -65,6 +65,35 @@ function detectarDispositivo(): string {
   return 'Navegador con sensor local';
 }
 
+/**
+ * Usa el sensor del dispositivo. El navegador describe sus fallos en inglés y con detalles técnicos («…talking to the
+ * credential manager»): aquí se explican al socio, junto con la forma de continuar sin la huella.
+ */
+async function usarSensor(
+  pedir: () => Promise<Credential | null>,
+  fallo: string,
+  alternativa: string,
+): Promise<PublicKeyCredential> {
+  let nombre = 'NotAllowedError';
+  try {
+    const cred = await pedir();
+    if (cred) return cred as PublicKeyCredential;
+  } catch (e) {
+    nombre = (e as DOMException).name;
+  }
+  if (nombre === 'InvalidStateError') {
+    throw new Error('La huella o el rostro ya están activados en este dispositivo.');
+  }
+  // El navegador no distingue entre cancelar, dejar pasar el tiempo y no tener una clave guardada
+  const cancelada = nombre === 'NotAllowedError' || nombre === 'AbortError';
+  const motivo = cancelada ? 'No se completó la lectura de tu huella o rostro.' : fallo;
+  throw new Error(`${motivo} ${alternativa}`);
+}
+
+const NO_ACTIVA =
+  'Este dispositivo no pudo activar la huella o el rostro. Revisa en sus ajustes que tenga un administrador de contraseñas activo.';
+const SIGUE_CON_CLAVE = 'Puedes seguir ingresando con tu clave.';
+
 /** Registra una clave pública FIDO2 en el dispositivo del socio autenticado (exige confirmar clave actual). */
 export async function registrarBiometria(clave: string): Promise<{
   idCredencial: number;
@@ -74,32 +103,31 @@ export async function registrarBiometria(clave: string): Promise<{
   const ops = await api<OpcionesRegistroResp>('/auth/biometria/registro/opciones', {
     metodo: 'POST',
   });
-  const cred = (await navigator.credentials.create({
-    publicKey: {
-      challenge: desdeB64Url(ops.challenge),
-      rp: ops.rp,
-      user: {
-        id: desdeB64Url(ops.user.id),
-        name: ops.user.name,
-        displayName: ops.user.displayName,
-      },
-      pubKeyCredParams: ops.pubKeyCredParams,
-      timeout: ops.timeout,
-      attestation: ops.attestation,
-      authenticatorSelection: ops.authenticatorSelection,
-      excludeCredentials: ops.excludeCredentials.map((c) => ({
-        id: desdeB64Url(c.id),
-        type: 'public-key',
-      })),
+  const publicKey: PublicKeyCredentialCreationOptions = {
+    challenge: desdeB64Url(ops.challenge),
+    rp: ops.rp,
+    user: {
+      id: desdeB64Url(ops.user.id),
+      name: ops.user.name,
+      displayName: ops.user.displayName,
     },
-  })) as PublicKeyCredential | null;
-
-  if (!cred) throw new Error('No se completó la verificación biométrica en el dispositivo.');
+    pubKeyCredParams: ops.pubKeyCredParams,
+    timeout: ops.timeout,
+    attestation: ops.attestation,
+    authenticatorSelection: ops.authenticatorSelection,
+    excludeCredentials: ops.excludeCredentials.map((c) => ({
+      id: desdeB64Url(c.id),
+      type: 'public-key',
+    })),
+  };
+  const cred = await usarSensor(
+    () => navigator.credentials.create({ publicKey }),
+    NO_ACTIVA,
+    SIGUE_CON_CLAVE,
+  );
   const resp = cred.response as AuthenticatorAttestationResponse;
   const spki = typeof resp.getPublicKey === 'function' ? resp.getPublicKey() : null;
-  if (!spki) {
-    throw new Error('Tu navegador no expone la clave pública WebAuthn. Usa clave tradicional.');
-  }
+  if (!spki) throw new Error(`${NO_ACTIVA} ${SIGUE_CON_CLAVE}`);
   const algCode =
     typeof resp.getPublicKeyAlgorithm === 'function' ? resp.getPublicKeyAlgorithm() : -7;
   const algoritmo = algCode === -257 ? 'RS256' : 'ES256';
@@ -130,7 +158,7 @@ export async function ingresarConBiometria(
   const ops = await api<OpcionesVerifResp>('/auth/biometria/verificar/opciones', {
     cuerpo: { usuario: cedula, proposito: 'LOGIN' },
   });
-  const asercion = await pedirAsercion(ops);
+  const asercion = await pedirAsercion(ops, 'Ingresa con tu clave.');
   return api('/auth/biometria/verificar/validar', {
     cuerpo: { ...asercion, proposito: 'LOGIN' },
   });
@@ -143,27 +171,28 @@ export async function verificarBiometriaLopdp(
   const ops = await api<OpcionesVerifResp>('/auth/biometria/verificar/opciones', {
     cuerpo: { proposito: 'CONSENTIMIENTO_LOPDP' },
   });
-  const asercion = await pedirAsercion(ops);
+  const asercion = await pedirAsercion(ops, 'Tu autorización sigue vigente.');
   return api('/auth/biometria/verificar/validar', {
     cuerpo: { ...asercion, proposito: 'CONSENTIMIENTO_LOPDP', idConsentimiento },
   });
 }
 
-async function pedirAsercion(ops: OpcionesVerifResp) {
-  const cred = (await navigator.credentials.get({
-    publicKey: {
-      challenge: desdeB64Url(ops.challenge),
-      rpId: ops.rpId,
-      timeout: ops.timeout,
-      userVerification: ops.userVerification,
-      allowCredentials: ops.allowCredentials.map((c) => ({
-        id: desdeB64Url(c.id),
-        type: 'public-key',
-      })),
-    },
-  })) as PublicKeyCredential | null;
-
-  if (!cred) throw new Error('Verificación biométrica cancelada.');
+async function pedirAsercion(ops: OpcionesVerifResp, alternativa: string) {
+  const publicKey: PublicKeyCredentialRequestOptions = {
+    challenge: desdeB64Url(ops.challenge),
+    rpId: ops.rpId,
+    timeout: ops.timeout,
+    userVerification: ops.userVerification,
+    allowCredentials: ops.allowCredentials.map((c) => ({
+      id: desdeB64Url(c.id),
+      type: 'public-key',
+    })),
+  };
+  const cred = await usarSensor(
+    () => navigator.credentials.get({ publicKey }),
+    'Este dispositivo no pudo leer tu huella o rostro.',
+    alternativa,
+  );
   const resp = cred.response as AuthenticatorAssertionResponse;
   return {
     credentialId: aB64Url(cred.rawId),

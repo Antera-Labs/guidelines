@@ -207,5 +207,22 @@ class EquivalenciaExcelTest {
         assertEquals('GLM', fuente(prod, [pd: 0.01d, modelo: 'sin-metadatos']))
         assertEquals('XGBOOST', fuente(prod, sint + [aptoProduccion: true]))
         assertEquals('XGBOOST', fuente(uat, sint))
+        assertEquals('GLM', fuente(prod, sint + [aptoProduccion: 'true']))  // solo vale el booleano
+    }
+
+    @Test
+    void elModeloIgnoradoQuedaEnLaEvaluacionYNoCambiaElResultado() {
+        def prod = ParametrosInstitucionalesTest.entorno('produccion')
+        def evaluar = { Map resp -> evaluacion(prod, resp).evaluarMotor(ejemploV15(), [idProducto: 3L], false) }
+        Map sint = [pd: 0.01d, modelo: 'xgb-pjl-sint', aptoProduccion: false]
+        Map retirado = evaluar(null), ignorado = evaluar(sint), aprobado = evaluar(sint + [aptoProduccion: true])
+        Map riesgo = (ignorado.detalle as Map).riesgo as Map
+        assertEquals('xgb-pjl-sint', riesgo.modeloIgnorado)
+        assertEquals([null, null], [riesgo.pdModeloMl, riesgo.modeloMl])
+        // Con el modelo retirado o sin aprobar, la decisión es la misma: la del GLM v15
+        ['pd', 'pdInterna', 'score', 'dictamen', 'modelo', 'factores'].each { assertEquals(retirado[it], ignorado[it], it) }
+        assertEquals('glm-kiss-v15', retirado.modelo)
+        assertFalse(((retirado.detalle as Map).riesgo as Map).containsKey('modeloIgnorado'))
+        assertFalse(((aprobado.detalle as Map).riesgo as Map).containsKey('modeloIgnorado'))
     }
 }

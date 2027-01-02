@@ -80,16 +80,17 @@ export async function api<T>(
   } catch {
     throw new ErrorApi('Sin conexión. Revisa tu internet e intenta de nuevo.', 0);
   }
-  if (r.status === 401 && ruta !== '/auth/login') {
-    cerrarSesion();
-    window.location.assign('/ingreso?vencida=1');
-  }
   if (!r.ok) {
     let detalle: { detail?: string; codigo?: string } | null = null;
     try {
       detalle = await r.json();
     } catch {
       /* respuesta sin cuerpo */
+    }
+    // NO_AUTORIZADO: el servidor no aceptó la clave o la huella que se acaba de dar; la sesión no ha vencido
+    if (r.status === 401 && ruta !== '/auth/login' && detalle?.codigo !== 'NO_AUTORIZADO') {
+      cerrarSesion();
+      window.location.assign('/ingreso?vencida=1');
     }
     throw new ErrorApi(
       detalle?.detail ?? `El servidor respondió ${r.status}.`,
@@ -151,6 +152,15 @@ export interface Aviso {
   titulo: string;
   texto: string;
 }
+/** Autorización LOPDP. El método lo registra el servidor; las más antiguas no lo tienen. */
+export interface Autorizacion {
+  idConsentimiento: number;
+  versionTexto: string;
+  fechaOtorgamiento: string;
+  vigenteHasta: string;
+  verificadoBiometria: boolean;
+  metodoVerificacion: string | null;
+}
 export interface Inicio {
   socio: {
     nombres: string;
@@ -163,11 +173,7 @@ export interface Inicio {
   cuentas: Cuenta[];
   creditos: Credito[];
   solicitudes: SolicitudResumen[];
-  consentimiento: {
-    idConsentimiento: number;
-    fechaOtorgamiento: string;
-    vigenteHasta: string;
-  } | null;
+  consentimiento: Autorizacion | null;
   avisos: Aviso[];
 }
 export interface Producto {

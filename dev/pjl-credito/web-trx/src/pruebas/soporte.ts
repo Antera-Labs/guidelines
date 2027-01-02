@@ -5,6 +5,7 @@ import {
   provideHttpClient,
   withInterceptors,
 } from '@angular/common/http';
+import { Location } from '@angular/common';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -105,6 +106,13 @@ export class Pantalla {
   async ir(ruta: string): Promise<void> {
     await this.harness.navigateByUrl(ruta);
     await this.reposo();
+  }
+
+  /** El botón «Atrás» del navegador. */
+  async atras(): Promise<void> {
+    TestBed.inject(Router).setUpLocationChangeListener();
+    TestBed.inject(Location).back();
+    await this.reposo(50);
   }
 
   /** Deja terminar promesas, temporizadores cortos y el dibujado. */

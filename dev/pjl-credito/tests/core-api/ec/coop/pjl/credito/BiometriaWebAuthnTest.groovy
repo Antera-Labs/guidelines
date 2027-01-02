@@ -376,6 +376,9 @@ class BiometriaWebAuthnTest {
         Map<String, Object> insertado = [:]
         Bd bdFake = new Bd(null) {
             @Override
+            List<Map<String, Object>> lista(String sql, Map p = [:]) { [] }
+
+            @Override
             Long insertar(String tabla, Map vals, String pk) {
                 insertado.putAll(vals)
                 10L

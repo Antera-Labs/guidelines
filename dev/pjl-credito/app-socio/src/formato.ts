@@ -35,6 +35,20 @@ export function diasHasta(v: string | null | undefined): number | null {
   return Math.round((aFecha(v).setHours(0, 0, 0, 0) - hoy.getTime()) / 86400000);
 }
 
+/**
+ * Cómo se comprobó la identidad de quien firmó la autorización LOPDP. En la agencia lo registra el asesor y el
+ * servidor no comprueba nada: por eso dice «firmada» y no «verificada».
+ */
+export function verificacion(a: {
+  verificadoBiometria: boolean;
+  metodoVerificacion: string | null;
+}): string {
+  if (a.verificadoBiometria) return 'verificada con huella o rostro';
+  if (a.metodoVerificacion === 'PRESENCIAL') return 'firmada en la agencia';
+  if (a.metodoVerificacion === 'CREDENCIALES') return 'verificada con tus credenciales';
+  return 'sin método de verificación registrado';
+}
+
 export const ultimos4 = (n: string) => `•••• ${n.slice(-4)}`;
 
 export const ETAPAS = [

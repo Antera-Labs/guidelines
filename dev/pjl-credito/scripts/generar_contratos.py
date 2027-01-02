@@ -25,8 +25,11 @@ EXTRA = {
     ("post", "/auth/recuperar/restablecer"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/auth/recuperar/desbloquear"): {"410": "Enlace vencido, usado o inválido"},
     ("post", "/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
-    ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"},
-    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT o código dactilar no coincide con Registro Civil: solicitud BLOQUEADA"},
+    ("post", "/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (solicitud BLOQUEADA) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
+                                        "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
+    ("put", "/decisiones/{id}/condiciones"): {"422": "El monto supera el aprobado o la cuota supera la capacidad de pago (indica el monto máximo). Se conserva la oferta anterior"},
+    ("post", "/movil/solicitudes/{id}/kyc"): {"422": "Coincidencia PLA/FT (REVISION_CUMPLIMIENTO, sin detalle) o CODIGO_DACTILAR_INVALIDO (hasta 5 intentos, sin bloquear la solicitud)",
+                                              "502": "Registro Civil o listas no disponibles, o sin código dactilar"},
     ("post", "/movil/solicitudes"): {"403": "Sin consentimiento LOPDP vigente (SD-01)"},
     ("post", "/solicitudes/{id}/datos-externos"): {"403": "Consentimiento LOPDP revocado o vencido", "502": "Buró o SB/SEPS no disponibles"},
     ("post", "/formalizaciones"): {"422": "Sin confirmar las firmas contra la cédula, operación de origen inválida o Monto Esperado fuera de rango"},
@@ -74,6 +77,7 @@ e("post", "/solicitudes", "CU-01 Solicitud y captación", "CU-1.1 Recepción de 
 e("get", "/solicitudes/{id}", "CU-01 Solicitud y captación", "Expediente completo", EXPEDIENTE)
 e("patch", "/solicitudes/{id}", "CU-05 Formalización y desembolso", "[cliente rechaza] Marca la solicitud como DESISTIDA", "ASESOR, ANALISTA, OPERACIONES, ADMIN", "Desistimiento", "200", "SD-05")
 e("post", "/solicitudes/{id}/kyc", "CU-01 Solicitud y captación", "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)", "ASESOR, ANALISTA, ADMIN", "Objeto", "200", "SD-01")
+e("post", "/solicitudes/{id}/kyc/desbloqueo", "CU-01 Solicitud y captación", "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)", "JEFE_AGENCIA", "DesbloqueoKyc", "200", "SD-01")
 e("post", "/solicitudes/{id}/documentos", "CU-01 Solicitud y captación", "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)", "ASESOR, ANALISTA, ADMIN", "Documento", "201", "SD-01")
 e("get", "/solicitudes/{id}/documentos/{idDocumento}/archivo", "CU-01 Solicitud y captación", "Descarga un documento del expediente digital", EXPEDIENTE)
 # SD-02
@@ -82,7 +86,7 @@ e("post", "/solicitudes/{id}/datos-externos", "CU-02 Recolección y consolidaci�
 # SD-04
 e("post", "/decisiones/{id}/comite", "CU-04 Decisión crediticia", "CU-4.2 Deriva el caso al comité", "ANALISTA, RIESGO, ADMIN", "Derivacion", "200", "SD-04")
 e("put", "/decisiones/{id}/comite/fallo", "CU-04 Decisión crediticia", "CU-4.2 Fallo del comité", "COMITE, ADMIN", "Fallo", "200", "SD-04")
-e("put", "/decisiones/{id}/condiciones", "CU-04 Decisión crediticia", "CU-4.3 Define tasa, plazo, cupo y garantías", "ANALISTA, RIESGO, COMITE, ADMIN", "Condiciones", "200", "SD-04")
+e("put", "/decisiones/{id}/condiciones", "CU-04 Decisión crediticia", "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen", "ANALISTA", "Condiciones", "200", "SD-04")
 # SD-05
 e("post", "/formalizaciones/validar", "CU-05 Formalización y desembolso", "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS", "OPERACIONES, ADMIN", "Desembolso", "200", "SD-05")
 e("post", "/formalizaciones", "CU-05 Formalización y desembolso", "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación", "OPERACIONES, ADMIN", "Formalizacion", "200", "SD-05")
@@ -118,7 +122,7 @@ for m, r, s, c, cod in [
     ("post", "/movil/solicitudes/{id}/kyc", "CU-1.2 KYC desde la app (cédula + código dactilar contra Registro Civil)", "Objeto", "200"),
     ("post", "/movil/solicitudes/{id}/documentos", "CU-1.3 Documentos desde la app", "Documento", "201"),
     ("post", "/movil/solicitudes/{id}/envio", "Envía la solicitud: SD-02, SD-03 y CU-4.1", None, "200"),
-    ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", None, "200"),
+    ("post", "/movil/solicitudes/{id}/aceptacion", "El socio acepta la oferta", "AceptacionOferta", "200"),
     ("get", "/movil/creditos/{id}", "Crédito del socio", None, "200"),
     ("post", "/movil/creditos/{id}/pagos", "Pago desde la app (débito en el core)", "Pago", "200"),
     ("get", "/movil/consentimientos", "Autorizaciones LOPDP", None, "200"),
@@ -145,6 +149,7 @@ ESQUEMAS = {
     "Desistimiento": {"type": "object", "required": ["estado"], "properties": {
         "estado": {"type": "string", "enum": ["DESISTIDA"]}, "motivo": {"type": "string"}}},
     "Derivacion": {"type": "object", "properties": {"motivo": {"type": "string"}}},
+    "DesbloqueoKyc": {"type": "object", "required": ["motivo"], "properties": {"motivo": {"type": "string", "minLength": 10, "maxLength": 400}}},
     "ParametroVersion": {"type": "object", "required": ["valor", "origen"], "properties": {
         "valor": {"type": "number"}, "origen": {"type": "string", "enum": ["OFICIAL", "SINTETICO_UAT"]},
         "idProducto": {"type": "integer"}, "documentoRespaldo": {"type": "string", "maxLength": 200},
@@ -160,8 +165,9 @@ ESQUEMAS = {
         "montoAprobado": {"type": "number"}, "plazoMeses": {"type": "integer"},
         "tipoGarantia": {"type": "string", "enum": ["SOBRE_FIRMAS", "GARANTE_PERSONAL", "HIPOTECARIA", "PRENDARIA", "AHORRO_ENCAJE"]},
         "detalleGarantia": {"type": "string"}}},
-    "Formalizacion": {"type": "object", "required": ["idSolicitud"], "properties": {
-        "idSolicitud": {"type": "integer"}, "contratoFirmado": {"type": "boolean"}, "pagareFirmado": {"type": "boolean"},
+    "Formalizacion": {"type": "object", "required": ["idSolicitud", "version"], "properties": {
+        "idSolicitud": {"type": "integer"}, "version": {"type": "integer", "minimum": 1},
+        "contratoFirmado": {"type": "boolean"}, "pagareFirmado": {"type": "boolean"},
         "firmasValidadas": {"type": "boolean", "description": "Operaciones comparó las firmas con la cédula. Obligatorio (true) si el contrato o el pagaré están firmados."},
         "garantiasConstituidas": {"type": "boolean"},
         "tipoOperacion": {"type": "string", "enum": ["NUEVA", "NOVACION", "REFINANCIAMIENTO", "REESTRUCTURACION"]},
@@ -169,6 +175,7 @@ ESQUEMAS = {
         "montoEsperado": {"type": "number"}}},
     "Desembolso": {"type": "object", "required": ["idSolicitud"], "properties": {"idSolicitud": {"type": "integer"}}},
     "Pago": {"type": "object", "properties": {"monto": {"type": "number"}}},
+    "AceptacionOferta": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 1}}},
     "Asignacion": {"type": "object", "required": ["idCredito"], "properties": {
         "idCredito": {"type": "integer"}, "idGestor": {"type": "integer"}, "idAlerta": {"type": "integer"},
         "fase": {"type": "string", "enum": ["PREVENTIVA", "TEMPRANA", "JUDICIAL"]}, "observacion": {"type": "string"}}},

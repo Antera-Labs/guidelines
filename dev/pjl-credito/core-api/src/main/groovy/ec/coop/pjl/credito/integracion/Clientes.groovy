@@ -46,9 +46,9 @@ class ServiciosExternosCliente extends ClienteHttp {
 
     Map listasRestrictivas(String cedula) { obtenerSegun('listas-plaft', '/{cedula}/listas', cedula) }
 
-    Map buro(String cedula) { obtenerSegun('buro', '/{cedula}/buro', cedula) }
+    Map buro(String cedula) { obtenerAuditado('buro', 'CONSULTA_BURO_AVAL', '/{cedula}/buro', cedula) }
 
-    Map centralRiesgos(String cedula) { obtenerSegun('central-riesgos', '/{cedula}/central-riesgos', cedula) }
+    Map centralRiesgos(String cedula) { obtenerAuditado('central-riesgos', 'CONSULTA_CENTRAL_RIESGOS', '/{cedula}/central-riesgos', cedula) }
 }
 
 /**

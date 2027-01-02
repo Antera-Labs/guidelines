@@ -88,7 +88,7 @@ SELECT b.*,
        ev.ingreso_mensual, ev.gasto_mensual, ev.cuota_propuesta, ev.cuotas_sfn, ev.nivel_endeudamiento, ev.flujo_disponible,
        ev.modelo, CASE WHEN ev.modelo <> 'nano-digital-v2-sin-pd' THEN ev.punto_corte END AS punto_corte, ev.factores_json AS factores, ev.detalle AS detalle_evaluacion, ev.fecha_evaluacion,
        -- Condiciones y formalización
-       cc.plazo_meses AS plazo_aprobado, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
+       cc.plazo_meses AS plazo_aprobado, cc.version AS version_oferta, cc.tasa_efectiva, cc.tipo_garantia, cc.detalle_garantia, cc.encaje_ahorro_pct,
        cc.aceptada_socio, cc.fecha_aceptacion, cc.contrato_firmado, cc.pagare_firmado, cc.garantias_constituidas,
        cc.pendientes_garantia, cc.monto_esperado, cc.legalizado_por, cc.fecha_legalizacion, s.id_credito_origen,
        cr.id_credito,
@@ -223,12 +223,16 @@ SELECT id_producto, codigo, segmento, subsegmento, nombre, rango_ventas, monto_m
 -- =====================================================================
 
 -- LST_SOCIOS: ficha mínima del socio y estado de su autorización LOPDP (CU-01, CU-5.1)
+-- AL-30: mantener la versión alineada con SocioRepositorio.VERSION_CONSENTIMIENTO.
 CREATE OR REPLACE VIEW lst_socios AS
 SELECT so.id_socio, so.numero_socio, so.identificacion AS cedula,
        so.nombres || ' ' || so.apellido_paterno || NVL2(so.apellido_materno, ' ' || so.apellido_materno, '') AS socio,
        so.agencia, so.celular, so.correo, so.estado, so.fecha_ingreso,
        CASE WHEN EXISTS (SELECT 1 FROM tb_consentimiento_lopdp cl
-                          WHERE cl.id_socio = so.id_socio AND cl.revocado = 'N' AND cl.vigente_hasta >= SYSDATE)
+                          WHERE cl.id_socio = so.id_socio
+                            AND cl.version_texto = '2026.1'
+                            AND cl.revocado = 'N'
+                            AND cl.vigente_hasta >= TRUNC(SYSDATE))
             THEN 'S' ELSE 'N' END AS consentimiento_vigente,
        (SELECT COUNT(*) FROM tb_credito c WHERE c.id_socio = so.id_socio AND c.estado <> 'CANCELADO') AS creditos_activos
   FROM tb_socio so;

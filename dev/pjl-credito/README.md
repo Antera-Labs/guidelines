@@ -125,7 +125,7 @@ Las variables (claves, perfil, SMTP) se leen de `.env`, que Git ignora; la plant
 | `mvaldivieso` | AnalistaRiesgoCrediticio | `RIESGO` | Motor, monitoreo y provisiones |
 | `ccarrion` | ComiteCreditoJefeCredito | `COMITE` | Resolución de casos en zona gris y montos altos |
 | `lburneo` | OficialOperaciones | `OPERACIONES` | Formalización y desembolso |
-| `rceli` / `ajaramillo` | AnalistaCarteraRiesgos / GestorCobranza | `CARTERA` / `COBRANZA` | Alertas, gestiones de cobranza, provisiones |
+| `rceli` / `ajaramillo` | AnalistaCarteraRiesgos / GestorCobranza | `CARTERA` / `COBRANZA` | Alertas, gestiones de cobranza, visitas en domicilio, provisiones |
 | `mcuenca` | JefeAgencia | `JEFE_AGENCIA` | Legalización del pagaré tras el desembolso (CU-05) |
 | `gcorrea` | Oficial de cumplimiento | `CUMPLIMIENTO` | Solicitudes bloqueadas por PLA/FT |
 | `admin` | — | `ADMIN` | Todo |
@@ -141,7 +141,7 @@ Las pantallas de ingreso muestran estas cuentas solo cuando el backend corre con
 4. Web Trx como `lburneo`: en ese expediente **valida el expediente**, registra el tipo de operación (nueva, novación, refinanciamiento o reestructuración), las firmas y los pendientes de garantía, y pulsa **Desembolsar** (se descuenta el seguro de desgravamen). El dinero se acredita en la cuenta del core. Luego, como `mcuenca`, **legaliza el pagaré**.
 5. En la app: **Pagar cuota** debita la cuenta de ahorros y registra el pago en Oracle.
 6. Como `rceli`: en un crédito en mora, **Asignar a cobranza** a un gestor. Como `ajaramillo`: ejecuta esa gestión. El monitoreo (6.1) y las provisiones (6.3) corren solos cada madrugada en una sola réplica (candado en Oracle); no tienen botón ni endpoint (SAD Tabla 7.3).
-7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP y declaras la licitud de los fondos, verificas tus datos contra el Registro Civil, subes los documentos y la envías al motor.
+7. Desde la app, **Solicitar** crea una solicitud nueva: firmas la autorización LOPDP (si ya tienes una vigente, la app la muestra y no la pide otra vez) y declaras la licitud de los fondos, verificas tus datos contra el Registro Civil, subes los documentos y la envías al motor.
 
 ## Desarrollo con recarga en caliente
 
@@ -260,7 +260,7 @@ El generador escribe `05_datos_prueba.sql` y, desde la misma semilla, los datos 
 
 ## Recuperar la clave (personal)
 
-En el ingreso, **¿Olvidaste tu clave?** pide el usuario y envía por SMTP un enlace a `tb_usuario.correo`. El enlace lleva un token de 256 bits en el fragmento (`/restablecer#token=…`), vence en 30 minutos y sirve una sola vez; la base guarda solo su SHA-256 (`tb_recuperacion_clave`). La respuesta es la misma exista o no la cuenta, hay un límite de 3 enlaces por usuario y 10 pedidos por IP cada 15 minutos, la nueva clave pide 10 caracteres con letras y números sin contener el usuario, y al cambiarla llega un aviso al correo. Todo queda en `tb_auditoria`.
+En el ingreso, **¿Olvidaste tu clave?** pide el usuario y envía por SMTP un enlace a `tb_usuario.correo`. El enlace lleva un token de 256 bits en el fragmento (`/restablecer#token=…`), vence en 30 minutos y sirve una sola vez; la base guarda solo su SHA-256 (`tb_recuperacion_clave`). La respuesta es la misma exista o no la cuenta, hay un límite de 3 enlaces por usuario y 10 pedidos por IP cada 15 minutos (contados en Oracle, valen entre réplicas), la nueva clave pide 10 caracteres con letras y números sin contener el usuario, y al cambiarla llega un aviso al correo. Todo queda en `tb_auditoria`, también abrir el enlace y los intentos con uno vencido o usado.
 
 En desarrollo los correos llegan a Mailpit (http://localhost:8025). Las cuentas demo tienen correos `usuario@pjl-credito.test`.
 

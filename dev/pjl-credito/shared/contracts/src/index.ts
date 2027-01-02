@@ -38,6 +38,9 @@ export interface Desistimiento {
 export interface Derivacion {
   motivo?: string;
 }
+export interface DesbloqueoKyc {
+  motivo: string;
+}
 export interface ParametroVersion {
   valor: number;
   origen: "OFICIAL" | "SINTETICO_UAT";
@@ -68,6 +71,7 @@ export interface Condiciones {
 }
 export interface Formalizacion {
   idSolicitud: number;
+  version: number;
   contratoFirmado?: boolean;
   pagareFirmado?: boolean;
   firmasValidadas?: boolean;
@@ -82,6 +86,9 @@ export interface Desembolso {
 }
 export interface Pago {
   monto?: number;
+}
+export interface AceptacionOferta {
+  version: number;
 }
 export interface Asignacion {
   idCredito: number;
@@ -130,13 +137,14 @@ export const OPERACIONES = {
   "GET /solicitudes/{id}": "Expediente completo",
   "PATCH /solicitudes/{id}": "[cliente rechaza] Marca la solicitud como DESISTIDA",
   "POST /solicitudes/{id}/kyc": "CU-1.2 KYC: cédula y código dactilar (10 caracteres) contra Registro Civil y listas PLA/FT; 422 si queda bloqueada (ADR 0009)",
+  "POST /solicitudes/{id}/kyc/desbloqueo": "CU-1.2 El Jefe de Agencia autoriza nuevos intentos de código dactilar, con motivo (complementario a la Tabla 7.3)",
   "POST /solicitudes/{id}/documentos": "CU-1.3 Recolección documental (multipart: tipo, archivo; con RESPALDO_GARANTIA, garantía y valor)",
   "GET /solicitudes/{id}/documentos/{idDocumento}/archivo": "Descarga un documento del expediente digital",
   "POST /solicitudes/{id}/datos-internos": "CU-2.1 Validar datos internos (core)",
   "POST /solicitudes/{id}/datos-externos": "CU-2.2 y CU-2.3: re-verifica LOPDP, buró y SB/SEPS en paralelo, consolida; publica DatosConsolidados (SD-03 y CU-4.1 tras el commit)",
   "POST /decisiones/{id}/comite": "CU-4.2 Deriva el caso al comité",
   "PUT /decisiones/{id}/comite/fallo": "CU-4.2 Fallo del comité",
-  "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías",
+  "PUT /decisiones/{id}/condiciones": "CU-4.3 Define tasa, plazo, cupo y garantías; la oferta informa el seguro de desgravamen",
   "POST /formalizaciones/validar": "CU-5.1 Validar expediente: aprobación, ficha del core y declaraciones PEPS",
   "POST /formalizaciones": "CU-5.2 [cliente acepta] Instrumentar y firmar según el tipo de operación",
   "POST /desembolsos": "CU-5.3 Desembolsa el Monto Esperado (débito de desgravamen) y genera la tabla de amortización",

@@ -188,7 +188,13 @@ def main() -> int:
     for caso, cambio, dato in (
             ("sin producto, monto ni plazo", {"idProducto": None, "monto": None, "plazoMeses": None}, "producto, monto, plazo"),
             ("cédula no válida", {"cedula": "1145525753"}, "cédula"),
-            ("bien sin valor comercial", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": None}]}, "valor comercial")):
+            ("bien sin valor comercial", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": None}]}, "valor comercial"),
+            ("valores fuera de catálogo", {"actividades": [{"condicion": "ASTRONAUTA"}], "referencias": [{"tipo": "VECINO", "nombre": "Luis Vega"}],
+                                           "bienes": [{"tipo": "YATE", "descripcion": "Velero", "valorComercial": 9000}]},
+             "condición laboral, tipo de referencia, tipo de bien"),
+            ("montos que no son números", {"bienes": [{"tipo": "CASA", "descripcion": "Casa en Loja", "valorComercial": "mucho"}],
+                                           "situacion": {"sueldo": "mil"}}, "valor comercial de los bienes, sueldo"),
+            ("teléfono que no cabe", {"socio": {"telefono": "0" * 20}}, "teléfono del socio (máximo 15 caracteres)")):
         st, r = api.llamar("POST", "/solicitudes", t["ASESOR"], completa | cambio)
         detalle = str(r.get("detail")) if isinstance(r, dict) else str(r)
         comprobar(f"CU-1.1 {caso} → 422 con el error", st == 422 and dato in detalle, f"{st} {detalle}")
@@ -242,10 +248,25 @@ def main() -> int:
     if dictamen in ("SUJETO_VERIFICACION", "APROBADO"):
         st, _ = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"justificacion": "Condiciones E2E"})
         comprobar("CU-4.3 condiciones tras el dictamen final aprobado → 200", st == 200, str(st))
+        def oferta() -> tuple:
+            e = api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1]
+            return tuple(e.get(k) for k in ("montoAprobado", "plazoAprobado", "cuotaMensual", "tipoGarantia"))
+
+        seguro = (api.llamar("GET", f"/solicitudes/{sid}", t["ANALISTA"])[1] or {}).get("seguroDesgravamen")
+        comprobar("CU-4.3 la oferta informa el seguro de desgravamen y, sin tasa de la cooperativa, no inventa un valor",
+                  seguro == {"tasa": None, "valor": None, "origen": None, "debitado": False}, str(seguro))
+        antes = oferta()
+        st, r = api.llamar("PUT", f"/decisiones/{sid}/condiciones", t["ANALISTA"], {"plazoMeses": 1})
+        comprobar("CU-4.3 cuota sobre la capacidad de pago → 422 con el monto máximo, y conserva la oferta anterior",
+                  st == 422 and "supera la capacidad de pago" in str(r) and all(antes) and oferta() == antes, f"{st} {r.get('detail')} · oferta {antes}")
+        roles = {x: api.llamar("PUT", f"/decisiones/{sid}/condiciones", t[x], {})[0] for x in ("RIESGO", "COMITE", "ADMIN")}
+        comprobar("CU-4.3 solo el analista define las condiciones: Riesgo, Comité y Administración → 403",
+                  set(roles.values()) == {403} and oferta() == antes, str(roles))
         # -------------------------------------------------------- CU-05
-        st, _ = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
+        st, exp_val = api.llamar("POST", "/formalizaciones/validar", t["OPERACIONES"], {"idSolicitud": sid})
         comprobar("CU-5.1 POST /formalizaciones/validar → 200", st == 200, str(st))
-        firma = {"idSolicitud": sid, "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
+        firma = {"idSolicitud": sid, "version": (exp_val or {}).get("versionOferta") or 1,
+                 "contratoFirmado": True, "pagareFirmado": True, "garantiasConstituidas": False,
                  "pendientesGarantia": "Inscripción de la prenda en el registro mercantil", "tipoOperacion": "NUEVA"}
         st, r = api.llamar("POST", "/formalizaciones", t["OPERACIONES"], firma)
         st_d, _ = api.llamar("POST", "/desembolsos", t["OPERACIONES"], {"idSolicitud": sid})

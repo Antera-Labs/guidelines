@@ -1,8 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Building2, Fingerprint, LogOut, ShieldCheck, ShieldOff } from 'lucide-react';
-import { api, leerSesion, mensaje, type Inicio, type Producto, type Simulacion } from '../api';
+import {
+  api,
+  leerSesion,
+  mensaje,
+  type Autorizacion,
+  type Inicio,
+  type Producto,
+  type Simulacion,
+} from '../api';
 import {
   registrarBiometria,
   revocarBiometria,
@@ -10,7 +18,7 @@ import {
   verificarBiometriaLopdp,
 } from '../biometria';
 import { ErrorCaja, Esqueleto, Hoja, salir, useAviso } from '../componentes/Base';
-import { dinero, fechaLarga, pct } from '../formato';
+import { dinero, fechaLarga, pct, verificacion } from '../formato';
 
 export function Simulador() {
   const productos = useQuery({
@@ -183,11 +191,8 @@ export function Simulador() {
   );
 }
 
-interface Consentimiento {
-  idConsentimiento: number;
+interface Consentimiento extends Autorizacion {
   canal: string;
-  fechaOtorgamiento: string;
-  vigenteHasta: string;
   revocado: boolean;
   fechaRevocacion: string | null;
 }
@@ -197,6 +202,20 @@ interface Agencia {
   canton: string;
   direccion: string;
   horario: string;
+}
+
+/**
+ * El botón se deshabilita mientras espera al sensor y puede perder el foco: al terminar lo recupera. Si lo conservó,
+ * enfocarlo no desplaza la página, y el aviso que aparece encima lo dejaría debajo del menú inferior.
+ */
+function useFocoAlTerminar(estado: string) {
+  const boton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (estado !== 'error' && estado !== 'success') return;
+    boton.current?.focus();
+    boton.current?.scrollIntoView({ block: 'nearest' });
+  }, [estado]);
+  return boton;
 }
 
 export function Perfil() {
@@ -250,8 +269,8 @@ export function Perfil() {
       void cliente.invalidateQueries({ queryKey: ['biometria-credenciales'] });
       aviso('Huella / rostro activado en este dispositivo (WebAuthn/FIDO2).');
     },
-    onError: (err) => aviso(mensaje(err), 'error'),
   });
+  const botonActivar = useFocoAlTerminar(activarBio.status);
   const darBajaBio = useMutation({
     mutationFn: (idCredencial: number) => revocarBiometria(idCredencial),
     onSuccess: () => {
@@ -267,8 +286,8 @@ export function Perfil() {
       void cliente.invalidateQueries({ queryKey: ['inicio'] });
       aviso('Consentimiento LOPDP confirmado con biometría local.');
     },
-    onError: (err) => aviso(mensaje(err), 'error'),
   });
+  const botonConfirmar = useFocoAlTerminar(confirmarLopdpBio.status);
 
   return (
     <div className="pagina">
@@ -341,7 +360,9 @@ export function Perfil() {
                   onChange={(e) => setClaveBio(e.target.value)}
                 />
               </label>
+              {activarBio.isError && <ErrorCaja texto={mensaje(activarBio.error)} />}
               <button
+                ref={botonActivar}
                 type="button"
                 className="btn btn-primario btn-bloque"
                 disabled={activarBio.isPending}
@@ -367,6 +388,7 @@ export function Perfil() {
         <h2 id="t-aut" className="titulo-seccion">
           Autorizaciones de datos (LOPDP)
         </h2>
+        {confirmarLopdpBio.isError && <ErrorCaja texto={mensaje(confirmarLopdpBio.error)} />}
         {permisos.isPending ? (
           <Esqueleto alto={64} n={1} />
         ) : permisos.data?.length ? (
@@ -387,11 +409,19 @@ export function Perfil() {
                       ? `Revocada el ${fechaLarga(c.fechaRevocacion)}`
                       : `Firmada el ${fechaLarga(c.fechaOtorgamiento)} · vigente hasta ${fechaLarga(c.vigenteHasta)}`}
                   </span>
+                  <span className="muted">
+                    Versión {c.versionTexto} · {verificacion(c)}
+                  </span>
                 </span>
                 {!c.revocado && (
                   <div className="pila">
-                    {conBiometria && !!credencialesBio.data?.length && (
+                    {conBiometria && !c.verificadoBiometria && !!credencialesBio.data?.length && (
                       <button
+                        ref={
+                          c.idConsentimiento === confirmarLopdpBio.variables
+                            ? botonConfirmar
+                            : undefined
+                        }
                         type="button"
                         className="btn btn-chico"
                         disabled={confirmarLopdpBio.isPending}

@@ -126,11 +126,85 @@ class RecepcionSolicitudTest {
         rechaza([conyuge: [nombres: 'Ana']], 'apellidos del cónyuge')
         rechaza([referencias: [[nombre: 'Luis Vega']]], 'tipo de referencia')
         rechaza([bienes: [[tipo: 'CASA', descripcion: 'Casa en Loja', valorComercial: null]]], 'valor comercial')
+        rechaza([socio: [cargasFamiliares: null]], 'cargas familiares')
     }
 
     @Test
     void unaFechaDeNacimientoMalEscritaResponde422() {
         rechaza([socio: [fechaNacimiento: '31/12/1990']], 'fecha de nacimiento')
         rechaza([conyuge: [nombres: 'Ana', apellidos: 'Vega', fechaNacimiento: '1990-13-01']], 'fecha de nacimiento')
+    }
+
+    /** Oracle solo admite los valores de sus CHECK: sin esta validación la respuesta era un 503. */
+    @Test
+    void losValoresFueraDeCatalogoResponden422() {
+        rechaza([actividades: [[condicion: 'ASTRONAUTA']]], 'condición laboral')
+        rechaza([actividades: [[condicion: 'OTROS'], [condicion: 'OTROS', sector: 'MINERIA']]], 'sector')
+        rechaza([referencias: [[nombre: 'Luis Vega', tipo: 'VECINO']]], 'tipo de referencia')
+        rechaza([bienes: [[tipo: 'YATE', descripcion: 'Velero', valorComercial: 9000]]], 'tipo de bien')
+        rechaza([socio: [estadoCivil: 'SEPARADO', sexo: 'X']], 'estado civil', 'sexo')
+        rechaza([tipoPago: 'SEMANAL'], 'tipo de pago')
+    }
+
+    @Test
+    void losMontosQueNoSonNumerosResponden422YSeInformanJuntos() {
+        rechaza([bienes: [[tipo: 'CASA', descripcion: 'Casa en Loja', valorComercial: 'mucho']], situacion: [sueldo: 'mil', bienesInmuebles: 'uno']],
+                'valor comercial de los bienes', 'sueldo', 'bienes inmuebles')
+        rechaza([bienes: [[tipo: 'CASA', descripcion: 'Casa en Loja', valorComercial: -1]]], 'valor comercial')
+        rechaza([situacion: [sueldo: 10_000_000_000G]], 'sueldo')
+        rechaza([actividades: [[condicion: 'OTROS', tiempoTrabajoMeses: 'dos años']]], 'tiempo de trabajo')
+        rechaza([croquis: [casaLat: 'Loja']], 'latitud')
+    }
+
+    @Test
+    void losTextosQueNoCabenResponden422ConSuMaximo() {
+        rechaza([socio: [telefono: '0' * 20]], 'teléfono del socio (máximo 15 caracteres)')
+        rechaza([actividades: [[condicion: 'OTROS', empresa: 'x' * 121]], conyuge: [nombres: 'Ana', apellidos: 'Vega', celular: '9' * 16]],
+                'empresa de la actividad económica (máximo 120 caracteres)', 'celular del cónyuge (máximo 15 caracteres)')
+        rechaza([referencias: [[tipo: 'PERSONAL', nombre: 'Luis Vega', telefono: '0' * 16]],
+                 bienes: [[tipo: 'CASA', descripcion: 'x' * 251, valorComercial: 9000]]], 'teléfono de la referencia', 'descripción del bien')
+        rechaza([autorizacion: [acepta: true, correo: 'a' * 121]], 'correo de la autorización')
+        // Justo en el límite, con tildes y espacios que se recortan al guardar, sí entra
+        assertEquals(201, enviar(completa() + [socio: [telefono: " ${'0' * 15} ".toString(), canton: 'ñ' * 40]])[0])
+    }
+
+    @Test
+    void loQueEnvianLaWebYLaAppSigueEntrando() {
+        // La web manda vacíos, booleanos y filas sin llenar; lo que no se guarda no se valida
+        def (int estado, Map cuerpo) = enviar(completa() + [
+            tipoPago: 'FIJO', calidad: 'DEUDOR', croquis: [casaLat: -3.99313, casaLng: -79.20422],
+            socio: [sexo: '', estadoCivil: 'UNION_LIBRE', cargasFamiliares: 0, separacionBienes: 'N', instruccion: '', tiempoResidenciaMeses: null],
+            actividades: [[condicion: 'COMERCIANTE', sector: '', tipoContratacion: '', afiliacion: 'NINGUNO', tiempoTrabajoMeses: '48', localPropio: false, ventasAnuales: null]],
+            conyuge: [nombres: '', tiempoTrabajoMeses: 'x'],
+            referencias: [[tipo: 'CUENTA_BANCARIA', nombre: 'Banco', tipoCuenta: 'AHORROS'], [tipo: 'OTRA', nombre: '']],
+            bienes: [[tipo: 'CASA', descripcion: 'Casa', valorComercial: '45000.50', hipotecado: true], [tipo: 'YATE', descripcion: '', valorComercial: 'x']],
+            situacion: [sueldo: '1200.50', efectivo: '', bancos: null]])
+        assertEquals([201, 15], [estado, cuerpo.idSolicitud], cuerpo.detail as String)
+    }
+
+    /** Las listas de VALORES son las de los CHECK de la tabla: si el esquema cambia, esta prueba lo avisa. */
+    @Test
+    void losValoresAdmitidosCoincidenConElEsquema() {
+        String sql = new File('../database/01_esquema.sql').getText('UTF-8')
+        [solicitud: ['tb_solicitud_credito', [tipoPago: 'tipo_pago', calidad: 'calidad']], socio: ['tb_socio', SolicitudServicio.SOCIO_EDITABLE],
+         actividad: ['tb_actividad_economica', SolicitudServicio.ACTIVIDAD], referencia: ['tb_referencia', SolicitudServicio.REFERENCIA],
+         bien     : ['tb_bien', SolicitudServicio.BIEN], conyuge: ['tb_conyuge', SolicitudServicio.CONYUGE],
+         situacion: ['tb_situacion_financiera', SolicitudServicio.SITUACION],
+         croquis  : ['tb_solicitud_credito', [casaLat: 'croquis_casa_lat', casaLng: 'croquis_casa_lng', negocioLat: 'croquis_negocio_lat', negocioLng: 'croquis_negocio_lng']],
+        ].each { String seccion, List origen ->
+            String tabla = (sql =~ /(?s)CREATE TABLE ${origen[0]} \((.*?)\n\);/)[0][1]
+            Map esperado = [:], largos = [:]
+            (origen[1] as Map<String, String>).each { campo, columna ->
+                def catalogo = tabla =~ /(?m)^ +${columna} .*CHECK \(${columna} IN \(([^)]*)\)/
+                def largo = tabla =~ /(?m)^ +${columna} +VARCHAR2\((\d+)/
+                def cifras = tabla =~ /(?m)^ +${columna} +NUMBER\((\d+)(?:,(\d+))?\)/
+                if (catalogo) esperado[campo] = catalogo[0][1].replace("'", '').split(',').toList()
+                else if (largo) largos[campo] = largo[0][1] as int
+                else if (cifras) esperado[campo] = (cifras[0][1] as int) - ((cifras[0][2] ?: 0) as int)
+            }
+            assertEquals(esperado, SolicitudServicio.VALORES[seccion].collectEntries { campo, regla -> [campo, regla[1]] }, seccion)
+            assertEquals(largos, SolicitudServicio.LARGOS.subMap(largos.keySet()).collectEntries { campo, regla -> [campo, regla[1]] }, seccion)
+            if (largos) assertTrue((SolicitudServicio.TEXTOS[seccion][1] as Set).containsAll(largos.keySet()), seccion)
+        }
     }
 }

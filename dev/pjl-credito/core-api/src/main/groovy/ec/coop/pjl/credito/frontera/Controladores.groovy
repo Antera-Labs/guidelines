@@ -162,7 +162,7 @@ class PanelController {
         Map c = core.socio(cedula)
         Map local = socios.porCedula(cedula)
         if (!c && !local) throw ErrorNegocio.noEncontrado('El socio')
-        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long) : null]
+        [core: c, ficha: local, consentimiento: local ? socios.consentimientoVigente(local.idSocio as Long, SocioRepositorio.VERSION_CONSENTIMIENTO) : null]
     }
 }
 
@@ -207,6 +207,11 @@ class SolicitudController {
         ResponseEntity.unprocessableEntity().body(r + [codigo: CodigoError.BLOQUEADA_PLA_FT,
                                                        mensaje: 'Solicitud bloqueada y derivada a Cumplimiento por coincidencia en listas PLA/FT.'])
     }
+
+    /** CU-1.2: el Jefe de Agencia autoriza nuevos intentos de código dactilar cuando se agotaron; exige motivo y queda auditado. */
+    @PostMapping('/{id}/kyc/desbloqueo')
+    @PreAuthorize("hasRole('JEFE_AGENCIA')")
+    Map desbloquearKyc(@PathVariable Long id, @RequestBody Map d) { servicio.desbloquearDactilar(id, d) }
 
     /** SD-01 · CU-1.3: carga documental al expediente digital → 201 Created; con RESPALDO_GARANTIA, la garantía y su valor. */
     @PostMapping(path = '/{id}/documentos', consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -267,9 +272,9 @@ class DecisionController {
     @PreAuthorize("hasAnyRole('COMITE','ADMIN')")
     Map fallo(@PathVariable Long id, @RequestBody Map r) { servicio.resolverComite(id, r) }
 
-    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. */
+    /** CU-4.3: tasa según el riesgo, plazo, cupo y garantías. Solo el analista: quien aprueba no fija también la oferta. */
     @PutMapping('/{id}/condiciones')
-    @PreAuthorize("hasAnyRole('ANALISTA','RIESGO','COMITE','ADMIN')")
+    @PreAuthorize("hasRole('ANALISTA')")
     Map condiciones(@PathVariable Long id, @RequestBody(required = false) Map c) { servicio.definirCondiciones(id, c) }
 }
 
@@ -326,7 +331,7 @@ class CarteraController {
     @GetMapping('/cartera')
     @PreAuthorize(Acceso.CARTERA)
     List<Map> cartera(@RequestParam Map<String, String> f) {
-        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
+        repo.cartera([estado: f.estado, fase: f.fase, categoria: f.categoria, asesor: f.asesor, q: f.q, enMora: f.enMora == 'true', incluirCancelados: f.incluirCancelados == 'true'])
     }
 
     @PreAuthorize(Acceso.CARTERA)
@@ -354,7 +359,7 @@ class CarteraController {
 
     /** CU-6.2: notificación presencial en domicilio (Lista LST_MORA_4M). */
     @PreAuthorize(Acceso.COBRANZA)
-    @GetMapping('/cobranzas/visitas') List<Map> visitas() { repo.moraCuatroMeses() }
+    @GetMapping('/cobranzas/visitas') List<Map> visitas() { servicio.visitasCobranza() }
 
     // CU-6.1 Monitoreo y CU-6.3 Provisiones no exponen endpoints (SAD §7.4): los ejecuta el programador (SD-06).
 

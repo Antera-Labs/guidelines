@@ -10,7 +10,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { Api, ETAPAS, LEE_CARTERA, Sesion, mensajeError } from '../nucleo/api';
-import { Avisos, FORMATOS, dinero } from '../nucleo/formato';
+import { Avisos, FORMATOS, dinero, porcentaje } from '../nucleo/formato';
 import { Riesgo } from '../ui/etapas';
 import { Icono } from '../ui/icono';
 import { OpcionVista, Vistas } from '../ui/vistas';
@@ -124,6 +124,7 @@ export class Expediente {
   protected motivoDerivacion = '';
   protected motivoDesistimiento = '';
   protected codigoDactilarKyc = '';
+  protected motivoDesbloqueo = '';
   protected readonly desistiendo = signal(false);
   protected readonly actualizando = signal(false);
   protected ajuste = { montoAprobado: 0, plazoMeses: 0, tipoGarantia: '', detalleGarantia: '' };
@@ -276,14 +277,36 @@ export class Expediente {
     }
   }
 
+  protected codigoDactilarValido() {
+    return /^[A-Z0-9]{10}$/i.test(this.codigoDactilarKyc.trim());
+  }
+
   protected validarIdentidad() {
-    const cod = this.codigoDactilarKyc.trim().toUpperCase();
+    const codigoDactilar = this.codigoDactilarKyc.trim().toUpperCase();
     return this.accion(
       'kyc',
       () =>
-        this.api.post(`/solicitudes/${this.id()}/kyc`, cod ? { codigoDactilar: cod } : undefined),
-      'Identidad validada en el Registro Civil y en las listas restrictivas.',
+        this.api.post<{ resultado: string }>(`/solicitudes/${this.id()}/kyc`, { codigoDactilar }),
+      (r) =>
+        r.resultado === 'APROBADO'
+          ? 'Identidad validada en el Registro Civil y en las listas restrictivas.'
+          : 'Identidad observada: los datos no coinciden con el Registro Civil. Requiere verificación presencial.',
     );
+  }
+
+  /** CU-1.2: el Jefe de Agencia autoriza otros intentos de código dactilar. */
+  protected async desbloquearKyc() {
+    const motivo = this.motivoDesbloqueo.trim();
+    if (motivo.length < 10) {
+      this.errorAccion.set('Escribe el motivo del desbloqueo (mínimo 10 caracteres).');
+      return;
+    }
+    const listo = await this.accion(
+      'desbloqueo',
+      () => this.api.post(`/solicitudes/${this.id()}/kyc/desbloqueo`, { motivo }),
+      'Nuevos intentos autorizados: el asesor puede volver a validar la identidad.',
+    );
+    if (listo) this.motivoDesbloqueo = '';
   }
 
   /** SD-02 · CU-2.1: datos internos del core. */
@@ -388,6 +411,15 @@ export class Expediente {
     return ofertado || DETALLE_GARANTIA[tipo] || '';
   }
 
+  /** Seguro de la oferta. Sin tasa vigente (A-02) se dice que está por confirmar: no se muestra como $0. */
+  protected seguro(): string {
+    const s = this.exp()?.['seguroDesgravamen'];
+    if (s?.valor == null) return 'por confirmar, la cooperativa aún no define la tasa';
+    if (s.debitado) return `${dinero(s.valor)}, ya debitado`;
+    const prueba = s.origen?.startsWith('SINTETICO') ? ', tasa de prueba' : '';
+    return `${dinero(s.valor)} (${porcentaje(s.tasa, 2, true)} del monto${prueba})`;
+  }
+
   /** La garantía ya no es la de la oferta ni la que propone el sistema. */
   protected cambiaGarantia(): boolean {
     const { tipoGarantia: tipo, detalleGarantia } = this.ajuste;
@@ -397,7 +429,7 @@ export class Expediente {
     );
   }
 
-  /** SD-04 · CU-4.3: si la cuota pasa la máxima permisible, la API baja el monto y responde 200. */
+  /** SD-04 · CU-4.3: si la cuota pasa la máxima permisible, la API responde 422 con el monto que sí cabe. */
   protected async guardarAjuste() {
     const a = this.ajuste;
     if (a.tipoGarantia && !a.detalleGarantia.trim()) {
@@ -424,17 +456,7 @@ export class Expediente {
       },
       'Condiciones definidas y enviadas al socio.',
     );
-    if (this.errorAccion()) {
-      this.ajuste = a; // tras un error se recarga el expediente: se conserva lo escrito
-      return;
-    }
-    const monto = this.exp()?.['montoAprobado'];
-    if (monto < a.montoAprobado) {
-      this.errorAccion.set(
-        `El monto bajó de ${dinero(a.montoAprobado)} a ${dinero(monto)} porque la cuota superaba la capacidad de pago. ` +
-          'El socio ya recibió esta oferta: si no es la que querías, ajusta las condiciones.',
-      );
-    }
+    if (this.errorAccion()) this.ajuste = a; // tras un error se recarga el expediente: se conserva lo escrito
   }
 
   /** SD-05 · CU-5.1: aprobación, ficha del socio en el core y declaraciones PEPS. */
@@ -460,6 +482,7 @@ export class Expediente {
       () =>
         this.api.post('/formalizaciones', {
           idSolicitud: this.id(),
+          version: this.exp()?.['versionOferta'],
           contratoFirmado: f.contratoFirmado,
           pagareFirmado: f.pagareFirmado,
           firmasValidadas: f.firmasValidadas,

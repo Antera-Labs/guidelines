@@ -28,12 +28,14 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.ZoneId
+import java.time.format.DateTimeParseException
 
 /** LOPDP: autorización de consulta a la central de riesgos y uso de datos personales. */
 @Service
 class ConsentimientoServicio {
 
-    static final String VERSION_TEXTO = '2026.1'
+    static final String VERSION_TEXTO = SocioRepositorio.VERSION_CONSENTIMIENTO
     final Bd bd
     final SocioRepositorio socios
 
@@ -42,19 +44,23 @@ class ConsentimientoServicio {
     @Transactional
     Long firmar(Long idSocio, String canal, Map datos) {
         if (!datos?.acepta) throw ErrorNegocio.regla('Debes aceptar la autorización para continuar.')
+        socios.bloquear(idSocio)
+        Map vigente = socios.consentimientoVigente(idSocio, VERSION_TEXTO)
+        if (vigente) return (vigente.idConsentimiento as Number).longValue()
         Map socio = socios.porId(idSocio)
         String nombres = "${socio.nombres} ${socio.apellidoPaterno} ${socio.apellidoMaterno ?: ''}".trim()
         String firma = MessageDigest.getInstance('SHA-256')
                 .digest("${socio.cedula}|${VERSION_TEXTO}|${Instant.now()}|${UsuarioActual.ip()}".bytes).encodeHex()
+        String metodo = canal == 'AGENCIA' ? 'PRESENCIAL' : 'CREDENCIALES'
         // LOPDP Art. 8: el cliente nunca declara verificado_biometria; solo el servidor lo marca tras validar firma WebAuthn.
         Long id = bd.insertar('tb_consentimiento_lopdp', [
             id_socio: idSocio, nombres: nombres, cedula: socio.cedula, celular: datos.celular ?: socio.celular,
             correo: datos.correo ?: socio.correo, actividad_economica: (datos.actividadEconomica as String)?.take(120),
             canal: canal, version_texto: VERSION_TEXTO, firma_hash: firma, ip_origen: UsuarioActual.ip()?.take(45),
             vigente_hasta: LocalDate.now().plusMonths(24),
-            verificado_biometria: 'N', metodo_verificacion: 'CREDENCIALES',
+            verificado_biometria: 'N', metodo_verificacion: metodo,
         ], 'ID_CONSENTIMIENTO')
-        bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}…", UsuarioActual.ip())
+        bd.auditar(UsuarioActual.usuario(), 'CONSENTIMIENTO_LOPDP', 'SOCIO', idSocio, "Firma ${firma.take(12)}… (${metodo})", UsuarioActual.ip())
         id
     }
 
@@ -80,6 +86,7 @@ class CarteraServicio {
     final CoreBancarioCliente core
     /** [Objetivo] movimientos contables por la bandeja de salida: sin efecto si la mensajería está desactivada. */
     @Autowired(required = false) ContabilidadServicio contabilidad
+    @Value('${pjl.cobranza.dias-mora-demanda:90}') int diasMoraMinimoDemanda = 90
 
     CarteraServicio(Bd bd, CarteraRepositorio repo, CatalogoRepositorio catalogo, SocioRepositorio socios, CoreBancarioCliente core) {
         this.bd = bd; this.repo = repo; this.catalogo = catalogo; this.socios = socios; this.core = core
@@ -178,17 +185,51 @@ class CarteraServicio {
         Long idCredito = gestion.idCredito as Long
         if (!(g.accion in ['LLAMADA', 'MENSAJE', 'VISITA', 'NOTIFICACION', 'ACUERDO_PAGO', 'DEMANDA'])) throw ErrorNegocio.regla('Acción de cobranza no válida.')
         if (!(g.resultado in ['CONTACTADO', 'NO_CONTACTADO', 'PROMESA_PAGO', 'PAGO_REALIZADO', 'RENUENTE'])) throw ErrorNegocio.regla('Resultado no válido.')
-        if (g.resultado == 'PROMESA_PAGO' && !g.fechaCompromiso) throw ErrorNegocio.regla('Indica la fecha del compromiso de pago.')
-        bd.ejecutar('''UPDATE tb_gestion_cobranza SET estado = 'EJECUTADA', fase = :f, accion = :a, resultado = :r, fecha_compromiso = :fc,
+        boolean exigeFecha = g.resultado == 'PROMESA_PAGO' || g.accion == 'ACUERDO_PAGO'
+        if (exigeFecha && !g.fechaCompromiso) throw ErrorNegocio.regla('Indica la fecha del compromiso de pago.')
+        LocalDate fechaCompromiso = null
+        if (g.fechaCompromiso) {
+            try {
+                fechaCompromiso = LocalDate.parse(g.fechaCompromiso.toString().trim())
+            } catch (DateTimeParseException ignored) {
+                throw ErrorNegocio.regla('La fecha de compromiso no es válida (formato AAAA-MM-DD).')
+            }
+        }
+        BigDecimal montoCompromiso = null
+        if (g.montoCompromiso != null && g.montoCompromiso.toString().trim()) {
+            try {
+                montoCompromiso = new BigDecimal(g.montoCompromiso.toString().trim())
+            } catch (NumberFormatException ignored) {
+                throw ErrorNegocio.regla('El monto del compromiso debe ser un número válido.')
+            }
+            if (montoCompromiso < 0.0G) throw ErrorNegocio.regla('El monto del compromiso no puede ser negativo.')
+        }
+        if (g.accion == 'ACUERDO_PAGO') {
+            LocalDate hoy = LocalDate.now(ZoneId.of('America/Guayaquil'))
+            if (!fechaCompromiso.isAfter(hoy)) {
+                throw ErrorNegocio.regla('La fecha del acuerdo de pago debe ser posterior a hoy.')
+            }
+            if (montoCompromiso == null || montoCompromiso <= 0.0G) {
+                throw ErrorNegocio.regla('Indica un monto positivo para el acuerdo de pago.')
+            }
+        }
+        repo.bloquear(idCredito)
+        Map cr = repo.credito(idCredito)
+        if (cr.estado == 'CANCELADO') throw ErrorNegocio.conflicto('El crédito está cancelado y no admite gestión de cobranza.')
+        if (g.accion == 'DEMANDA' && ((cr.diasMora ?: 0) as int) <= diasMoraMinimoDemanda) {
+            throw ErrorNegocio.regla("La demanda judicial requiere superar ${diasMoraMinimoDemanda} días de mora.")
+        }
+        int actualizadas = bd.ejecutar('''UPDATE tb_gestion_cobranza SET estado = 'EJECUTADA', fase = :f, accion = :a, resultado = :r, fecha_compromiso = :fc,
                               monto_compromiso = :mc, observacion = NVL(:o, observacion), id_usuario = NVL(:u, id_usuario), fecha = LOCALTIMESTAMP
-                       WHERE id_gestion = :id''',
+                       WHERE id_gestion = :id AND estado = 'ASIGNADA' ''',
                 [f: g.accion == 'DEMANDA' ? 'JUDICIAL' : (g.fase ?: gestion.fase), a: g.accion, r: g.resultado,
-                 fc: g.fechaCompromiso ? LocalDate.parse(g.fechaCompromiso as String) : null, mc: g.montoCompromiso,
+                 fc: fechaCompromiso, mc: montoCompromiso,
                  o: (g.observacion as String)?.take(500), u: UsuarioActual.rol() == 'COBRANZA' ? UsuarioActual.idUsuario() : null, id: idGestion])
+        if (actualizadas == 0) throw ErrorNegocio.conflicto('La gestión ya fue ejecutada.')
         if (g.accion == 'DEMANDA') bd.ejecutar("UPDATE tb_credito SET estado = 'JUDICIAL' WHERE id_credito = :id", [id: idCredito])
-        if (gestion.idAlerta) bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S' WHERE id_alerta = :a", [a: gestion.idAlerta])
+        if (gestion.idAlerta) bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S', atendida_por = :u, fecha_atencion = LOCALTIMESTAMP WHERE id_alerta = :a AND atendida = 'N'", [a: gestion.idAlerta, u: UsuarioActual.idUsuario()])
         if (g.resultado in ['PROMESA_PAGO', 'PAGO_REALIZADO']) {
-            bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S' WHERE id_credito = :id AND atendida = 'N'", [id: idCredito])
+            bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S', atendida_por = :u, fecha_atencion = LOCALTIMESTAMP WHERE id_credito = :id AND atendida = 'N'", [id: idCredito, u: UsuarioActual.idUsuario()])
         }
         bd.auditar(UsuarioActual.usuario(), 'EJECUTAR_COBRANZA', 'CREDITO', idCredito, "Gestión ${idGestion}".toString(), UsuarioActual.ip())
         repo.gestion(idGestion)
@@ -196,7 +237,32 @@ class CarteraServicio {
 
     @Transactional
     void atenderAlerta(Long idAlerta) {
-        if (!bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S' WHERE id_alerta = :id", [id: idAlerta])) throw ErrorNegocio.noEncontrado('La alerta')
+        Map alerta = bd.uno('SELECT id_alerta, id_credito, atendida FROM tb_alerta_cartera WHERE id_alerta = :id', [id: idAlerta])
+        if (!alerta) throw ErrorNegocio.noEncontrado('La alerta')
+        if (alerta.atendida in ['S', true]) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
+        if (UsuarioActual.rol() == 'COBRANZA') {
+            Map asignada = bd.uno('''SELECT 1 AS ok FROM tb_gestion_cobranza
+                                      WHERE id_credito = :c AND id_usuario = :u
+                                      FETCH FIRST 1 ROWS ONLY''',
+                    [c: alerta.idCredito, u: UsuarioActual.idUsuario()])
+            if (!asignada) throw ErrorNegocio.prohibido('Solo puedes atender alertas de créditos asignados a tu gestión.')
+        }
+        int n = bd.ejecutar("UPDATE tb_alerta_cartera SET atendida = 'S', atendida_por = :u, fecha_atencion = LOCALTIMESTAMP WHERE id_alerta = :id AND atendida = 'N'",
+                [id: idAlerta, u: UsuarioActual.idUsuario()])
+        if (n == 0) throw ErrorNegocio.conflicto('La alerta ya fue atendida.')
+        bd.auditar(UsuarioActual.usuario(), 'ATENDER_ALERTA', 'ALERTA', idAlerta, "Crédito ${alerta.idCredito}".toString(), UsuarioActual.ip())
+    }
+
+    /** CU-6.2: listado de visitas en mora mayor a 90 días acotado al gestor cuando el rol es COBRANZA. */
+    List<Map> visitasCobranza() {
+        Long idGestor = UsuarioActual.rol() == 'COBRANZA' ? UsuarioActual.idUsuario() : null
+        List<Map> filas = repo.moraCuatroMeses(idGestor).collect { Map f ->
+            Map copia = new LinkedHashMap(f)
+            if (copia.cedula) copia.cedula = Cedula.enmascarar(copia.cedula as String)
+            copia
+        }
+        bd.auditar(UsuarioActual.usuario(), 'CONSULTA_VISITAS', 'CARTERA', null, "Registros: ${filas.size()}".toString(), UsuarioActual.ip())
+        filas
     }
 
     @Transactional
