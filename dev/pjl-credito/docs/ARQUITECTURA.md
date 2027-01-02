@@ -2,11 +2,11 @@
 
 Implementa el SAD de Antera Labs (ISO/IEC/IEEE 42010, 4+1 vistas) con el stack que definió la cooperativa: React, Angular, Groovy y Oracle. El backend respeta el patrón **Borde-Control-Entidad** del SAD.
 
-La referencia normativa es el **SAD v2.1.0** (documento «SAD_Padre_Julian_Lorente_v8_K»); la conformidad de este prototipo con él está en [compliance/](compliance/12-informe-cumplimiento-final.md). [docs/DAS.md](../../../docs/DAS.md) (versión 1.6.0) es la transcripción anterior del repositorio: donde difiera, prevalece el SAD v2.1.0. Allí, lo que este prototipo implementa está marcado como *Implementado* y lo que el SAD define pero aún no existe (Identity Server, API Manager, ESB, Message Queue, BPMN, Nube Privada IaaS) como *Objetivo*. Las secciones que describen este prototipo son la [7.4 (endpoints)](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos), la [8.6 (capa → ruta)](../../../docs/DAS.md#86-correspondencia-con-el-prototipo-uat-devpjl-credito), la [9.4 (topología)](../../../docs/DAS.md#94-topología-del-prototipo-uat) y la [10 (datos)](../../../docs/DAS.md#10-vista-de-datos).
+La referencia normativa vigente es el **SAD v13 (v2.4.0)** ([Wiki del repositorio](https://github.com/Antera-Labs/guidelines/wiki) y [`docs/sad/SAD_Padre_Julian_Lorente_v13.docx`](../../../docs/sad/SAD_Padre_Julian_Lorente_v13.docx)); la conformidad histórica respecto a v2.1.0 está en [compliance/](compliance/12-informe-cumplimiento-final.md). Allí, lo que este prototipo implementa está marcado como *Implementado* y lo que el SAD define pero aún depende de entregas institucionales (Identity Server, API Manager, ESB, Message Queue, BPMN, Nube Privada IaaS) como *Preparado* u *Objetivo*. Las secciones clave para este prototipo son [§7.4 (endpoints)](https://github.com/Antera-Labs/guidelines/wiki/7-vista-de-procesos#74-interfaces-de-la-coreapi-invocadas-en-los-flujos), [§8 (implementación y rutas)](https://github.com/Antera-Labs/guidelines/wiki/8-vista-de-implementacion), [§9.4 (topología K8s)](https://github.com/Antera-Labs/guidelines/wiki/9-vista-de-despliegue#94-topología-de-despliegue-en-kubernetes-clúster-prototipo--uat) y [§10 (datos)](https://github.com/Antera-Labs/guidelines/wiki/10-vista-de-datos).
 
 ## Vista de despliegue
 
-Es la topología del prototipo UAT ([DAS §9.4](../../../docs/DAS.md#94-topología-del-prototipo-uat)). La topología objetivo en la Nube Privada IaaS está en la [§9 del DAS](../../../docs/DAS.md#9-vista-de-despliegue).
+Es la topología del prototipo UAT ([SAD §9.4](https://github.com/Antera-Labs/guidelines/wiki/9-vista-de-despliegue#94-topología-de-despliegue-en-kubernetes-clúster-prototipo--uat)). La topología objetivo en la Nube Privada IaaS está en la [§9 del SAD](https://github.com/Antera-Labs/guidelines/wiki/9-vista-de-despliegue) y en [`docs/diagramas/despliegue/`](../../../docs/diagramas/despliegue/).
 
 ```mermaid
 flowchart TB
@@ -56,7 +56,7 @@ Cada transición queda registrada con `PKG_CREDITO.AVANZAR_ETAPA` en `tb_histori
 
 ## Trazabilidad con el SAD: CU ↔ subetapa ↔ SD ↔ endpoint ↔ tabla
 
-Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-casos-de-uso) y los diagramas de secuencia, los de la [§7.2](../../../docs/DAS.md#72-procesos-y-flujos-clave-diagramas-de-secuencia). Los endpoints cuelgan de `/api/v1`; la lista completa, con roles y su equivalente en el SAD, está en la [§7.4](../../../docs/DAS.md#74-interfaces-de-la-core-api-invocadas-en-los-flujos).
+Los casos de uso son los de la [§4 del SAD](https://github.com/Antera-Labs/guidelines/wiki/4-vista-de-casos-de-uso) y los diagramas de secuencia, los de la [§7.2](https://github.com/Antera-Labs/guidelines/wiki/7-vista-de-procesos#72-procesos-y-flujos-clave-diagramas-de-secuencia). Los endpoints cuelgan de `/api/v1`; la lista completa, con roles y su equivalente en el SAD, está en la [§7.4](https://github.com/Antera-Labs/guidelines/wiki/7-vista-de-procesos#74-interfaces-de-la-coreapi-invocadas-en-los-flujos).
 
 | Caso de uso (SAD) | Subetapa (`tb_subetapa`) | SD | Endpoint | Tablas |
 |---|---|---|---|---|
@@ -79,7 +79,7 @@ Los casos de uso son los de la [§4 del DAS](../../../docs/DAS.md#4-vista-de-cas
 | CU-6.2 Gestionar cobranza y visitas | 6.2 | SD-06 | `POST /cobranzas` (Cartera asigna), `PUT /cobranzas/{id}` (el gestor ejecuta), `GET /cobranzas/visitas` (`LST_MORA_4M`), pagos | `tb_gestion_cobranza`, `tb_pago` (`REGISTRAR_PAGO`) |
 | CU-6.3 Calcular previsiones y reportes | 6.3 | SD-06 | `GET /provisiones`; el cálculo PD×LGD×EAD lo ejecuta solo el programador diario (02:30) con candado en Oracle | `tb_provision` (`CALCULAR_PROVISIONES`) |
 
-Diferencias con el SAD que se documentan y no se corrigen en el código ([DAS, Anexo A](../../../docs/DAS.md#anexo-a-adecuaciones-respecto-al-sad-word); estado actualizado en [compliance/10-dependencias-y-bloqueos.md](compliance/10-dependencias-y-bloqueos.md)):
+Diferencias con el SAD que se documentan y no se corrigen en el código (estado actualizado en [compliance/10-dependencias-y-bloqueos.md](compliance/10-dependencias-y-bloqueos.md)):
 
 - **CU-03:** la §4 del SAD tiene tres subcasos; la §7 del SAD y este prototipo tienen cuatro (filas A-11 y A-19). El score es híbrido: la PD maestra combina la PD interna (XGBoost de scoring-ml o GLM v15) y la del buró (fila A-02).
 - **CU-05:** los tres subcasos del SAD (5.1, 5.2, 5.3) existen en `tb_subetapa` desde la migración `2026-12-10_cu05_tres_subcasos.sql`.
